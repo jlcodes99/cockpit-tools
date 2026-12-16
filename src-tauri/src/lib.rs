@@ -26,6 +26,38 @@ pub fn try_run_codex_package_launcher() -> Option<i32> {
     modules::process::codex_package_launcher::try_run()
 }
 
+pub fn try_run_antigravity_api_cli() -> Option<i32> {
+    use modules::antigravity_api_profiles as api;
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() != Some(std::ffi::OsStr::new(api::RUN_ARG)) {
+        return None;
+    }
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+    let data = args.next();
+    let launch = args.next().and_then(|s| s.into_string().ok());
+    let language = args.next().and_then(|s| s.into_string().ok());
+    if let (Some(data), Some(launch), None) = (data, launch, args.next()) {
+        if let Ok(code) = api::run(std::path::Path::new(&data), &launch) {
+            return Some(code);
+        }
+    }
+    let message = modules::i18n::translate(
+        language.as_deref().unwrap_or("en"), "antigravityApi.failed", &[],
+    );
+    #[cfg(windows)]
+    if let Ok(mut out) = std::fs::OpenOptions::new().write(true).open("CONOUT$") {
+        use std::io::Write;
+        let _ = writeln!(out, "{message}");
+    }
+    #[cfg(not(windows))]
+    eprintln!("{message}");
+    Some(1)
+}
+
 pub fn try_run_codebuddy_cli() -> Option<i32> {
     use modules::codebuddy_cli::{
         run_follow_pointer_from_terminal, run_from_terminal, FOLLOW_POINTER_ARG, RUN_ARG,
@@ -911,6 +943,10 @@ pub fn run() {
             commands::account::cli_launch::switch_antigravity_cli,
             commands::account::cli_launch::launch_antigravity_cli,
             commands::account::cli_launch::launch_isolated_antigravity_cli,
+            commands::account::cli_launch::list_antigravity_api_profiles,
+            commands::account::cli_launch::save_antigravity_api_profile,
+            commands::account::cli_launch::delete_antigravity_api_profile,
+            commands::account::cli_launch::launch_antigravity_api_profile,
             commands::account::cli_launch::antigravity_cli_launch_command,
             commands::account::load_antigravity_switch_history,
             commands::account::clear_antigravity_switch_history,

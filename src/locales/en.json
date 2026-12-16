@@ -49,6 +49,15 @@
     "quota": "The current {{to}} account hit a quota or rate limit. Switching accounts to continue.",
     "auth": "Authorization failed for the current {{to}} account. Switching accounts to continue."
   },
+  "antigravityApi": {
+    "hint": "Launch agy with a Gemini API key or a Gemini-compatible gateway. Your Google sign-in stays unchanged.",
+    "modelHint": "Use a model name from agy models, or leave blank for the CLI default.",
+    "editKey": "Leave blank to keep the saved key. Enter a key again when changing the Base URL.",
+    "invalidUrl": "Use HTTPS or local HTTP without credentials, query parameters or a fragment.",
+    "invalidFields": "Check the provider name, key and model. Use a model name, not a URL.",
+    "remove": "Delete “{{name}}” and its saved key? CLI history and running sessions will remain.",
+    "failed": "Could not access the API profile or start agy. Reopen the profile and try again."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "Account switched. Close and reopen the Antigravity desktop app to apply the change.",
     "standaloneAcp": "Sync standalone ACP / IDE plugin",

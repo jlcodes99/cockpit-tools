@@ -49,6 +49,15 @@
     "quota": "A conta atual do {{to}} atingiu a cota ou o limite de solicitações. Mudando de conta para continuar.",
     "auth": "Falha na autorização da conta atual do {{to}}. Mudando de conta para continuar."
   },
+  "antigravityApi": {
+    "hint": "Inicie o agy com uma chave da API Gemini ou um gateway compatível. Seu login do Google não muda.",
+    "modelHint": "Use um nome listado por agy models ou deixe em branco para usar o modelo padrão da CLI.",
+    "editKey": "Deixe em branco para manter a chave. Insira-a novamente ao mudar a URL base.",
+    "invalidUrl": "Use HTTPS ou HTTP local sem credenciais, parâmetros de consulta nem fragmento.",
+    "invalidFields": "Verifique o provedor, a chave e o modelo. Use o nome do modelo em vez de uma URL.",
+    "remove": "Excluir “{{name}}” e a chave salva? O histórico da CLI e as sessões ativas serão mantidos.",
+    "failed": "Não foi possível acessar o perfil da API ou iniciar o agy. Reabra o perfil e tente novamente."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "Conta trocada. Feche e reabra o aplicativo de desktop do Antigravity para aplicar a alteração.",
     "standaloneAcp": "Sincronizar ACP independente / plugin da IDE",

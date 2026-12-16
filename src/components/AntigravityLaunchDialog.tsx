@@ -28,7 +28,7 @@ const CLIENTS = [...ANTIGRAVITY_DESKTOP_CLIENTS, 'cli'] as const;
 const DESKTOP_SIGN_IN_SCOPE = 'https://www.googleapis.com/auth/aicode';
 type Action = 'launch' | 'switch' | 'copy';
 
-interface Props {
+interface DialogProps {
   initialClient: AntigravityLaunchClient;
   accountId?: string;
   desktopGrantedScopes?: string | null;
@@ -39,22 +39,27 @@ interface Props {
   primaryLabel?: (client: AntigravityLaunchClient) => string;
   canSubmit?: (client: AntigravityLaunchClient) => boolean;
   onClose: () => void;
-  onLaunch: (client: AntigravityLaunchClient, options: AntigravityCliLaunchOptions) => Promise<void>;
   onSwitchOnly?: (client: AntigravityLaunchClient) => Promise<void>;
   onPrepareCopy?: () => Promise<void>;
   onSyncStandaloneAcp?: () => Promise<void>;
   onOpenCodexLaunch?: () => void;
 }
 
+type Props = DialogProps & (
+  | { apiProfileId: string; onLaunch?: never }
+  | { apiProfileId?: never; onLaunch: (client: AntigravityLaunchClient, options: AntigravityCliLaunchOptions) => Promise<void> }
+);
+
 export function AntigravityLaunchDialog({
-  initialClient, accountId, account, desktopGrantedScopes, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
+  initialClient, accountId, apiProfileId, account, desktopGrantedScopes, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
   onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp, onOpenCodexLaunch,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
   const rememberedClient = useDurableUiSetting(ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY);
   const [selectedClient, setSelectedClient] = useState<AntigravityLaunchClient>();
-  const client = selectedClient ?? CLIENTS.find((target) => target === rememberedClient) ?? initialClient;
+  const isApi = apiProfileId !== undefined;
+  const client = isApi ? 'cli' : selectedClient ?? CLIENTS.find((target) => target === rememberedClient) ?? initialClient;
   const isCli = client === 'cli';
   const grantedScopes = desktopGrantedScopes?.trim().toLowerCase();
   const showDesktopSignInHint = client === 'antigravity' && !!grantedScopes
@@ -65,7 +70,8 @@ export function AntigravityLaunchDialog({
   const workingDir = directoryDraft ?? rememberedDirectory ?? '';
   const [customCommand, setCustomCommand] = useState('');
   const [isolateCli, setIsolateCli] = useState(false);
-  const isolated = isCli && isolateCli;
+  const isolated = isApi || (isCli && isolateCli);
+  const missingProfile = isApi ? !apiProfileId : !accountId;
   const [copied, setCopied] = useState(false);
   const [syncStandaloneAcp, setSyncStandaloneAcp] = useState(false);
   const [standaloneAcpRetry, setStandaloneAcpRetry] = useState<Action | null>(null);
@@ -86,7 +92,7 @@ export function AntigravityLaunchDialog({
 
   const options = { workingDir: workingDir.trim() || undefined, terminal: selectedTerminal, customCommand };
   const disabled = !!busy || pathSaving;
-  const blocked = disabled || (isolated && !accountId) || canSubmit?.(client) === false;
+  const blocked = disabled || (isolated && missingProfile) || canSubmit?.(client) === false;
   const resetFeedback = () => {
     error.clear();
     setDirectoryInvalid(false);
@@ -107,12 +113,12 @@ export function AntigravityLaunchDialog({
 
   const submit = async (
     action: Action,
-    run = () => launchOnly && client !== 'cli'
+    run = async () => launchOnly && client !== 'cli'
       ? invoke<void>('antigravity_launch_current', { runtimeTarget: client })
-      : onLaunch(client, options),
+      : onLaunch?.(client, options),
   ) => {
     if (pending.current || canSubmit?.(client) === false) return;
-    if (isolated && (!accountId || action !== 'launch')) return;
+    if (isolated && (missingProfile || action !== 'launch')) return;
     pending.current = true;
     resetFeedback();
     setBusy(action);
@@ -133,9 +139,12 @@ export function AntigravityLaunchDialog({
     try {
       if (isolated) {
         // A retry must use the latest form values and never enter a shared switch or ACP sync.
-        await invoke<void>('launch_isolated_antigravity_cli', {
-          accountId, workingDir: options.workingDir, terminal: options.terminal,
-        });
+        const fields = { workingDir: options.workingDir, terminal: options.terminal };
+        if (isApi) {
+          await invoke<void>('launch_antigravity_api_profile', { id: apiProfileId, ...fields });
+        } else {
+          await invoke<void>('launch_isolated_antigravity_cli', { accountId, ...fields });
+        }
         previewDurableUiSetting(LAST_DIRECTORY_KEY, workingDir.trim());
         onClose();
         return;
@@ -173,6 +182,8 @@ export function AntigravityLaunchDialog({
       if (code === 'ANTIGRAVITY_CLI_INVALID_DIRECTORY') {
         setDirectoryInvalid(true);
         requestAnimationFrame(() => directory.current?.focus());
+      } else if (isApi && code.startsWith('ANTIGRAVITY_API_')) {
+        error.report(t('antigravityApi.failed'));
       } else if (isCli && code === 'ANTIGRAVITY_CLI_NOT_FOUND') {
         setPathRecovery({ missingClient: 'cli', action, run });
       } else if (action === 'launch' && missingClient) {
@@ -216,7 +227,7 @@ export function AntigravityLaunchDialog({
         <div className="modal-header">
           <span className="client-launch-title-icon" aria-hidden="true"><AntigravityClientIcon client={client} /></span>
           <h2 id={titleId} className="client-launch-heading">
-            {t(account ? 'antigravityLaunch.title' : 'instances.launchDialog.title')}
+            {isApi ? ANTIGRAVITY_CLIENT_LABELS.cli : t(account ? 'antigravityLaunch.title' : 'instances.launchDialog.title')}
           </h2>
           <button type="button" className="modal-close" disabled={disabled} onClick={onClose} aria-label={t('common.close')}>
             <X />
@@ -224,22 +235,24 @@ export function AntigravityLaunchDialog({
         </div>
         <div className="modal-body">
           {account && <div className="client-launch-account">
-            <span>{t('common.shared.columns.account')}</span>
+            <span>{t(isApi ? 'codex.modelProviders.fields.name' : 'common.shared.columns.account')}</span>
             <strong title={account.label}>{account.label}</strong>
             {account.badge}
           </div>}
-          <div className="client-launch-options antigravity-launch-options" role="group" aria-label={t('antigravityLaunch.title')}>
-            {CLIENTS.map((target) => (
-              <button key={target} type="button" aria-pressed={client === target} disabled={disabled}
-                onClick={() => selectClient(target)} title={ANTIGRAVITY_CLIENT_LABELS[target]}>
-                <AntigravityClientIcon client={target} />
-                <span>{ANTIGRAVITY_CLIENT_LABELS[target]}</span>
-              </button>
-            ))}
-            {onOpenCodexLaunch && <button type="button" disabled={disabled} onClick={onOpenCodexLaunch} aria-label="Codex">
-              {renderPlatformIcon('codex', 16)}<span>Codex</span>
-            </button>}
-          </div>
+          {isApi ? <p className="client-launch-hint">{t('antigravityApi.hint')}</p> : (
+            <div className="client-launch-options antigravity-launch-options" role="group" aria-label={t('antigravityLaunch.title')}>
+              {CLIENTS.map((target) => (
+                <button key={target} type="button" aria-pressed={client === target} disabled={disabled}
+                  onClick={() => selectClient(target)} title={ANTIGRAVITY_CLIENT_LABELS[target]}>
+                  <AntigravityClientIcon client={target} />
+                  <span>{ANTIGRAVITY_CLIENT_LABELS[target]}</span>
+                </button>
+              ))}
+              {onOpenCodexLaunch && <button type="button" disabled={disabled} onClick={onOpenCodexLaunch} aria-label="Codex">
+                {renderPlatformIcon('codex', 16)}<span>Codex</span>
+              </button>}
+            </div>
+          )}
           {renderClientDetails?.(client, disabled || !!pathRecovery)}
           {client === 'antigravity' && onSwitchOnly && (
             <p className="client-launch-hint">{t('antigravityLaunch.desktopSwitchHint')}</p>
@@ -261,7 +274,7 @@ export function AntigravityLaunchDialog({
           {initializationId && <ClientInitializationStatus platform="antigravity_ide" targetId={initializationId} />}
           {pathRecovery?.switched && <p className="client-launch-hint">{t('appPath.missing.accountAlreadySwitched')}</p>}
           {isCli && <div className="antigravity-launch-cli">
-            {(accountId || isolated) && <div className="antigravity-launch-acp-option">
+            {!isApi && (accountId || isolated) && <div className="antigravity-launch-acp-option">
               <label>
                 <input type="checkbox" checked={isolated} disabled={disabled} onChange={(event) => {
                   setIsolateCli(event.currentTarget.checked);

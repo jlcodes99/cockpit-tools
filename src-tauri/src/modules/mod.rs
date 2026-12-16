@@ -26,6 +26,7 @@ pub mod announcement;
 pub mod apikey_fun_gemini_cli;
 pub mod apikey_fun_links;
 pub(crate) mod apikey_fun_vault;
+pub(crate) mod antigravity_api_profiles;
 pub(crate) mod antigravity_background;
 pub(crate) mod antigravity_background_quota_refresh;
 pub(crate) mod login_quota_refresh;

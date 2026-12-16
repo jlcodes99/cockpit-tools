@@ -49,6 +49,15 @@
     "quota": "当前 {{to}} 账号额度不足或触发限流，正在换号继续。",
     "auth": "当前 {{to}} 账号授权不可用，正在换号继续。"
   },
+  "antigravityApi": {
+    "hint": "使用 Gemini API Key 或兼容网关独立启动 agy，保留当前 Google 登录。",
+    "modelHint": "填写 agy models 列出的模型名称，留空使用 CLI 默认模型。",
+    "editKey": "留空沿用已保存的密钥。修改 Base URL 后请重新输入密钥。",
+    "invalidUrl": "请使用 HTTPS 或本机回环 HTTP 地址，不能包含凭据、查询参数或片段。",
+    "invalidFields": "请检查供应商名称、密钥和模型。模型栏仅填写名称，不能填网址。",
+    "remove": "删除“{{name}}”及其密钥？CLI 历史和正在运行的会话会保留。",
+    "failed": "无法访问 API 配置或启动 agy，请重新打开配置后重试。"
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "账号已切换。请关闭并重新打开 Antigravity 桌面端，使新账号生效。",
     "standaloneAcp": "同步独立 ACP / IDE 插件",

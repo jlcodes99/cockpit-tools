@@ -49,6 +49,15 @@
     "quota": "Tài khoản {{to}} hiện tại đã hết hạn mức hoặc đạt giới hạn tần suất yêu cầu. Đang chuyển tài khoản để tiếp tục.",
     "auth": "Không thể xác thực tài khoản {{to}} hiện tại. Đang chuyển tài khoản để tiếp tục."
   },
+  "antigravityApi": {
+    "hint": "Chạy agy bằng khóa API Gemini hoặc cổng tương thích. Phiên đăng nhập Google không thay đổi.",
+    "modelHint": "Nhập tên từ agy models hoặc để trống để dùng mô hình mặc định của CLI.",
+    "editKey": "Để trống để giữ khóa đã lưu. Nhập lại khóa khi đổi URL cơ sở.",
+    "invalidUrl": "Dùng HTTPS hoặc HTTP cục bộ không kèm thông tin đăng nhập, tham số truy vấn hay phần phân mảnh.",
+    "invalidFields": "Kiểm tra nhà cung cấp, khóa và mô hình. Dùng tên mô hình thay vì URL.",
+    "remove": "Xóa “{{name}}” và khóa đã lưu? Lịch sử CLI và các phiên đang chạy sẽ được giữ lại.",
+    "failed": "Không thể truy cập hồ sơ API hoặc chạy agy. Hãy mở lại hồ sơ và thử lại."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "Đã chuyển tài khoản. Hãy đóng rồi mở lại ứng dụng Antigravity trên máy tính để áp dụng thay đổi.",
     "standaloneAcp": "Đồng bộ ACP độc lập / tiện ích IDE",

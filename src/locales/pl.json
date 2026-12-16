@@ -49,6 +49,15 @@
     "quota": "Bieżące konto {{to}} osiągnęło limit użycia lub częstotliwości żądań. Trwa zmiana konta, aby kontynuować.",
     "auth": "Nie udało się autoryzować bieżącego konta {{to}}. Trwa zmiana konta, aby kontynuować."
   },
+  "antigravityApi": {
+    "hint": "Uruchom agy z kluczem API Gemini lub zgodną bramą. Logowanie do Google pozostanie bez zmian.",
+    "modelHint": "Wpisz nazwę z agy models lub zostaw puste pole, aby użyć domyślnego modelu CLI.",
+    "editKey": "Zostaw puste pole, aby zachować klucz. Po zmianie bazowego adresu URL podaj klucz ponownie.",
+    "invalidUrl": "Użyj HTTPS lub lokalnego HTTP bez danych logowania, parametrów zapytania i fragmentu.",
+    "invalidFields": "Sprawdź dostawcę, klucz i model. Użyj nazwy modelu zamiast adresu URL.",
+    "remove": "Usunąć „{{name}}” i klucz? Historia CLI i aktywne sesje zostaną zachowane.",
+    "failed": "Nie można uzyskać dostępu do profilu API lub uruchomić agy. Otwórz profil ponownie i spróbuj jeszcze raz."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "Konto zostało przełączone. Zamknij i ponownie otwórz aplikację Antigravity, aby zastosować zmianę.",
     "standaloneAcp": "Synchronizuj samodzielne ACP / wtyczkę IDE",

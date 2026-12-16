@@ -49,6 +49,15 @@
     "quota": "현재 {{to}} 계정이 사용량 또는 요청 한도에 도달하여 다른 계정으로 전환하고 있습니다.",
     "auth": "현재 {{to}} 계정의 인증에 실패하여 다른 계정으로 전환하고 있습니다."
   },
+  "antigravityApi": {
+    "hint": "Gemini API 키 또는 호환 게이트웨이로 agy를 별도로 시작합니다. Google 로그인은 유지됩니다.",
+    "modelHint": "agy models에 표시된 모델 이름을 입력하세요. 비워 두면 CLI 기본 모델을 사용합니다.",
+    "editKey": "비워 두면 저장된 키가 유지됩니다. 기본 URL 변경 시 키를 다시 입력하세요.",
+    "invalidUrl": "인증 정보, 쿼리, 프래그먼트가 없는 HTTPS 또는 로컬 HTTP 주소를 사용하세요.",
+    "invalidFields": "공급자 이름, 키, 모델을 확인하세요. 모델에는 URL 대신 이름을 사용하세요.",
+    "remove": "“{{name}}” 및 저장된 키를 삭제할까요? CLI 기록과 실행 중인 세션은 유지됩니다.",
+    "failed": "API 프로필에 접근하거나 agy를 시작할 수 없습니다. 프로필을 다시 열고 시도하세요."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "계정이 전환되었습니다. 변경 사항을 적용하려면 Antigravity 데스크톱 앱을 닫았다가 다시 열어 주세요.",
     "standaloneAcp": "독립형 ACP / IDE 플러그인 동기화",

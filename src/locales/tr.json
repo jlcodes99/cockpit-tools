@@ -49,6 +49,15 @@
     "quota": "Geçerli {{to}} hesabı kota veya istek sınırına ulaştı. Devam etmek için hesap değiştiriliyor.",
     "auth": "Geçerli {{to}} hesabı yetkilendirilemedi. Devam etmek için hesap değiştiriliyor."
   },
+  "antigravityApi": {
+    "hint": "agy aracını Gemini API anahtarı veya uyumlu bir ağ geçidiyle başlatın. Google oturumunuz değişmez.",
+    "modelHint": "agy models listesinden bir ad girin veya varsayılan CLI modeli için boş bırakın.",
+    "editKey": "Anahtarı korumak için boş bırakın. Temel URL değiştiğinde anahtarı yeniden girin.",
+    "invalidUrl": "Kimlik bilgileri, sorgu parametreleri veya parça içermeyen HTTPS ya da yerel HTTP kullanın.",
+    "invalidFields": "Sağlayıcı adını, anahtarı ve modeli kontrol edin. URL yerine model adı kullanın.",
+    "remove": "“{{name}}” ve anahtarı silinsin mi? CLI geçmişi ve çalışan oturumlar korunur.",
+    "failed": "API profiline erişilemedi veya agy başlatılamadı. Profili yeniden açıp tekrar deneyin."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "Hesap değiştirildi. Değişikliğin uygulanması için Antigravity masaüstü uygulamasını kapatıp yeniden açın.",
     "standaloneAcp": "Bağımsız ACP / IDE eklentisini eşitle",

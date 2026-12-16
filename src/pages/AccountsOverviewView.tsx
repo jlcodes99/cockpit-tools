@@ -24,6 +24,7 @@ import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { AntigravityCommonSettings } from '../components/antigravity/AntigravityDesktopSettings';
 import { DiagnosticStatus, DiagnosticText } from '../components/DiagnosticDialog';
 import { AntigravityCliGuideBanner, AntigravityCliInstallModal } from '../components/antigravity/AntigravityCliInstallGuide';
+import { AntigravityApiProfiles } from '../components/antigravity/AntigravityApiProfiles';
 import { AntigravityTokenUsageSummary } from '../components/antigravity/AntigravityTokenUsageSummary';
 import { FileCorruptedModal } from '../components/FileCorruptedModal';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
@@ -234,6 +235,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     wakeupRunning,
   } = props;
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
+  const [hasApiProfiles, setHasApiProfiles] = useState(false);
   const [cliSetupModalOpen, setCliSetupModalOpen] = useState(false);
   const [copiedErrorModalKey, setCopiedErrorModalKey] = useState<string | null>(null);
   const handleCopyErrorModalText = (key: string, text: string) => {
@@ -511,6 +513,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
         </AccountOverviewToolbar>
 
         <AntigravityCommonSettings />
+        <AntigravityApiProfiles mask={maskAccountText} onPresenceChange={setHasApiProfiles} />
 
         {(accounts.length > 0 || grouping.groups.length > 0) && (
           <AccountSelectionToolbar
@@ -588,13 +591,15 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
             />
           </div>
         ) : accounts.length === 0 ? (
-          <div className="empty-state">
-            <div className="icon">
-              <Rocket size={40} />
-            </div>
-            <h3>{t('accounts.empty.title')}</h3>
-            <p>{t('accounts.empty.desc')}</p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '16px' }}>
+          <div className={hasApiProfiles ? undefined : 'empty-state'}>
+            {!hasApiProfiles && <>
+              <div className="icon">
+                <Rocket size={40} />
+              </div>
+              <h3>{t('accounts.empty.title')}</h3>
+              <p>{t('accounts.empty.desc')}</p>
+            </>}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center', marginTop: '16px' }}>
               <button
                 className="btn btn-primary"
                 onClick={() => openAddModal('oauth')}

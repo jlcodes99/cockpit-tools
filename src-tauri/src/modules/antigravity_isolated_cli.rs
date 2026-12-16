@@ -67,6 +67,12 @@ fn profile(data: &Path, id: &str, create: bool) -> io::Result<PathBuf> {
     Ok(profile)
 }
 
+pub(crate) fn api_home(data: &Path, id: &str) -> Result<PathBuf, String> {
+    let key = format!("gemini-api:{id}");
+    profile(data, &key, true).map_err(|_| PROFILE_ERROR)?;
+    Ok(home(data, &key))
+}
+
 fn write_profile(data: &Path, account: &Account) -> io::Result<()> {
     let profile = profile(data, &account.id, true)?;
     write_cli_profile_token(&profile, account)

@@ -49,6 +49,15 @@
     "quota": "Aktuální účet {{to}} dosáhl limitu využití nebo počtu požadavků. Pro pokračování se přepíná účet.",
     "auth": "Autorizace aktuálního účtu {{to}} se nezdařila. Pro pokračování se přepíná účet."
   },
+  "antigravityApi": {
+    "hint": "Spusťte agy s klíčem Gemini API nebo kompatibilní bránou. Přihlášení ke Googlu se nezmění.",
+    "modelHint": "Zadejte název z agy models nebo ponechte prázdné pro výchozí model CLI.",
+    "editKey": "Prázdné pole zachová klíč. Při změně základní adresy URL zadejte klíč znovu.",
+    "invalidUrl": "Použijte HTTPS nebo místní HTTP bez přihlašovacích údajů, parametrů dotazu a fragmentu.",
+    "invalidFields": "Zkontrolujte poskytovatele, klíč a model. Použijte název modelu místo URL.",
+    "remove": "Smazat „{{name}}“ a klíč? Historie CLI a běžící relace zůstanou zachovány.",
+    "failed": "Nelze otevřít profil API nebo spustit agy. Otevřete profil znovu a opakujte akci."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "Účet byl přepnut. Změna se projeví po zavření a opětovném otevření aplikace Antigravity.",
     "standaloneAcp": "Synchronizovat samostatné ACP / doplněk IDE",

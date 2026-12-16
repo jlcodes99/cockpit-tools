@@ -49,6 +49,15 @@
     "quota": "Akun {{to}} saat ini mencapai batas kuota atau laju permintaan. Beralih akun untuk melanjutkan.",
     "auth": "Otorisasi akun {{to}} saat ini gagal. Beralih akun untuk melanjutkan."
   },
+  "antigravityApi": {
+    "hint": "Jalankan agy dengan kunci API Gemini atau gateway yang kompatibel. Login Google Anda tetap sama.",
+    "modelHint": "Gunakan nama dari agy models atau kosongkan untuk memakai model bawaan CLI.",
+    "editKey": "Kosongkan untuk mempertahankan kunci. Masukkan ulang jika URL dasar berubah.",
+    "invalidUrl": "Gunakan HTTPS atau HTTP lokal tanpa kredensial, parameter kueri, atau fragmen.",
+    "invalidFields": "Periksa nama penyedia, kunci, dan model. Gunakan nama model, bukan URL.",
+    "remove": "Hapus “{{name}}” beserta kuncinya? Riwayat CLI dan sesi aktif tetap ada.",
+    "failed": "Tidak dapat mengakses profil API atau menjalankan agy. Buka kembali profil dan coba lagi."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "Akun telah diganti. Tutup lalu buka kembali aplikasi desktop Antigravity untuk menerapkan perubahan.",
     "standaloneAcp": "Sinkronkan ACP mandiri / plugin IDE",

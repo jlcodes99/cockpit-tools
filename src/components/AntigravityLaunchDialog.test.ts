@@ -265,3 +265,39 @@ test('shared CLI remains the default and an unbound instance cannot silently fal
   await settlePromises();
   assert.deepEqual(calls, ['shared', 'close']);
 });
+
+test('Gemini API cards only launch the selected CLI profile, including after path recovery', async (t) => {
+  const calls: string[] = [];
+  const fixture = loadLaunchDialog(async (command, args) => {
+    calls.push(command);
+    assert.deepEqual(Object.keys(args).sort(), ['id', 'terminal', 'workingDir']);
+    assert.equal(args.id, 'provider-1');
+    if (calls.length === 1) throw 'ANTIGRAVITY_CLI_NOT_FOUND';
+    assert.equal(args.workingDir, '/new');
+  });
+  t.after(fixture.unmount);
+  const node = fixture.render(() => fixture.exports.AntigravityLaunchDialog({
+    initialClient: 'antigravity',
+    apiProfileId: 'provider-1',
+    account: { label: 'Example', badge: 'Gemini API' },
+    onClose: () => { calls.push('closed'); },
+    onSyncStandaloneAcp: async () => { calls.push('acp'); },
+    onSwitchOnly: async () => { calls.push('switch'); },
+  }));
+  assert.equal(findControls(node, 'input').length, 0);
+  assert.equal(findControls(node, 'button').length, 3); // close, cancel, launch
+  type Fields = { children?: ReactNode; workingDir: { onChange: (value: string) => void }; onCustomCommandChange?: unknown };
+  const [fields] = findControls<Fields>(node, 'cli-fields');
+  assert.equal(fields.onCustomCommandChange, undefined);
+  const launch = actionButton(node, 'antigravityLaunch.launchIsolated');
+  assert.ok(launch?.onClick);
+  launch.onClick();
+  launch.onClick();
+  await settlePromises();
+  fields.workingDir.onChange('/new');
+  const [path] = findControls<{ children?: ReactNode; recovery: boolean; onSaved: () => void }>(fixture.flush(), 'path-field');
+  assert.equal(path.recovery, true);
+  path.onSaved();
+  await settlePromises();
+  assert.deepEqual(calls, ['launch_antigravity_api_profile', 'launch_antigravity_api_profile', 'closed']);
+});

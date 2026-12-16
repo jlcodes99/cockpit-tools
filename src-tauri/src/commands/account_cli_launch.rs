@@ -9,6 +9,7 @@ pub(crate) use super::super::codex_instance::terminal::build_codex_terminal_laun
 use super::super::codex_instance::terminal::is_powershell_program;
 use super::super::codex_instance::terminal::CodexTerminalLaunchPlan;
 use crate::modules::account::isolated_cli;
+use crate::modules::antigravity_api_profiles as api;
 use crate::{models::Account, modules};
 
 #[tauri::command]
@@ -97,7 +98,59 @@ pub(crate) async fn launch_isolated_antigravity_cli(
     .map_err(|error| error.to_string())?
 }
 
-const ISOLATED_UNSET: &[&str] = &[
+async fn with_api_store<T: Send + 'static>(
+    work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(move || {
+        let data = modules::account::get_data_dir().map_err(|_| api::FAILED)?;
+        work(&data)
+    })
+    .await
+    .map_err(|_| api::FAILED)?
+}
+
+#[tauri::command]
+pub(crate) async fn list_antigravity_api_profiles() -> Result<Vec<api::Card>, String> {
+    with_api_store(api::list).await
+}
+
+#[tauri::command]
+pub(crate) async fn save_antigravity_api_profile(draft: api::Draft) -> Result<Vec<api::Card>, String> {
+    with_api_store(move |data| api::save(data, draft)).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_antigravity_api_profile(id: String) -> Result<Vec<api::Card>, String> {
+    with_api_store(move |data| api::delete(data, &id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn launch_antigravity_api_profile(
+    id: String,
+    working_dir: Option<PathBuf>,
+    terminal: Option<String>,
+) -> Result<(), String> {
+    let status = modules::antigravity_cli_install::status(false).await;
+    let binary = status.resolved_path.ok_or("ANTIGRAVITY_CLI_NOT_FOUND")?;
+    if !status.ready {
+        return Err("ANTIGRAVITY_CLI_INCOMPATIBLE".into());
+    }
+    with_api_store(move |data| {
+        let dir = resolve_directory(working_dir)?;
+        let helper = std::env::current_exe().map_err(|_| api::FAILED)?;
+        let launch = api::prepare(data, id, binary.into())?;
+        let language = modules::config::get_user_config().language;
+        let command = build_terminal_command(
+            &helper, &dir, None, None, &[],
+            &[api::RUN_ARG, data.to_str().ok_or(api::FAILED)?, &launch, &language],
+        );
+        let (terminal, plan) = terminal_plan(&command, terminal)?;
+        open_terminal(plan, &terminal)
+            .map_err(|_| "ANTIGRAVITY_API_TERMINAL_FAILED".into())
+    }).await
+}
+
+pub(crate) const ISOLATED_UNSET: &[&str] = &[
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",
     "GOOGLE_APPLICATION_CREDENTIALS",
@@ -139,6 +192,7 @@ fn isolated_command(
         None,
         Some(pairs),
         ISOLATED_UNSET,
+        &[],
     ))
 }
 
@@ -328,7 +382,7 @@ pub(crate) fn build_command_with_env(
     custom_command: Option<&str>,
     proxy_pairs: Option<Vec<(String, String)>>,
 ) -> String {
-    build_terminal_command(binary, dir, custom_command, proxy_pairs, &[])
+    build_terminal_command(binary, dir, custom_command, proxy_pairs, &[], &[])
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -338,6 +392,7 @@ fn build_terminal_command(
     custom_command: Option<&str>,
     proxy_pairs: Option<Vec<(String, String)>>,
     unset: &[&str],
+    args: &[&str],
 ) -> String {
     fn quote(path: &Path) -> String {
         format!("'{}'", path.to_string_lossy().replace('\'', "'\"'\"'"))
@@ -363,7 +418,10 @@ fn build_terminal_command(
             quote(binary.parent().unwrap_or_else(|| Path::new("/"))),
             quote(Path::new(value))
         ),
-        None => format!("{}{}", env_prefix, quote(binary)),
+        None => {
+            let args = args.iter().map(|arg| format!(" {}", quote_value(arg))).collect::<String>();
+            format!("{}{}{args}", env_prefix, quote(binary))
+        }
     };
     let env = if unset.is_empty() {
         String::new()
@@ -380,6 +438,7 @@ fn build_terminal_command(
     custom_command: Option<&str>,
     proxy_pairs: Option<Vec<(String, String)>>,
     unset: &[&str],
+    args: &[&str],
 ) -> String {
     use super::super::claude::powershell_quote;
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -402,7 +461,10 @@ fn build_terminal_command(
             powershell_quote(&binary.parent().unwrap_or(binary).to_string_lossy()),
             value
         ),
-        None => format!("{}& {}", env_lines, powershell_quote(&binary.to_string_lossy())),
+        None => {
+            let args = args.iter().map(|arg| format!(" {}", powershell_quote(arg))).collect::<String>();
+            format!("{}& {}{args}", env_lines, powershell_quote(&binary.to_string_lossy()))
+        }
     };
     let script = format!(
         "Set-Location -LiteralPath {} -ErrorAction Stop\n{clear}{}",

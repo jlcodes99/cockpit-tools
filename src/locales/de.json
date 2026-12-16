@@ -49,6 +49,15 @@
     "quota": "Das aktuelle {{to}}-Konto hat das Nutzungs- oder Anfragelimit erreicht. Das Konto wird gewechselt.",
     "auth": "Die Autorisierung des aktuellen {{to}}-Kontos ist fehlgeschlagen. Das Konto wird gewechselt."
   },
+  "antigravityApi": {
+    "hint": "agy mit Gemini-API-Schlüssel oder kompatiblem Gateway starten. Die Google-Anmeldung bleibt unverändert.",
+    "modelHint": "Modellname aus agy models oder leer für den CLI-Standard.",
+    "editKey": "Leer lassen, um den Schlüssel zu behalten. Bei geänderter Basis-URL erneut eingeben.",
+    "invalidUrl": "HTTPS oder lokales HTTP ohne Anmeldedaten, Abfrageparameter oder Fragment verwenden.",
+    "invalidFields": "Anbietername, Schlüssel und Modell prüfen. Als Modell einen Namen statt einer URL verwenden.",
+    "remove": "„{{name}}“ und Schlüssel löschen? CLI-Verlauf und laufende Sitzungen bleiben erhalten.",
+    "failed": "API-Profil nicht verfügbar oder agy konnte nicht starten. Profil erneut öffnen und wiederholen."
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "Das Konto wurde gewechselt. Schließen und öffnen Sie die Antigravity-Desktop-App, damit der Wechsel wirksam wird.",
     "standaloneAcp": "Eigenständiges ACP / IDE-Plugin synchronisieren",
