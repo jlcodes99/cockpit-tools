@@ -67,6 +67,17 @@ pub(super) struct ImageRequest {
     mask: Option<Value>,
 }
 
+// Standalone Codex edits need normalized image references, but their data URLs
+// can be several MiB each. Borrow them from the request on every attempt.
+#[derive(serde::Serialize)]
+struct CodexEditBody<'a> {
+    #[serde(flatten)]
+    fields: &'a Value,
+    images: &'a [Value],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mask: Option<&'a Value>,
+}
+
 fn bad(message: impl Into<String>) -> ServiceError {
     ServiceError::new(400, "invalid_images_request", message)
 }
@@ -231,19 +242,23 @@ impl ImageRequest {
     }
 
     /// Standalone Codex OAuth ignores these geometry fields, so omit them here.
-    /// Edits additionally normalize singular images and multipart references.
-    pub(super) fn codex_native_json(&self, actual_model: &str) -> Value {
+    /// Apply installation metadata to these fields before attaching edit inputs.
+    fn codex_native_fields(&self, actual_model: &str) -> Value {
         let edit = self.operation == ImageOperation::Edit;
         let mut body: Map<String, Value> = self.original.as_object().unwrap().iter()
             .filter(|(key, _)| !matches!(key.as_str(), "size" | "width" | "height" | "aspect_ratio" | "resolution")
                 && !(edit && matches!(key.as_str(), "image" | "images" | "mask")))
             .map(|(key, value)| (key.clone(), value.clone())).collect();
         body.insert("model".into(), json!(actual_model));
-        if edit {
-            body.insert("images".into(), Value::Array(self.input_images.clone()));
-            if let Some(mask) = &self.mask { body.insert("mask".into(), mask.clone()); }
-        }
         Value::Object(body)
+    }
+
+    fn codex_edit_body<'a>(&'a self, fields: &'a Value) -> CodexEditBody<'a> {
+        CodexEditBody {
+            fields,
+            images: &self.input_images,
+            mask: self.mask.as_ref(),
+        }
     }
 
     pub(super) fn native_parts(&self, actual_model: &str) -> Option<Vec<ImagePart>> {
@@ -422,4 +437,75 @@ fn part_reference(part: &ImagePart) -> Result<Value, ServiceError> {
         _ => return Err(bad("Unsupported image content type")),
     };
     Ok(json!({"image_url":format!("data:{mime};base64,{}", STANDARD.encode(&part.bytes))}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_edit_attempts_borrow_inputs_and_keep_route_specific_fields() {
+        let inline = "data:image/png;base64,AAEC";
+        let original = json!({
+            "prompt": "edit", "model": "requested", "image": inline,
+            "images": [{"file_id": "second"}], "mask": {"url": inline},
+            "size": "1024x1024", "vendor_field": true, "n": 2
+        });
+        let mut request = ImageRequest::from_json(ImageOperation::Edit, original.clone()).unwrap();
+        for (model, remaining) in [("first", 2), ("retry", 1)] {
+            request.original["n"] = json!(remaining);
+            let mut fields = request.codex_native_fields(model);
+            fields["client_metadata"] = json!({"installation_id": model});
+            let body = request.codex_edit_body(&fields);
+            assert!(std::ptr::eq(body.images, request.input_images.as_slice()));
+            assert!(std::ptr::eq(
+                body.mask.unwrap(),
+                request.mask.as_ref().unwrap()
+            ));
+            assert_eq!(
+                serde_json::to_value(body).unwrap(),
+                json!({
+                    "prompt": "edit", "model": model, "vendor_field": true, "n": remaining,
+                    "client_metadata": {"installation_id": model},
+                    "images": [{"image_url": inline}, {"file_id": "second"}],
+                    "mask": {"image_url": inline}
+                })
+            );
+        }
+        let mut expected = original;
+        expected["model"] = json!("vendor");
+        expected["n"] = json!(1);
+        assert_eq!(request.native_json("vendor"), expected);
+    }
+
+    #[test]
+    fn codex_edit_omits_absent_mask_and_keeps_multipart_bytes_for_retry() {
+        let part = |name: &str, filename: Option<String>, bytes: Vec<u8>| ImagePart {
+            name: name.into(),
+            filename,
+            content_type: None,
+            bytes,
+        };
+        let png = b"\x89PNG\r\n\x1a\n";
+        let request = ImageRequest::from_multipart(
+            ImageOperation::Edit,
+            vec![
+                part("prompt", None, b"edit".to_vec()),
+                part("image", Some("input.png".into()), png.to_vec()),
+            ],
+        )
+        .unwrap();
+        let fields = request.codex_native_fields("first");
+        let body = serde_json::to_value(request.codex_edit_body(&fields)).unwrap();
+        assert_eq!(
+            body,
+            json!({
+                "prompt": "edit", "model": "first",
+                "images": [{"image_url": "data:image/png;base64,iVBORw0KGgo="}]
+            })
+        );
+        let parts = request.native_parts("second").unwrap();
+        assert_eq!(parts[1].bytes, png);
+        assert_eq!(parts[2].bytes, b"second");
+    }
 }
