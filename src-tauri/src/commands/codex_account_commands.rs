@@ -3370,3 +3370,29 @@ pub async fn codex_save_acp_launch(platform: codex_local_access::AcpLaunchPlatfo
 }
 
 // ─── Codex 账号分组持久化 ────────────────────────────────────────────
+
+// ─── Codex 批量自动登录 ──────────────────────────────────────────────
+
+/// 解析批量文本，返回逐行预览（不产生副作用）。
+#[tauri::command]
+pub fn codex_auto_login_preview(text: String) -> crate::modules::codex_auto_login::AutoLoginPreview {
+    crate::modules::codex_auto_login::parse_auto_login_lines(&text)
+}
+
+/// 启动批量自动登录：逐行打开无痕 WebView 自动填表、完成授权、保存并刷新额度。
+#[tauri::command]
+pub fn codex_auto_login_start(app_handle: tauri::AppHandle, text: String) -> Result<String, String> {
+    crate::modules::codex_auto_login::start_auto_login(app_handle, &text)
+}
+
+/// 取消批量自动登录（阻止后续账号，当前账号按实际结果落盘）。
+#[tauri::command]
+pub fn codex_auto_login_cancel() -> Result<bool, String> {
+    crate::modules::codex_auto_login::cancel_auto_login()
+}
+
+/// 查询批量自动登录状态。
+#[tauri::command]
+pub fn codex_auto_login_status() -> Result<serde_json::Value, String> {
+    crate::modules::codex_auto_login::auto_login_status()
+}

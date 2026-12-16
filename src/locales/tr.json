@@ -6103,6 +6103,27 @@
       "legacy4eb75d96": "4eb75d96 mantığı",
       "current": "Geçerli mantık"
     },
+    "pendingBatch": {
+      "tab": "E-posta listesi",
+      "hint": "Her satıra bir e-posta adresi girin. Yalnızca ilk ---- öncesindeki adres kaydedilir. Her hesabı tarayıcıda yetkilendirin.",
+      "file": "TXT dosyası seç",
+      "paste": "E-posta listesini yapıştır",
+      "tooLarge": "Listeyi her biri en fazla 1 MB olan metin dosyalarına bölün.",
+      "empty": "Liste boş. Bir metin dosyası seçin veya e-posta adreslerini kopyalayıp yeniden deneyin.",
+      "readError": "Liste okunamadı. Dosyayı veya panoyu kontrol edin.",
+      "preview": "{{ready}} yeni, {{existing}} mevcut, {{repeated}} yinelenen ve {{invalid}} geçersiz satır",
+      "ignored": "Ek sütunlar atıldı.",
+      "invalid": "Geçersiz satırlar {{lines}}",
+      "repeated": "Yinelenen satırlar {{lines}}",
+      "save": "Bekleyen hesapları kaydet ({{count}})",
+      "stop": "İçe aktarmayı durdur",
+      "report": "{{saved}} kaydedildi, {{existing}} zaten var, {{failed}} başarısız, {{remaining}} işlenmedi.",
+      "groupError": "Hesaplar kaydedildi ancak grup güncellenemedi. Hesap listesindeki grubu kontrol edin.",
+      "syncError": "Hesap listesi güncellenemedi. Listeyi yenileyin ve tekrar denemeden önce kaydedilen hesapları kontrol edin.",
+      "queue": "Yetkilendirme bekliyor ({{count}})",
+      "authorize": "Yetkilendir",
+      "reauthorize": "Yeniden yetkilendir"
+    },
     "pendingAuth": {
       "badge": "Yetki bekliyor",
       "emailRequired": "Hesap e-postasını girin",
@@ -7369,6 +7390,27 @@
       "legacyReasonQuota": "Düşük kota",
       "legacyReasonManual": "Elle sıfırlama",
       "legacyReasonCheck": "Arka plan kontrolü"
+    },
+    "autoLogin": {
+      "toolbar": "Otomatik ice aktar",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Toplu otomatik giriş",
+      "hint": "Satır başına bir hesap: e-posta----şifre----2FA sırrı, posta URL'si için isteğe bağlı 4. sütun. Otomatik oturum açma ve yetkilendirme için gizli bir pencere açar, ardından kotayı alır. Risk kontrolü veya CAPTCHA tarafından engellenen hesaplar ayrı ayrı bildirilir.",
+      "file": "TXT dosyası seç",
+      "paste": "Hesap listesini yapıştır",
+      "tooLarge": "Listeyi en fazla 1 MB'lık metin dosyalarına bölün.",
+      "empty": "Geçerli hesap satırı bulunamadı (satır başına: e-posta----şifre----2FA sırrı).",
+      "readError": "Liste okunamadı veya ayrıştırılamadı. Biçimi kontrol edin.",
+      "preview": "{{ready}} hazır, {{invalid}} geçersiz satır, {{repeated}} yinelenen satır",
+      "invalid": "Geçersiz satırlar {{lines}}",
+      "repeated": "Yinelenen satırlar {{lines}}",
+      "start": "Toplu girişi başlat ({{count}})",
+      "progress": "{{email}} oturum açılıyor ({{done}} / {{total}})",
+      "stop": "Durdur",
+      "failedQueue": "Elle işlem gerekiyor",
+      "report": "{{ok}} başarılı, {{failed}} başarısız.",
+      "startError": "Toplu giriş başlatılamadı. Başka bir yetkilendirme akışının etkin olmadığından emin olun.",
+      "stopError": "İptal edilemedi. Tekrar deneyin."
     }
   },
   "githubCopilot": {

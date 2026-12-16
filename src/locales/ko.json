@@ -6103,6 +6103,27 @@
       "legacy4eb75d96": "4eb75d96 로직",
       "current": "현재 로직"
     },
+    "pendingBatch": {
+      "tab": "이메일 목록",
+      "hint": "한 줄에 이메일 하나씩 입력하세요. 첫 번째 ---- 앞의 주소만 저장합니다. 저장한 계정은 브라우저에서 하나씩 인증하세요.",
+      "file": "TXT 파일 선택",
+      "paste": "이메일 목록 붙여넣기",
+      "tooLarge": "목록을 파일당 1MB 이하의 텍스트 파일로 나누세요.",
+      "empty": "목록이 비어 있습니다. 텍스트 파일을 선택하거나 이메일을 복사한 후 다시 시도하세요.",
+      "readError": "목록을 읽을 수 없습니다. 파일이나 클립보드를 확인하세요.",
+      "preview": "신규 {{ready}}개, 기존 {{existing}}개, 중복 {{repeated}}행, 잘못된 행 {{invalid}}개",
+      "ignored": "추가 열을 삭제했습니다.",
+      "invalid": "잘못된 행 번호 {{lines}}",
+      "repeated": "중복 행 번호 {{lines}}",
+      "save": "인증 대기 계정 저장({{count}}개)",
+      "stop": "가져오기 중지",
+      "report": "저장 {{saved}}개, 기존 {{existing}}개, 실패 {{failed}}개, 미처리 {{remaining}}개.",
+      "groupError": "계정을 저장했지만 그룹을 업데이트하지 못했습니다. 계정 목록에서 그룹을 확인하세요.",
+      "syncError": "계정 목록을 업데이트하지 못했습니다. 목록을 새로 고치고 저장한 계정을 확인한 후 다시 시도하세요.",
+      "queue": "인증 대기({{count}}개)",
+      "authorize": "인증하기",
+      "reauthorize": "다시 인증"
+    },
     "pendingAuth": {
       "badge": "인증 대기",
       "emailRequired": "계정 이메일을 입력하세요",
@@ -7369,6 +7390,27 @@
       "legacyReasonQuota": "잔여량 부족",
       "legacyReasonManual": "수동 초기화",
       "legacyReasonCheck": "백그라운드 확인"
+    },
+    "autoLogin": {
+      "toolbar": "자동 가져오기",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "일괄 자동 로그인",
+      "hint": "한 줄에 한 계정: 이메일----비밀번호----2FA 시크릿(선택적 4번째 열은 메일 URL). 시크릿 창에서 자동 로그인 및 인증한 뒤 사용량을 가져옵니다. 보안 검증이나 CAPTCHA로 차단된 계정은 개별적으로 실패 보고됩니다.",
+      "file": "TXT 파일 선택",
+      "paste": "계정 목록 붙여넣기",
+      "tooLarge": "목록을 1MB 이하 텍스트 파일로 나누어 주세요.",
+      "empty": "유효한 계정 행이 없습니다 (한 줄: 이메일----비밀번호----2FA 시크릿).",
+      "readError": "목록을 읽거나 파싱할 수 없습니다. 형식을 확인하세요.",
+      "preview": "로그인 가능 {{ready}}개, 잘못된 {{invalid}}행, 중복 {{repeated}}행",
+      "invalid": "잘못된 행 번호: {{lines}}",
+      "repeated": "중복 행 번호: {{lines}}",
+      "start": "일괄 로그인 시작 ({{count}}개)",
+      "progress": "{{email}} 로그인 중 ({{done}} / {{total}})",
+      "stop": "중지",
+      "failedQueue": "수동 처리 필요",
+      "report": "성공 {{ok}}개, 실패 {{failed}}개.",
+      "startError": "일괄 로그인을 시작할 수 없습니다. 다른 인증 흐름이 활성화되지 않았는지 확인하세요.",
+      "stopError": "취소하지 못했습니다. 다시 시도하세요."
     }
   },
   "githubCopilot": {

@@ -577,6 +577,8 @@ export function useCodexAccountsPageController() {
   } = renderController;
 
   return {
+    assignCodexAccountsToTargetGroup: baseController.assignCodexAccountsToTargetGroup,
+    setImporting: baseController.setImporting,
     accountNoteCopiedKey,
     accountNoteError,
     accountNoteErrorScrollKey,

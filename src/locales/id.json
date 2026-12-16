@@ -6150,6 +6150,27 @@
       "legacy4eb75d96": "Logika 4eb75d96",
       "current": "Logika saat ini"
     },
+    "pendingBatch": {
+      "tab": "Daftar email",
+      "hint": "Masukkan satu email per baris. Hanya alamat sebelum ---- pertama yang disimpan. Beri otorisasi untuk setiap akun melalui peramban.",
+      "file": "Pilih berkas TXT",
+      "paste": "Tempel daftar email",
+      "tooLarge": "Pisahkan daftar menjadi berkas teks dengan ukuran maksimal 1 MB per berkas.",
+      "empty": "Daftar kosong. Pilih berkas teks atau salin alamat email, lalu coba lagi.",
+      "readError": "Daftar tidak dapat dibaca. Periksa berkas atau papan klip.",
+      "preview": "{{ready}} baru, {{existing}} sudah ada, {{repeated}} baris duplikat, {{invalid}} baris tidak valid",
+      "ignored": "Kolom tambahan diabaikan.",
+      "invalid": "Baris tidak valid {{lines}}",
+      "repeated": "Baris duplikat {{lines}}",
+      "save": "Simpan akun tertunda ({{count}})",
+      "stop": "Hentikan impor",
+      "report": "{{saved}} disimpan, {{existing}} sudah ada, {{failed}} gagal, {{remaining}} belum diproses.",
+      "groupError": "Akun disimpan, tetapi grup gagal diperbarui. Periksa grup di daftar akun.",
+      "syncError": "Daftar akun gagal diperbarui. Muat ulang dan periksa akun yang tersimpan sebelum mencoba lagi.",
+      "queue": "Menunggu otorisasi ({{count}})",
+      "authorize": "Otorisasi",
+      "reauthorize": "Otorisasi ulang"
+    },
     "pendingAuth": {
       "badge": "Menunggu auth",
       "emailRequired": "Masukkan email akun",
@@ -7416,6 +7437,27 @@
       "legacyReasonQuota": "Kuota rendah",
       "legacyReasonManual": "Reset manual",
       "legacyReasonCheck": "Pemeriksaan latar"
+    },
+    "autoLogin": {
+      "toolbar": "Impor otomatis",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Login otomatis massal",
+      "hint": "Satu akun per baris: email----kata sandi----rahasia 2FA, kolom ke-4 opsional untuk URL email. Membuka jendela privat untuk masuk dan mengotorisasi secara otomatis, lalu mengambil kuota. Akun yang diblokir oleh pemeriksaan risiko atau CAPTCHA dilaporkan satu per satu.",
+      "file": "Pilih file TXT",
+      "paste": "Tempel daftar akun",
+      "tooLarge": "Pecah daftar Anda menjadi file teks maksimal 1 MB.",
+      "empty": "Tidak ada baris akun valid (satu per baris: email----kata sandi----rahasia 2FA).",
+      "readError": "Tidak dapat membaca atau mengurai daftar. Periksa formatnya.",
+      "preview": "{{ready}} siap, {{invalid}} baris tidak valid, {{repeated}} baris duplikat",
+      "invalid": "Baris tidak valid {{lines}}",
+      "repeated": "Baris duplikat {{lines}}",
+      "start": "Mulai login massal ({{count}})",
+      "progress": "Masuk ke {{email}} ({{done}} / {{total}})",
+      "stop": "Hentikan",
+      "failedQueue": "Perlu penanganan manual",
+      "report": "{{ok}} berhasil, {{failed}} gagal.",
+      "startError": "Tidak dapat memulai login massal. Pastikan tidak ada alur otorisasi lain yang aktif.",
+      "stopError": "Gagal membatalkan. Coba lagi."
     }
   },
   "codebuddy": {

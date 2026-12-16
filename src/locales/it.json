@@ -6103,6 +6103,27 @@
       "legacy4eb75d96": "Logica 4eb75d96",
       "current": "Logica attuale"
     },
+    "pendingBatch": {
+      "tab": "Elenco email",
+      "hint": "Inserisci un indirizzo email per riga. Viene salvato solo l’indirizzo prima del primo ----. Autorizza ogni account nel browser.",
+      "file": "Scegli file TXT",
+      "paste": "Incolla elenco email",
+      "tooLarge": "Dividi l’elenco in file di testo di massimo 1 MB ciascuno.",
+      "empty": "L’elenco è vuoto. Scegli un file di testo o copia gli indirizzi email e riprova.",
+      "readError": "Impossibile leggere l’elenco. Controlla il file o gli appunti.",
+      "preview": "{{ready}} nuovi, {{existing}} esistenti, {{repeated}} righe duplicate, {{invalid}} righe non valide",
+      "ignored": "Le colonne aggiuntive sono state ignorate.",
+      "invalid": "Righe non valide {{lines}}",
+      "repeated": "Righe duplicate {{lines}}",
+      "save": "Salva account in attesa ({{count}})",
+      "stop": "Interrompi importazione",
+      "report": "{{saved}} salvati, {{existing}} esistenti, {{failed}} non riusciti, {{remaining}} non elaborati.",
+      "groupError": "Account salvati. Impossibile aggiornare il gruppo. Controllalo nell’elenco degli account.",
+      "syncError": "Impossibile aggiornare l’elenco degli account. Ricaricalo e verifica gli account salvati prima di riprovare.",
+      "queue": "In attesa di autorizzazione ({{count}})",
+      "authorize": "Autorizza",
+      "reauthorize": "Autorizza di nuovo"
+    },
     "pendingAuth": {
       "badge": "Auth in attesa",
       "emailRequired": "Inserisci l’email dell’account",
@@ -7369,6 +7390,27 @@
       "legacyReasonQuota": "Quota bassa",
       "legacyReasonManual": "Ripristino manuale",
       "legacyReasonCheck": "Controllo in background"
+    },
+    "autoLogin": {
+      "toolbar": "Importazione automatica",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Accesso automatico in blocco",
+      "hint": "Un account per riga: email----password----segreto 2FA, con quarta colonna opzionale per l'URL mail. Apre una finestra in incognito per accedere e autorizzare automaticamente, poi recupera la quota. Gli account bloccati dal controllo rischi o da CAPTCHA vengono segnalati singolarmente.",
+      "file": "Scegli file TXT",
+      "paste": "Incolla elenco account",
+      "tooLarge": "Dividi l'elenco in file di testo da al massimo 1 MB.",
+      "empty": "Nessuna riga valida (una per riga: email----password----segreto 2FA).",
+      "readError": "Impossibile leggere o analizzare l'elenco. Controlla il formato.",
+      "preview": "{{ready}} pronti, {{invalid}} righe non valide, {{repeated}} righe duplicate",
+      "invalid": "Righe non valide {{lines}}",
+      "repeated": "Righe duplicate {{lines}}",
+      "start": "Avvia accesso in blocco ({{count}})",
+      "progress": "Accesso a {{email}} ({{done}} / {{total}})",
+      "stop": "Ferma",
+      "failedQueue": "Richiede gestione manuale",
+      "report": "{{ok}} riusciti, {{failed}} falliti.",
+      "startError": "Impossibile avviare l'accesso in blocco. Verifica che non sia attivo un altro flusso di autorizzazione.",
+      "stopError": "Annullamento non riuscito. Riprova."
     }
   },
   "githubCopilot": {

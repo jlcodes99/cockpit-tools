@@ -143,3 +143,114 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.codex-pending-batch,
+.codex-pending-batch-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.codex-pending-batch-preview {
+  padding: 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.codex-pending-batch-actions,
+.codex-pending-batch-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.codex-pending-batch-actions {
+  flex-wrap: wrap;
+}
+
+.codex-pending-batch-list {
+  max-height: min(32vh, 280px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codex-pending-batch-list li {
+  padding: 8px 4px;
+  overflow-wrap: anywhere;
+}
+
+.codex-pending-batch-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.codex-pending-batch-list button {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+ol.codex-pending-batch-list span {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 3ch;
+}
+
+@media (max-width: 760px) {
+  .codex-account-add-modal .modal-tabs[data-guide-methods] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.codex-auto-login-spin {
+  display: inline-block;
+  animation: codex-auto-login-rotate 1s linear infinite;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+@keyframes codex-auto-login-rotate {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codex-auto-login-spin { animation: none; }
+}
+
+/* 账号总览工具栏的「自动导入」一级入口：位于导入/排序图标右侧、添加账号按钮左侧。 */
+.toolbar.account-overview-toolbar .codex-auto-import-btn {
+  gap: 6px;
+  padding-inline: 10px;
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.toolbar.account-overview-toolbar .codex-auto-import-btn:hover:not(:disabled) {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.toolbar.account-overview-toolbar .codex-auto-import-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .toolbar.account-overview-toolbar .codex-auto-import-btn {
+    width: var(--account-control-size, 36px);
+    padding-inline: 0;
+  }
+
+  .toolbar.account-overview-toolbar .codex-auto-import-btn > span {
+    display: none;
+  }
+}

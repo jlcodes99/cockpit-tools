@@ -17,6 +17,8 @@ import { CODEX_API_PROVIDER_CUSTOM_ID, CODEX_API_PROVIDER_PRESETS, COCKPIT_API_P
 import { canUseCodexOAuthAccountProxy } from "../utils/codexAccountProxy";
 import type { CodexAccountsViewProps } from "./CodexAccountsView";
 import { filterCodexSavedProviders } from "./codexAccountsControllerModel";
+import { CodexPendingOAuthBatch } from "./CodexPendingOAuthBatch";
+import { CodexAutoLoginBatch } from "./CodexAutoLoginBatch";
 
 /** 渲染 CodexAccountsOverviewPanel 的 expr:showAddModal && 业务面板。 */
 export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
@@ -222,6 +224,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     browserModeDialogRef,
   );
   useModalScrollLock(Boolean(showAddModal));
+  useEscCloseTopmost(showAddModal && addTab === "pendingBatch" && importing, closeCodexAddModal, addDialogRef);
   // 官方登录进行中时，ESC 先取消登录再关闭弹框，避免留下无人接管的临时 profile。
   useEscCloseTopmost(tempLoginRunning, () => {
     void handleCancelCodexTempLogin();
@@ -276,6 +279,26 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                           "common.shared.addModal.oauth",
                           "OAuth Authorization",
                         )}
+                      </span>
+                    </button>
+                    <button
+                      className={`modal-tab ${addTab === "pendingBatch" ? "active" : ""}`}
+                      onClick={() => openCodexAddModal("pendingBatch")}
+                      disabled={importing || tempLoginRunning}
+                    >
+                      <FileUp size={14} />
+                      <span className="modal-tab-label">
+                        {t("codex.pendingBatch.tab", "批量待授权")}
+                      </span>
+                    </button>
+                    <button
+                      className={`modal-tab ${addTab === "autoLogin" ? "active" : ""}`}
+                      onClick={() => openCodexAddModal("autoLogin")}
+                      disabled={importing || tempLoginRunning}
+                    >
+                      <Globe size={14} />
+                      <span className="modal-tab-label">
+                        {t("codex.autoLogin.tab", "批量自动登录")}
                       </span>
                     </button>
                     <button
@@ -370,7 +393,9 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                         </div>
                       </div>
                     )}
-                    {addTab !== "oauth" && <MfaQuickCodeSelect />}
+                    {addTab !== "oauth" && addTab !== "pendingBatch" && <MfaQuickCodeSelect />}
+                    {addTab === "pendingBatch" && <CodexPendingOAuthBatch {...props} />}
+                    {addTab === "autoLogin" && <CodexAutoLoginBatch {...props} />}
                     {addTab === "tempLogin" && (
                       <div className="add-section">
                         <p className="section-desc">

@@ -6103,6 +6103,27 @@
       "legacy4eb75d96": "Logik 4eb75d96",
       "current": "Aktuelle Logik"
     },
+    "pendingBatch": {
+      "tab": "E-Mail-Liste",
+      "hint": "Eine E-Mail-Adresse pro Zeile. Nur die Adresse vor dem ersten ---- wird gespeichert. Autorisiere jedes Konto anschließend im Browser.",
+      "file": "TXT-Datei auswählen",
+      "paste": "E-Mail-Liste einfügen",
+      "tooLarge": "Teile die Liste in Textdateien mit jeweils maximal 1 MB auf.",
+      "empty": "Die Liste ist leer. Wähle eine Textdatei aus oder kopiere E-Mail-Adressen und versuche es erneut.",
+      "readError": "Liste konnte nicht gelesen werden. Prüfe die Datei oder die Zwischenablage.",
+      "preview": "{{ready}} neu, {{existing}} vorhanden, {{repeated}} doppelte und {{invalid}} ungültige Zeilen",
+      "ignored": "Weitere Spalten wurden verworfen.",
+      "invalid": "Ungültige Zeilen {{lines}}",
+      "repeated": "Doppelte Zeilen {{lines}}",
+      "save": "Ausstehende Konten speichern ({{count}})",
+      "stop": "Import stoppen",
+      "report": "{{saved}} gespeichert, {{existing}} vorhanden, {{failed}} fehlgeschlagen, {{remaining}} unbearbeitet.",
+      "groupError": "Konten gespeichert. Die Gruppe konnte nicht aktualisiert werden. Prüfe sie in der Kontoliste.",
+      "syncError": "Kontoliste konnte nicht aktualisiert werden. Lade sie neu und prüfe vor dem nächsten Versuch die gespeicherten Konten.",
+      "queue": "Autorisierung ausstehend ({{count}})",
+      "authorize": "Autorisieren",
+      "reauthorize": "Erneut autorisieren"
+    },
     "pendingAuth": {
       "badge": "Auth ausstehend",
       "emailRequired": "Konto-E-Mail eingeben",
@@ -7369,6 +7390,27 @@
       "legacyReasonQuota": "Wenig Kontingent",
       "legacyReasonManual": "Manueller Reset",
       "legacyReasonCheck": "Hintergrundprüfung"
+    },
+    "autoLogin": {
+      "toolbar": "Automatisch importieren",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Stapel-auto-Login",
+      "hint": "Eine Zeile pro Konto: E-Mail----Passwort----2FA-Geheimschlüssel, optionale 4. Spalte für die Mail-URL. Öffnet ein Inkognito-Fenster zur automatischen Anmeldung und Autorisierung und ruft danach das Kontingent ab. Konten, die durch Risikoprüfung oder CAPTCHA blockiert werden, werden einzeln als Fehler gemeldet.",
+      "file": "TXT-Datei auswählen",
+      "paste": "Kontoliste einfügen",
+      "tooLarge": "Teilen Sie Ihre Liste in Textdateien von höchstens 1 MB auf.",
+      "empty": "Keine gültigen Kontozeilen gefunden (eine pro Zeile: E-Mail----Passwort----2FA-Geheimschlüssel).",
+      "readError": "Liste konnte nicht gelesen oder analysiert werden. Format prüfen.",
+      "preview": "{{ready}} anmeldbar, {{invalid}} ungültige Zeilen, {{repeated}} doppelte Zeilen",
+      "invalid": "Ungültige Zeilen {{lines}}",
+      "repeated": "Doppelte Zeilen {{lines}}",
+      "start": "Stapel-Login starten ({{count}})",
+      "progress": "Anmeldung bei {{email}} ({{done}} / {{total}})",
+      "stop": "Stopp",
+      "failedQueue": "Manuelle Bearbeitung nötig",
+      "report": "{{ok}} erfolgreich, {{failed}} fehlgeschlagen.",
+      "startError": "Stapel-Login konnte nicht gestartet werden. Prüfen Sie, ob kein anderer Autorisierungsvorgang läuft.",
+      "stopError": "Abbrechen fehlgeschlagen. Erneut versuchen."
     }
   },
   "githubCopilot": {
