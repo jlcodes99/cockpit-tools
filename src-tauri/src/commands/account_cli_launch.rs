@@ -437,6 +437,8 @@ pub(crate) fn open_terminal(plan: CodexTerminalLaunchPlan, terminal: &str) -> Re
         fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
             let program = command.get_program().to_string_lossy().into_owned();
             let _guard = modules::app_lifecycle::acquire_process_spawn_guard(&program)?;
+            #[cfg(target_os = "linux")]
+            crate::commands::linux_terminal::configure(command);
             #[cfg(target_os = "windows")]
             {
                 use std::os::windows::process::CommandExt;

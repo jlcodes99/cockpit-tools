@@ -344,6 +344,7 @@ pub(super) fn execute_codex_terminal_command(
     command: &str,
     terminal: &str,
 ) -> Result<String, String> {
+    #[cfg(not(target_os = "linux"))]
     use std::process::Command;
 
     let plan = build_codex_terminal_launch_plan(command, terminal)?;
@@ -381,14 +382,16 @@ pub(super) fn execute_codex_terminal_command(
 
     #[cfg(target_os = "linux")]
     {
+        use crate::commands::linux_terminal::command as terminal_command;
+
         let shell_command = format!("{}; exec bash", command);
         let use_system_terminal = terminal.is_empty() || terminal.eq_ignore_ascii_case("system");
-        let launch_result = Command::new(&plan.program)
+        let launch_result = terminal_command(&plan.program)
             .args(&plan.args)
             .spawn()
             .or_else(|_| {
                 if use_system_terminal {
-                    Command::new("gnome-terminal")
+                    terminal_command("gnome-terminal")
                         .args(["--", "bash", "-lc", &shell_command])
                         .spawn()
                 } else {
@@ -400,7 +403,7 @@ pub(super) fn execute_codex_terminal_command(
             })
             .or_else(|_| {
                 if use_system_terminal {
-                    Command::new("konsole")
+                    terminal_command("konsole")
                         .args(["-e", "bash", "-lc", &shell_command])
                         .spawn()
                 } else {
@@ -410,7 +413,7 @@ pub(super) fn execute_codex_terminal_command(
                     ))
                 }
             })
-            .or_else(|_| Command::new("sh").args(["-lc", command]).spawn());
+            .or_else(|_| terminal_command("sh").args(["-lc", command]).spawn());
 
         let mut child =
             launch_result.map_err(|error| format!("执行 Codex CLI 命令失败: {}", error))?;
