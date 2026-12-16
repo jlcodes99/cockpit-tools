@@ -116,6 +116,7 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
 export function CodebuddyCnAccountsPage() {
   const [activeTab, setActiveTab] = useState<PlatformOverviewTab>('overview');
   const [probeAccountId, setProbeAccountId] = useState<string | null>(null);
+  const [probeOpen, setProbeOpen] = useState(false);
   const [probeVersion, setProbeVersion] = useState(0);
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null);
   // 注入结果用内联提示（与页面其他 role="status" 提示同一视觉语言），不用全局浮层。
@@ -255,7 +256,7 @@ export function CodebuddyCnAccountsPage() {
         <button
           type="button"
           className="card-action-btn"
-          onClick={() => setProbeAccountId(account.id)}
+          onClick={() => { setProbeOpen(false); setProbeAccountId(account.id); }}
           title={page.t('workbuddy.modelProbe.title')}
           aria-label={page.t('workbuddy.modelProbe.title')}
           aria-haspopup="dialog"
@@ -295,22 +296,34 @@ export function CodebuddyCnAccountsPage() {
       ) : activeTab === 'sessions' ? (
         <CodebuddySessionManager platform="cn" accounts={store.accounts as any} />
       ) : (
-        <CodebuddySuiteAccountsSharedView
-          accounts={store.accounts}
-          loading={store.loading}
-          page={page}
-          platformConfig={platformConfig}
-          onLaunchAccount={(account) => setLaunchAccountId(account.id)}
-          onRefreshAccounts={() => { store.fetchAccounts(); }}
-        />
+        <>
+          <div className="page-toolbar workbuddy-probe-toolbar">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => { setProbeAccountId(null); setProbeOpen(true); }}
+            >
+              <Crosshair size={14} aria-hidden="true" />
+              {page.t('workbuddy.modelProbe.open', '探测模型可用性')}
+            </button>
+          </div>
+          <CodebuddySuiteAccountsSharedView
+            accounts={store.accounts}
+            loading={store.loading}
+            page={page}
+            platformConfig={platformConfig}
+            onLaunchAccount={(account) => setLaunchAccountId(account.id)}
+            onRefreshAccounts={() => { store.fetchAccounts(); }}
+          />
+        </>
       )}
-      {probeAccountId && (
+      {(probeOpen || probeAccountId) && (
         <WorkbuddyModelProbeModal
           platform="codebuddy_cn"
           accounts={store.accounts}
           currentAccountId={store.currentAccountId}
           lockedAccountId={probeAccountId}
-          onClose={() => setProbeAccountId(null)}
+          onClose={() => { setProbeOpen(false); setProbeAccountId(null); }}
         />
       )}
       {launchAccount && launchPlan && (

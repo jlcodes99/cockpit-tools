@@ -101,6 +101,7 @@ export function WorkbuddyAccountsPage() {
   const [creditAccountId, setCreditAccountId] = useState<string | null>(null);
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null);
   const [probeAccountId, setProbeAccountId] = useState<string | null>(null);
+  const [probeOpen, setProbeOpen] = useState(false);
   const [probeVersion, setProbeVersion] = useState(0);
   const store = useWorkbuddyAccountStore();
 
@@ -201,7 +202,7 @@ export function WorkbuddyAccountsPage() {
       <button
         type="button"
         className="card-action-btn"
-        onClick={() => setProbeAccountId(account.id)}
+        onClick={() => { setProbeOpen(false); setProbeAccountId(account.id); }}
         title={page.t('workbuddy.modelProbe.title')}
         aria-label={page.t('workbuddy.modelProbe.title')}
         aria-haspopup="dialog"
@@ -250,7 +251,18 @@ export function WorkbuddyAccountsPage() {
       ) : activeTab === 'instances' ? (
         <WorkbuddyInstancesContent accountsForSelect={accountsForInstances} />
       ) : (
-        <CodebuddySuiteAccountsSharedView
+        <>
+          <div className="page-toolbar workbuddy-probe-toolbar">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => { setProbeAccountId(null); setProbeOpen(true); }}
+            >
+              <Crosshair size={14} aria-hidden="true" />
+              {page.t('workbuddy.modelProbe.open', '探测模型可用性')}
+            </button>
+          </div>
+          <CodebuddySuiteAccountsSharedView
           accounts={store.accounts}
           loading={store.loading}
           page={page}
@@ -260,7 +272,8 @@ export function WorkbuddyAccountsPage() {
             store.fetchAccounts();
             void refreshWorkbuddyLogLimits(true);
           }}
-        />
+          />
+        </>
       )}
       {creditAccount && (
         <WorkbuddyCreditsDialog
@@ -283,12 +296,12 @@ export function WorkbuddyAccountsPage() {
           onClose={() => setLaunchAccountId(null)}
         />
       )}
-      {probeAccountId && (
+      {(probeOpen || probeAccountId) && (
         <WorkbuddyModelProbeModal
           accounts={store.accounts}
           currentAccountId={store.currentAccountId}
           lockedAccountId={probeAccountId}
-          onClose={() => setProbeAccountId(null)}
+          onClose={() => { setProbeOpen(false); setProbeAccountId(null); }}
         />
       )}
     </div>
