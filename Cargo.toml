@@ -62,6 +62,11 @@ debug = "line-tables-only"
 # Keep macOS rebuilds from retaining a fresh set of .rcgu.o files (rust-lang/rust#161824).
 split-debuginfo = "packed"
 
+[profile.release.package.cockpit-tools]
+# The app crate is most of the executable. Windows checks and scans the whole
+# file before the process starts, so favor size here; dependencies keep speed.
+opt-level = "s"
+
 [profile.ci]
 inherits = "release"
 opt-level = 0
@@ -70,3 +75,7 @@ lto = "off"
 codegen-units = 256
 incremental = false
 panic = "abort"
+
+[profile.ci.package.cockpit-tools]
+# Do not inherit the release override above.
+opt-level = 0
