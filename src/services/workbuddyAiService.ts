@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import i18n from '../i18n';
 import type { WorkbuddyAccount } from '../types/workbuddy';
+import type { CheckinResponse, CheckinStatusResponse } from '../types/codebuddy';
 import type { WorkbuddyOAuthLoginStartResponse } from './workbuddyService';
 
 export const listAccounts = () => invoke<WorkbuddyAccount[]>('list_workbuddy_ai_accounts');
@@ -38,3 +39,9 @@ export const updateAccountTags = (accountId: string, tags: string[]) =>
   invoke<WorkbuddyAccount>('update_workbuddy_ai_account_tags', { accountId, tags });
 export const injectToVSCode = (accountId: string) =>
   invoke<void>('switch_workbuddy_ai_account', { accountId });
+export async function checkinWorkbuddyAi(accountId: string): Promise<CheckinResponse> {
+  return await invoke('checkin_workbuddy_ai', { accountId });
+}
+export async function getCheckinStatusWorkbuddyAi(accountId: string): Promise<CheckinStatusResponse> {
+  return await invoke('get_checkin_status_workbuddy_ai', { accountId });
+}

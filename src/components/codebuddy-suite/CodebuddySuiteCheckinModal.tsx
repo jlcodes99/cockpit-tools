@@ -31,7 +31,10 @@ import {
 import type { CodebuddySuiteAccountBase, WorkbuddyAccount } from '../../types/codebuddy-suite';
 import type { CheckinStatusResponse, CheckinResponse } from '../../types/codebuddy';
 import { useEscClose } from '../../hooks/useEscClose';
-import { WorkbuddyAutoCheckinConfigModal } from './WorkbuddyAutoCheckinConfigModal';
+import {
+  WorkbuddyAutoCheckinConfigModal,
+  type AutoCheckinConfigModalService,
+} from './WorkbuddyAutoCheckinConfigModal';
 import {
   getWorkbuddyAutoCheckinConfig,
   getWorkbuddyAutoCheckinConfigAsync,
@@ -734,6 +737,8 @@ export function CodebuddySuiteCheckinModal<TAccount extends CodebuddySuiteAccoun
 
 // 便捷导出：WorkBuddy 签到弹窗
 import * as workbuddyService from '../../services/workbuddyService';
+import * as workbuddyAiService from '../../services/workbuddyAiService';
+import * as workbuddyAiAutoCheckinService from '../../services/workbuddyAiAutoCheckinService';
 import * as minimaxCodeService from '../../services/minimaxCodeService';
 import * as minimaxCodeAutoCheckinService from '../../services/minimaxCodeAutoCheckinService';
 import type { MinimaxCodeAccount } from '../../types/minimaxCode';
@@ -756,6 +761,73 @@ export function WorkbuddyCheckinModal({
       performCheckin={workbuddyService.checkinWorkbuddy}
       onClose={onClose}
       onCheckinComplete={onCheckinComplete}
+    />
+  );
+}
+
+const WORKBUDDY_AI_CONFIG_MODAL_SERVICE: AutoCheckinConfigModalService = {
+  getLogsAsync: workbuddyAiAutoCheckinService.getWorkbuddyAiAutoCheckinLogsAsync,
+  clearLogs: workbuddyAiAutoCheckinService.clearWorkbuddyAiAutoCheckinLogs,
+  runCycle: workbuddyAiAutoCheckinService.runWorkbuddyAiAutoCheckinCycleIfNeeded,
+  logsChangedEvent:
+    workbuddyAiAutoCheckinService.WORKBUDDY_AI_AUTO_CHECKIN_LOGS_CHANGED_EVENT,
+  logLabel: 'WorkBuddy AI Checkin',
+};
+
+function WorkbuddyAiAutoCheckinConfigModal({
+  config,
+  onSave,
+  onClose,
+}: {
+  config: workbuddyAiAutoCheckinService.WorkbuddyAiAutoCheckinConfig;
+  onSave: (
+    newConfig: workbuddyAiAutoCheckinService.WorkbuddyAiAutoCheckinConfig,
+  ) => Promise<void>;
+  onClose: () => void;
+}) {
+  return (
+    <WorkbuddyAutoCheckinConfigModal
+      config={config}
+      onSave={onSave}
+      onClose={onClose}
+      service={WORKBUDDY_AI_CONFIG_MODAL_SERVICE}
+    />
+  );
+}
+
+export function WorkbuddyAiCheckinModal({
+  accounts,
+  onClose,
+  onCheckinComplete,
+}: {
+  accounts: WorkbuddyAccount[];
+  onClose: () => void;
+  onCheckinComplete?: () => void;
+}) {
+  const autoCheckin = useMemo<CheckinAutoCheckinBinding>(
+    () => ({
+      getConfig: workbuddyAiAutoCheckinService.getWorkbuddyAiAutoCheckinConfig,
+      getConfigAsync:
+        workbuddyAiAutoCheckinService.getWorkbuddyAiAutoCheckinConfigAsync,
+      saveConfigAsync:
+        workbuddyAiAutoCheckinService.saveWorkbuddyAiAutoCheckinConfigAsync,
+      changedEvent:
+        workbuddyAiAutoCheckinService.WORKBUDDY_AI_AUTO_CHECKIN_CONFIG_CHANGED_EVENT,
+      ConfigModal: WorkbuddyAiAutoCheckinConfigModal,
+    }),
+    [],
+  );
+
+  return (
+    <CodebuddySuiteCheckinModal
+      accounts={accounts}
+      getCheckinStatus={workbuddyAiService.getCheckinStatusWorkbuddyAi}
+      performCheckin={workbuddyAiService.checkinWorkbuddyAi}
+      getDisplayEmail={getAccountDisplayEmail}
+      onClose={onClose}
+      onCheckinComplete={onCheckinComplete}
+      platformLabel="WorkBuddy AI"
+      autoCheckin={autoCheckin}
     />
   );
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LOCAL_HISTORY_TIMEOUT, useLocalHistory } from '../../hooks/useLocalHistory';
+import { LOCAL_HISTORY_TIMEOUT, useLocalHistory, type LocalHistoryRead } from '../../hooks/useLocalHistory';
 import {
   X,
   Clock,
@@ -18,6 +18,7 @@ import {
 import { useEscClose } from '../../hooks/useEscClose';
 import {
   WorkbuddyAutoCheckinConfig,
+  WorkbuddyAutoCheckinLogRecord,
   parseTimeToMinutes,
   getWorkbuddyAutoCheckinLogsAsync,
   stageWorkbuddyAutoCheckinLegacyLogs,
@@ -26,19 +27,42 @@ import {
   WORKBUDDY_AUTO_CHECKIN_LOGS_CHANGED_EVENT,
 } from '../../services/workbuddyAutoCheckinService';
 
+export interface AutoCheckinConfigModalService {
+  getLogsAsync: (
+    retry?: boolean,
+  ) => Promise<LocalHistoryRead<WorkbuddyAutoCheckinLogRecord>>;
+  clearLogs: () => Promise<void>;
+  runCycle: (force?: boolean) => Promise<string>;
+  logsChangedEvent: string;
+  stageLegacyLogs?: () => Promise<void>;
+  logLabel?: string;
+}
+
+const WORKBUDDY_CONFIG_MODAL_SERVICE: AutoCheckinConfigModalService = {
+  getLogsAsync: getWorkbuddyAutoCheckinLogsAsync,
+  clearLogs: clearWorkbuddyAutoCheckinLogs,
+  runCycle: runWorkbuddyAutoCheckinCycleIfNeeded,
+  logsChangedEvent: WORKBUDDY_AUTO_CHECKIN_LOGS_CHANGED_EVENT,
+  stageLegacyLogs: stageWorkbuddyAutoCheckinLegacyLogs,
+  logLabel: 'WorkbuddyAutoCheckin',
+};
+
 interface WorkbuddyAutoCheckinConfigModalProps {
   config: WorkbuddyAutoCheckinConfig;
   onSave: (newConfig: WorkbuddyAutoCheckinConfig) => Promise<void>;
   onClose: () => void;
+  service?: AutoCheckinConfigModalService;
 }
 
 export function WorkbuddyAutoCheckinConfigModal({
   config,
   onSave,
   onClose,
+  service,
 }: WorkbuddyAutoCheckinConfigModalProps) {
   const { t } = useTranslation();
   useEscClose(true, onClose);
+  const activeService = service ?? WORKBUDDY_CONFIG_MODAL_SERVICE;
 
   const [activeTab, setActiveTab] = useState<'settings' | 'history'>('settings');
   const [enabled, setEnabled] = useState(config.enabled);
@@ -48,7 +72,11 @@ export function WorkbuddyAutoCheckinConfigModal({
 
   const {
     records: logs, loading: logsLoading, error: logsError, migrationPending, refresh: refreshLogs, cleared: clearVisibleLogs,
-  } = useLocalHistory(getWorkbuddyAutoCheckinLogsAsync, WORKBUDDY_AUTO_CHECKIN_LOGS_CHANGED_EVENT, stageWorkbuddyAutoCheckinLegacyLogs);
+  } = useLocalHistory(
+    activeService.getLogsAsync,
+    activeService.logsChangedEvent,
+    activeService.stageLegacyLogs,
+  );
   const [saving, setSaving] = useState(false);
   const [manualTesting, setManualTesting] = useState(false);
   const [expandedLogIds, setExpandedLogIds] = useState<Record<string, boolean>>({});
@@ -87,7 +115,7 @@ export function WorkbuddyAutoCheckinConfigModal({
     setManualTesting(true);
     setError(null);
     try {
-      const result = await runWorkbuddyAutoCheckinCycleIfNeeded(true);
+      const result = await activeService.runCycle(true);
       refreshLogs();
       if (result === 'retry') {
         setError(
@@ -100,9 +128,11 @@ export function WorkbuddyAutoCheckinConfigModal({
         setError(
           t('common.shared.checkin.manualTestAlreadyRunning', '自动签到任务正在执行，请稍后查看记录。'),
         );
+      } else if (result === 'no_accounts') {
+        setError(t('workbuddy.checkin.noAccounts', '暂无账号可签到'));
       }
     } catch (err) {
-      console.warn('[WorkbuddyAutoCheckin] 手动测试自动签到异常:', err);
+      console.warn(`[${activeService.logLabel ?? 'WorkbuddyAutoCheckin'}] 手动测试自动签到异常:`, err);
       const message = err instanceof Error ? err.message : String(err);
       setError(
         t('common.shared.checkin.manualTestFailed', '测试执行失败：{{message}}', { message }),
@@ -115,7 +145,7 @@ export function WorkbuddyAutoCheckinConfigModal({
   const handleClearLogs = async () => {
     setError(null);
     try {
-      await clearWorkbuddyAutoCheckinLogs();
+      await activeService.clearLogs();
       clearVisibleLogs();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

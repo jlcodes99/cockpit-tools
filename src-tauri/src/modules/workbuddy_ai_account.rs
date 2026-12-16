@@ -157,7 +157,7 @@ pub fn load(id: &str) -> Result<WorkbuddyAccount, String> {
     secure_account_storage::deserialize_encrypted_snapshot(&content)
 }
 
-pub fn list() -> Result<Vec<WorkbuddyAccount>, String> {
+fn list_inner(tolerate_unreadable: bool) -> Result<Vec<WorkbuddyAccount>, String> {
     let entries = match fs::read_dir(directory()?) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -171,7 +171,16 @@ pub fn list() -> Result<Vec<WorkbuddyAccount>, String> {
             .is_some_and(|extension| extension == "json")
         {
             if let Some(id) = path.file_stem().and_then(|id| id.to_str()) {
-                accounts.push(load(id)?);
+                match load(id) {
+                    Ok(account) => accounts.push(account),
+                    Err(error) if tolerate_unreadable => {
+                        super::logger::log_warn(&format!(
+                            "[WorkBuddy AI Checkin] 跳过无法读取的账号文件: id={}, error={}",
+                            id, error
+                        ));
+                    }
+                    Err(error) => return Err(error),
+                }
             }
         }
     }
@@ -181,6 +190,14 @@ pub fn list() -> Result<Vec<WorkbuddyAccount>, String> {
             .then_with(|| a.id.cmp(&b.id))
     });
     Ok(accounts)
+}
+
+pub fn list() -> Result<Vec<WorkbuddyAccount>, String> {
+    list_inner(false)
+}
+
+pub(crate) fn list_available() -> Result<Vec<WorkbuddyAccount>, String> {
+    list_inner(true)
 }
 
 fn write(account: &WorkbuddyAccount) -> Result<(), String> {
@@ -278,6 +295,9 @@ fn store_session_inner(
         account.quota_query_last_error = previous.quota_query_last_error;
         account.quota_query_last_error_at = previous.quota_query_last_error_at;
         account.usage_updated_at = previous.usage_updated_at;
+        account.last_checkin_time = previous.last_checkin_time;
+        account.checkin_streak = previous.checkin_streak;
+        account.checkin_rewards = previous.checkin_rewards;
     }
     write(&account)?;
     Ok(account)
@@ -313,6 +333,49 @@ pub fn update_tags(id: &str, tags: Vec<String>) -> Result<WorkbuddyAccount, Stri
     let _guard = WRITE.lock().map_err(|error| error.to_string())?;
     let mut account = load(id)?;
     account.tags = Some(tags);
+    write(&account)?;
+    Ok(account)
+}
+
+fn local_date(timestamp: i64) -> Option<chrono::NaiveDate> {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_opt(timestamp, 0)
+        .single()
+        .map(|datetime| datetime.date_naive())
+}
+
+pub fn update_checkin_info(
+    id: &str,
+    last_checkin_time: Option<i64>,
+    streak: Option<i32>,
+    rewards: Option<Value>,
+) -> Result<WorkbuddyAccount, String> {
+    let _guard = WRITE.lock().map_err(|error| error.to_string())?;
+    let mut account = load(id)?;
+    let previous_time = account.last_checkin_time;
+    if let Some(time) = last_checkin_time {
+        account.last_checkin_time = Some(time);
+    }
+    account.checkin_streak = Some(match streak {
+        Some(streak) => streak,
+        None => {
+            let same_day = account
+                .last_checkin_time
+                .zip(previous_time)
+                .is_some_and(|(current, previous)| {
+                    local_date(current).is_some() && local_date(current) == local_date(previous)
+                });
+            if same_day {
+                account.checkin_streak.unwrap_or(1).max(1)
+            } else {
+                account.checkin_streak.unwrap_or(0).saturating_add(1)
+            }
+        }
+    });
+    if rewards.is_some() {
+        account.checkin_rewards = rewards;
+    }
     write(&account)?;
     Ok(account)
 }

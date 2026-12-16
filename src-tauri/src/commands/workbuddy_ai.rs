@@ -1,7 +1,13 @@
+use std::time::Instant;
+
 use tauri::Emitter;
 
 use crate::models::workbuddy::{WorkbuddyAccount, WorkbuddyOAuthStartResponse};
-use crate::modules::{workbuddy_ai_account as account, workbuddy_ai_oauth as oauth};
+use crate::modules::{
+    codebuddy_cn_oauth::{CheckinResponse, CheckinStatusResponse},
+    logger, workbuddy_ai_account as account, workbuddy_ai_auto_checkin, workbuddy_ai_checkin,
+    workbuddy_ai_oauth as oauth,
+};
 
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -226,4 +232,115 @@ pub async fn workbuddy_ai_launch_current() -> Result<(), String> {
     let id = blocking(account::current_id).await?;
     let proxy = crate::modules::platform_account_proxy::launch_url("workbuddy_ai", id.as_deref()).await?;
     blocking(move || crate::modules::platform_account_proxy::with_launch_proxy(proxy, account::launch_current)).await
+}
+
+#[tauri::command]
+pub async fn get_checkin_status_workbuddy_ai(
+    account_id: String,
+) -> Result<CheckinStatusResponse, String> {
+    workbuddy_ai_checkin::get_checkin_status(&account_id)
+        .await
+        .map_err(|error| error.message)
+}
+
+#[tauri::command]
+pub async fn checkin_workbuddy_ai(
+    app: tauri::AppHandle,
+    account_id: String,
+) -> Result<CheckinResponse, String> {
+    let started_at = Instant::now();
+    logger::log_info(&format!(
+        "[WorkBuddy AI Checkin] 执行签到开始: account_id={}",
+        account_id
+    ));
+    let response = workbuddy_ai_checkin::perform_checkin(&account_id)
+        .await
+        .map_err(|error| error.message)?
+        .response;
+    if response.success {
+        let _ = crate::modules::tray::update_tray_menu(&app);
+        let _ = app.emit(
+            "workbuddy-ai:checkin_completed",
+            serde_json::json!({
+                "accountId": account_id,
+                "success": true,
+                "reward": response.reward,
+                "credit": response.credit,
+                "streakDays": response.streak_days,
+                "isStreakDay": response.is_streak_day,
+            }),
+        );
+    }
+    logger::log_info(&format!(
+        "[WorkBuddy AI Checkin] 执行签到完成: account_id={}, success={}, elapsed={}ms",
+        account_id,
+        response.success,
+        started_at.elapsed().as_millis()
+    ));
+    Ok(response)
+}
+
+#[tauri::command]
+pub async fn get_workbuddy_ai_auto_checkin_config(
+) -> Result<workbuddy_ai_auto_checkin::WorkbuddyAiAutoCheckinConfig, String> {
+    tauri::async_runtime::spawn_blocking(workbuddy_ai_auto_checkin::get_config_checked)
+        .await
+        .map_err(|error| format!("自动签到配置任务失败: {error}"))?
+}
+
+#[tauri::command]
+pub async fn migrate_workbuddy_ai_auto_checkin_config(
+    legacy_config: workbuddy_ai_auto_checkin::WorkbuddyAiAutoCheckinConfig,
+) -> Result<workbuddy_ai_auto_checkin::WorkbuddyAiAutoCheckinConfig, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        workbuddy_ai_auto_checkin::migrate_config_if_missing(&legacy_config)
+    })
+    .await
+    .map_err(|error| format!("自动签到配置任务失败: {error}"))?
+}
+
+#[tauri::command]
+pub async fn save_workbuddy_ai_auto_checkin_config(
+    config: workbuddy_ai_auto_checkin::WorkbuddyAiAutoCheckinConfig,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        workbuddy_ai_auto_checkin::save_config(&config)
+    })
+    .await
+    .map_err(|error| format!("自动签到配置任务失败: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_workbuddy_ai_auto_checkin_logs(
+    retry: Option<bool>,
+) -> Result<
+    crate::modules::wakeup_history_store::HistoryRead<
+        workbuddy_ai_auto_checkin::WorkbuddyAiAutoCheckinLogRecord,
+    >,
+    String,
+> {
+    tauri::async_runtime::spawn_blocking(move || {
+        workbuddy_ai_auto_checkin::get_logs_checked(retry.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| format!("签到历史任务失败: {error}"))?
+}
+
+#[tauri::command]
+pub async fn clear_workbuddy_ai_auto_checkin_logs() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(workbuddy_ai_auto_checkin::clear_logs)
+        .await
+        .map_err(|error| format!("签到历史任务失败: {error}"))?
+}
+
+#[tauri::command]
+pub async fn run_workbuddy_ai_auto_checkin_now(
+    app: tauri::AppHandle,
+    force: Option<bool>,
+) -> Result<String, String> {
+    workbuddy_ai_auto_checkin::run_workbuddy_ai_auto_checkin_cycle_if_needed(
+        &app,
+        force.unwrap_or(false),
+    )
+    .await
 }
