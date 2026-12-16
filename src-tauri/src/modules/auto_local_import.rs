@@ -78,6 +78,10 @@ pub fn notify_config_changed(enabled: bool) {
     CONFIG_CHANGED.notify_one();
 }
 
+pub fn wake_powertools_sync() {
+    CONFIG_CHANGED.notify_one();
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoLocalImportScanResult {
@@ -138,9 +142,14 @@ fn peek_antigravity_identity() -> Option<String> {
     #[cfg(target_os = "windows")]
     {
         let credential =
-            crate::modules::antigravity_credential::read_antigravity_system_credential()
+            crate::modules::antigravity_credential::read_antigravity_desktop_credential()
                 .ok()
-                .flatten()?;
+                .flatten()
+                .or_else(|| {
+                    crate::modules::antigravity_credential::read_antigravity_system_credential()
+                        .ok()
+                        .flatten()
+                })?;
         return identity_key(&[Some(credential.refresh_token.chars().take(24).collect())]);
     }
 
@@ -396,7 +405,15 @@ fn import_antigravity() -> ImportFuture {
         #[cfg(target_os = "macos")]
         let imported = import::import_from_local_state_db_logic().await;
         #[cfg(not(target_os = "macos"))]
-        let imported = import::import_from_local_logic().await;
+        let imported = if crate::modules::antigravity_credential::read_antigravity_desktop_credential()
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            import::import_from_desktop_logic().await
+        } else {
+            import::import_from_local_logic().await
+        };
         imported.map(|_| true)
     })
 }
@@ -687,10 +704,34 @@ fn platform_watchers() -> Vec<PlatformWatcher> {
 }
 
 async fn run_watch_cycle(app_handle: &AppHandle) {
-    if !config::get_user_config().auto_import_from_local_enabled {
-        return;
+    let user_config = config::get_user_config();
+    if user_config.auto_import_from_local_enabled {
+        let _ = run_watch_cycle_with_mode(app_handle, WatchMode::PollOnChange).await;
     }
-    let _ = run_watch_cycle_with_mode(app_handle, WatchMode::PollOnChange).await;
+    if user_config.antigravity_powertools_auto_sync {
+        match tokio::task::spawn_blocking(crate::modules::agy_powertools_sync::sync_accounts).await
+        {
+            Ok(Ok(report)) => {
+                if report.changed_cockpit() {
+                    let _ = app_handle.emit(
+                        "accounts:changed",
+                        serde_json::json!({
+                            "platformId": "antigravity",
+                            "reason": "agy_powertools_auto_sync",
+                        }),
+                    );
+                    crate::modules::websocket::broadcast_data_changed("agy_powertools_auto_sync");
+                    let _ = crate::modules::tray::update_tray_menu(app_handle);
+                }
+            }
+            Ok(Err(error)) => {
+                logger::log_warn(&format!("[PowertoolsSync] 后台自动同步失败: {error}"));
+            }
+            Err(error) => {
+                logger::log_warn(&format!("[PowertoolsSync] 后台自动同步任务异常: {error}"));
+            }
+        }
+    }
 }
 
 struct PeekDecision {

@@ -10916,6 +10916,14 @@
         "cancelled": "Đã hủy đồng bộ với {{host}}."
       }
     },
+    "powertoolsSync": {
+      "title": "Tự động đồng bộ hai chiều với agy-powertools",
+      "description": "Tự động đồng bộ các tài khoản Antigravity đủ điều kiện và phiên đăng nhập đang hoạt động giữa Cockpit Tools và agy-powertools khi chuyển trên máy tính và khi kiểm tra nền.",
+      "syncNow": "Đồng bộ ngay",
+      "pendingSwitch": "Đã bỏ qua đồng bộ vì Powertools đang trong quá trình chuyển tài khoản.",
+      "syncedSummary": "Đồng bộ hoàn tất: đã nhập/cập nhật {{imported}} vào Cockpit, đồng bộ {{exported}} sang Powertools.",
+      "syncFailed": "Đồng bộ thất bại: {{error}}"
+    },
     "proxy": {
       "followHint": "Sử dụng proxy toàn cục trong Cài đặt; nếu tắt sẽ dùng mạng mặc định.",
       "independentHint": "Chỉ áp dụng cho tài khoản này và được ưu tiên hơn proxy toàn cục.",

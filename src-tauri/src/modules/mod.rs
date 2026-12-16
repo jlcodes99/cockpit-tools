@@ -34,6 +34,7 @@ mod antigravity_cli_quota;
 pub(crate) mod antigravity_composer_status;
 mod antigravity_tier;
 pub mod antigravity_credential;
+pub mod agy_powertools_sync;
 pub mod antigravity_ssh;
 #[cfg(windows)]
 pub(crate) mod antigravity_standalone_acp;

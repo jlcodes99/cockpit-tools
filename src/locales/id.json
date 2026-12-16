@@ -10916,6 +10916,14 @@
         "cancelled": "Sinkronisasi ke {{host}} dibatalkan."
       }
     },
+    "powertoolsSync": {
+      "title": "Sinkronisasi dua arah otomatis dengan agy-powertools",
+      "description": "Menyinkronkan akun Antigravity yang memenuhi syarat dan sesi masuk aktif secara otomatis antara Cockpit Tools dan agy-powertools saat pergantian desktop dan pemeriksaan latar belakang.",
+      "syncNow": "Sinkronkan sekarang",
+      "pendingSwitch": "Sinkronisasi dilewati karena Powertools sedang memproses pergantian akun.",
+      "syncedSummary": "Sinkronisasi selesai: {{imported}} diimpor/diperbarui di Cockpit, {{exported}} disinkronkan ke Powertools.",
+      "syncFailed": "Sinkronisasi gagal: {{error}}"
+    },
     "proxy": {
       "followHint": "Gunakan proxy global dari Pengaturan; jika nonaktif, jaringan bawaan yang digunakan.",
       "independentHint": "Hanya berlaku untuk akun ini dan menimpa proxy global.",

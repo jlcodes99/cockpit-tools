@@ -10916,6 +10916,14 @@
         "cancelled": "Sync to {{host}} was cancelled."
       }
     },
+    "powertoolsSync": {
+      "title": "Auto two-way sync with agy-powertools",
+      "description": "Automatically sync eligible Antigravity accounts and the active sign-in between Cockpit Tools and agy-powertools on desktop switches and background checks.",
+      "syncNow": "Sync now",
+      "pendingSwitch": "Skipped sync because Powertools has a switch in progress.",
+      "syncedSummary": "Sync finished: {{imported}} imported/updated in Cockpit, {{exported}} synced to Powertools.",
+      "syncFailed": "Sync failed: {{error}}"
+    },
     "proxy": {
       "followHint": "Use the global proxy from Settings; falls back to the default network when disabled.",
       "independentHint": "Applies to this account only and overrides the global proxy.",

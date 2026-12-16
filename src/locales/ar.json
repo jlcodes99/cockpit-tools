@@ -10916,6 +10916,14 @@
         "cancelled": "أُلغيت المزامنة مع {{host}}."
       }
     },
+    "powertoolsSync": {
+      "title": "مزامنة ثنائية الاتجاه تلقائية مع agy-powertools",
+      "description": "مزامنة حسابات Antigravity المؤهلة والجلسة النشطة تلقائياً بين Cockpit Tools و agy-powertools عند التبديل على سطح المكتب والفحوصات في الخلفية.",
+      "syncNow": "مزامنة الآن",
+      "pendingSwitch": "تم تخطي المزامنة لأن Powertools ينفذ تبديلاً للحساب حالياً.",
+      "syncedSummary": "اكتملت المزامنة: تم استيراد/تحديث {{imported}} في Cockpit ومزامنة {{exported}} إلى Powertools.",
+      "syncFailed": "فشلت المزامنة: {{error}}"
+    },
     "proxy": {
       "followHint": "استخدم الوكيل العام من الإعدادات؛ عند تعطيله تُستخدم الشبكة الافتراضية.",
       "independentHint": "ينطبق على هذا الحساب فقط ويتجاوز الوكيل العام.",

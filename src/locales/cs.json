@@ -10916,6 +10916,14 @@
         "cancelled": "Synchronizace s hostitelem {{host}} byla zrušena."
       }
     },
+    "powertoolsSync": {
+      "title": "Automatická obousměrná synchronizace s agy-powertools",
+      "description": "Automaticky synchronizuje způsobilé účty Antigravity a aktivní přihlášení mezi Cockpit Tools a agy-powertools při přepnutí na ploše i při kontrolách na pozadí.",
+      "syncNow": "Synchronizovat nyní",
+      "pendingSwitch": "Synchronizace přeskočena, protože Powertools právě přepíná účet.",
+      "syncedSummary": "Synchronizace dokončena: {{imported}} importováno/aktualizováno do Cockpit, {{exported}} synchronizováno do Powertools.",
+      "syncFailed": "Synchronizace selhala: {{error}}"
+    },
     "proxy": {
       "followHint": "Použije globální proxy z nastavení; při vypnutí se použije výchozí síť.",
       "independentHint": "Platí pouze pro tento účet a má přednost před globálním proxy.",
