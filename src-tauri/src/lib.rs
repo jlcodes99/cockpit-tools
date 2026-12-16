@@ -367,6 +367,8 @@ pub fn run() {
     if !defer_windows {
         modules::diagnostics::start_frontend_ready_watchdog();
     }
+    // Tauri creates the main window before it calls setup.
+    let startup_creation = (!defer_windows).then(modules::webview_creation::begin);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
@@ -750,6 +752,7 @@ pub fn run() {
             } else {
                 finish_main_window_startup(app.handle(), startup_main_window_state);
             }
+            drop(startup_creation);
             modules::workbuddy_auto_checkin::start_auto_checkin_scheduler(app.handle().clone());
             modules::trae_auto_checkin::start_trae_auto_checkin_scheduler(app.handle().clone());
             modules::minimax_code_auto_checkin::start_auto_checkin_scheduler(app.handle().clone());
