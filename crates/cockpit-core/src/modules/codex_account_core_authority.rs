@@ -372,9 +372,10 @@ fn read_existing_auth_file_object(
 
 fn merge_existing_auth_file_value(
     existing: Option<serde_json::Map<String, serde_json::Value>>,
-    next: serde_json::Value,
+    mut next: serde_json::Value,
 ) -> serde_json::Value {
     let mut merged = existing.unwrap_or_default();
+    codex_login_metadata::preserve_unchanged_login_metadata(&merged, &mut next);
     let stale_keys: Vec<String> = merged
         .keys()
         .filter(|key| should_drop_existing_auth_metadata_key(key))
