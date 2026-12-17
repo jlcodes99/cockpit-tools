@@ -170,12 +170,6 @@ fn display_text(content: &Value) -> String {
 
 const BROWSER_COMPLETE: &str = "::browser-complete{";
 
-/// WorkBuddy marks emergency compaction summaries as internal ACP messages.
-/// Keep this provider-specific marker out of the user-visible response stream.
-pub(super) fn is_compact_internal(update: &Value) -> bool {
-    update["_meta"]["codebuddy.ai/isCompactInternal"] == Value::Bool(true)
-}
-
 fn completion_line(text: &str) -> Option<&str> {
     let first = text.lines().next()?.trim();
     let title = first
@@ -220,7 +214,23 @@ impl Display {
             }
         }
     }
-    pub fn append(&mut self, update: &Value) -> usize {
+
+    /// WorkBuddy reports internal compaction through the assistant channel.
+    /// None signals activity without adding visible output or starting generation.
+    pub fn append_update(&mut self, update: &Value, antigravity: bool) -> Option<usize> {
+        if !antigravity
+            && matches!(
+                update["sessionUpdate"].as_str(),
+                Some("agent_message_chunk" | "agent_message")
+            )
+            && update["_meta"]["codebuddy.ai/isCompactInternal"].as_bool() == Some(true)
+        {
+            return None;
+        }
+        Some(self.append(update))
+    }
+
+    fn append(&mut self, update: &Value) -> usize {
         let event = update["sessionUpdate"].as_str().unwrap_or_default();
         let (kind, text, source) = match event {
             "agent_message_chunk" | "agent_message" | "agent_thought_chunk" | "agent_thought" => {
@@ -707,33 +717,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn workbuddy_compaction_marker_is_strictly_boolean() {
-        assert!(is_compact_internal(&json!({"_meta":{"codebuddy.ai/isCompactInternal":true}})));
-        assert!(!is_compact_internal(&json!({"_meta":{"codebuddy.ai/isCompactInternal":false}})));
-        assert!(!is_compact_internal(&json!({"_meta":{"codebuddy.ai/isCompactInternal":"true"}})));
-        assert!(!is_compact_internal(&json!({"content":{"text":"<conversation_history_summary>"}})));
+    fn workbuddy_compaction_never_becomes_progress_or_an_answer() {
+        let mut display = Display::default();
+        for event in ["agent_message_chunk", "agent_message"] {
+            for text in ["<conversation_history_summary>", "private summary"] {
+                let update = json!({
+                    "sessionUpdate": event,
+                    "_meta": {"codebuddy.ai/isCompactInternal": true},
+                    "content": {"text": text}
+                });
+                assert_eq!(display.append_update(&update, false), None);
+                assert!(!display.has_answer());
+                assert!(display.flush(false).events.is_empty());
+            }
+            display.before_tools();
+            assert!(display.flush(true).events.is_empty());
+            assert!(display.take_items().is_empty());
+        }
+        let answer = json!({"sessionUpdate":"agent_message_chunk","content":{"text":"ready"}});
+        assert_eq!(display.append_update(&answer, false), Some(5));
+        assert_eq!(display.flush(true).events[2]["delta"], "ready");
+        let items = display.take_items();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["phase"], "final_answer");
     }
 
     #[test]
-    fn internal_compaction_is_not_added_to_display_but_normal_messages_are() {
+    fn workbuddy_compaction_does_not_change_visible_text_on_interruption() {
         let mut display = Display::default();
-        let internal = json!({
-            "sessionUpdate": "agent_message_chunk",
-            "_meta": {"codebuddy.ai/isCompactInternal": true},
-            "content": {"text": "private summary"},
-        });
-        if !is_compact_internal(&internal) {
-            display.append(&internal);
+        let mut update = json!({"sessionUpdate":"agent_message_chunk","content":{"text":"start"}});
+        display.append_update(&update, false).unwrap();
+        assert_eq!(display.flush(false).events[2]["delta"], "start");
+        update["_meta"] = json!({"codebuddy.ai/isCompactInternal":true});
+        update["content"]["text"] = json!("private");
+        assert_eq!(display.append_update(&update, false), None);
+        assert_eq!(
+            display.flush(true).events.last().unwrap()["item"]["content"][0]["text"],
+            "start"
+        );
+        assert_eq!(display.take_items()[0]["content"][0]["text"], "start");
+    }
+
+    #[test]
+    fn only_workbuddy_assistant_messages_with_a_boolean_marker_are_hidden() {
+        let text = "<conversation_history_summary>";
+        for (antigravity, meta) in [
+            (false, json!({})),
+            (false, json!({"codebuddy.ai/isCompactInternal":false})),
+            (false, json!({"codebuddy.ai/isCompactInternal":"true"})),
+            (true, json!({"codebuddy.ai/isCompactInternal":true})),
+        ] {
+            let mut display = Display::default();
+            let update =
+                json!({"sessionUpdate":"agent_message","content":{"text":text},"_meta":meta});
+            assert_eq!(
+                display.append_update(&update, antigravity),
+                Some(text.len())
+            );
+            assert_eq!(display.take_items()[0]["content"][0]["text"], text);
         }
-        display.append(&json!({
-            "sessionUpdate": "agent_message_chunk",
-            "_meta": {"codebuddy.ai/isCompactInternal": false},
-            "content": {"text": "visible"},
-        }));
-        display.flush(true);
-        let items = display.take_items();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0]["content"][0]["text"], "visible");
     }
 
     #[test]

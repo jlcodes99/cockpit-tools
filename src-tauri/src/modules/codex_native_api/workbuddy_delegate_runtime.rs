@@ -2087,12 +2087,9 @@ impl Actor {
                         core.activity("tool_update");
                         return Ok(());
                     }
-                    // WorkBuddy's emergency compaction summary is an internal
-                    // protocol message. Do not publish it as assistant text.
-                    let received = if !self.antigravity && acp_stream::is_compact_internal(update) {
-                        0
-                    } else {
-                        core.display.append(update)
+                    let Some(received) = core.display.append_update(update, self.antigravity) else {
+                        core.activity("compaction_update");
+                        return Ok(());
                     };
                     if received > 0 {
                         core.generation.fragment(Instant::now());
