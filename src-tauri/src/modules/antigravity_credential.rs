@@ -919,6 +919,12 @@ fn read_state_db_refresh_token_from_path_silent(db_path: &std::path::Path) -> Op
 fn agy_powertools_candidate_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = dirs::home_dir() {
+        dirs.push(
+            home.join(".gemini")
+                .join("antigravity")
+                .join("plugin_data")
+                .join("agy-powertools"),
+        );
         dirs.push(home.join(".config").join("agy-powertools"));
     }
     if let Some(config) = dirs::config_dir() {
