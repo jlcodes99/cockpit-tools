@@ -412,10 +412,14 @@ async fn dispatch_inner(
         antigravity_source: selection.antigravity_source,
         turn_id,
     };
-    let (document, turn) = state
+    let mut interrupted_usage = None;
+    let result = state
         .workbuddy_delegate
-        .respond_for_delivery(owner.clone(), config, &input.body, state.stop.clone(), compact, progress)
-        .await.map_err(|mut error| {
+        .respond_for_delivery(owner.clone(), config, &input.body, state.stop.clone(), compact, progress,
+            &mut interrupted_usage)
+        .await;
+    input.tracker.capture_usage(&interrupted_usage);
+    let (document, turn) = result.map_err(|mut error| {
             if let Some(platform) = super::acp_runtime::issue(error.code) {
                 if let Some(progress) = progress {
                     progress.phase(Phase::Unavailable);

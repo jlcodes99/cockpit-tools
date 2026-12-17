@@ -37,6 +37,7 @@ impl Registry {
         stop: StopSignal,
         compact: bool,
         progress: Option<&Progress>,
+        active: &mut Option<Arc<Actor>>,
     ) -> Result<Value, ServiceError> {
         let result = Box::pin(self.respond_once(
             owner.clone(),
@@ -46,6 +47,7 @@ impl Registry {
             compact,
             progress,
             false,
+            active,
         ))
         .await;
         let Err(failure) = &result else { return result };
@@ -97,7 +99,7 @@ impl Registry {
             if let Some(p) = progress {
                 p.phase(Phase::Resuming);
             }
-            return Box::pin(self.respond_once(owner, config, body, stop, false, progress, false))
+            return Box::pin(self.respond_once(owner, config, body, stop, false, progress, false, active))
                 .await;
         }
         // A prompt may already have performed work. Transport failures after
@@ -117,7 +119,7 @@ impl Registry {
                 let mut request = body.clone();
                 request["input"] = Value::Array(history);
                 if let Some(p) = progress { p.phase(Phase::Rebuilding); }
-                return Box::pin(self.respond_once(owner, config, &request, stop, false, progress, true)).await;
+                return Box::pin(self.respond_once(owner, config, &request, stop, false, progress, true, active)).await;
             }
         }
         let items = protocol::input_items(body)?;
@@ -136,6 +138,6 @@ impl Registry {
         if let Some(obj) = request.as_object_mut() {
             obj.remove("previous_response_id");
         }
-        Box::pin(self.respond_once(owner, config, &request, stop, false, progress, true)).await
+        Box::pin(self.respond_once(owner, config, &request, stop, false, progress, true, active)).await
     }
 }

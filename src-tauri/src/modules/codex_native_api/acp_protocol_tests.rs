@@ -426,7 +426,7 @@ async fn acp_rollback_to_a_prior_tool_result_can_start_a_new_turn() {
                 old.push(json!({"type":"function_call_output","call_id":call["output"][1]["call_id"],
                     "output":"fixture command exited with exit code 1"}));
                 let err = reg.respond_once(owner.clone(), &source,
-                    &json!({"model":model,"input":old,"tools":tools()}),stop.clone(),false,None,false)
+                    &json!({"model":model,"input":old,"tools":tools()}),stop.clone(),false,None,false,&mut None)
                     .await.unwrap_err();
                 assert!(matches!(err.code, "workbuddy_prompt_failed" | "antigravity_acp_prompt_failed"));
                 reg.shutdown().await;
@@ -618,7 +618,7 @@ async fn acp_continues_new_turn_only_with_the_original_recorded_tool_output() {
             "output":"fixture command exited with exit code 1"}));
         // Stop before automatic retry to preserve the receipt written just before disconnection.
         tokio::time::timeout(Duration::from_secs(10),
-            reg.respond_once(owner.clone(), &source, &request, stop.clone(), false, None, false))
+            reg.respond_once(owner.clone(), &source, &request, stop.clone(), false, None, false, &mut None))
             .await.unwrap().unwrap_err();
         reg.shutdown().await;
         let reg = registry(temp.path());
