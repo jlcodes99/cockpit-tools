@@ -540,15 +540,14 @@ impl Registry {
         self: &Arc<Self>, owner: Owner, config: LaunchConfig, body: &Value,
         stop: StopSignal, compact: bool, progress: Option<&Progress>,
     ) -> Result<Value, ServiceError> {
-        let mut ignored = None;
-        self.respond_for_delivery(owner, config, body, stop, compact, progress, &mut ignored)
+        self.respond_for_delivery(owner, config, body, stop, compact, progress, &mut |_| {})
             .await.map(|(document, _)| document)
     }
 
     pub(super) async fn respond_for_delivery(
         self: &Arc<Self>, owner: Owner, config: LaunchConfig, body: &Value,
         stop: StopSignal, compact: bool, progress: Option<&Progress>,
-        capture: &mut Option<Value>,
+        capture: &mut (dyn FnMut(Value) + Send),
     ) -> Result<(Value, pool::TurnGuard), ServiceError> {
         let mut turn = self.start_pool_turn(&owner, config.local.is_some(), stop.clone()).await?;
         if let Some(document) = turn.duplicate(&config, body, compact) {
@@ -1218,7 +1217,7 @@ impl Drop for SecretBootstrap {
 // preserve measured counters without looking up a possibly newer turn.
 struct InterruptedUsage<'a> {
     actor: Option<Arc<Actor>>,
-    capture: &'a mut Option<Value>,
+    capture: &'a mut (dyn FnMut(Value) + Send),
 }
 
 impl Drop for InterruptedUsage<'_> {
@@ -1233,7 +1232,7 @@ impl Drop for InterruptedUsage<'_> {
             core.usage_updates.interrupted(previous, &Value::Null)
         };
         if let Some(usage) = measured {
-            *self.capture = Some(usage);
+            (self.capture)(usage);
         }
     }
 }
