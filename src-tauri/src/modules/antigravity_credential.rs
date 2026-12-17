@@ -141,11 +141,14 @@ pub fn write_antigravity_desktop_switch_credentials(
     account: &Account,
     desktop_is_shared: bool,
 ) -> Result<(), String> {
-    let sync_cli = !crate::modules::config::get_user_config().antigravity_isolate_orca_cli;
+    let cli_sync = desktop_cli_sync_mode(
+        crate::modules::config::get_user_config().antigravity_isolate_orca_cli,
+    );
     #[cfg(not(target_os = "windows"))]
     let _ = desktop_is_shared;
     #[cfg(target_os = "windows")]
     if desktop_is_shared {
+        let sync_cli = !matches!(cli_sync, CliSync::Skip);
         let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
         return switch_windows_desktop(
             &home.join(".gemini"),
@@ -162,24 +165,26 @@ pub fn write_antigravity_desktop_switch_credentials(
             },
         );
     }
-    write_antigravity_credentials(
-        account,
-        if sync_cli {
-            CliSync::IfInitialized
-        } else {
-            CliSync::Skip
-        },
-    )
+    write_antigravity_credentials(account, cli_sync)
 }
 
 pub(crate) fn write_antigravity_cli_switch_credentials(account: &Account) -> Result<(), String> {
     write_antigravity_credentials(account, CliSync::Always)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CliSync {
     Skip,
     IfInitialized,
     Always,
+}
+
+fn desktop_cli_sync_mode(isolate_orca_cli: bool) -> CliSync {
+    if isolate_orca_cli {
+        CliSync::Skip
+    } else {
+        CliSync::IfInitialized
+    }
 }
 
 fn write_antigravity_credentials(account: &Account, sync_cli: CliSync) -> Result<(), String> {
@@ -278,7 +283,7 @@ fn unified_session(gemini_dir: &std::path::Path) -> Result<bool, String> {
 
 // Commit the legacy Credential Manager entry last. An error writing a file
 // or a full credential store must not leave agy using a different account.
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(test)]
 fn sync_windows_desktop_stores(
     dir: &std::path::Path,
     account: &Account,
@@ -982,5 +987,7 @@ mod instance_credential_tests {
             "fixture-refresh"
         );
         assert!(written_system.borrow().is_some());
+        assert_eq!(desktop_cli_sync_mode(false), CliSync::IfInitialized);
+        assert_eq!(desktop_cli_sync_mode(true), CliSync::Skip);
     }
 }
