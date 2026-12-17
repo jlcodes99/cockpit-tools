@@ -34,6 +34,56 @@ async fn exchange(
     doc
 }
 
+#[test]
+fn acp_interrupted_usage_is_captured_when_the_pending_request_is_dropped() {
+    use std::future::Future;
+    use std::task::{Context, Waker};
+
+    let (cancel, _) = watch::channel(false);
+    let (outgoing, _) = mpsc::channel(1);
+    let actor = Arc::new(Actor {
+        core: Mutex::new(Core::default()),
+        notify: Notify::new(),
+        outgoing,
+        cancel,
+        entry: Weak::new(),
+        registry: Weak::new(),
+        cleanup: Notify::new(),
+        profile_dir: PathBuf::new(),
+        antigravity: true,
+        published: false.into(),
+        cleaned: false.into(),
+    });
+    let mut ledger = Vec::new();
+    let mut capture = |usage| ledger.push(usage);
+    let update = json!({"messageId":"step","used":5000,"usage":{"inputTokens":13,"outputTokens":2}});
+    actor.core.lock().unwrap().usage_updates.observe(&update);
+
+    // A successful tool handoff leaves the prompt open. A rejected receipt
+    // or a duplicate must also leave the measurements with the live actor.
+    drop(InterruptedUsage { actor: Some(actor.clone()), capture: &mut capture });
+    drop(InterruptedUsage { actor: None, capture: &mut capture });
+
+    // Mirror the nested delivery and request futures. No code after the
+    // pending await can run when a streaming client disconnects.
+    let mut request = Box::pin(async {
+        let mut guard = InterruptedUsage { actor: None, capture: &mut capture };
+        async {
+            let _cancel = RequestCancellation { cancel: actor.cancel.clone(), armed: true };
+            guard.actor = Some(actor.clone());
+            actor.core.lock().unwrap().usage_updates.observe(&update);
+            std::future::pending::<()>().await;
+        }.await;
+        guard.actor = None;
+    });
+    assert!(request.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    drop(request);
+    assert!(*actor.cancel.borrow());
+    // A second cleanup cannot book the same counters again.
+    drop(InterruptedUsage { actor: Some(actor), capture: &mut capture });
+    assert_eq!(ledger, vec![json!({"input_tokens":13,"output_tokens":2,"total_tokens":15})]);
+}
+
 #[tokio::test]
 async fn acp_runtime_identity_follows_selected_model_and_compaction() {
     for (platform, label) in [("workbuddy", "WorkBuddy"), ("antigravity", "Antigravity")] {
