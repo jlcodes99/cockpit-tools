@@ -435,6 +435,20 @@ pub(crate) fn executable_at(path: &Path) -> Option<PathBuf> {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub(super) const WINDOWS_LAUNCHER_PATHS: &[&str] = &[
+    r"WorkBuddy AI\WorkBuddyAI.exe",
+    r"workbuddy-ai\WorkBuddyAI.exe",
+    r"WorkBuddyAI\WorkBuddyAI.exe",
+];
+
+#[cfg(target_os = "windows")]
+fn launcher_under(root: PathBuf) -> Option<PathBuf> {
+    WINDOWS_LAUNCHER_PATHS
+        .iter()
+        .find_map(|path| executable_at(&root.join(path)))
+}
+
 pub(crate) fn detect_executable() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -446,12 +460,30 @@ pub(crate) fn detect_executable() -> Option<PathBuf> {
     {
         let local = std::env::var_os("LOCALAPPDATA").map(|path| PathBuf::from(path).join("Programs"));
         let system = ["ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(std::env::var_os);
-        return local.into_iter().chain(system.map(PathBuf::from))
-            .flat_map(|root| ["WorkBuddy AI", "workbuddy-ai"].map(|name| root.join(name)))
-            .find_map(|path| executable_at(&path));
+        return local
+            .into_iter()
+            .chain(system.map(PathBuf::from))
+            .find_map(launcher_under);
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     None
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+fn detects_workbuddy_ai_launcher_without_accepting_versioned_apps() {
+    let root = tempfile::tempdir().unwrap();
+    let install = root.path().join("WorkBuddyAI");
+    let app = install.join("versions/5.12.5/WorkBuddyAI-app.exe");
+    std::fs::create_dir_all(app.parent().unwrap()).unwrap();
+    std::fs::write(&app, []).unwrap();
+    assert_eq!(executable_at(&app), None);
+    assert_eq!(launcher_under(root.path().to_owned()), None);
+
+    let launcher = install.join("WorkBuddyAI.exe");
+    std::fs::write(&launcher, []).unwrap();
+    assert_eq!(launcher_under(root.path().to_owned()), Some(launcher.clone()));
+    assert_eq!(executable_at(&install), Some(launcher));
 }
 
 pub(super) fn resolve_executable() -> Result<PathBuf, String> {
