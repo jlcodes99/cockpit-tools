@@ -2,7 +2,7 @@ import type { CodexResetCreditsSnapshot } from '../types/codex';
 
 type RecordEntry = { count: number; snapshot: CodexResetCreditsSnapshot; refreshAt: number };
 type Job = {
-  id: string; count: number; readyAt: number; manual: boolean;
+  id: string; count: number; generation: number; readyAt: number; manual: boolean;
   promise: Promise<CodexResetCreditsSnapshot>;
   resolve: (value: CodexResetCreditsSnapshot) => void; reject: (error: unknown) => void;
 };
@@ -28,6 +28,10 @@ export function createResetCreditLoader(
   const listeners = new Map<string, Set<() => void>>();
   const queued = new Map<string, Job>();
   const running = new Map<string, Job>();
+  // A refresh can finish after an account has been invalidated. Keep the
+  // generation outside the record so that an old response cannot repopulate
+  // memory or persistent storage for the new account state.
+  const generations = new Map<string, number>();
   const retryAt = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let nextAutomaticStart = 0;
@@ -49,7 +53,8 @@ export function createResetCreditLoader(
     return entry?.count === count ? entry.snapshot : undefined;
   }
   function publish(id: string) { listeners.get(id)?.forEach(listener => listener()); }
-  function save(id: string, count: number, snapshot: CodexResetCreditsSnapshot) {
+  function save(id: string, count: number, snapshot: CodexResetCreditsSnapshot, generation = generations.get(id) ?? 0) {
+    if (generation !== (generations.get(id) ?? 0)) return false;
     // Each account gets its own 5–7 hour deadline, preserved across restarts.
     const current = now();
     const expiry = (snapshot.next_expires_at ?? 0) * 1000;
@@ -60,6 +65,7 @@ export function createResetCreditLoader(
     retryAt.delete(id);
     try { options.storage?.setItem(PREFIX + id, JSON.stringify(entry)); } catch { /* Optional cache. */ }
     publish(id);
+    return true;
   }
   function schedule() {
     if (timer !== undefined) clearTimer(timer);
@@ -72,30 +78,34 @@ export function createResetCreditLoader(
   function pump() {
     timer = undefined;
     const job = Array.from(queued.values())
-      .filter(item => item.readyAt <= now() && (item.manual || nextAutomaticStart <= now()))
+      .filter(item => !running.has(item.id)
+        && item.readyAt <= now() && (item.manual || nextAutomaticStart <= now()))
       .sort((a, b) => Number(b.manual) - Number(a.manual) || a.readyAt - b.readyAt)[0];
     if (!job || running.size >= 2) { schedule(); return; }
     queued.delete(job.id);
     running.set(job.id, job);
     if (!job.manual) nextAutomaticStart = now() + 1000 + random() * 1000;
     void Promise.resolve().then(() => fetchSnapshot(job.id)).then(snapshot => {
-      save(job.id, job.count, snapshot);
+      save(job.id, job.count, snapshot, job.generation);
       job.resolve(snapshot);
     }, error => {
       // Failed background reads retry later, without discarding the last expiry.
-      retryAt.set(job.id, now() + (10 + random() * 5) * 60_000);
+      if (job.generation === (generations.get(job.id) ?? 0)) {
+        retryAt.set(job.id, now() + (10 + random() * 5) * 60_000);
+      }
       job.reject(error);
     }).finally(() => {
-      running.delete(job.id);
+      if (running.get(job.id) === job) running.delete(job.id);
       schedule();
     });
     schedule();
   }
   function load(id: string, count: number, force = false): Promise<CodexResetCreditsSnapshot> {
     const active = running.get(id);
-    if (active) return active.promise;
+    const generation = generations.get(id) ?? 0;
+    if (active && active.generation === generation) return active.promise;
     const pending = queued.get(id);
-    if (pending) {
+    if (pending && pending.generation === generation) {
       pending.count = count;
       if (force) { pending.manual = true; pending.readyAt = now(); schedule(); }
       return pending.promise;
@@ -108,7 +118,7 @@ export function createResetCreditLoader(
     let resolve!: Job['resolve'];
     let reject!: Job['reject'];
     const promise = new Promise<CodexResetCreditsSnapshot>((yes, no) => { resolve = yes; reject = no; });
-    queued.set(id, { id, count, manual: force,
+    queued.set(id, { id, count, generation, manual: force,
       // Overdue caches found together on startup still refresh at different times.
       readyAt: now() + (force ? 0 : random() * (entry ? 60_000 : 1500)),
       promise, resolve, reject });
@@ -121,6 +131,12 @@ export function createResetCreditLoader(
       if (!read(id)) save(id, count, snapshot);
     },
     invalidate(id: string) {
+      generations.set(id, (generations.get(id) ?? 0) + 1);
+      const pending = queued.get(id);
+      if (pending) {
+        queued.delete(id);
+        pending.reject(new Error('Reset details request invalidated'));
+      }
       records.delete(id);
       retryAt.delete(id);
       try { options.storage?.removeItem(PREFIX + id); } catch { /* Optional cache. */ }
