@@ -121,6 +121,44 @@ pub fn get_auth_url(redirect_uri: &str, state: Option<&str>) -> String {
     url.to_string()
 }
 
+fn login_transport_error(stage: &str, error: reqwest::Error) -> String {
+    let reason = if error.is_timeout() {
+        "请求超时"
+    } else if error.is_connect() {
+        "无法建立连接，请检查网络和代理设置"
+    } else {
+        "网络请求中断"
+    };
+    crate::modules::logger::log_error(&format!("{stage}失败：{:?}", error.without_url()));
+    format!("{stage}失败：{reason}。请稍后重试。")
+}
+
+async fn before_login_retry(stage: &str, error: reqwest::Error) {
+    crate::modules::logger::log_warn(&format!(
+        "{stage}连接异常，稍后重试一次：{:?}",
+        error.without_url()
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+}
+
+// A lost response can mean Google already redeemed the one-time code.
+async fn send_token_request(request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+    const STAGE: &str = "Google Token 交换";
+    let retry = request.try_clone();
+    let response = match request.send().await {
+        Err(error) if error.is_connect() => {
+            if let Some(retry) = retry {
+                before_login_retry(STAGE, error).await;
+                retry.send().await
+            } else {
+                Err(error)
+            }
+        }
+        result => result,
+    };
+    response.map_err(|error| login_transport_error(STAGE, error))
+}
+
 /// 使用 Authorization Code 交换 Token
 pub async fn exchange_code(code: &str, redirect_uri: &str) -> Result<TokenResponse, String> {
     crate::modules::logger::log_info(&format!("开始 Token 交换, redirect_uri: {}", redirect_uri));
@@ -135,17 +173,13 @@ pub async fn exchange_code(code: &str, redirect_uri: &str) -> Result<TokenRespon
         ("grant_type", "authorization_code"),
     ];
 
-    let response = client
-        .post(TOKEN_URL)
-        .header(reqwest::header::USER_AGENT, NATIVE_OAUTH_USER_AGENT)
-        .form(&params)
-        .send()
-        .await
-        .map_err(|e| {
-            let msg = format!("Token 交换请求失败: {}", e);
-            crate::modules::logger::log_error(&msg);
-            msg
-        })?;
+    let response = send_token_request(
+        client
+            .post(TOKEN_URL)
+            .header(reqwest::header::USER_AGENT, NATIVE_OAUTH_USER_AGENT)
+            .form(&params),
+    )
+    .await?;
 
     let status = response.status();
     crate::modules::logger::log_info(&format!("Token 交换响应状态: {}", status));
@@ -203,7 +237,8 @@ pub async fn refresh_access_token_with_client_and_proxy(
     oauth_client_key: Option<&str>,
     egress_proxy_url: Option<&str>,
 ) -> Result<TokenResponse, String> {
-    let client = crate::utils::http::create_platform_client_with_proxy("antigravity", 15, egress_proxy_url)?;
+    let client =
+        crate::utils::http::create_platform_client_with_proxy("antigravity", 15, egress_proxy_url)?;
     refresh_access_token_at(&client, TOKEN_URL, refresh_token, oauth_client_key).await
 }
 
@@ -285,21 +320,34 @@ async fn refresh_access_token_at(
 pub async fn get_user_info(access_token: &str) -> Result<UserInfo, String> {
     let client = crate::utils::http::create_platform_client_with_proxy("antigravity", 15, None)?;
 
-    let response = client
-        .get(USERINFO_URL)
-        .bearer_auth(access_token)
-        .send()
-        .await
-        .map_err(|e| format!("用户信息请求失败: {}", e))?;
+    request_user_info(client.get(USERINFO_URL).bearer_auth(access_token)).await
+}
 
-    if response.status().is_success() {
-        response
-            .json::<UserInfo>()
-            .await
-            .map_err(|e| format!("用户信息解析失败: {}", e))
-    } else {
-        let error_text = response.text().await.unwrap_or_default();
-        Err(format!("获取用户信息失败: {}", error_text))
+async fn request_user_info(mut request: reqwest::RequestBuilder) -> Result<UserInfo, String> {
+    const STAGE: &str = "获取 Google 用户信息";
+    // One retry for the whole GET. reqwest can label both a truncated body
+    // and invalid JSON as decode errors, so read bytes before parsing.
+    let mut retry = request.try_clone();
+    loop {
+        let error = match request.send().await {
+            Ok(response) if !response.status().is_success() => {
+                return Err(format!("{STAGE}失败 (HTTP {})", response.status()));
+            }
+            Ok(response) => match response.bytes().await {
+                Ok(body) => {
+                    return serde_json::from_slice(&body)
+                        .map_err(|_| "用户信息解析失败".to_string())
+                }
+                Err(error) => error,
+            },
+            Err(error) if error.is_connect() || error.is_timeout() || error.is_request() => error,
+            Err(error) => return Err(login_transport_error(STAGE, error)),
+        };
+        let Some(next) = retry.take() else {
+            return Err(login_transport_error(STAGE, error));
+        };
+        before_login_retry(STAGE, error).await;
+        request = next;
     }
 }
 
@@ -435,4 +483,93 @@ fn build_refreshed_token(
 
 fn token_needs_refresh(expiry_timestamp: i64, now: i64) -> bool {
     expiry_timestamp <= now + TOKEN_REFRESH_SKEW_SECONDS
+}
+
+#[cfg(test)]
+mod antigravity_oauth_transport_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::time::{timeout, Duration};
+
+    const BAD_REQUEST: &[u8] = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n";
+    const TRUNCATED: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{\"email\":";
+    const INVALID: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nbad";
+    const SUCCESS: &[u8] =
+        b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"email\":\"ok@example.test\"}";
+
+    async fn transport_case(user_info: bool, replies: &[&[u8]]) -> (Result<String, String>, usize) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/?private-query", listener.local_addr().unwrap());
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = async {
+            if user_info {
+                request_user_info(client.get(url))
+                    .await
+                    .map(|info| info.email)
+            } else {
+                send_token_request(client.post(url))
+                    .await
+                    .map(|r| r.status().to_string())
+            }
+        };
+        let mut count = 0;
+        let serve = async {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buffer = [0; 2048];
+                let n = socket.read(&mut buffer).await.unwrap();
+                assert!(n > 0);
+                let reply = replies.get(count).expect("unexpected additional request");
+                count += 1;
+                socket.write_all(reply).await.unwrap();
+                socket.shutdown().await.unwrap();
+            }
+        };
+        let result = tokio::select! {
+            result = timeout(Duration::from_secs(4), request) => result.unwrap(),
+            _ = serve => unreachable!(),
+        };
+        (result, count)
+    }
+
+    #[tokio::test]
+    async fn never_replays_code_after_response_loss() {
+        let (result, count) = transport_case(false, &[b""]).await;
+        assert_eq!(count, 1);
+        let message = result.unwrap_err();
+        assert!(!message.contains("private-query") && !message.contains("127.0.0.1"));
+    }
+
+    #[tokio::test]
+    async fn retries_user_info_read_once_after_disconnect() {
+        for first in [b"".as_slice(), TRUNCATED] {
+            let (result, count) = transport_case(true, &[first, SUCCESS]).await;
+            assert_eq!(count, 2);
+            assert_eq!(result.unwrap(), "ok@example.test");
+        }
+    }
+
+    #[tokio::test]
+    async fn headers_and_body_share_one_retry() {
+        for first in [b"".as_slice(), TRUNCATED] {
+            let (result, count) = transport_case(true, &[first, TRUNCATED]).await;
+            assert_eq!(count, 2);
+            let message = result.unwrap_err();
+            assert!(message.contains("网络请求中断") && !message.contains("private-query"));
+            assert!(message.contains("重试") && !message.contains("OAuth"));
+        }
+    }
+
+    #[tokio::test]
+    async fn never_retries_http_rejection_or_invalid_json() {
+        let (result, count) = transport_case(false, &[BAD_REQUEST]).await;
+        assert_eq!(count, 1);
+        assert!(result.unwrap().starts_with("400"));
+        for reply in [BAD_REQUEST, INVALID] {
+            let (result, count) = transport_case(true, &[reply]).await;
+            assert_eq!(count, 1);
+            assert!(result.is_err());
+        }
+    }
 }
