@@ -391,6 +391,7 @@ pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String
         reduced_motion_enabled: user_config.reduced_motion_enabled,
         ui_scale: user_config.ui_scale,
         auto_refresh_minutes: user_config.auto_refresh_minutes,
+        antigravity_quota_agy_only: user_config.antigravity_quota_agy_only,
         codex_auto_refresh_minutes: user_config.codex_auto_refresh_minutes,
         codex_auto_refresh_plan_types: user_config.codex_auto_refresh_plan_types,
         codex_sync_wsl: user_config.codex_sync_wsl,

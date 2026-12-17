@@ -112,6 +112,9 @@ impl Account {
             !tier.is_empty() && !tier.eq_ignore_ascii_case("unknown")
         };
         quota.subscription_tier = quota.subscription_tier.filter(is_known_tier).or_else(|| {
+            if quota.agy_only {
+                return None;
+            }
             self.quota
                 .as_ref()?
                 .subscription_tier

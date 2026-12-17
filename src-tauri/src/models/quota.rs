@@ -37,6 +37,9 @@ pub struct QuotaData {
     /// Absent for previously saved quota and snapshots from the desktop client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queried_with_agy: Option<bool>,
+    /// A fresh agy-only snapshot must not inherit a cached subscription tier on save.
+    #[serde(skip)]
+    pub(crate) agy_only: bool,
     /// Entire snapshot retained after an empty refresh, including models and credits.
     #[serde(default)]
     pub quota_data_stale: bool,
@@ -72,6 +75,7 @@ impl QuotaData {
             models: Vec::new(),
             last_updated: chrono::Utc::now().timestamp(),
             queried_with_agy: None,
+            agy_only: false,
             quota_data_stale: false,
             quota_summary_stale: false,
             quota_summary_updated_at: None,

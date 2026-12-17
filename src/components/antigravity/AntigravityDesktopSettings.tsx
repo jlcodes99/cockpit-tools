@@ -21,9 +21,11 @@ export interface AntigravityDesktopSettings {
   antigravity_desktop_layout: 'software_engineering' | 'knowledge_work';
   antigravity_desktop_permission: 'request_review' | 'default' | 'auto' | 'turbo';
   antigravity_desktop_quota_capsule_enabled: boolean;
+  antigravity_quota_agy_only: boolean;
 }
 
-const clientDefaults: AntigravityDesktopSettings = {
+// Restoring client preferences must not change how Cockpit queries quota.
+const clientDefaults: Omit<AntigravityDesktopSettings, 'antigravity_quota_agy_only'> = {
   antigravity_desktop_chinese_enabled: false,
   antigravity_desktop_layout: 'software_engineering',
   antigravity_desktop_permission: 'request_review',
@@ -32,6 +34,7 @@ const clientDefaults: AntigravityDesktopSettings = {
 
 export function readAntigravityDesktopSettings(config?: Partial<AntigravityDesktopSettings>): AntigravityDesktopSettings {
   return {
+    antigravity_quota_agy_only: config?.antigravity_quota_agy_only ?? false,
     antigravity_desktop_chinese_enabled: config?.antigravity_desktop_chinese_enabled ?? false,
     antigravity_desktop_layout: config?.antigravity_desktop_layout ?? 'software_engineering',
     antigravity_desktop_permission: config?.antigravity_desktop_permission ?? 'auto',
@@ -109,6 +112,19 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
       set: (value: string) => onChange({ antigravity_desktop_quota_capsule_enabled: value === 'enabled' }),
     },
   ];
+  if (variant !== 'overview') {
+    fields.push({
+      key: 'quotaSource',
+      label: t('antigravityLaunch.quotaSource'),
+      tooltip: t('antigravityLaunch.quotaSourceTooltip'),
+      value: settings.antigravity_quota_agy_only ? 'agy' : 'fallback',
+      options: [
+        { value: 'fallback', label: t('antigravityLaunch.quotaWithFallback') },
+        { value: 'agy', label: t('antigravityLaunch.quotaAgyOnly') },
+      ],
+      set: value => onChange({ antigravity_quota_agy_only: value === 'agy' }),
+    });
+  }
   const classes = {
     overview: ['antigravity-common-setting', 'antigravity-common-setting-label', 'antigravity-common-setting-control', 'antigravity-common-select'],
     general: ['settings-row', 'row-label row-title', 'row-control', 'settings-dropdown'],

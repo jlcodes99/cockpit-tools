@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { Children, isValidElement, type ReactNode } from 'react';
+import { Children, createElement, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { deferred, loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
 import en from '../../locales/en.json';
@@ -13,6 +13,9 @@ type ViewProps = {
   children?: ReactNode;
   'aria-label'?: string;
   checked?: boolean;
+  ariaLabel?: string;
+  value?: string;
+  title?: string;
   role?: string;
   message?: string;
   onClick?: () => void;
@@ -28,7 +31,7 @@ function findView(node: ReactNode, predicate: (props: ViewProps) => boolean): Vi
   }
 }
 
-function setupVisibility({ value = null, loading }: { value?: string | null; loading?: Promise<void> } = {}) {
+function setupVisibility({ value = null, loading, dropdown = false }: { value?: string | null; loading?: Promise<void>; dropdown?: boolean } = {}) {
   let saved = value;
   const writes: string[] = [];
   const preference = {
@@ -67,7 +70,7 @@ function setupVisibility({ value = null, loading }: { value?: string | null; loa
         return { message, report: setMessage, clear: () => setMessage(null) };
       },
     },
-    '../SingleSelectDropdown': { SingleSelectDropdown: () => null },
+    '../SingleSelectDropdown': { SingleSelectDropdown: (props: Record<string, unknown>) => dropdown ? createElement('select', props) : null },
   }, { document: { body: {} }, window: new EventTarget() });
   return { harness, preference, writes };
 }
@@ -103,6 +106,31 @@ for (const variant of ['overview', 'general', 'quick'] as const) {
     ));
   });
 }
+
+test('agy-only is opt-in and restoring desktop defaults leaves the quota policy alone', () => {
+  const { harness } = setupVisibility({ dropdown: true });
+  const { AntigravityDesktopSettingsFields, readAntigravityDesktopSettings } = harness.exports;
+  assert.equal(readAntigravityDesktopSettings({}).antigravity_quota_agy_only, false);
+  for (const variant of ['general', 'quick'] as const) {
+    let updates: Record<string, unknown> = {};
+    const view = harness.render(() => AntigravityDesktopSettingsFields({
+      settings: readAntigravityDesktopSettings({ antigravity_quota_agy_only: true }),
+      onChange: (patch: Record<string, unknown>) => { updates = patch; },
+      variant,
+    }));
+    const select = findView(view, props => props.ariaLabel === 'antigravityLaunch.quotaSource');
+    assert.equal(select?.value, 'agy');
+    const change = select?.onChange as unknown as (value: string) => void;
+    change('fallback');
+    assert.equal(updates.antigravity_quota_agy_only, false);
+    change('agy');
+    assert.equal(updates.antigravity_quota_agy_only, true);
+    const restore = findView(view, props => props.title === 'antigravityLaunch.restoreDesktopDefaults');
+    assert.ok(restore?.onClick);
+    restore.onClick();
+    assert.equal('antigravity_quota_agy_only' in updates, false);
+  }
+});
 
 test('both settings entries wire the desktop language field and the same quota polling hint', () => {
   const general = readFileSync(new URL('../../pages/SettingsGeneralPanel.tsx', import.meta.url), 'utf8');

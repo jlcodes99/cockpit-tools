@@ -2638,66 +2638,34 @@ fn merge_quota_refresh_state_blocking(
 #[path = "account_legacy_quota.rs"]
 mod legacy_quota;
 
-/// 优先使用 agy 刷新额度，CLI 失败时保留诊断并走旧版接口。
+#[path = "account_quota_policy.rs"]
+mod quota_policy;
+
+/// 所有桌面端配额刷新入口共用同一查询策略。
 pub async fn fetch_quota_with_fresh_token(
     account: &mut Account,
     skip_cache: bool,
 ) -> crate::error::AppResult<QuotaData> {
     let started_at = chrono::Utc::now().timestamp_micros();
+    let agy_only = modules::config::antigravity_quota_agy_only();
     let launch_proxy = modules::antigravity_proxy::launch_proxy(&account.id)
         .await
         .map_err(crate::error::AppError::Account)?;
-    let snapshot = match modules::antigravity_cli_quota::fetch(account, &launch_proxy).await {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            modules::logger::log_warn(&format!(
-                "Antigravity CLI quota refresh failed: account_id={}, reason={}",
-                account.id, error.reason
-            ));
-            let check = AgyQuotaCheck {
-                started_at,
-                error: Some(error),
-                fallback_succeeded: false,
-            };
-            return legacy_quota::fetch(account, skip_cache, check).await;
-        }
-    };
-
-    let expected_token = account.token.clone();
-    if let Some(token) = snapshot.renewed_token {
-        account.token = token;
-    }
-    if account.is_invalid_grant_disabled()
-        || matches!(
-            account.disabled_reason.as_deref(),
-            Some("verification_required" | "subscription_required")
-        )
-    {
-        account.clear_disabled();
-    }
-    account.quota_error = None;
-    let check = AgyQuotaCheck {
+    let result = modules::antigravity_cli_quota::fetch(account, &launch_proxy).await;
+    // Respect an opt-in made while the CLI was running, too.
+    quota_policy::finish(
+        account,
         started_at,
-        error: None,
-        fallback_succeeded: false,
-    };
-    merge_quota_refresh_state(account, &expected_token, Some(check)).await?;
-    let mut quota = snapshot.quota;
-    let credits = std::mem::take(&mut quota.credits);
-    merge_preserved_quota_metadata(&mut quota, account.quota.as_ref());
-    quota.credits = credits;
-    quota.project_id = account.token.project_id.clone().or(quota.project_id);
-    quota.is_gcp_tos = account.token.is_gcp_tos.or(quota.is_gcp_tos);
-    let tier_result = modules::antigravity_cli_quota::fill_missing_subscription_tier(&mut quota, async {
-        let client = modules::antigravity_proxy::http_client_for_launch_proxy(&launch_proxy, 5)?;
-        modules::quota::read_subscription_tier(&client, &account.token).await
-    }).await;
-    if let Err(error) = tier_result {
-        modules::logger::log_warn(&format!(
-            "Antigravity subscription lookup failed: account_id={}, reason={error}", account.id
-        ));
-    }
-    Ok(quota)
+        result,
+        agy_only || modules::config::antigravity_quota_agy_only(),
+        merge_quota_refresh_state,
+        async |account, check| legacy_quota::fetch(account, skip_cache, check).await,
+        async |token| {
+            let client = modules::antigravity_proxy::http_client_for_launch_proxy(&launch_proxy, 5)?;
+            modules::quota::read_subscription_tier(&client, token).await
+        },
+    )
+    .await
 }
 
 /// 内部切换账号函数（供 WebSocket 调用）
