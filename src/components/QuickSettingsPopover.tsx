@@ -830,6 +830,11 @@ function StandardQuickSettingsPopover({
     let revision = 0;
     const checkResetWakeup = () => {
       const current = ++revision;
+      // A wakeup update invalidates the previous answer immediately. Keep
+      // the control locked until the new state has been read so a transition
+      // from inactive to active cannot save an interval the scheduler will
+      // normalize behind the user's back.
+      setResetWakeup(null);
       void loadAntigravityWakeupState().then((state) => {
         if (current !== revision) return;
         const active = hasActiveWakeupQuotaReset(state);
@@ -837,7 +842,10 @@ function StandardQuickSettingsPopover({
         if (active) setRefreshEditing(false);
       }).catch((error) => {
         if (current !== revision) return;
-        setResetWakeup((previous) => previous ?? false);
+        // Unknown is safer than treating a failed read as inactive. The
+        // pending state keeps incompatible options disabled until a later
+        // wakeup event provides a confirmed answer.
+        setResetWakeup(null);
         console.error('[QuickSettings] 检测配额重置任务失败:', error);
       });
     };

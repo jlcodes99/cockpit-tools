@@ -146,6 +146,59 @@ test('quick refresh follows the latest reset wakeup without writing incompatible
   assert.equal(reads, previousReads);
 });
 
+test('quick refresh stays locked while a wakeup update is being re-read', async () => {
+  const next = deferred<boolean>();
+  let reads = 0;
+  const { h, Dropdown, events, patches } = await openQuickSettings(async () => {
+    reads += 1;
+    return reads === 2 ? next.promise : false;
+  });
+  const refresh = () => {
+    const visit = (node: any): any => Array.isArray(node) ? node.map(visit).find(Boolean)
+      : node?.type === Dropdown && node.props.ariaLabel === '配额自动刷新'
+        ? node.props : node?.props?.children && visit(node.props.children);
+    return visit(h.flush());
+  };
+
+  assert.equal(refresh().disabled, false);
+  events.dispatchEvent(new Event('wakeup-tasks-updated'));
+  assert.equal(refresh().disabled, true);
+  refresh().onChange('10');
+  await settlePromises();
+  assert.deepEqual(patches, []);
+
+  next.resolve(true);
+  await settlePromises();
+  const limited = refresh();
+  assert.equal(limited.disabled, false);
+  assert.equal(limited.value, '2');
+  assert.deepEqual(Array.from(limited.options.filter((o: any) => !o.disabled), (o: any) => o.value), ['2']);
+  assert.deepEqual(patches, []);
+  h.unmount();
+});
+
+test('quick refresh keeps unknown wakeup state locked after a read failure', async () => {
+  let reads = 0;
+  const { h, Dropdown, events, patches } = await openQuickSettings(async () => {
+    reads += 1;
+    if (reads === 2) throw new Error('fixture read failed');
+    return false;
+  });
+  const refresh = () => {
+    const visit = (node: any): any => Array.isArray(node) ? node.map(visit).find(Boolean)
+      : node?.type === Dropdown && node.props.ariaLabel === '配额自动刷新'
+        ? node.props : node?.props?.children && visit(node.props.children);
+    return visit(h.flush());
+  };
+  events.dispatchEvent(new Event('wakeup-tasks-updated'));
+  await settlePromises();
+  assert.equal(refresh().disabled, true);
+  refresh().onChange('10');
+  await settlePromises();
+  assert.deepEqual(patches, []);
+  h.unmount();
+});
+
 for (const variant of ['general', 'quick-settings']) {
   test(`${variant}: independent quota controls publish exact patches and restore inherited thresholds`, () => {
     const h = loadHookModule(new URL('./AntigravityAutoSwitchFamilySettings.tsx', import.meta.url), {
