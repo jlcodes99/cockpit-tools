@@ -207,6 +207,9 @@ struct Core {
     prompt_done: bool,
     display: Display,
     usage: Option<Value>,
+    // Keep terminal measured usage alive while continue_turn performs its
+    // post-document async work. InterruptedUsage consumes it on cancellation.
+    pending_usage: Option<Value>,
     usage_updates: TurnUsage,
     generation: super::acp_usage::GenerationTime,
     context: super::acp_usage::ContextGauge,
@@ -342,6 +345,7 @@ impl Default for Core {
             prompt_done: false,
             display: Display::default(),
             usage: None,
+            pending_usage: None,
             usage_updates: TurnUsage::default(),
             generation: Default::default(),
             context: Default::default(),
@@ -555,6 +559,13 @@ impl Registry {
         }
         let mut interrupted = InterruptedUsage { actor: None, capture };
         let document = self.continue_turn(owner, &config, body, stop, compact, progress, &mut interrupted.actor).await?;
+        // The terminal usage lease is only needed while continue_turn can still
+        // fail after next_document has built the public document. The document
+        // now owns the usage for normal delivery, so release the lease before
+        // leaving the interruption guard.
+        if let Some(actor) = interrupted.actor.as_ref() {
+            actor.core.lock().unwrap_or_else(|e| e.into_inner()).pending_usage = None;
+        }
         interrupted.actor = None;
         turn.remember(&config, body, compact, &document);
         Ok((document, turn))
@@ -1228,7 +1239,7 @@ impl Drop for InterruptedUsage<'_> {
             if core.failed.is_none() && !*actor.cancel.borrow() {
                 return;
             }
-            let previous = core.usage.take();
+            let previous = core.pending_usage.take().or_else(|| core.usage.take());
             core.usage_updates.interrupted(previous, &Value::Null)
         };
         if let Some(usage) = measured {
@@ -2632,6 +2643,7 @@ impl Actor {
             }
             if core.ready {
                 core.ready = false;
+                core.pending_usage = None;
                 core.prompt_done = false;
                 core.awaiting_history_answer = false;
                 core.display = Display::default();
@@ -2961,6 +2973,10 @@ impl Actor {
                 if let Some(ms) = core.generation.milliseconds() {
                     usage["_generation_ms"] = json!(ms);
                 }
+                // Keep a lease until continue_turn has completed its post-document
+                // work. A cancellation in that window must still report this
+                // measured terminal usage.
+                core.pending_usage = Some(usage.clone());
                 document["usage"] = usage;
             }
         }
