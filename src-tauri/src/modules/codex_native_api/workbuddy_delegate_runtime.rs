@@ -1239,7 +1239,7 @@ impl Drop for InterruptedUsage<'_> {
             if core.failed.is_none() && !*actor.cancel.borrow() {
                 return;
             }
-            let previous = core.pending_usage.take().or_else(|| core.usage.take());
+            let previous = core.pending_usage.take().or(core.usage.take());
             core.usage_updates.interrupted(previous, &Value::Null)
         };
         if let Some(usage) = measured {
