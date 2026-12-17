@@ -3752,6 +3752,7 @@
         "weekly": "Weekly"
       },
       "sessionResume": {
+        "waitSeconds": "Maximum wait for each session to be ready (seconds)",
         "allRunning": "All sessions running before shutdown",
         "allRunningHint": "Desktop instances only. Wait for Codex to resume tasks, then send the prompt below once to each session still interrupted by this shutdown.",
         "title": "Session resume",

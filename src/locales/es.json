@@ -3507,6 +3507,7 @@
         "weekly": "Semanal"
       },
       "sessionResume": {
+        "waitSeconds": "Espera máxima para que cada sesión esté lista (segundos)",
         "allRunning": "Todas las sesiones en curso antes de detener la aplicación",
         "allRunningHint": "Solo para instancias de escritorio. Tras esperar la reanudación automática de Codex, se envía una vez la instrucción siguiente a cada sesión que siga interrumpida por esta parada.",
         "title": "Reanudar sesión",

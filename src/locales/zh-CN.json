@@ -3752,6 +3752,7 @@
         "weekly": "周"
       },
       "sessionResume": {
+        "waitSeconds": "等待每个会话就绪的最长时间（秒）",
         "allRunning": "停止前所有正在执行的会话",
         "allRunningHint": "仅用于桌面实例。先等待 Codex 自行恢复，再向仍因本次停止而中断的会话各发送一次下方提示。",
         "title": "会话续跑",

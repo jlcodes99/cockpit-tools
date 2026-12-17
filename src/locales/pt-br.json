@@ -3507,6 +3507,7 @@
         "weekly": "Semanal"
       },
       "sessionResume": {
+        "waitSeconds": "Tempo máximo de espera até que cada sessão esteja pronta (segundos)",
         "allRunning": "Todas as sessões em andamento antes do encerramento",
         "allRunningHint": "Somente para instâncias de desktop. Após aguardar a retomada automática do Codex, envia o prompt abaixo uma vez a cada sessão que continuar interrompida por este encerramento.",
         "title": "Retomar sessão",

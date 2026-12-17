@@ -3554,6 +3554,7 @@
         "weekly": "Weekly​"
       },
       "sessionResume": {
+        "waitSeconds": "Waktu tunggu maksimum hingga setiap sesi siap (detik)",
         "allRunning": "Semua sesi yang berjalan sebelum dihentikan",
         "allRunningHint": "Khusus instans desktop. Setelah menunggu Codex melanjutkan tugas secara otomatis, kirim perintah di bawah sekali ke setiap sesi yang masih terputus akibat penghentian ini.",
         "title": "Lanjutkan sesi",

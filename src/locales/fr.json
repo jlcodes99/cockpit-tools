@@ -3507,6 +3507,7 @@
         "weekly": "Hebdomadaire"
       },
       "sessionResume": {
+        "waitSeconds": "Délai maximal avant que chaque session soit prête (secondes)",
         "allRunning": "Toutes les sessions en cours avant l’arrêt",
         "allRunningHint": "Sur ordinateur uniquement. Après la reprise automatique par Codex, la consigne ci-dessous est envoyée une fois à chaque session encore interrompue par cet arrêt.",
         "title": "Reprendre une session",

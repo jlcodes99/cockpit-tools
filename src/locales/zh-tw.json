@@ -3507,6 +3507,7 @@
         "weekly": "週"
       },
       "sessionResume": {
+        "waitSeconds": "等待每個工作階段就緒的最長時間（秒）",
         "allRunning": "停止前所有正在執行的工作階段",
         "allRunningHint": "僅適用於桌面執行個體。先等待 Codex 自行復原，再對仍因本次停止而中斷的工作階段各傳送一次下方提示詞。",
         "title": "接續工作階段",

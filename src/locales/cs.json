@@ -3507,6 +3507,7 @@
         "weekly": "Týdně"
       },
       "sessionResume": {
+        "waitSeconds": "Maximální doba čekání na připravenost každé relace (sekundy)",
         "allRunning": "Všechny relace běžící před zastavením",
         "allRunningHint": "Pouze pro desktopové instance. Po vyčkání na automatické obnovení v Codexu se následující pokyn odešle jednou do každé relace, která po tomto zastavení zůstala přerušená.",
         "title": "Obnovení relace",

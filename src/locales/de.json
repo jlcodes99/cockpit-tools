@@ -3507,6 +3507,7 @@
         "weekly": "Wöchentlich"
       },
       "sessionResume": {
+        "waitSeconds": "Maximale Wartezeit, bis die jeweilige Sitzung bereit ist (Sekunden)",
         "allRunning": "Alle vor dem Beenden laufenden Sitzungen",
         "allRunningHint": "Nur für Desktopinstanzen. Cockpit wartet auf die automatische Wiederaufnahme durch Codex und sendet den folgenden Prompt einmal an jede dadurch noch unterbrochene Sitzung.",
         "title": "Sitzung fortsetzen",

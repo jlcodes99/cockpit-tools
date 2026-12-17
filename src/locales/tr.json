@@ -3507,6 +3507,7 @@
         "weekly": "Haftalık"
       },
       "sessionResume": {
+        "waitSeconds": "Her oturumun hazır olması için en uzun bekleme süresi (saniye)",
         "allRunning": "Durdurmadan önce çalışan tüm oturumlar",
         "allRunningHint": "Yalnızca masaüstü örnekleri için. Codex’in görevleri sürdürmesi beklenir, ardından bu durdurma nedeniyle hâlâ kesintide olan her oturuma aşağıdaki istem bir kez gönderilir.",
         "title": "Oturumu sürdür",

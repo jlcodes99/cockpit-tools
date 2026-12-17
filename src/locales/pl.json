@@ -3507,6 +3507,7 @@
         "weekly": "Tygodniowo"
       },
       "sessionResume": {
+        "waitSeconds": "Maksymalny czas oczekiwania na gotowość każdej sesji (sekundy)",
         "allRunning": "Wszystkie sesje aktywne przed zatrzymaniem",
         "allRunningHint": "Tylko dla aplikacji komputerowej. Po odczekaniu na wznowienie przez Codex poniższe polecenie zostanie wysłane raz do każdej sesji nadal przerwanej przez to zatrzymanie.",
         "title": "Wznawianie sesji",

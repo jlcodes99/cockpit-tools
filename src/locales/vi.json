@@ -3507,6 +3507,7 @@
         "weekly": "Tuần"
       },
       "sessionResume": {
+        "waitSeconds": "Thời gian chờ tối đa để mỗi phiên sẵn sàng (giây)",
         "allRunning": "Tất cả phiên đang chạy trước khi dừng",
         "allRunningHint": "Chỉ dành cho phiên bản máy tính. Sau khi đợi Codex tự khôi phục, gửi lời nhắc bên dưới một lần đến mỗi phiên vẫn bị gián đoạn do lần dừng này.",
         "title": "Tiếp tục phiên",

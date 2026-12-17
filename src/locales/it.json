@@ -3507,6 +3507,7 @@
         "weekly": "Settimanale"
       },
       "sessionResume": {
+        "waitSeconds": "Attesa massima per la disponibilità di ogni sessione (secondi)",
         "allRunning": "Tutte le sessioni in corso prima dell’arresto",
         "allRunningHint": "Solo per istanze desktop. Dopo aver atteso la ripresa automatica di Codex, il prompt qui sotto viene inviato una volta a ogni sessione ancora interrotta da questo arresto.",
         "title": "Riprendi sessione",
