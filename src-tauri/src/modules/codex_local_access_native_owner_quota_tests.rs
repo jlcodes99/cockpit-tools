@@ -1137,6 +1137,15 @@ fn owner_quota_http_request(
 }
 
 async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, compact: bool) {
+    owner_quota_http_roundtrip_with_heartbeats(known_reset, rebuild_enabled, compact, &[]).await;
+}
+
+async fn owner_quota_http_roundtrip_with_heartbeats(
+    known_reset: bool,
+    rebuild_enabled: bool,
+    compact: bool,
+    heartbeats: &[&str],
+) {
     // A past reset permits the initial response while the quota remains 0%.
     // Install the future/unknown window exactly once before the continuation.
     let (root, mut bridge, request) = fixture(Some(chrono::Utc::now().timestamp() - 1));
@@ -1195,10 +1204,24 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
     }
     let mut input = vec![user.clone()];
     input.extend(first["output"].as_array().unwrap().iter().cloned());
-    input.push(json!({"type": "message", "role": "user", "content": [
+    let mut expected = input.clone();
+    for output in heartbeats {
+        input.push(json!({
+            "type": "function_call_output", "namespace": "agent",
+            "name": "automation_run", "output": output
+        }));
+        // Public HTTP accepts host receipts as labelled text. The original
+        // envelopes are preserved in the history used to authorize replay.
+        expected.push(json!({"type":"message","role":"user","content":[{
+            "type":"input_text",
+            "text":format!("[External tool result: agent.automation_run]\n{output}")
+        }]}));
+    }
+    let continuation_message = json!({"type": "message", "role": "user", "content": [
         {"type": "input_text", "text": "synthetic continuation"}
-    ]}));
-    let original_input = Value::Array(input.clone());
+    ]});
+    input.push(continuation_message.clone());
+    expected.push(continuation_message);
     let continuation_body = if compact {
         json!({"model": model, "input": input})
     } else {
@@ -1255,8 +1278,9 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
         );
         assert!(calls[1].1.get("previous_response_id").is_none());
         assert_eq!(
-            calls[1].1["input"], original_input,
-            "the actual backup request must preserve every original input item in order"
+            calls[1].1["input"],
+            Value::Array(expected),
+            "the backup must receive every item in order in the public HTTP input schema"
         );
         assert_eq!(
             calls[1].1["input"][1]["encrypted_content"], first_output[0]["encrypted_content"],
@@ -1395,6 +1419,15 @@ async fn owner_quota_http_verified_mapping_rebuild_reaches_ready_backup() {
     for known in [true, false] {
         owner_quota_http_roundtrip(known, true, false).await;
     }
+}
+
+#[tokio::test]
+async fn owner_quota_http_replays_scheduled_heartbeats_on_backup() {
+    let heartbeats = [
+        "<heartbeat><instructions>first check</instructions></heartbeat>",
+        "<heartbeat><instructions>second check</instructions></heartbeat>",
+    ];
+    owner_quota_http_roundtrip_with_heartbeats(true, true, false, &heartbeats).await;
 }
 
 #[tokio::test]
