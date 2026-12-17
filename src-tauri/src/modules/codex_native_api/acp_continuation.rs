@@ -28,6 +28,67 @@ pub(super) fn new_intent(saved: &Checkpoint, items: &[Value], turn: Option<&str>
         })
 }
 
+// Codex can cancel an in-flight prompt to append a parent agent's message
+// without changing the turn ID. Only accept one new instruction after the
+// exact interrupted history. Missing or changed receipts must never qualify.
+pub(super) fn appended_agent_message(
+    saved: &Checkpoint,
+    items: &[Value],
+    body: &Value,
+    config: &LaunchConfig,
+) -> bool {
+    let Some(active) = &saved.active_turn else {
+        return false;
+    };
+    if !saved.incomplete
+        || saved.tool_step.is_some()
+        || saved.account_id != config.account_id
+        || saved.source_generation != config.source_generation
+        || active.id.is_none()
+        || active.id != config.turn_id
+        || !body["previous_response_id"].is_null()
+        || !independent_message(items)
+        || protocol::recovery_turn(items).is_none()
+    {
+        return false;
+    }
+
+    // input_items normalizes agent_message to a user message. Check the wire
+    // type too, so an ordinary retry cannot take this recovery path.
+    let Some(raw) = body["input"].as_array().and_then(|input| {
+        input.iter().rev().find(|v| {
+            v["type"] == "agent_message"
+                || !matches!(v["role"].as_str(), Some("developer" | "system"))
+        })
+    }) else {
+        return false;
+    };
+    let Some(i) = protocol::current_user_index(items) else {
+        return false;
+    };
+    if raw["type"] != "agent_message"
+        || raw["content"] != items[i]["content"]
+        || !protocol::message_text(&items[i])
+            .is_ok_and(|parts| parts.iter().any(|s| !s.trim().is_empty()))
+    {
+        return false;
+    }
+    let message = history_item(&semantic(&items[i]));
+    let mut prefix = items[..i].iter().filter(|item| !display_only(item));
+    saved.history.iter().any(|hash| *hash == active.user_digest)
+        && !saved.history.contains(&message)
+        && saved.history.iter().all(|hash| {
+            prefix
+                .next()
+                .is_some_and(|item| history_item(&semantic(item)) == *hash)
+        })
+        && prefix.all(|item| {
+            item.get("type").is_none_or(|kind| kind == "message")
+                && matches!(item["role"].as_str(), Some("developer" | "system"))
+                && item.get("call_id").is_none()
+        })
+}
+
 impl Registry {
     pub(super) async fn continue_turn(
         self: &Arc<Self>,
@@ -121,7 +182,11 @@ impl Registry {
             }
         }
         let items = protocol::input_items(body)?;
-        if !new_intent(&saved, &items, config.turn_id.as_deref())
+        let steering = matches!(
+            failure.code,
+            "workbuddy_acp_turn_interrupted" | "antigravity_acp_turn_interrupted"
+        ) && appended_agent_message(&saved, &items, body, config);
+        if !(steering || new_intent(&saved, &items, config.turn_id.as_deref()))
             || (saved.account_id != config.account_id
                 && !(config.shared_pool || config.local.is_some()))
         {

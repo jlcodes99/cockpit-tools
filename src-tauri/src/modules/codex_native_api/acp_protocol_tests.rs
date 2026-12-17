@@ -1,5 +1,168 @@
 use super::*;
 
+#[test]
+fn acp_same_turn_agent_steering_requires_a_verified_append() {
+    let mut source = config();
+    source.turn_id = Some("same-turn".into());
+    let agent = |text: &str| {
+        json!({"type":"agent_message","author":"root","recipient":"worker",
+        "content":[{"type":"input_text","text":text}]})
+    };
+    let mut body = json!({"model":"antigravity/fixture-model","input":[
+        {"role":"user","content":"prior task"},
+        {"type":"function_call","call_id":"a","name":"exec_command","arguments":"{}"},
+        {"type":"function_call_output","call_id":"a","output":"complete"},
+        {"role":"assistant","content":"done"},
+        agent("start")
+    ]});
+    let items = protocol::input_items(&body).unwrap();
+    let mut saved = Checkpoint {
+        workspace_owner: None,
+        cursors: vec![],
+        capsule_owner: None,
+        pool_history: None,
+        context: Default::default(),
+        account_id: source.account_id.clone(),
+        model: source.model.clone(),
+        source_generation: source.source_generation.clone(),
+        session_id: "fixture".into(),
+        latest_response: None,
+        incomplete: true,
+        active_turn: Some(ActiveTurn {
+            id: source.turn_id.clone(),
+            user_digest: digest(&semantic(&items[4])),
+            occurrences: 1,
+        }),
+        history: items.iter().map(|v| history_item(&semantic(v))).collect(),
+        tool_step: None,
+    };
+    let accepts = |saved: &Checkpoint, body: &Value| {
+        let items = protocol::input_items(body).unwrap();
+        continuation::appended_agent_message(saved, &items, body, &source)
+    };
+    assert!(!accepts(&saved, &body));
+    body["input"].as_array_mut().unwrap().extend([
+        agent("steer"),
+        json!({"role":"developer","content":"runtime update"}),
+    ]);
+    assert!(accepts(&saved, &body));
+    let items = protocol::input_items(&body).unwrap();
+    let (_, active) = protocol::recovery_turn(&items).unwrap();
+    assert_eq!(protocol::user_prompt(active).unwrap(), "steer");
+    for replacement in [
+        agent("start"),
+        agent("prior task"),
+        agent("  "),
+        json!({"role":"user","content":"steer"}),
+        json!({"type":"function_call_output","call_id":"a","output":"complete"}),
+    ] {
+        let mut retry = body.clone();
+        retry["input"][5] = replacement;
+        assert!(!accepts(&saved, &retry));
+    }
+    let mut changed = body.clone();
+    changed["input"][2]["output"] = json!("different");
+    assert!(!accepts(&saved, &changed));
+    let mut extra = body.clone();
+    extra["input"]
+        .as_array_mut()
+        .unwrap()
+        .insert(5, agent("extra"));
+    assert!(!accepts(&saved, &extra));
+    assert!(!accepts(&saved, &json!({"input":[agent("steer")]})));
+    let mut referenced = body.clone();
+    referenced["previous_response_id"] = json!("resp_wb_old");
+    assert!(!accepts(&saved, &referenced));
+    saved.source_generation.push('x');
+    assert!(!accepts(&saved, &body));
+    saved.source_generation.pop();
+    saved.tool_step = Some(ToolStep {
+        history_len: 5,
+        calls: vec!["pending".into()],
+    });
+    assert!(!accepts(&saved, &body));
+    saved.tool_step = None;
+    saved.history.push(history_item(&semantic(&items[5])));
+    assert!(!accepts(&saved, &body));
+}
+
+#[tokio::test]
+async fn antigravity_accepts_one_appended_agent_message_after_cancellation() {
+    let workspace = tempfile::tempdir().unwrap();
+    let service = registry(workspace.path());
+    let (_stop, signal) = watch::channel(false);
+    let stop = StopSignal(signal);
+    let owner = Owner {
+        caller_id: "key".into(),
+        thread_id: "steering".into(),
+    };
+    let mut source = config();
+    source.turn_id = Some("same-turn".into());
+    let agent = |text: &str| {
+        json!({"type":"agent_message","author":"root","recipient":"worker",
+        "content":[{"type":"input_text","text":text}]})
+    };
+    let mut request =
+        json!({"model":"antigravity/fixture-model","input":[agent("wait for cancellation")]});
+    let task = tokio::spawn({
+        let (service, owner, source, request, stop) = (
+            service.clone(),
+            owner.clone(),
+            source.clone(),
+            request.clone(),
+            stop.clone(),
+        );
+        async move {
+            service
+                .respond(owner, source, &request, stop, false, None)
+                .await
+        }
+    });
+    let files = service.session_files(&owner, true);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !files.read().await.unwrap().is_some_and(|s| s.incomplete) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    let send = |body: Value| {
+        let (service, owner, source, stop) =
+            (service.clone(), owner.clone(), source.clone(), stop.clone());
+        async move {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                service.respond(owner, source, &body, stop, false, None),
+            )
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        send(request.clone()).await.unwrap_err().code,
+        "antigravity_acp_turn_interrupted"
+    );
+    request["input"]
+        .as_array_mut()
+        .unwrap()
+        .push(agent("continue here"));
+    let reply = send(request.clone()).await.unwrap();
+    assert_eq!(
+        reply["output"][0]["content"][0]["text"],
+        "early turn 1 after 0 compactions"
+    );
+    service
+        .delivery_guard(&owner.caller_id, reply["id"].as_str().unwrap())
+        .unwrap()
+        .commit()
+        .await
+        .unwrap();
+    assert_eq!(send(request).await.unwrap()["id"], reply["id"]);
+    service.shutdown().await;
+}
+
 fn tools() -> Value {
     json!([
         {"type":"function","name":"update_plan","parameters":{"type":"object","properties":{"plan":{"type":"array"}},"required":["plan"]}},
