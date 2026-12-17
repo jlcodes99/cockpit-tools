@@ -5,6 +5,7 @@ import {
   WAKEUP_TASKS_UPDATED,
 } from '../services/antigravityWakeupStateService';
 import { createCodexAutomaticQuotaRefreshPredicate } from '../utils/codexAutoRefreshPlanScope';
+import { normalizeAntigravityRefreshMinutes } from '../utils/antigravityRefreshInterval';
 import { listenSafely as listen, subscribeTauriEvent } from "../utils/tauriEventListener";
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -362,9 +363,13 @@ export function useAutoRefresh() {
 
           try {
             const wakeup = await loadAntigravityWakeupState();
-            if (hasActiveWakeupQuotaReset(wakeup) && (config.auto_refresh_minutes === -1 || config.auto_refresh_minutes > 2)) {
-              await invoke('save_refresh_interval_config', { autoRefreshMinutes: 2 });
-              config.auto_refresh_minutes = 2;
+            const normalizedRefreshMinutes = normalizeAntigravityRefreshMinutes(
+              config.auto_refresh_minutes,
+              hasActiveWakeupQuotaReset(wakeup),
+            );
+            if (normalizedRefreshMinutes !== config.auto_refresh_minutes) {
+              await invoke('save_refresh_interval_config', { autoRefreshMinutes: normalizedRefreshMinutes });
+              config.auto_refresh_minutes = normalizedRefreshMinutes;
             }
           } catch (error) {
             console.error('[AutoRefresh] 读取唤醒配置或更新刷新间隔失败:', error);

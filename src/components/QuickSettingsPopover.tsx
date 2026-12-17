@@ -79,6 +79,15 @@ import {
   refreshLimit,
 } from '../utils/currentAccountRefresh';
 import { setClaudeQuotaDisplayRemainingEnabled } from '../utils/claudeQuotaDisplayPreference';
+import {
+  isAntigravityRefreshOptionAllowed,
+  normalizeAntigravityRefreshMinutes,
+} from '../utils/antigravityRefreshInterval';
+import {
+  hasActiveWakeupQuotaReset,
+  loadAntigravityWakeupState,
+  WAKEUP_TASKS_UPDATED,
+} from '../services/antigravityWakeupStateService';
 import type { Account } from '../types/account';
 import type {
   CodexAccount,
@@ -565,6 +574,7 @@ function StandardQuickSettingsPopover({
     useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshEditing, setRefreshEditing] = useState(false);
+  const [resetWakeup, setResetWakeup] = useState<boolean | null>(null);
   const [currentAccountRefreshEditing, setCurrentAccountRefreshEditing] = useState(false);
   const [thresholdEditing, setThresholdEditing] = useState(false);
   const [creditsThresholdEditing, setCreditsThresholdEditing] = useState(false);
@@ -811,6 +821,33 @@ function StandardQuickSettingsPopover({
       setConfig(null);
     }
   }, [isOpen, loadCodexModelManagement, overviewFilterScope, type]);
+
+  useEffect(() => {
+    if (!isOpen || type !== 'antigravity') {
+      setResetWakeup(null);
+      return;
+    }
+    let revision = 0;
+    const checkResetWakeup = () => {
+      const current = ++revision;
+      void loadAntigravityWakeupState().then((state) => {
+        if (current !== revision) return;
+        const active = hasActiveWakeupQuotaReset(state);
+        setResetWakeup(active);
+        if (active) setRefreshEditing(false);
+      }).catch((error) => {
+        if (current !== revision) return;
+        setResetWakeup((previous) => previous ?? false);
+        console.error('[QuickSettings] 检测配额重置任务失败:', error);
+      });
+    };
+    checkResetWakeup();
+    window.addEventListener(WAKEUP_TASKS_UPDATED, checkResetWakeup);
+    return () => {
+      revision++;
+      window.removeEventListener(WAKEUP_TASKS_UPDATED, checkResetWakeup);
+    };
+  }, [isOpen, type]);
 
   useEffect(() => {
     const handleFeatureUnlockChanged = (event: Event) => {
@@ -1490,7 +1527,12 @@ function StandardQuickSettingsPopover({
       defaultEnabled: false,
     } as const;
 
-  const refreshValue = config ? (config[getRefreshKey()] as number) : 10;
+  const checkingWakeup = type === 'antigravity' && resetWakeup === null;
+  const hasActiveResetWakeup = type === 'antigravity' && resetWakeup === true;
+  const refreshValue = normalizeAntigravityRefreshMinutes(
+    config ? (config[getRefreshKey()] as number) : 10,
+    hasActiveResetWakeup,
+  );
   const isPreset = refreshPresets.includes(String(refreshValue));
   const showRefreshInput = refreshEditing;
   const currentAccountRefreshPlatform = getCurrentAccountRefreshPlatformForType(type);
@@ -1581,6 +1623,9 @@ function StandardQuickSettingsPopover({
   ]);
 
   const handleRefreshSelectChange = (val: string) => {
+    if (checkingWakeup || !isAntigravityRefreshOptionAllowed(val, hasActiveResetWakeup)) {
+      return;
+    }
     if (val === 'custom') {
       setCustomRefresh(String(refreshValue > 0 ? refreshValue : 1));
       setRefreshEditing(true);
@@ -1592,6 +1637,7 @@ function StandardQuickSettingsPopover({
   };
 
   const handleCustomRefreshApply = () => {
+    if (checkingWakeup || hasActiveResetWakeup) return;
     const parsed = parseInt(customRefresh, 10);
     if (!isNaN(parsed) && parsed >= 1) {
       saveConfig({ [getRefreshKey()]: type === 'workbuddy' ? Math.min(parsed, refreshLimit(type)) : parsed });
@@ -2423,6 +2469,7 @@ function StandardQuickSettingsPopover({
                     className="qs-dropdown"
                     value={String(refreshValue)}
                     ariaLabel={getRefreshLabel()}
+                    disabled={checkingWakeup}
                     options={[
                       ...(!isPreset
                         ? [{ value: String(refreshValue), label: `${refreshValue} ${t('settings.general.minutes')}` }]
@@ -2433,12 +2480,18 @@ function StandardQuickSettingsPopover({
                       { value: '10', label: `10 ${t('settings.general.minutes')}` },
                       { value: '15', label: `15 ${t('settings.general.minutes')}` },
                       { value: 'custom', label: t('quickSettings.customInput', '自定义') },
-                    ]}
+                    ].map((option) => ({
+                      ...option,
+                      disabled: !isAntigravityRefreshOptionAllowed(option.value, hasActiveResetWakeup),
+                    }))}
                     onChange={handleRefreshSelectChange}
                   />
                 )}
                 {type === 'antigravity' && (
                   <div className="qs-hint">{t('settings.general.antigravityAutoRefreshDesc')}</div>
+                )}
+                {hasActiveResetWakeup && (
+                  <div className="qs-hint">{t('wakeup.format.quotaReset')} · {t('wakeup.statusEnabled')}</div>
                 )}
               </div>
             </div>
