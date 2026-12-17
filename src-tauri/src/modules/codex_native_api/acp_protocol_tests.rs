@@ -59,10 +59,14 @@ fn acp_interrupted_usage_is_captured_when_the_pending_request_is_dropped() {
     let update = json!({"messageId":"step","used":5000,"usage":{"inputTokens":13,"outputTokens":2}});
     actor.core.lock().unwrap().usage_updates.observe(&update);
     // next_document has already moved the terminal usage into its lease while
-    // continue_turn is still doing post-document work. Use distinct values so
-    // this proves the lease wins over the live update accumulator.
-    actor.core.lock().unwrap().pending_usage =
-        Some(json!({"input_tokens":99,"output_tokens":1,"total_tokens":100}));
+    // continue_turn is still doing post-document work. Keep a distinct older
+    // value in the legacy slot so this proves the lease is preferred.
+    {
+        let mut core = actor.core.lock().unwrap();
+        core.usage = Some(json!({"input_tokens":13,"output_tokens":2,"total_tokens":15}));
+        core.pending_usage =
+            Some(json!({"input_tokens":99,"output_tokens":1,"total_tokens":100}));
+    }
 
     // A successful tool handoff leaves the prompt open. A rejected receipt
     // or a duplicate must also leave the measurements with the live actor.
@@ -86,7 +90,7 @@ fn acp_interrupted_usage_is_captured_when_the_pending_request_is_dropped() {
     assert!(*actor.cancel.borrow());
     // A second cleanup cannot book the same counters again.
     drop(InterruptedUsage { actor: Some(actor), capture: &mut capture });
-    assert_eq!(ledger, vec![json!({"input_tokens":99,"output_tokens":1,"total_tokens":100})]);
+    assert_eq!(ledger, vec![json!({"input_tokens":112,"output_tokens":3,"total_tokens":115})]);
 }
 
 #[tokio::test]
