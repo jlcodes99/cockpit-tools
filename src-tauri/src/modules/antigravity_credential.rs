@@ -141,6 +141,7 @@ pub fn write_antigravity_desktop_switch_credentials(
     account: &Account,
     desktop_is_shared: bool,
 ) -> Result<(), String> {
+    let sync_cli = !crate::modules::config::get_user_config().antigravity_isolate_orca_cli;
     #[cfg(not(target_os = "windows"))]
     let _ = desktop_is_shared;
     #[cfg(target_os = "windows")]
@@ -152,15 +153,23 @@ pub fn write_antigravity_desktop_switch_credentials(
             || read_windows_secret(UNIFIED_USER),
             |payload| write_system_payload_for(UNIFIED_USER, payload),
             || {
-                sync_windows_desktop_stores(
+                sync_windows_desktop_stores_with_cli(
                     &home.join(".gemini"),
                     account,
+                    sync_cli,
                     write_antigravity_system_payload,
                 )
             },
         );
     }
-    write_antigravity_credentials(account, CliSync::IfInitialized)
+    write_antigravity_credentials(
+        account,
+        if sync_cli {
+            CliSync::IfInitialized
+        } else {
+            CliSync::Skip
+        },
+    )
 }
 
 pub(crate) fn write_antigravity_cli_switch_credentials(account: &Account) -> Result<(), String> {
@@ -275,13 +284,27 @@ fn sync_windows_desktop_stores(
     account: &Account,
     write_system: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
+    sync_windows_desktop_stores_with_cli(dir, account, true, write_system)
+}
+
+#[cfg(any(test, target_os = "windows"))]
+fn sync_windows_desktop_stores_with_cli(
+    dir: &std::path::Path,
+    account: &Account,
+    sync_cli: bool,
+    write_system: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
     use crate::modules::atomic_write::replace_secret_string_if_matches as replace;
     let payload = build_antigravity_credential_payload(account)?;
     validate_windows_credential_size(payload.len())?;
     let mut saved = Vec::new();
     let paths = [
         Some(dir.join(DESKTOP_FALLBACK_FILE)),
-        initialized_cli_session_path(dir)?,
+        if sync_cli {
+            initialized_cli_session_path(dir)?
+        } else {
+            None
+        },
     ];
     let result = (|| {
         for path in paths.into_iter().flatten() {
@@ -930,5 +953,34 @@ mod instance_credential_tests {
             let token = parse_antigravity_system_credential(&payload).unwrap();
             assert_eq!(token.refresh_token, expected);
         }
+    }
+
+    #[test]
+    fn isolated_desktop_switch_leaves_cli_token_file_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli_dir = dir.path().join("antigravity-cli");
+        std::fs::create_dir_all(&cli_dir).unwrap();
+        let cli_file = cli_session_path(&cli_dir);
+        let original_cli = r#"{"token":{"refresh_token":"orca-cli-token"}}"#;
+        std::fs::write(&cli_file, original_cli).unwrap();
+
+        let account = account_with_id_token(None);
+        let written_system = std::cell::RefCell::new(None::<String>);
+        sync_windows_desktop_stores_with_cli(dir.path(), &account, false, |payload| {
+            written_system.replace(Some(payload.to_string()));
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(std::fs::read_to_string(&cli_file).unwrap(), original_cli);
+        let desktop_fallback =
+            std::fs::read_to_string(dir.path().join(DESKTOP_FALLBACK_FILE)).unwrap();
+        assert_eq!(
+            parse_antigravity_system_credential(&desktop_fallback)
+                .unwrap()
+                .refresh_token,
+            "fixture-refresh"
+        );
+        assert!(written_system.borrow().is_some());
     }
 }

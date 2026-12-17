@@ -180,34 +180,36 @@ pub(crate) fn switch(
         modules::logger::log_warn(&format!("[Antigravity] 恢复客户端失败: {error}"));
     }
     #[cfg(not(test))]
-    if let Ok(ref acc) = switched {
-        let target_email = acc.email.clone();
-        std::thread::spawn(move || {
-            match modules::orca::sync_live_antigravity_selection_best_effort(&target_email) {
-                Ok(
-                    modules::orca::runtime_rpc::OrcaAntigravitySyncOutcome::SelectedExisting(id)
-                    | modules::orca::runtime_rpc::OrcaAntigravitySyncOutcome::AddedAndSelected(id),
-                ) => {
-                    modules::logger::log_info(&format!(
-                        "[Antigravity] 已同步 Orca Antigravity 选中账号: orca_account_id={id}"
-                    ));
+    if !modules::config::get_user_config().antigravity_isolate_orca_cli {
+        if let Ok(ref acc) = switched {
+            let target_email = acc.email.clone();
+            std::thread::spawn(move || {
+                match modules::orca::sync_live_antigravity_selection_best_effort(&target_email) {
+                    Ok(
+                        modules::orca::runtime_rpc::OrcaAntigravitySyncOutcome::SelectedExisting(id)
+                        | modules::orca::runtime_rpc::OrcaAntigravitySyncOutcome::AddedAndSelected(id),
+                    ) => {
+                        modules::logger::log_info(&format!(
+                            "[Antigravity] 已同步 Orca Antigravity 选中账号: orca_account_id={id}"
+                        ));
+                    }
+                    Ok(
+                        modules::orca::runtime_rpc::OrcaAntigravitySyncOutcome::SkippedAmbiguous
+                        | modules::orca::runtime_rpc::OrcaAntigravitySyncOutcome::SkippedNotFoundAfterAdd,
+                    ) => {
+                        modules::logger::log_warn(
+                            "[Antigravity] Orca 选中账号同步跳过（存在重名或新增后未找到对应账号）",
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        modules::logger::log_warn(&format!(
+                            "[Antigravity] 同步 Orca 选中账号失败（已忽略，不影响本次切号）: {err}"
+                        ));
+                    }
                 }
-                Ok(
-                    modules::orca::runtime_rpc::OrcaAntigravitySyncOutcome::SkippedAmbiguous
-                    | modules::orca::runtime_rpc::OrcaAntigravitySyncOutcome::SkippedNotFoundAfterAdd,
-                ) => {
-                    modules::logger::log_warn(
-                        "[Antigravity] Orca 选中账号同步跳过（存在重名或新增后未找到对应账号）",
-                    );
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    modules::logger::log_warn(&format!(
-                        "[Antigravity] 同步 Orca 选中账号失败（已忽略，不影响本次切号）: {err}"
-                    ));
-                }
-            }
-        });
+            });
+        }
     }
     Ok((switched?, launch_error))
 }
