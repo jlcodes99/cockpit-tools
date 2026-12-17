@@ -170,6 +170,12 @@ fn display_text(content: &Value) -> String {
 
 const BROWSER_COMPLETE: &str = "::browser-complete{";
 
+/// WorkBuddy marks emergency compaction summaries as internal ACP messages.
+/// Keep this provider-specific marker out of the user-visible response stream.
+pub(super) fn is_compact_internal(update: &Value) -> bool {
+    update["_meta"]["codebuddy.ai/isCompactInternal"] == Value::Bool(true)
+}
+
 fn completion_line(text: &str) -> Option<&str> {
     let first = text.lines().next()?.trim();
     let title = first
@@ -699,6 +705,36 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workbuddy_compaction_marker_is_strictly_boolean() {
+        assert!(is_compact_internal(&json!({"_meta":{"codebuddy.ai/isCompactInternal":true}})));
+        assert!(!is_compact_internal(&json!({"_meta":{"codebuddy.ai/isCompactInternal":false}})));
+        assert!(!is_compact_internal(&json!({"_meta":{"codebuddy.ai/isCompactInternal":"true"}})));
+        assert!(!is_compact_internal(&json!({"content":{"text":"<conversation_history_summary>"}})));
+    }
+
+    #[test]
+    fn internal_compaction_is_not_added_to_display_but_normal_messages_are() {
+        let mut display = Display::default();
+        let internal = json!({
+            "sessionUpdate": "agent_message_chunk",
+            "_meta": {"codebuddy.ai/isCompactInternal": true},
+            "content": {"text": "private summary"},
+        });
+        if !is_compact_internal(&internal) {
+            display.append(&internal);
+        }
+        display.append(&json!({
+            "sessionUpdate": "agent_message_chunk",
+            "_meta": {"codebuddy.ai/isCompactInternal": false},
+            "content": {"text": "visible"},
+        }));
+        display.flush(true);
+        let items = display.take_items();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["content"][0]["text"], "visible");
+    }
 
     #[test]
     fn acp_first_chunk_is_immediate_and_closing_flushes_the_tail() {
