@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 #[cfg(target_os = "windows")]
 use std::net::IpAddr;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, oneshot, Mutex, RwLock};
@@ -374,6 +374,15 @@ fn is_allowed_remote_client(addr: &SocketAddr) -> bool {
     false
 }
 
+/// Bind the plugin bridge to the local machine only.
+///
+/// The peer allow-list below still recognizes WSL addresses for compatibility,
+/// but the listener itself must not expose the bridge on every network
+/// interface. WSL clients can use the host loopback forwarding path.
+fn websocket_bind_address(port: u16) -> SocketAddr {
+    SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port)
+}
+
 /// 获取全局 WebSocket 服务实例
 pub fn get_server() -> &'static Arc<WsServer> {
     WS_SERVER.get_or_init(|| Arc::new(WsServer::new()))
@@ -513,8 +522,8 @@ pub async fn start_server() {
     let mut listener = None;
 
     for attempt in 0..PORT_RANGE {
-        let addr = format!("0.0.0.0:{}", port);
-        match TcpListener::bind(&addr).await {
+        let addr = websocket_bind_address(port);
+        match TcpListener::bind(addr).await {
             Ok(l) => {
                 listener = Some(l);
                 if attempt > 0 {
@@ -565,6 +574,19 @@ pub async fn start_server() {
         }
         let server_clone = Arc::clone(server);
         tokio::spawn(handle_connection(server_clone, stream, addr));
+    }
+}
+
+#[cfg(test)]
+mod websocket_tests {
+    use super::websocket_bind_address;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+    #[test]
+    fn websocket_binding_is_loopback_only() {
+        let address = websocket_bind_address(19528);
+        assert_eq!(address, SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 19528));
+        assert!(address.ip().is_loopback());
     }
 }
 
