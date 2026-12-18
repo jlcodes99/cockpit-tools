@@ -24,6 +24,68 @@ fn parse(mut body: Value) -> Result<ToolCatalog, ServiceError> {
 }
 
 #[test]
+fn acp_description_limit_counts_utf8_bytes_before_appending_grammar() {
+    for model in ["antigravity/gemini-4-neon", "workbuddy/example"] {
+        let mut group = exec();
+        let text = "界".repeat(5461) + "a";
+        group["tools"][0]["description"] = json!(text);
+        let catalog = parse(json!({"model":model,"tools":[group]})).unwrap();
+        let tool = catalog.tools.values().next().unwrap();
+        assert!(tool.description.starts_with(&text));
+        assert!(tool.description.ends_with(GRAMMAR));
+
+        group["tools"][0]["description"] = json!(text + "b");
+        let err = parse(json!({"model":model,"tools":[group]})).unwrap_err();
+        assert_eq!((err.status, err.code), (400, "workbuddy_delegate_invalid"));
+        assert_eq!(
+            err.message,
+            "functions.exec.description: expected at most 16384 UTF-8 bytes, got 16385 bytes"
+        );
+    }
+}
+
+#[test]
+fn acp_description_errors_report_types_without_echoing_values() {
+    for (value, kind) in [
+        (Value::Null, "null"),
+        (json!(true), "boolean"),
+        (json!(42), "number"),
+        (json!(["sensitive"]), "array"),
+        (json!({"sensitive":"value"}), "object"),
+    ] {
+        let mut tool = message();
+        tool["description"] = value;
+        let err = parse(json!({"tools":[tool]})).unwrap_err();
+        assert_eq!(
+            err.message,
+            format!("send_message.description: expected a string, got {kind}")
+        );
+    }
+    let mut group = exec();
+    group["description"] = json!(false);
+    let err = parse(json!({"tools":[group]})).unwrap_err();
+    assert_eq!(
+        err.message,
+        "functions.description: expected a string, got boolean"
+    );
+}
+
+#[test]
+fn acp_description_checks_only_apply_to_effective_declarations() {
+    let mut historical = exec();
+    historical["tools"][0]["description"] = json!("x".repeat(21858));
+    let input = json!([{"type":"additional_tools","tools":[historical]}]);
+    // A current declaration without a description supersedes the historical one.
+    parse(json!({"tools":[exec()],"input":input})).unwrap();
+    // Without a current declaration the historical tool is promoted and validated.
+    let err = parse(json!({"input":input})).unwrap_err();
+    assert_eq!(
+        err.message,
+        "functions.exec.description: expected at most 16384 UTF-8 bytes, got 21858 bytes"
+    );
+}
+
+#[test]
 fn acp_codex_encrypted_annotation_keeps_validation() {
     let catalog = parse(json!({"tools":[message()]})).unwrap();
     assert_eq!(

@@ -22,10 +22,33 @@ const MAX_DEPTH: usize = 48;
 const MAX_NODES: usize = 32_768;
 const MAX_SCHEMA_NODES: usize = 4_096;
 const MAX_STEPS: usize = 100_000;
+const MAX_TOOL_DESCRIPTION_BYTES: usize = 16_384;
 
-fn invalid(message: &'static str) -> ServiceError {
+fn invalid(message: impl Into<String>) -> ServiceError {
     ServiceError::new(400, "workbuddy_delegate_invalid", message)
 }
+
+fn tool_description<'a>(declaration: &'a Value, label: &str) -> Result<&'a str, ServiceError> {
+    let kind = match declaration.get("description") {
+        None => return Ok(""),
+        Some(Value::String(text)) if text.len() <= MAX_TOOL_DESCRIPTION_BYTES => return Ok(text),
+        Some(Value::String(text)) => {
+            return Err(invalid(format!(
+                "{label}.description: expected at most {MAX_TOOL_DESCRIPTION_BYTES} UTF-8 bytes, got {} bytes",
+                text.len()
+            )));
+        }
+        Some(Value::Null) => "null",
+        Some(Value::Bool(_)) => "boolean",
+        Some(Value::Number(_)) => "number",
+        Some(Value::Array(_)) => "array",
+        Some(Value::Object(_)) => "object",
+    };
+    Err(invalid(format!(
+        "{label}.description: expected a string, got {kind}"
+    )))
+}
+
 fn limit() -> ServiceError {
     ServiceError::new(
         400,
@@ -322,17 +345,12 @@ impl ToolCatalog {
             if !identifier(namespace) {
                 return Err(invalid("Invalid tool namespace"));
             }
-            if declaration
-                .get("description")
-                .is_some_and(|v| v.as_str().is_none_or(|s| s.len() > 16_384))
-            {
-                return Err(invalid("Invalid namespace description"));
-            }
+            let description = tool_description(declaration, namespace)?;
             let children = declaration
                 .get("tools")
                 .and_then(Value::as_array)
                 .ok_or_else(|| invalid("Namespace tools must be an array"))?;
-            let parent = declaration["description"].as_str().filter(|s| !s.is_empty()).map(std::sync::Arc::<str>::from);
+            let parent = (!description.is_empty()).then(|| std::sync::Arc::<str>::from(description));
             for child in children {
                 self.add(
                     child,
@@ -386,13 +404,9 @@ impl ToolCatalog {
                 return Err(invalid("Invalid tool boolean field"));
             }
         }
-        let mut description = match declaration.get("description") {
-            Some(Value::String(s)) if s.len() <= 16_384 => s.clone(),
-            None => String::new(),
-            _ => return Err(invalid("Invalid tool description")),
-        };
         let custom = kind == "custom";
         let label = namespace.as_ref().map_or_else(|| name.to_owned(), |ns| format!("{ns}.{name}"));
+        let mut description = tool_description(declaration, &label)?.to_owned();
         let mut exec_grammar = false;
         let schema = if custom {
             if declaration.get("parameters").is_some() || declaration.get("strict").is_some() {
