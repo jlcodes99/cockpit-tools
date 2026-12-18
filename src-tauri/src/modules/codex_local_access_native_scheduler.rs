@@ -580,4 +580,76 @@ mod auto_expiry_tests {
         assert!(!order(&mut items, 1, 1));
         assert_eq!(items, input);
     }
+
+    fn oauth_account(id: &str, plan: &str, days_left: i64, quota: Option<i32>) -> CodexAccount {
+        let mut account = CodexAccount::new(
+            id.into(),
+            format!("{id}@example.invalid"),
+            crate::models::codex::CodexTokens {
+                id_token: "fixture-id".into(),
+                access_token: "fixture-access".into(),
+                refresh_token: None,
+            },
+        );
+        account.plan_type = Some(plan.into());
+        let expiry = chrono::Utc::now() + chrono::Duration::days(days_left);
+        account.subscription_active_until = Some(expiry.to_rfc3339());
+        account.quota = quota.map(|remaining| {
+            serde_json::from_value(json!({
+                "hourly_percentage": remaining,
+                "weekly_percentage": remaining,
+            }))
+            .unwrap()
+        });
+        account
+    }
+
+    fn auto_picks(input: &[CodexAccount]) -> [String; 3] {
+        const SCOPE: &str = "auto-expiry";
+        let host = NativeHostBridge::default();
+        let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+            "enabled": true, "port": 0, "apiKey": "fixture",
+            "routingStrategy": "auto",
+            "accountIds": input.iter().map(|a| &a.id).collect::<Vec<_>>(),
+            "createdAt": 1, "updatedAt": 1,
+        }))
+        .unwrap();
+
+        std::array::from_fn(|_| {
+            // Each request starts in pool order. Only the committed cursor carries over.
+            let mut accounts = input.to_vec();
+            native_sort_accounts_scoped(&host, &mut accounts, &collection, None, SCOPE);
+            let picked = &accounts[0].id;
+            native_commit_routing_cursor(&host, SCOPE, picked);
+            picked.clone()
+        })
+    }
+
+    #[test]
+    fn auto_expiry_uses_committed_turns_for_interleaved_plans() {
+        let input = [
+            oauth_account("a", "plus", 7, Some(70)),
+            oauth_account("b", "team", 3, Some(70)),
+            oauth_account("c", "plus", 1, Some(70)),
+        ];
+        assert_eq!(auto_picks(&input), ["c", "b", "c"]);
+    }
+
+    #[test]
+    fn auto_expiry_keeps_round_robin_when_quota_is_missing() {
+        let input = [
+            oauth_account("a", "plus", 7, None),
+            oauth_account("b", "plus", 1, None),
+        ];
+        assert_eq!(auto_picks(&input), ["a", "b", "a"]);
+    }
+
+    #[test]
+    fn auto_expiry_demotes_expired_subscriptions_even_with_more_quota() {
+        let input = [
+            oauth_account("a", "plus", -1, Some(90)),
+            oauth_account("b", "plus", 1, Some(70)),
+        ];
+        assert_eq!(auto_picks(&input), ["b", "b", "b"]);
+    }
 }
