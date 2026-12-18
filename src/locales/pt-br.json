@@ -103,6 +103,7 @@
     "sharedCopySource": "Copia a pasta de configuração da instância selecionada.",
     "title": "Escolher cliente",
     "switchOnly": "Só trocar",
+    "desktopAccountSelected": "O Cockpit selecionou {{email}}. Confira qual conta está conectada no Antigravity.",
     "switchAndLaunch": "Trocar e iniciar",
     "homeDirectory": "Pasta pessoal",
     "invalidDirectory": "Escolha uma pasta existente.",

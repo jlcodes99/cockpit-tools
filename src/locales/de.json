@@ -103,6 +103,7 @@
     "sharedCopySource": "Kopiert den Konfigurationsordner der ausgewählten Instanz.",
     "title": "Client auswählen",
     "switchOnly": "Nur wechseln",
+    "desktopAccountSelected": "In Cockpit ist {{email}} ausgewählt. Prüfe, welches Konto in Antigravity angemeldet ist.",
     "switchAndLaunch": "Wechseln und starten",
     "homeDirectory": "Benutzerordner",
     "invalidDirectory": "Wähle einen vorhandenen Ordner aus.",

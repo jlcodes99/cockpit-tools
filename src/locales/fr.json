@@ -103,6 +103,7 @@
     "sharedCopySource": "Copie le dossier de configuration de l’instance sélectionnée.",
     "title": "Choisir le client",
     "switchOnly": "Changer uniquement",
+    "desktopAccountSelected": "Cockpit a sélectionné {{email}}. Vérifiez quel compte est connecté dans Antigravity.",
     "switchAndLaunch": "Changer et lancer",
     "homeDirectory": "Dossier personnel",
     "invalidDirectory": "Choisissez un dossier existant.",

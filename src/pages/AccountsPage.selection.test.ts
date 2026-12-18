@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Children, isValidElement, type ReactNode } from 'react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import * as accountService from '../services/accountService';
@@ -28,6 +29,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
   const history = { records: [], refresh: noop };
   const filterAccountsByGroup = (items: Account[]) => items.filter((account) => account.id !== '21');
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
+    '../styles/CompactView.module.css': { default: {} },
     '../components/platform/AccountAppearance': { useModernAccounts: () => true, AccountCard: 'div' },
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
@@ -59,7 +61,12 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
       i18n: { language: 'en' },
     }) },
     '../stores/useAccountStore': {
-      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: async () => {}, fetchCurrentAccount: noop, refreshQuota }),
+      useAccountStore: () => ({
+        accounts, currentAccountsByTarget: {}, fetchAccounts: async () => {}, fetchCurrentAccount: noop, refreshQuota,
+        switchAccountFromDialog: async (id: string) => ({
+          account: accounts.find(account => account.id === id), sshResults: [], sshError: false, launchError: null,
+        }),
+      }),
     },
     '../services/accountService': { ...accountService, importFromLocal: async () => accounts[0] },
     '../services/platformGroupService': {
@@ -119,6 +126,24 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
     unmount: controllerModule.unmount,
   };
 }
+
+test('a desktop switch report confirms the local selection, not the running client identity', async (t) => {
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  const nodes: ReactNode[] = [fixture.overview.renderCompactView()];
+  for (const node of nodes) {
+    if (!isValidElement<{ children?: ReactNode; 'data-guide-use'?: string; onClick: (event: { stopPropagation(): void }) => void }>(node)) continue;
+    if (node.props['data-guide-use'] === accounts[0].id) {
+      node.props.onClick({ stopPropagation() {} });
+      break;
+    }
+    nodes.push(...Children.toArray(node.props.children));
+  }
+  const dialog = fixture.flush();
+  assert.equal(dialog.launchAccount?.id, accounts[0].id);
+  await dialog.confirmLaunchSwitch('antigravity', true);
+  assert.equal(fixture.flush().message?.text, 'antigravityLaunch.desktopAccountSelected');
+});
 
 test('pasted tokens request background quota and JSON keeps saved rows visible through partial or complete failure', async (t) => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });

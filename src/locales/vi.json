@@ -103,6 +103,7 @@
     "sharedCopySource": "Sao chép thư mục cấu hình của phiên bản đã chọn.",
     "title": "Chọn ứng dụng",
     "switchOnly": "Chỉ đổi tài khoản",
+    "desktopAccountSelected": "Cockpit đã chọn {{email}}. Hãy kiểm tra tài khoản đang đăng nhập trong Antigravity.",
     "switchAndLaunch": "Đổi và mở",
     "homeDirectory": "Thư mục cá nhân",
     "invalidDirectory": "Chọn một thư mục hiện có.",

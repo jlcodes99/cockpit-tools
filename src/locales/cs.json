@@ -103,6 +103,7 @@
     "sharedCopySource": "Zkopíruje složku nastavení vybrané instance.",
     "title": "Vybrat klienta",
     "switchOnly": "Jen přepnout",
+    "desktopAccountSelected": "V aplikaci Cockpit je vybrán účet {{email}}. Ověřte, ke kterému účtu jste přihlášeni v Antigravity.",
     "switchAndLaunch": "Přepnout a spustit",
     "homeDirectory": "Domovská složka",
     "invalidDirectory": "Vyberte existující složku.",

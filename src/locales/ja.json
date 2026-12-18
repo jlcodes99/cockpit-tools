@@ -103,6 +103,7 @@
     "sharedCopySource": "選択したインスタンスの設定フォルダーをコピーします。",
     "title": "クライアントを選択",
     "switchOnly": "切り替えのみ",
+    "desktopAccountSelected": "Cockpit で {{email}} を選択しました。Antigravity で実際にログインしているアカウントを確認してください。",
     "switchAndLaunch": "切り替えて起動",
     "homeDirectory": "ホームフォルダ",
     "invalidDirectory": "既存のフォルダを選択してください。",

@@ -103,6 +103,7 @@
     "sharedCopySource": "Seçilen örneğin yapılandırma klasörünü kopyalar.",
     "title": "İstemci seç",
     "switchOnly": "Yalnızca değiştir",
+    "desktopAccountSelected": "Cockpit, {{email}} hesabını seçti. Antigravity’de hangi hesapla oturum açıldığını kontrol edin.",
     "switchAndLaunch": "Değiştir ve başlat",
     "homeDirectory": "Ana klasör",
     "invalidDirectory": "Var olan bir klasör seçin.",
