@@ -95,7 +95,7 @@ fn codex_failures(result: Result<&[codex_wakeup::CodexWakeupHistoryItem], &str>)
         Ok(records) => records
             .iter()
             .filter(|record| {
-                !record.success && !record.error.as_deref().is_some_and(is_codex_cancellation)
+                record.failed() && !record.error.as_deref().is_some_and(is_codex_cancellation)
             })
             .map(|record| Failure {
                 account_email: Some(record.account_email.clone()),

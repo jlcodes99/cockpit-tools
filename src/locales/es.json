@@ -4509,6 +4509,10 @@
         "max": "Máximo",
         "ultra": "Extremo"
       },
+      "skipExhaustedAccounts": "Omitir cuentas con la cuota agotada",
+      "skipExhaustedHint": "Solo en ejecuciones programadas. Se omite la cuenta si una consulta reciente indica que queda un 0 % de la cuota de 5 horas o semanal antes del reinicio y no hay créditos disponibles. No afecta a la ejecución manual.",
+      "quotaSkipped": "Omitida",
+      "quotaExhausted": "Omitida por cuota agotada",
       "scheduleQuotaResetHint": "La tarea se activa según la última hora registrada de restablecimiento de la cuota de la cuenta. El intervalo de actualización automática de Codex se mantiene.",
       "scheduleQuotaResetSummary": "Ejecutar tras restablecimiento de cuota",
       "quotaResetWindowLabel": "Condición de activación por ventana de reinicio",

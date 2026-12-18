@@ -4509,6 +4509,10 @@
         "max": "Maximal",
         "ultra": "Extrême"
       },
+      "skipExhaustedAccounts": "Ignorer les comptes dont le quota est épuisé",
+      "skipExhaustedHint": "Exécutions planifiées uniquement. Le compte est ignoré si une vérification récente indique un solde de 0 % sur 5 heures ou sur la semaine avant la réinitialisation, sans crédits disponibles. Les exécutions manuelles restent inchangées.",
+      "quotaSkipped": "Ignoré",
+      "quotaExhausted": "Compte ignoré car le quota est épuisé",
       "scheduleQuotaResetHint": "La tâche se déclenche selon la dernière heure de réinitialisation du quota enregistrée pour le compte. L’intervalle d’actualisation automatique de Codex reste inchangé.",
       "scheduleQuotaResetSummary": "Exécuter après réinitialisation du quota",
       "quotaResetWindowLabel": "Condition de déclenchement de la fenêtre de réinitialisation",

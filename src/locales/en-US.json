@@ -5351,6 +5351,10 @@
         "interval": "Interval",
         "quota_reset": "After quota reset"
       },
+      "skipExhaustedAccounts": "Skip accounts with exhausted quota",
+      "skipExhaustedHint": "Scheduled runs only. Skip if a recent check shows 0% in the 5-hour or weekly window before reset and no usable credits. Manual runs are unaffected.",
+      "quotaSkipped": "Skipped",
+      "quotaExhausted": "Skipped because quota is exhausted",
       "scheduleQuotaResetHint": "The task uses the account’s latest recorded quota reset time. The Codex auto-refresh interval stays as configured.",
       "quotaResetWindowLabel": "Reset window trigger condition",
       "quotaResetWindowHint": "primary_window usually maps to the 5-hour quota. For free users it may map to weekly quota, and can vary by subscription.",

@@ -4509,6 +4509,10 @@
         "max": "Maks.",
         "ultra": "Ekstremalny"
       },
+      "skipExhaustedAccounts": "Pomiń konta z wyczerpanym limitem",
+      "skipExhaustedHint": "Tylko przy uruchomieniach z harmonogramu. Pomiń konto, gdy ostatnia kontrola wykazała 0% pozostałego limitu 5-godzinnego lub tygodniowego przed odnowieniem i brak dostępnych środków. Nie dotyczy uruchomień ręcznych.",
+      "quotaSkipped": "Pominięto",
+      "quotaExhausted": "Pominięto z powodu wyczerpania limitu",
       "scheduleQuotaResetHint": "Zadanie uruchomi się według ostatniego zapisanego czasu resetu limitu konta. Interwał automatycznego odświeżania Codex pozostanie bez zmian.",
       "scheduleQuotaResetSummary": "Uruchom po resecie limitu",
       "quotaResetWindowLabel": "Warunek wyzwalania okna resetu",
