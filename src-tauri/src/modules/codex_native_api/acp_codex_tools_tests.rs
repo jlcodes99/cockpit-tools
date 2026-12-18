@@ -45,6 +45,24 @@ fn acp_description_limit_counts_utf8_bytes_before_appending_grammar() {
 }
 
 #[test]
+fn acp_namespace_description_preserves_text_up_to_the_utf8_limit() {
+    let mut group = exec();
+    let text = "界".repeat(5461) + "a";
+    group["description"] = json!(text);
+    let catalog = parse(json!({"tools":[group]})).unwrap();
+    let tool = catalog.tools.values().next().unwrap();
+    assert_eq!(tool.namespace_description.as_deref(), Some(text.as_str()));
+
+    group["description"] = json!(text + "b");
+    let err = parse(json!({"tools":[group]})).unwrap_err();
+    assert_eq!((err.status, err.code), (400, "workbuddy_delegate_invalid"));
+    assert_eq!(
+        err.message,
+        "functions.description: expected at most 16384 UTF-8 bytes, got 16385 bytes"
+    );
+}
+
+#[test]
 fn acp_description_errors_report_types_without_echoing_values() {
     for (value, kind) in [
         (Value::Null, "null"),
