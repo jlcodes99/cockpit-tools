@@ -789,8 +789,10 @@ export function SideNav({
             )}
           </div>
 
-          {isClassicLayout && !isClassicCollapsed && (
-            <div className="side-nav-brand-title">{APP_DISPLAY_NAME}</div>
+          {isClassicLayout && (
+            <div className="side-nav-brand-title" aria-hidden={isClassicCollapsed || undefined}>
+              {APP_DISPLAY_NAME}
+            </div>
           )}
         </div>
 

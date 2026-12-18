@@ -103,8 +103,9 @@
   --side-nav-classic-handle-width: 18px;
   --side-nav-classic-handle-height: 30px;
   --side-nav-classic-main-gap: 24px;
-  --side-nav-classic-transition-duration: 220ms;
-  --side-nav-classic-transition-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --side-nav-classic-transition-duration: 320ms;
+  --side-nav-classic-transition-easing: cubic-bezier(0.16, 1, 0.3, 1);
+  --side-nav-classic-spring-easing: cubic-bezier(0.34, 1.32, 0.64, 1);
 }
 
 /* SideNav - 左侧悬浮胶囊 */
@@ -607,9 +608,11 @@
   height: var(--side-nav-classic-logo-size-scaled);
   border-radius: var(--side-nav-classic-logo-radius-scaled);
   flex: 0 0 auto;
+  transition: transform 280ms var(--side-nav-classic-spring-easing), box-shadow 220ms ease;
 }
 
 .side-nav-brand-title {
+  flex: 1 1 0;
   font-size: var(--side-nav-classic-brand-title-font-size-scaled);
   font-weight: 700;
   color: var(--text-primary);
@@ -618,6 +621,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 240ms ease 75ms,
+    transform 300ms var(--side-nav-classic-transition-easing) 55ms;
 }
 
 .side-nav.side-nav-classic .nav-items {
@@ -656,11 +664,17 @@
 .side-nav.side-nav-classic .nav-item > svg,
 .side-nav.side-nav-classic .nav-item > img {
   flex: 0 0 auto;
+  transition: transform 240ms var(--side-nav-classic-spring-easing);
 }
 
 .side-nav.side-nav-classic .nav-item:hover {
   transform: none;
   background: var(--bg-hover);
+}
+
+.side-nav.side-nav-classic .nav-item:hover > svg,
+.side-nav.side-nav-classic .nav-item:hover > img {
+  transform: scale(1.08);
 }
 
 .side-nav.side-nav-classic .nav-item.active {
@@ -687,8 +701,8 @@
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 160ms ease 40ms,
-    transform 180ms var(--side-nav-classic-transition-easing);
+    opacity 240ms ease 75ms,
+    transform 300ms var(--side-nav-classic-transition-easing) 55ms;
 }
 
 .nav-bottom-actions {
@@ -887,7 +901,12 @@
 }
 
 .side-nav.side-nav-classic.side-nav-classic-collapsed .side-nav-brand-title {
-  display: none;
+  opacity: 0;
+  transform: translateX(-10px);
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    transform 180ms ease;
 }
 
 .side-nav.side-nav-classic.side-nav-classic-collapsed .nav-items {
@@ -904,11 +923,11 @@
 
 .side-nav.side-nav-classic.side-nav-classic-collapsed .nav-item-text {
   opacity: 0;
-  transform: translateX(-6px);
+  transform: translateX(-10px);
   pointer-events: none;
   transition:
-    opacity 100ms ease,
-    transform 130ms ease;
+    opacity 140ms ease,
+    transform 180ms ease;
 }
 
 .side-nav.side-nav-classic.side-nav-classic-collapsed .nav-bottom-actions {
@@ -940,8 +959,8 @@
   box-shadow: 0 10px 20px rgba(15, 23, 42, 0.14);
   /* 使用 transform 替代 left 的过度动画，开启 GPU 硬件加速避免 Reflow */
   transition:
-    transform var(--side-nav-classic-transition-duration, 240ms) var(--side-nav-classic-transition-easing, cubic-bezier(0.22, 1, 0.36, 1)),
-    top var(--side-nav-classic-transition-duration, 240ms) var(--side-nav-classic-transition-easing, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--side-nav-classic-transition-duration, 320ms) var(--side-nav-classic-transition-easing, cubic-bezier(0.16, 1, 0.3, 1)),
+    top var(--side-nav-classic-transition-duration, 320ms) var(--side-nav-classic-transition-easing, cubic-bezier(0.16, 1, 0.3, 1)),
     background 0.2s ease,
     color 0.2s ease,
     box-shadow 0.2s ease;
@@ -949,7 +968,7 @@
 }
 
 .side-nav-classic-handle svg {
-  transition: transform 180ms var(--side-nav-classic-transition-easing, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: transform 260ms var(--side-nav-classic-spring-easing, cubic-bezier(0.34, 1.32, 0.64, 1));
 }
 
 .side-nav-classic-handle:hover {
@@ -970,9 +989,13 @@
   .side-nav.side-nav-classic,
   .side-nav.side-nav-classic .side-nav-update-entry,
   .side-nav.side-nav-classic .nav-brand,
+  .side-nav.side-nav-classic .brand-logo,
   .side-nav.side-nav-classic .side-nav-brand-main,
+  .side-nav.side-nav-classic .side-nav-brand-title,
   .side-nav.side-nav-classic .nav-items,
   .side-nav.side-nav-classic .nav-item,
+  .side-nav.side-nav-classic .nav-item > svg,
+  .side-nav.side-nav-classic .nav-item > img,
   .side-nav.side-nav-classic .nav-item-text,
   .side-nav.side-nav-classic .nav-bottom-actions,
   .side-nav-classic-handle,

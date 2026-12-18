@@ -761,7 +761,7 @@ function MainApp() {
     if (!mainWrapperGlide) return;
     const timer = window.setTimeout(() => {
       setMainWrapperGlide(null);
-    }, 280);
+    }, 380);
     return () => window.clearTimeout(timer);
   }, [mainWrapperGlide]);
   const sideNavClassicFirstSyncDone = useSideNavLayoutStore((state) => state.classicFirstSyncDone);

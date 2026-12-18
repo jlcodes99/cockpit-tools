@@ -45,7 +45,7 @@ test('classic sidebar synchronizes collapse transitions across rail, main wrappe
   }
 
   const classicContainer = styles('.app-container-side-nav-classic');
-  assert.ok(classicContainer['--side-nav-classic-transition-duration']);
+  assert.equal(classicContainer['--side-nav-classic-transition-duration'], '320ms');
   assert.ok(classicContainer['--side-nav-classic-transition-easing']);
 
   const rail = styles('.side-nav.side-nav-classic');
@@ -67,7 +67,8 @@ test('classic sidebar synchronizes collapse transitions across rail, main wrappe
   assert.match(handle.transition ?? '', /transform\s+var\(--side-nav-classic-transition-duration/);
 
   const collapsedTitle = styles('.side-nav.side-nav-classic.side-nav-classic-collapsed .side-nav-brand-title');
-  assert.equal(collapsedTitle.display, 'none');
+  assert.notEqual(collapsedTitle.display, 'none');
+  assert.equal(collapsedTitle.opacity, '0');
 
   const collapsedText = styles('.side-nav.side-nav-classic.side-nav-classic-collapsed .nav-item-text');
   assert.equal(collapsedText.opacity, '0');
