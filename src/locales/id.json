@@ -103,6 +103,7 @@
     "sharedCopySource": "Salin folder konfigurasi instans terpilih.",
     "title": "Pilih klien",
     "switchOnly": "Ganti saja",
+    "desktopAccountSelected": "Cockpit memilih {{email}}. Periksa akun yang digunakan untuk masuk ke Antigravity.",
     "switchAndLaunch": "Ganti dan jalankan",
     "homeDirectory": "Folder beranda",
     "invalidDirectory": "Pilih folder yang sudah ada.",

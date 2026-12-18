@@ -103,6 +103,7 @@
     "sharedCopySource": "نسخ مجلد إعدادات النسخة المحددة.",
     "title": "اختيار العميل",
     "switchOnly": "تبديل فقط",
+    "desktopAccountSelected": "اختار Cockpit الحساب {{email}}. تحقّق من الحساب المسجّل دخوله في Antigravity.",
     "switchAndLaunch": "تبديل وتشغيل",
     "homeDirectory": "المجلد الرئيسي",
     "invalidDirectory": "اختر مجلدًا موجودًا.",

@@ -103,6 +103,7 @@
     "sharedCopySource": "Копирует папку настроек выбранного экземпляра.",
     "title": "Выбор клиента",
     "switchOnly": "Только сменить",
+    "desktopAccountSelected": "В Cockpit выбран аккаунт {{email}}. Проверьте, под каким аккаунтом вы вошли в Antigravity.",
     "switchAndLaunch": "Сменить и запустить",
     "homeDirectory": "Домашняя папка",
     "invalidDirectory": "Выберите существующую папку.",

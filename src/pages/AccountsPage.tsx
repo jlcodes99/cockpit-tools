@@ -1724,7 +1724,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       }
       const { account, sshResults, sshError, launchError } = await switchAccountFromDialog(launchAccountId, client, launch)
       setAntigravityRuntimeTarget(client)
-      const localResult = t('messages.switched', { email: maskAccountText(account.email) })
+      const localResult = t(client === 'antigravity' ? 'antigravityLaunch.desktopAccountSelected' : 'messages.switched', {
+        email: maskAccountText(account.email),
+      })
       const count = sshResults.filter(({ outcome }) => outcome === 'verified').length
       const incomplete = sshResults.filter(({ outcome }) => outcome !== 'verified')
       const messages = [localResult]
@@ -3727,9 +3729,9 @@ export function AccountsPage(props: AccountsPageProps) {
         await accountService.syncAntigravityStandaloneAcp(launchAccount.id)
         controller.setMessage((current) => ({
           text: [
-            current?.text ?? controller.t('messages.switched', { email: controller.maskAccountText(launchAccount.email) }),
+            current?.text,
             controller.t('antigravityLaunch.standaloneAcpReconnect'),
-          ].join(' · '),
+          ].filter(Boolean).join(' · '),
           tone: current?.tone,
         }))
       } : undefined}

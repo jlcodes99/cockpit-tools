@@ -103,6 +103,7 @@
     "sharedCopySource": "複製所選執行個體的設定目錄。",
     "title": "選擇用戶端",
     "switchOnly": "僅切換帳號",
+    "desktopAccountSelected": "Cockpit 已選擇 {{email}}，請在 Antigravity 中確認實際登入帳號。",
     "switchAndLaunch": "切換並啟動",
     "homeDirectory": "使用者主目錄",
     "invalidDirectory": "請選擇現有的資料夾。",

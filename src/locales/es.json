@@ -103,6 +103,7 @@
     "sharedCopySource": "Copia la carpeta de configuración de la instancia seleccionada.",
     "title": "Elegir cliente",
     "switchOnly": "Solo cambiar",
+    "desktopAccountSelected": "Cockpit seleccionó {{email}}. Comprueba con qué cuenta has iniciado sesión en Antigravity.",
     "switchAndLaunch": "Cambiar e iniciar",
     "homeDirectory": "Carpeta personal",
     "invalidDirectory": "Elige una carpeta existente.",

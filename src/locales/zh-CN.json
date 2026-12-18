@@ -103,6 +103,7 @@
     "sharedCopySource": "复制所选实例的配置目录。",
     "title": "选择客户端",
     "switchOnly": "仅切号",
+    "desktopAccountSelected": "Cockpit 已选择 {{email}}，请在 Antigravity 中确认实际登录账号。",
     "switchAndLaunch": "切换并启动",
     "homeDirectory": "用户主目录",
     "invalidDirectory": "请选择存在的文件夹。",

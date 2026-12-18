@@ -103,6 +103,7 @@
     "sharedCopySource": "Copy the selected instance’s configuration folder.",
     "title": "Choose client",
     "switchOnly": "Switch only",
+    "desktopAccountSelected": "Cockpit selected {{email}}. Check which account is signed in to Antigravity.",
     "switchAndLaunch": "Switch and launch",
     "homeDirectory": "Home folder",
     "invalidDirectory": "Choose an existing folder.",

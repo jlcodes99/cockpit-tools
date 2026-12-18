@@ -103,6 +103,7 @@
     "sharedCopySource": "Kopiuje folder konfiguracji wybranej instancji.",
     "title": "Wybierz klienta",
     "switchOnly": "Tylko przełącz",
+    "desktopAccountSelected": "W aplikacji Cockpit wybrano konto {{email}}. Sprawdź, które konto jest zalogowane w Antigravity.",
     "switchAndLaunch": "Przełącz i uruchom",
     "homeDirectory": "Folder domowy",
     "invalidDirectory": "Wybierz istniejący folder.",
