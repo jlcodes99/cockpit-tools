@@ -27,6 +27,10 @@ use tray_click::handle_tray_event;
 #[path = "tray_t3code.rs"]
 mod tray_t3code;
 
+#[cfg(any(target_os = "linux", test))]
+#[path = "tray_icon_dir.rs"]
+mod tray_icon_dir;
+
 /// 托盘菜单 ID
 pub const TRAY_ID: &str = "main-tray";
 
@@ -592,7 +596,21 @@ pub fn create_tray_skeleton<R: Runtime>(
     #[cfg(not(target_os = "macos"))]
     let builder = builder.menu(&menu);
 
+    #[cfg(target_os = "linux")]
+    let (builder, icon_dir) = {
+        // AppIndicator reopens the PNG by path. Other Tauri apps can use the same TRAY_ID.
+        let dir = tray_icon_dir::TrayIconDir::new(dirs::runtime_dir().as_deref())?;
+        (builder.temp_dir_path(dir.path()), dir)
+    };
+
     let tray = builder.build(app)?;
+
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        // Keep the directory alongside the tray until Tauri cleans up on exit or restart.
+        app.resources_table().add(icon_dir);
+    }
 
     #[cfg(target_os = "macos")]
     let _ = tray.set_show_menu_on_left_click(false);
