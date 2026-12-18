@@ -1,3 +1,6 @@
+import { CodexAccountAliasEditor } from "../components/codex/CodexAccountAliasEditor";
+import { CODEX_ALIAS_CHANGED } from "../utils/codexAccountAlias";
+import { invoke } from "@tauri-apps/api/core";
 import type { CodexServiceModelScope } from "../utils/codexModelRoutingValue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Play, RefreshCw, Settings, X } from "lucide-react";
@@ -105,15 +108,38 @@ export function CodexInstancesContent({
   localAccessLaunchPreviewSummary,
   localAccessLaunchPreviewActions,
 }: CodexInstancesContentProps = {}) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const instanceStore = useCodexInstanceStore();
+  const [aliasRevision, setAliasRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setAliasRevision((value) => value + 1);
+    window.addEventListener(CODEX_ALIAS_CHANGED, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(CODEX_ALIAS_CHANGED, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
   const {
     accounts: storeAccounts,
+    currentAccount,
+    fetchCurrentAccount,
     fetchAccounts,
     updateAccountInstanceAccess,
   } = useCodexAccountStore();
   const accounts = useCodexInstanceAccountPlans(accountsForSelect ?? storeAccounts);
   const remoteUsage = useCodexRemoteUsageCache();
+  const [localDisplayId, setLocalDisplayId] = useState<string | null>(null);
+  useEffect(() => { void fetchCurrentAccount(); }, [fetchCurrentAccount]);
+  useEffect(() => {
+    let canceled = false;
+    const read = () => void invoke<string | null>("get_local_codex_display_account_id")
+      .then((id) => { if (!canceled) setLocalDisplayId(id); })
+      .catch(() => { if (!canceled) setLocalDisplayId(null); });
+    read();
+    window.addEventListener("focus", read);
+    return () => { canceled = true; window.removeEventListener("focus", read); };
+  }, [storeAccounts, currentAccount?.id]);
   const isMacOS = usePlatformRuntimeSupport("macos-only");
   const isWindows = usePlatformRuntimeSupport("windows-only");
   const isSupportedPlatform = isMacOS || isWindows;
@@ -197,6 +223,7 @@ export function CodexInstancesContent({
   const resolvePresentation = useCallback((account: CodexAccount) => {
     // Read planBadgeStyle so style event rebuilds badge classes on instances.
     void planBadgeStyle;
+    void aliasRevision;
     const basePresentation = buildCodexAccountPresentation(account, t);
     if (relayBalanceDisabled && isCodexNewApiAccount(account)) {
       basePresentation.quotaItems = [];
@@ -213,7 +240,7 @@ export function CodexInstancesContent({
         return true;
       }),
     };
-  }, [relayBalanceDisabled, remoteUsage, t, planBadgeStyle, showCodeReviewQuota, showAdditionalQuota]);
+  }, [relayBalanceDisabled, remoteUsage, t, planBadgeStyle, aliasRevision, showCodeReviewQuota, showAdditionalQuota]);
 
   const accountsWithDisplayName = useMemo(
     () =>
@@ -651,6 +678,14 @@ export function CodexInstancesContent({
     </div>
   );
 
+  // An unbound default profile still has a local desktop sign-in. Display it
+  // separately from the binding so this never changes launch behavior.
+  const showLocalDefaultAccount = defaultInstance &&
+    (defaultInstance.followLocalAccount || !defaultInstance.bindAccountId);
+  const localDisplayAccount = (localDisplayId
+    ? storeAccounts.find((account) => account.id === localDisplayId)
+    : null) ?? (defaultInstance?.followLocalAccount ? currentAccount : null);
+
   const cliLaunchAccount = launchModal?.accountId ? accountMap.get(launchModal.accountId) : undefined;
   const cliLaunchAccountLabel = cliLaunchAccount
     ? maskSensitiveValue(
@@ -678,6 +713,23 @@ export function CodexInstancesContent({
             </button>
           </div>
         )}
+        <div className="account-selection-toolbar">
+          <CodexAccountAliasEditor accounts={storeAccounts} mask={(value) =>
+            maskSensitiveValue(value, isPrivacyModeEnabledByDefault())
+          } />
+          {localDisplayAccount && showLocalDefaultAccount && (
+            <span>
+              {defaultInstance.followLocalAccount
+                ? (i18n.language.toLowerCase().startsWith('zh') ? '默认实例跟随：' : 'Default instance follows: ')
+                : (i18n.language.toLowerCase().startsWith('zh') ? '本机 Codex 当前登录：' : 'Local Codex sign-in: ')}
+              {(() => {
+                const account = localDisplayAccount;
+                const name = resolvePresentation(account).displayName || account.email;
+                return maskSensitiveValue(name, isPrivacyModeEnabledByDefault() && name.includes("@"));
+              })()}
+            </span>
+          )}
+        </div>
         <PlatformInstancesContent
           instanceStore={instanceStore}
           accounts={accountsWithDisplayName}
