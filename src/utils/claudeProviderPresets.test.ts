@@ -188,3 +188,14 @@ test("both MiniMax Claude Code catalogs offer M4", () => {
     assert.ok(preset?.modelCatalog?.includes("MiniMax-M4"));
   }
 });
+
+test("RawModels uses the unversioned Claude Code URL and maps all roles to GLM", () => {
+  const preset = findClaudeApiProviderPresetById("rawmodels");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://www.rawmodels.ai"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.deepEqual(preset.modelCatalog, ["glm-5.3-raw", "deepseek-v4.1-flash-uncensored"]);
+  for (const role of ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL"]) {
+    assert.equal(preset.extraEnv?.[role], "glm-5.3-raw");
+  }
+});
