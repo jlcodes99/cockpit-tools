@@ -814,7 +814,13 @@ async fn owner_quota_queued_refresh_reloads_persisted_snapshot() {
     let quota = account.quota.as_mut().unwrap();
     quota.hourly_percentage = 0;
     quota.hourly_reset_time = Some(reset);
-    fs::write(&account_path, serde_json::to_vec(&account).unwrap()).unwrap();
+    // The first plaintext read may schedule a background migration. Share its
+    // path lock so it cannot replace this refresh after checking the old bytes.
+    crate::modules::atomic_write::write_bytes_atomic(
+        &account_path,
+        &serde_json::to_vec(&account).unwrap(),
+    )
+    .unwrap();
     assert!(host.cooldowns.lock().unwrap().is_empty());
     drop(busy);
     let error = queued
