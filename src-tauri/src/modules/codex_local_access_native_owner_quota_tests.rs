@@ -1027,9 +1027,13 @@ struct OwnerQuotaHttp {
 async fn start_owner_quota_http(root: &Path, bridge: NativeHostBridge) -> OwnerQuotaHttp {
     use axum::{body::Body, routing::post, Json, Router};
 
+    // A successful turn needs a visible answer alongside the encrypted reasoning.
     let first_output = json!([{
         "type": "reasoning", "id": "rs_owner_quota_fixture", "summary": [],
         "encrypted_content": owner_quota_http_cipher()
+    }, {
+        "type": "message", "id": "msg_owner_quota_first", "role": "assistant",
+        "content": [{"type": "output_text", "text": "synthetic first answer"}]
     }]);
     let calls = Arc::new(Mutex::new(Vec::<(String, Value, bool)>::new()));
     let upstream_response = post({
@@ -1496,6 +1500,7 @@ async fn conversation_choice_overrides_affinity_only_for_its_thread_and_rebuilds
     let continuation = json!([
         original,
         first["output"][0],
+        first["output"][1],
         message("synthetic continuation")
     ]);
     let second = send(&thread, continuation.clone()).await.unwrap();

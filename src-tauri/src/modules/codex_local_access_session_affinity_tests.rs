@@ -104,7 +104,7 @@ async fn rejected_disabled_after_quota_switch_keeps_mode_until_manual_release_an
     }
     let body = json!({
         "model": model, "stream": false, "reasoning": {"effort": "disabled", "context": "all_turns"},
-        "input": [user, first["output"][0], {"type": "message", "role": "user", "content": [
+        "input": [user, first["output"][0], first["output"][1], {"type": "message", "role": "user", "content": [
             {"type": "input_text", "text": "synthetic continuation"}
         ]}]
     });
