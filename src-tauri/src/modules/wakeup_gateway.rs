@@ -188,7 +188,7 @@ async fn start_official_ls_cascade_session(
     )
     .await?;
     let client = build_official_ls_local_client(30)?;
-    let base_url = format!("https://127.0.0.1:{}", ls.started.https_port);
+    let base_url = ls.started.base_url();
     let start_resp = match post_start_cascade_to_official_ls(
         &client,
         &base_url,
@@ -404,6 +404,28 @@ struct OfficialLsStartedInfo {
     https_port: u16,
     http_port: u16,
     lsp_port: u16,
+}
+
+impl OfficialLsStartedInfo {
+    fn from_ports(https: Option<u16>, http: Option<u16>, lsp: Option<u16>) -> Option<Self> {
+        let https_port = https.unwrap_or(0);
+        let http_port = http.unwrap_or(0);
+        (https_port != 0 || http_port != 0).then_some(Self {
+            https_port,
+            http_port,
+            lsp_port: lsp.unwrap_or(0),
+        })
+    }
+
+    // Some local servers only advertise HTTP. Prefer HTTPS whenever advertised
+    // and never retry a failed request over a different transport.
+    fn base_url(&self) -> String {
+        if self.https_port != 0 {
+            format!("https://127.0.0.1:{}", self.https_port)
+        } else {
+            format!("http://127.0.0.1:{}", self.http_port)
+        }
+    }
 }
 
 struct OfficialLsExtensionServerState {
@@ -935,7 +957,9 @@ fn parse_official_ls_started_request(body: &[u8]) -> Result<OfficialLsStartedInf
         match (field_num, wire_type) {
             (1, 0) => {
                 let (v, end) = crate::utils::protobuf::read_varint(body, new_offset)?;
-                https_port = u16::try_from(v).ok();
+                https_port = Some(
+                    u16::try_from(v).map_err(|_| "LanguageServerStarted https_port 超出范围")?,
+                );
                 offset = end;
                 continue;
             }
@@ -947,7 +971,8 @@ fn parse_official_ls_started_request(body: &[u8]) -> Result<OfficialLsStartedInf
             }
             (5, 0) => {
                 let (v, end) = crate::utils::protobuf::read_varint(body, new_offset)?;
-                http_port = u16::try_from(v).ok();
+                http_port =
+                    Some(u16::try_from(v).map_err(|_| "LanguageServerStarted http_port 超出范围")?);
                 offset = end;
                 continue;
             }
@@ -957,12 +982,8 @@ fn parse_official_ls_started_request(body: &[u8]) -> Result<OfficialLsStartedInf
         offset = crate::utils::protobuf::skip_field(body, new_offset, wire_type)?;
     }
 
-    Ok(OfficialLsStartedInfo {
-        https_port: https_port
-            .ok_or_else(|| "LanguageServerStarted 缺少 https_port".to_string())?,
-        http_port: http_port.unwrap_or(0),
-        lsp_port: lsp_port.unwrap_or(0),
-    })
+    OfficialLsStartedInfo::from_ports(https_port, http_port, lsp_port)
+        .ok_or_else(|| "LanguageServerStarted 缺少有效的 HTTPS 或 HTTP 端口".to_string())
 }
 
 fn parse_subscribe_topic_from_connect_body(body: &[u8]) -> Result<String, String> {
@@ -1081,6 +1102,7 @@ fn build_official_ls_local_client(timeout_secs: u64) -> Result<reqwest::Client, 
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         // lgtm[rs/disabled-certificate-check] 仅连接官方 LS 的本地 HTTPS（127.0.0.1），使用自签名证书，非公网 TLS 校验放宽
         .danger_accept_invalid_certs(true)
         // 本地回环 HTTPS 连接统一关闭 SNI，避免服务端记录 IP-SNI 非法告警。
@@ -1495,11 +1517,7 @@ impl OfficialLsLogProgress {
     }
 
     fn started_info(&self) -> Option<OfficialLsStartedInfo> {
-        Some(OfficialLsStartedInfo {
-            https_port: self.https_port?,
-            http_port: self.http_port.unwrap_or(0),
-            lsp_port: self.lsp_port.unwrap_or(0),
-        })
+        OfficialLsStartedInfo::from_ports(self.https_port, self.http_port, self.lsp_port)
     }
 }
 
@@ -1537,7 +1555,7 @@ async fn wait_for_official_ls_log_readiness(
         if let Some(info) = snapshot.started_info() {
             if snapshot.standalone_state_refreshed {
                 tokio::time::sleep(OFFICIAL_LS_STDERR_CALLBACK_GRACE).await;
-                return Ok(info);
+                return Ok(progress_rx.borrow().started_info().unwrap_or(info));
             }
             if snapshot.server_initialized {
                 match timeout(
@@ -1774,8 +1792,8 @@ async fn start_official_ls_process(
             }
             Ok(info) = wait_for_official_ls_log_readiness(progress_rx) => {
                 crate::modules::logger::log_info(&format!(
-                    "[WakeupGateway] 官方 LS 通过日志输出确认就绪（无 LanguageServerStarted 回调）: https_port={}",
-                    info.https_port
+                    "[WakeupGateway] 官方 LS 通过日志输出确认就绪（无 LanguageServerStarted 回调）: {}",
+                    info.base_url()
                 ));
                 Ok(info)
             }
@@ -2149,3 +2167,7 @@ pub async fn clear_local_gateway_base_url_cache() {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "wakeup_gateway_tests.rs"]
+mod tests;
