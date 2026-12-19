@@ -4517,6 +4517,10 @@
         "max": "Maximální",
         "ultra": "Extrémní"
       },
+      "skipExhaustedAccounts": "Přeskočit účty s vyčerpaným limitem",
+      "skipExhaustedHint": "Pouze pro plánovaná spuštění. Účet se přeskočí, pokud nedávná kontrola ukázala 0 % zbývajícího pětihodinového nebo týdenního limitu před obnovením a žádné dostupné kredity. Ruční spuštění se nemění.",
+      "quotaSkipped": "Přeskočeno",
+      "quotaExhausted": "Přeskočeno kvůli vyčerpanému limitu",
       "scheduleQuotaResetHint": "Úloha se spustí podle posledního zaznamenaného času resetu kvóty účtu. Interval automatického obnovení Codexu zůstane stejný.",
       "scheduleQuotaResetSummary": "Spustit po resetu kvóty",
       "quotaResetWindowLabel": "Podmínka spuštění podle resetovacího okna",

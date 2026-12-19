@@ -4517,6 +4517,10 @@
         "max": "Maks.",
         "ultra": "En üst"
       },
+      "skipExhaustedAccounts": "Kotası tükenen hesapları atla",
+      "skipExhaustedHint": "Yalnızca zamanlanmış çalıştırmalarda geçerlidir. Son kontrolde 5 saatlik veya haftalık kota %0 görünüyorsa, henüz yenilenmediyse ve kullanılabilir kredi yoksa hesap atlanır. Elle çalıştırma etkilenmez.",
+      "quotaSkipped": "Atlandı",
+      "quotaExhausted": "Kota tükendiği için atlandı",
       "scheduleQuotaResetHint": "Görev, hesabın en son kaydedilen kota sıfırlama zamanına göre tetiklenir. Codex otomatik yenileme aralığı mevcut ayarda kalır.",
       "scheduleQuotaResetSummary": "Kota sıfırlamasından sonra çalıştır",
       "quotaResetWindowLabel": "Sıfırlama penceresi tetikleme koşulu",

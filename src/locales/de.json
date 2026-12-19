@@ -4517,6 +4517,10 @@
         "max": "Maximal",
         "ultra": "Extrem"
       },
+      "skipExhaustedAccounts": "Konten ohne verbleibendes Kontingent überspringen",
+      "skipExhaustedHint": "Nur bei geplanten Ausführungen. Zeigt eine aktuelle Prüfung vor dem Zurücksetzen 0 % für 5 Stunden oder die Woche und kein nutzbares Guthaben, wird das Konto übersprungen. Manuelle Ausführungen bleiben unverändert.",
+      "quotaSkipped": "Übersprungen",
+      "quotaExhausted": "Wegen ausgeschöpften Kontingents übersprungen",
       "scheduleQuotaResetHint": "Die Aufgabe startet zum zuletzt erfassten Zeitpunkt der Kontingent-Zurücksetzung des Kontos. Das automatische Aktualisierungsintervall von Codex bleibt unverändert.",
       "scheduleQuotaResetSummary": "Nach Kontingent-Reset ausführen",
       "quotaResetWindowLabel": "Trigger-Bedingung für Reset-Fenster",

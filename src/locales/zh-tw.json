@@ -4649,6 +4649,10 @@
         "max": "最高",
         "ultra": "極致"
       },
+      "skipExhaustedAccounts": "略過額度已用盡的帳號",
+      "skipExhaustedHint": "僅適用於排程任務。最近查詢顯示 5 小時或每週額度為 0%、尚未重設且無可用點數時略過。不影響手動執行。",
+      "quotaSkipped": "已略過",
+      "quotaExhausted": "額度已用盡，已略過",
       "scheduleQuotaResetHint": "任務依帳號最近記錄的配額重置時間觸發。Codex 自動更新間隔維持原設定。",
       "scheduleQuotaResetSummary": "配額重置後觸發",
       "quotaResetWindowLabel": "重置視窗觸發條件",

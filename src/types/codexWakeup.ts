@@ -25,7 +25,8 @@ export type WakeupTaskHistoryStatus =
   | 'failed'
   | 'skipped_timeout'
   | 'skipped_app_closed'
-  | 'skipped_manual';
+  | 'skipped_manual'
+  | 'skipped_quota';
 
 export interface CodexWakeupSchedule {
   kind: CodexWakeupScheduleKind;
@@ -36,6 +37,7 @@ export interface CodexWakeupSchedule {
   quota_reset_window?: CodexWakeupQuotaResetWindow;
   quota_reset_delay_minutes?: number;
   startup_delay_minutes?: number;
+  skip_exhausted_accounts?: boolean;
 }
 
 export interface CodexWakeupTask {

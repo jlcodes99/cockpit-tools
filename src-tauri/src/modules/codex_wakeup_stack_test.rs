@@ -3,7 +3,7 @@ use base64::Engine as _;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 #[test]
@@ -62,10 +62,13 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     listener.set_nonblocking(true).unwrap();
     let stop_proxy = Arc::new(AtomicBool::new(false));
     let stop_proxy_thread = Arc::clone(&stop_proxy);
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let proxy_attempts = Arc::clone(&attempts);
     let proxy_thread = std::thread::spawn(move || {
         while !stop_proxy_thread.load(Ordering::Acquire) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    proxy_attempts.fetch_add(1, Ordering::Relaxed);
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
                     let mut buf = [0u8; 1024];
                     let _ = stream.read(&mut buf);
@@ -109,6 +112,15 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     );
     account.requires_reauth = false;
     account.token_updated_at = Some(now);
+    account.usage_updated_at = Some(now);
+    account.quota = Some(
+        serde_json::from_value(serde_json::json!({
+            "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now + 900,
+            "weekly_percentage": 50,
+            "raw_data": {"rate_limit": {"primary_window": {"used_percent": 100}}}
+        }))
+        .unwrap(),
+    );
     std::fs::create_dir_all(data_dir.join("codex_accounts")).unwrap();
     codex_account::save_account(&account).unwrap();
     let mut index = codex_account::load_account_index();
@@ -143,6 +155,7 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
             quota_reset_window: None,
             quota_reset_delay_minutes: None,
             startup_delay_minutes: None,
+            skip_exhausted_accounts: true,
         },
         created_at: now - 7200,
         updated_at: now - 7200,
@@ -171,13 +184,38 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     tauri::async_runtime::set(rt.handle().clone());
 
     rt.block_on(async {
+        // A real due event is consumed without an HTTP attempt or failure.
+        // Run-now calls below still exercise the transport with the same account.
+        let skipped = run_task(
+            None,
+            "task-wakeup-stack-test",
+            "scheduled",
+            None,
+            Some(now - 3600),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!((skipped.success_count, skipped.failure_count), (0, 0));
+        assert_eq!(skipped.records.len(), 1);
+        assert_eq!(attempts.load(Ordering::Relaxed), 0);
+        assert_eq!(skipped.records[0].status.as_deref(), Some("skipped_quota"));
+        let saved = codex_wakeup::get_task("task-wakeup-stack-test")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.last_status.as_deref(), Some("skipped_quota"));
+        assert_eq!(current_due_at(&saved, Local::now()), None);
+
         let scheduled = tokio::spawn(async {
             run_task(None, "task-wakeup-stack-test", "scheduled", None, None).await
         })
         .await
         .unwrap()
         .unwrap();
-        assert_eq!(scheduled.expect("scheduled task dispatched").failure_count, 1);
+        assert_eq!(
+            scheduled.expect("scheduled task dispatched").failure_count,
+            1
+        );
 
         let manual = tokio::spawn(async {
             run_task_now(None, "task-wakeup-stack-test", "manual_task", None).await
