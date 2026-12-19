@@ -65,46 +65,108 @@ pub fn prepare_account_switch(
             .filter(|value| !value.is_empty())
             .ok_or("目标 WorkBuddy 账号缺少 UID，无法共享本地会话")?;
 
-        let current = match workbuddy_account::import_payload_from_auth_file(&auth_file, true)? {
-            Some(payload) => Some(payload),
-            None => {
-                // 客户端因 401 掉线后会留下 .logged-out 标记，常规读取入口因此
-                // 返回 None。此时旧认证文件里仍有上一账号的 uid，必须取出来做
-                // 迁移源，否则掉线后第一次切号会整段跳过合并。
-                match workbuddy_account::import_switch_source_from_auth_file(&auth_file) {
-                    Ok(payload) => {
-                        if payload.is_some() {
-                            logger::log_info(
-                                "[WorkBuddy Session Transfer] 检测到登出标记，使用登出前身份作为迁移源",
-                            );
-                        }
-                        payload
+        // 迁移源候选，按优先级排列：
+        //   1. 主认证文件里的当前身份（正常切号）；
+        //   2. 官方客户端切号前留存的 `workbuddy-desktop.info.bak`（被踢号/登出号的
+        //      身份，主文件已被新账号覆盖时的唯一来源）。
+        // 逐个尝试，跳过与 target 相同的候选，保证"被踢出的号"也能随切号转移数据。
+        let mut candidates: Vec<(String, Option<String>, &'static str)> = Vec::new();
+
+        let live = match workbuddy_account::import_payload_from_auth_file(&auth_file, true) {
+            Ok(payload) => payload,
+            Err(error) => {
+                logger::log_warn(&format!(
+                    "[WorkBuddy Session Transfer] 读取当前身份失败，继续尝试备份: {}",
+                    error
+                ));
+                None
+            }
+        };
+        // 客户端因 401 掉线会留下 .logged-out 标记，常规读取入口因此返回 None；
+        // 忽略标记直接读主文件，仍可拿到登出前的上一账号身份。
+        let logged_out = if live.is_none() {
+            match workbuddy_account::import_switch_source_from_auth_file(&auth_file) {
+                Ok(payload) => {
+                    if payload.is_some() {
+                        logger::log_info(
+                            "[WorkBuddy Session Transfer] 检测到登出标记，使用登出前身份作为迁移源",
+                        );
                     }
-                    Err(error) => {
-                        logger::log_warn(&format!(
-                            "[WorkBuddy Session Transfer] 读取登出前身份失败，跳过迁移: {}",
-                            error
-                        ));
-                        None
+                    payload
+                }
+                Err(error) => {
+                    logger::log_warn(&format!(
+                        "[WorkBuddy Session Transfer] 读取登出前身份失败: {}",
+                        error
+                    ));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        for (label, payload) in [
+            ("当前认证", live),
+            ("登出前认证", logged_out),
+        ] {
+            if let Some(payload) = payload {
+                if let Some(uid) = payload
+                    .uid
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    candidates.push((uid.to_string(), payload.enterprise_id.clone(), label));
+                }
+            }
+        }
+
+        // 被踢号场景：主文件已被目标账号覆盖，上一账号 uid 只在官方 .bak 备份里。
+        match workbuddy_account::import_switch_source_from_backup_auth_file(&auth_file) {
+            Ok(payload) => {
+                if let Some(payload) = payload {
+                    if let Some(uid) = payload
+                        .uid
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                    {
+                        candidates.push((uid.to_string(), payload.enterprise_id.clone(), "切号前备份"));
                     }
                 }
             }
-        };
+            Err(error) => logger::log_warn(&format!(
+                "[WorkBuddy Session Transfer] 读取切号前备份身份失败: {}",
+                error
+            )),
+        }
 
-        if let Some(current) = current {
-            let source_uid = current
-                .uid
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .ok_or("当前 WorkBuddy 账号缺少 UID，无法共享本地会话")?;
-            if source_uid != target_uid {
-                report = transfer_local_sessions_with_namespace(
-                    runtime_dir,
-                    WorkbuddyAccountScope { uid: source_uid, enterprise_id: current.enterprise_id.as_deref() },
-                    WorkbuddyAccountScope { uid: target_uid, enterprise_id: target.enterprise_id.as_deref() },
-                    "workbuddy",
-                )?;
+        // 去重：同一 uid 可能被多个来源命中（例如备份与当前身份相同），只迁移一次。
+        let mut seen: Vec<String> = Vec::new();
+        for (source_uid, source_enterprise_id, label) in &candidates {
+            if source_uid == &target_uid || seen.iter().any(|uid| uid == source_uid) {
+                continue;
+            }
+            seen.push(source_uid.clone());
+            logger::log_info(&format!(
+                "[WorkBuddy Session Transfer] 尝试迁移来源({}): source_uid={}, target_uid={}",
+                label, source_uid, target_uid
+            ));
+            let transfer_report = transfer_local_sessions_with_namespace(
+                runtime_dir,
+                WorkbuddyAccountScope { uid: source_uid, enterprise_id: source_enterprise_id.as_deref() },
+                WorkbuddyAccountScope { uid: &target_uid, enterprise_id: target.enterprise_id.as_deref() },
+                "workbuddy",
+            )?;
+            // 合并各来源的报告计数，保持对外报告语义不变。
+            report.added_conversations += transfer_report.added_conversations;
+            report.replaced_conversations += transfer_report.replaced_conversations;
+            report.scanned_workspaces += transfer_report.scanned_workspaces;
+            report.updated_session_rows += transfer_report.updated_session_rows;
+            report.added_pins += transfer_report.added_pins;
+            if transfer_report.backup_dir.is_some() {
+                report.backup_dir = transfer_report.backup_dir;
             }
         }
     }
