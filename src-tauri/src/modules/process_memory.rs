@@ -17,6 +17,8 @@ pub(crate) fn sync_main_webview_memory_target<R: tauri::Runtime>(app: &tauri::Ap
     use windows_core::Interface;
 
     static LAST_VISIBLE: AtomicBool = AtomicBool::new(true);
+    static LAST_APPLIED_TARGET: std::sync::Mutex<Option<(usize, bool)>> =
+        std::sync::Mutex::new(None);
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -28,6 +30,7 @@ pub(crate) fn sync_main_webview_memory_target<R: tauri::Runtime>(app: &tauri::Ap
         // processed after the user has already restored or hidden the window.
         let Ok(handle) = window.hwnd() else { return };
         let hwnd = HWND(handle.0);
+        let hwnd_key = hwnd.0 as usize;
         // SAFETY: hwnd is the native handle of the main window on this UI thread.
         let visible = unsafe { !IsIconic(hwnd).as_bool() && IsWindowVisible(hwnd).as_bool() };
         if visible != LAST_VISIBLE.load(Ordering::Relaxed)
@@ -40,6 +43,12 @@ pub(crate) fn sync_main_webview_memory_target<R: tauri::Runtime>(app: &tauri::Ap
                 .is_ok()
         {
             LAST_VISIBLE.store(visible, Ordering::Relaxed);
+        }
+        if LAST_APPLIED_TARGET
+            .lock()
+            .is_ok_and(|guard| *guard == Some((hwnd_key, visible)))
+        {
+            return;
         }
         let _ = window.with_webview(move |webview| {
             // SAFETY: Wry provides the live controller on its owning UI thread.
@@ -59,13 +68,20 @@ pub(crate) fn sync_main_webview_memory_target<R: tauri::Runtime>(app: &tauri::Ap
                 let mut current = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL;
                 if webview.MemoryUsageTargetLevel(&mut current).is_ok() && current != target {
                     match webview.SetMemoryUsageTargetLevel(target) {
-                        Ok(()) => super::logger::log_info(&format!(
-                            "[Memory] Main WebView2 memory target: {label}"
-                        )),
+                        Ok(()) => {
+                            if let Ok(mut guard) = LAST_APPLIED_TARGET.lock() {
+                                *guard = Some((hwnd_key, visible));
+                            }
+                            super::logger::log_info(&format!(
+                                "[Memory] Main WebView2 memory target: {label}"
+                            ));
+                        }
                         Err(error) => super::logger::log_warn(&format!(
                             "[Memory] Failed to set the main WebView2 memory target: {error}"
                         )),
                     }
+                } else if let Ok(mut guard) = LAST_APPLIED_TARGET.lock() {
+                    *guard = Some((hwnd_key, visible));
                 }
             }
         });

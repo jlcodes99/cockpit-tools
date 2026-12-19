@@ -23,14 +23,168 @@
   background: transparent; /* 背景由 body 处理 */
 }
 
-.app-container-windows .drag-region {
-  /* Windows 使用原生标题栏；隐藏 WebView 拖拽层，避免其截获滚动到顶部的控件点击。 */
-  display: none;
+.app-container-windows {
+  --windows-titlebar-height: 34px;
+}
+
+/* The custom Windows titlebar takes the top 34px; keep the classic rail padding
+   below it while still leaving a 6px gap for the brand block. */
+.app-container-windows.app-container-side-nav-classic {
+  --side-nav-classic-top-padding: 40px;
+}
+
+.app-container-windows > .main-wrapper {
+  margin-block-start: var(--windows-titlebar-height);
+  height: calc(100vh - var(--windows-titlebar-height));
+  padding-top: 12px;
 }
 
 .app-container-windows .side-nav,
 .app-container-windows .side-nav-classic-handle {
   -webkit-app-region: no-drag;
+}
+
+.app-container-windows .side-nav.side-nav-classic {
+  --side-nav-classic-top-padding-scaled: max(
+    38px,
+    calc(var(--side-nav-classic-top-padding) * var(--side-nav-classic-adaptive-scale))
+  );
+}
+
+.app-container-windows .side-nav:not(.side-nav-classic) {
+  top: calc(50% + var(--windows-titlebar-height) / 2);
+  max-height: calc(100dvh - 96px - var(--windows-titlebar-height));
+}
+
+.windows-window-titlebar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 13050;
+  height: var(--windows-titlebar-height, 34px);
+  display: flex;
+  align-items: stretch;
+  direction: ltr;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--primary) 8%, transparent) 0%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.windows-window-titlebar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    color-mix(in srgb, var(--primary) 55%, transparent) 24%,
+    color-mix(in srgb, var(--accent) 55%, transparent) 76%,
+    transparent 96%
+  );
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+html[data-theme-color="oled"] .windows-window-titlebar {
+  background: transparent;
+}
+
+html[data-theme-color="oled"] .windows-window-titlebar::before,
+html[data-reduced-motion="true"] .windows-window-titlebar::before {
+  opacity: 0;
+}
+
+.windows-window-drag {
+  flex: 1;
+  min-width: 0;
+  user-select: none;
+  -webkit-app-region: drag;
+  pointer-events: auto;
+}
+
+.windows-window-controls {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}
+
+.windows-window-control {
+  position: relative;
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.windows-window-control::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--primary);
+  transform: scaleX(0);
+  opacity: 0;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+}
+
+.windows-window-control svg {
+  transition: transform 120ms ease;
+}
+
+.windows-window-control:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 14%, var(--bg-hover));
+  color: var(--text-primary);
+}
+
+.windows-window-control:hover:not(:disabled)::after {
+  transform: scaleX(1);
+  opacity: 0.9;
+}
+
+.windows-window-control:active:not(:disabled) svg {
+  transform: scale(0.9);
+}
+
+.windows-window-control-close::after {
+  background: color-mix(in srgb, var(--danger) 90%, #ffffff);
+}
+
+.windows-window-control-close:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 85%, #b91c1c);
+  color: #ffffff;
+}
+
+.windows-window-control:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+
+.windows-window-control:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .windows-window-control,
+  .windows-window-control::after,
+  .windows-window-control svg {
+    transition: none;
+  }
 }
 
 .app-container-linux {
