@@ -2,6 +2,24 @@
 use super::*;
 use crate::modules::codex_native_api::{capabilities, diagnostics::CapabilityFallbackTrace};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reason {
+    Preflight,
+    Unsupported,
+    AstraAudio,
+}
+
+impl Reason {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Preflight => "preflight",
+            // The existing diagnostic schema records the specific modality in
+            // capabilities, and only permits two reasons.
+            Self::Unsupported | Self::AstraAudio => "upstream_unsupported",
+        }
+    }
+}
+
 pub(super) struct Selection {
     pub context: RequestIdentity,
     pub route: Route,
@@ -24,7 +42,7 @@ pub(super) async fn select(
     mut request: RouteRequest,
     pinned: bool,
     force: bool,
-    reason: &str,
+    reason: Reason,
 ) -> Result<Selection, ServiceError> {
     let decision = super::super::execution::within(
         state,
@@ -88,7 +106,7 @@ pub(super) async fn select(
         rebuilt.start_rebuild_generation(&plan);
         Ok::<_, ServiceError>((rebuilt, plan))
     }).await?;
-    if plan.body.to_string().len() > state.options.max_body_bytes {
+    if state.options.max_body_bytes != usize::MAX && json_byte_len(&plan.body) > state.options.max_body_bytes {
         return Err(ServiceError::new(
             413,
             "capability_fallback_history_too_large",
@@ -139,7 +157,14 @@ pub(super) async fn select(
         }
         // The original selected source remains the compatibility authority for
         // every candidate. A rejected candidate never becomes a history owner.
-        let incompatible = if target.wire_api != super::super::contract::WireApi::Responses {
+        let incompatible = if reason == Reason::AstraAudio
+            && !super::super::request_compat::native_astra(&target)
+        {
+            Some(capabilities::failure(
+                "capability_fallback_protocol_unsafe",
+                "Audio replacement requires the same native Astra model",
+            ))
+        } else if target.wire_api != super::super::contract::WireApi::Responses {
             Some(capabilities::failure(
                 "capability_fallback_protocol_unsafe",
                 "Capability history fallback requires a Responses account",
@@ -187,7 +212,7 @@ pub(super) async fn select(
     // Retain the full, validated evidence while changing only the upstream owner.
     context.start_rebuild_generation(&plan);
     let trace = CapabilityFallbackTrace {
-        reason: reason.to_owned(),
+        reason: reason.label().to_owned(),
         capabilities: request.required_capabilities.clone(),
         from_account_id: selected.account_id.clone(),
         from_model: selected.model.clone(),
@@ -207,6 +232,18 @@ pub(super) async fn select(
 }
 
 pub(crate) async fn retry(state: &AppState, prepared: &mut Prepared) -> Result<bool, ServiceError> {
+    retry_for(state, prepared, Reason::Unsupported).await
+}
+
+pub(crate) async fn retry_audio(state: &AppState, prepared: &mut Prepared) -> Result<bool, ServiceError> {
+    match retry_for(state, prepared, Reason::AstraAudio).await {
+        // No safe replacement: pass back the genuine provider response.
+        Err(error) if error.code.starts_with("capability_fallback_") => Ok(false),
+        result => result,
+    }
+}
+
+async fn retry_for(state: &AppState, prepared: &mut Prepared, reason: Reason) -> Result<bool, ServiceError> {
     if !prepared.capability_fallback_enabled {
         return Ok(false);
     }
@@ -215,7 +252,7 @@ pub(crate) async fn retry(state: &AppState, prepared: &mut Prepared) -> Result<b
         .clone()
         .run(super::super::execution::prepare(
             state,
-            retry_inner(state, prepared),
+            retry_inner(state, prepared, reason),
         ))
         .await?;
     if switched {
@@ -224,7 +261,7 @@ pub(crate) async fn retry(state: &AppState, prepared: &mut Prepared) -> Result<b
     Ok(switched)
 }
 
-async fn retry_inner(state: &AppState, prepared: &mut Prepared) -> Result<bool, ServiceError> {
+async fn retry_inner(state: &AppState, prepared: &mut Prepared, reason: Reason) -> Result<bool, ServiceError> {
     let body = prepared.replay_body().clone();
     let headers = prepared.replay_headers().clone();
     let context = inspect_mode(state, &prepared.caller, &headers, &body, true).await?;
@@ -239,7 +276,7 @@ async fn retry_inner(state: &AppState, prepared: &mut Prepared) -> Result<bool, 
         prepared.request.clone(),
         prepared.transport_pinned,
         true,
-        "upstream_unsupported",
+        reason,
     )
     .await
     {
@@ -249,9 +286,7 @@ async fn retry_inner(state: &AppState, prepared: &mut Prepared) -> Result<bool, 
         Err(error) if error.code == "capability_fallback_no_compatible_account" => return Ok(false),
         Err(error) => return Err(error),
     };
-    if selection.trace.is_none() {
-        return Ok(false);
-    }
+    let Some(trace) = selection.trace else { return Ok(false) };
     let mut next = finalize(
         state,
         &prepared.caller,
@@ -266,11 +301,18 @@ async fn retry_inner(state: &AppState, prepared: &mut Prepared) -> Result<bool, 
         prepared.multi_agent_policy.options.tools_prepared,
     )
     .await?;
+    if reason == Reason::AstraAudio
+        && (!super::super::request_compat::native_astra(&next.route)
+            || next.route.account_id != trace.to_account_id
+            || !next.request.required_capabilities.iter().any(|id| id == "audio_input"))
+    {
+        return Ok(false);
+    }
     next.source_body = prepared.source_body.clone();
     next.source_headers = prepared.source_headers.clone();
     next.rebuild_plan = selection.plan;
     next.rebuild_applied = true;
-    next.capability_fallback = selection.trace;
+    next.capability_fallback = Some(trace);
     *prepared = next;
     Ok(true)
 }

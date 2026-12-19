@@ -668,6 +668,10 @@ pub trait Host: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Option<Route>, ServiceError>> {
         Box::pin(async { Ok(None) })
     }
+    /// Transient routing evidence only. This must never change authorization,
+    /// quota state, or routing of requests without audio.
+    fn note_astra_audio_rejection(&self, _caller: &Caller, _route: &Route) {}
+
     fn capability_fallback_decision<'a>(
         &'a self,
         _caller: &'a Caller,

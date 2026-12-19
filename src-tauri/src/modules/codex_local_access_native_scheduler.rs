@@ -604,6 +604,50 @@ mod auto_expiry_tests {
         account
     }
 
+    #[test]
+    fn astra_audio_hints_expire_and_never_cross_caller_scope() {
+        let mut hints = NativeAudioHints::default();
+        let start = Instant::now();
+        hints.note("first", "a", start);
+        hints.note("second", "b", start + Duration::from_secs(1));
+        assert_eq!(hints.for_caller("first", start), HashSet::from(["a".into()]));
+        assert_eq!(hints.for_caller("second", start), HashSet::from(["b".into()]));
+        assert!(hints.for_caller("first", start + NativeAudioHints::TTL).is_empty());
+        assert!(hints.for_caller("second", start + NativeAudioHints::TTL).contains("b"));
+        let end = start + NativeAudioHints::TTL + Duration::from_secs(1);
+        for id in 0..=NativeAudioHints::LIMIT { hints.note("first", &id.to_string(), end); }
+        assert_eq!(hints.rejected.len(), NativeAudioHints::LIMIT);
+        assert!(hints.for_caller("first", end + NativeAudioHints::TTL).is_empty());
+    }
+
+    #[test]
+    fn astra_audio_order_preserves_all_members_and_different_model_boundaries() {
+        let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+            "enabled":true, "port":0, "apiKey":"fixture", "routingStrategy":"auto",
+            "accountIds":["a","b","c","d","e"], "createdAt":1, "updatedAt":1
+        })).unwrap();
+        let mut accounts: Vec<_> = ["a","b","c","d","e"].iter()
+            .map(|id| oauth_account(id,"plus",7,Some(70))).collect();
+        let deferred = HashSet::from(["a".into(), "c".into(), "d".into()]);
+        native_order_astra_audio(&mut accounts, &collection, None, &deferred, |a| a.id != "c");
+        assert_eq!(accounts.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["b","a","c","e","d"]);
+        let before = accounts.iter().map(|a| a.id.clone()).collect::<Vec<_>>();
+        let all = before.iter().cloned().collect();
+        native_order_astra_audio(&mut accounts, &collection, None, &all, |_| true);
+        assert_eq!(accounts.iter().map(|a| a.id.clone()).collect::<Vec<_>>(), before);
+
+        let mut mixed = ["a", "api", "b", "other", "c"].iter()
+            .map(|id| oauth_account(id, "plus", 7, Some(70))).collect::<Vec<_>>();
+        let deferred = HashSet::from(["a".into(), "b".into()]);
+        native_order_astra_audio(&mut mixed, &collection, None, &deferred, |account| {
+            !matches!(account.id.as_str(), "api" | "other")
+        });
+        assert_eq!(
+            mixed.iter().map(|account| account.id.as_str()).collect::<Vec<_>>(),
+            ["a", "api", "b", "other", "c"]
+        );
+    }
+
     fn auto_picks(input: &[CodexAccount]) -> [String; 3] {
         const SCOPE: &str = "auto-expiry";
         let host = NativeHostBridge::default();

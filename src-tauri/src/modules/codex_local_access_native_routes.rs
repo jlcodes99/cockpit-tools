@@ -1462,6 +1462,23 @@ async fn native_select_route_once(
             (std::cmp::Reverse(priority), relay)
         });
     }
+    if !soft_fallback && !plan.provider && request.model == "gpt-6.3-astra"
+        && request.preferred_account_id.is_none() && request.target_account_id.is_none()
+        && request.soft_preferred_account_id.is_none()
+        && request.auxiliary.is_none()
+        && request.required_capabilities.iter().any(|id| id == "audio_input")
+        && collection.routing_strategy == CodexLocalAccessRoutingStrategy::Auto
+        && !native_api::execution::has_thread_choice()
+    {
+        let deferred = host.audio_hints.lock().ok()
+            .map(|mut hints| hints.for_caller(&caller.id, Instant::now()))
+            .unwrap_or_default();
+        if !deferred.is_empty() {
+            native_order_astra_audio(&mut accounts, &collection, key, &deferred, |account| {
+                quota_candidates.get(&account.id).is_some_and(|(model, _, _)| model == "gpt-6.3-astra")
+            });
+        }
+    }
     if !soft_fallback && request.capability_fallback_from.is_some() {
         accounts.sort_by_key(|account| {
             collection
