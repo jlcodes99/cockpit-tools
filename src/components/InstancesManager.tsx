@@ -1516,12 +1516,6 @@ export function InstancesManager<TAccount extends AccountLike>({
     const nextCatalog = resolveRoutingCatalog(
       formExperimentalModels, formExperimentalModelCatalogEnabled, formExperimentalDefaultModelId,
     );
-    const modelCatalogChanged = Boolean(
-      formCodexQuickConfig &&
-      (formCodexQuickConfig.experimental_model_catalog_enabled !== formExperimentalModelCatalogEnabled ||
-       JSON.stringify(formCodexQuickConfig.experimental_model_catalog_models) !== JSON.stringify(formExperimentalModels) ||
-       (formCodexQuickConfig.experimental_model_catalog_default_model_id ?? null) !== formExperimentalDefaultModelId)
-    );
     const modelRoutingChanged = Boolean(
       editing &&
         isCodexApp &&
@@ -1596,7 +1590,7 @@ export function InstancesManager<TAccount extends AccountLike>({
         }
 
         // A route-only save belongs to the instance, not the pending profile catalog.
-        if (isCodexApp && formCodexQuickConfigDirty && modelCatalogChanged) {
+        if (isCodexApp && formCodexQuickConfigDirty) {
           await saveCodexInstanceConfiguration({
             ...updatePayload,
             experimentalModelCatalogEnabled: nextCatalog.enabled,
@@ -1614,21 +1608,24 @@ export function InstancesManager<TAccount extends AccountLike>({
             await stopInstance(editing.id);
             await startInstance(editing.id);
           } catch (restartError) {
-            if (!formCodexQuickConfig) throw restartError;
             try {
-              await saveCodexInstanceConfiguration({
+              const previousRouting = {
                 instanceId: editing.id,
                 bindAccountId: editing.bindAccountId ?? null,
                 modelRouting: editing.modelRouting ?? buildCodexModelRoutingValue(false, []),
                 deferBindAccountApplication: true,
-                experimentalModelCatalogEnabled:
-                  formCodexQuickConfig.experimental_model_catalog_enabled,
-                experimentalModelCatalogModels:
-                  formCodexQuickConfig.experimental_model_catalog_models,
-                experimentalModelCatalogDefaultModelId:
-                  formCodexQuickConfig.experimental_model_catalog_default_model_id ??
-                  null,
-              });
+              };
+              if (formCodexQuickConfigDirty && formCodexQuickConfig) {
+                await saveCodexInstanceConfiguration({
+                  ...previousRouting,
+                  experimentalModelCatalogEnabled: formCodexQuickConfig.experimental_model_catalog_enabled,
+                  experimentalModelCatalogModels: formCodexQuickConfig.experimental_model_catalog_models,
+                  experimentalModelCatalogDefaultModelId:
+                    formCodexQuickConfig.experimental_model_catalog_default_model_id ?? null,
+                });
+              } else {
+                await updateInstance(previousRouting);
+              }
               await startInstance(editing.id);
             } catch (rollbackError) {
               throw new Error(
