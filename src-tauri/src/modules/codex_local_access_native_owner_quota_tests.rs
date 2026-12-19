@@ -2001,6 +2001,97 @@ async fn service_availability_preview_and_routing_ignore_unrelated_account_files
 }
 
 #[tokio::test]
+async fn account_model_blocks_refresh_astra_tools_without_removing_the_provider() {
+    let Some(root) = isolated_owner_test_dir(concat!(
+        module_path!(),
+        "::account_model_blocks_refresh_astra_tools_without_removing_the_provider"
+    )) else {
+        return;
+    };
+    let (_fixture, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    let model = "gpt-6.3-astra";
+    request.model = model.into();
+    request.preferred_account_id = None;
+    let relay = host.account_overrides.get_mut("pool-b").unwrap();
+    relay.api_model_catalog = vec![model.into(), "relay-only".into()];
+    for account in host.account_overrides.values() {
+        codex_account::save_account(account).unwrap();
+    }
+    let profile = root.join("attached");
+    fs::create_dir_all(&profile).unwrap();
+    let pool = host.collection_override.as_mut().unwrap();
+    pool.gateway_mode = CodexLocalAccessGatewayMode::Native;
+    let config = format!(
+        "model_provider = '{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}'\n\
+         [model_providers.{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}]\n\
+         base_url = '{}'\nexperimental_bearer_token = '{}'\nwire_api = 'responses'\n",
+        build_collection_base_url(pool),
+        pool.api_key
+    );
+    fs::write(profile_config_path(&profile), config).unwrap();
+    write_local_access_profile_model_catalog_with_definitions(
+        &profile,
+        true,
+        Some(vec![(model.into(), model.into())]),
+    )
+    .unwrap();
+    let config = fs::read(profile_config_path(&profile)).unwrap();
+    let path = profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
+    // Reuse the projected file so both transitions have to undo the previous state.
+    for blocked in [false, true, false] {
+        let pool = host.collection_override.as_mut().unwrap();
+        pool.account_model_rules.clear();
+        if blocked {
+            pool.account_model_rules.push(CodexLocalAccessAccountModelRule {
+                account_id: "pool-b".into(),
+                excluded_models: vec![model.into()],
+            });
+        }
+        let collection = pool.clone();
+        let dir = profile.clone();
+        tokio::task::spawn_blocking(move || refresh_account_rule_catalog(&dir, &collection))
+            .await
+            .unwrap()
+            .unwrap();
+        let disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let live = native_models(&host, &caller()).await.unwrap();
+        for catalog in [&disk, &live] {
+            let row = catalog["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["slug"] == model)
+                .unwrap();
+            assert_eq!(row["supports_search_tool"], blocked);
+            assert_eq!(row["use_responses_lite"], blocked);
+            assert_eq!(
+                row["tool_mode"],
+                if blocked { "code_mode_only" } else { "direct" }
+            );
+        }
+        assert_eq!(fs::read(profile_config_path(&profile)).unwrap(), config);
+        if blocked {
+            let route = native_contract::Host::route(&host, &caller(), request.clone())
+                .await
+                .unwrap();
+            assert_eq!(route.account_id, "pool-a");
+            drop(route);
+            let mut retry = request.clone();
+            retry.excluded_account_ids = vec!["pool-a".into()];
+            assert!(native_contract::Host::route(&host, &caller(), retry.clone())
+                .await
+                .is_err());
+            retry.model = "relay-only".into();
+            let route = native_contract::Host::route(&host, &caller(), retry)
+                .await
+                .unwrap();
+            assert_eq!(route.account_id, "pool-b");
+        }
+    }
+}
+
+#[tokio::test]
 async fn provider_search_responses_http_preserves_only_negotiated_discovery_and_history() {
     let (root, mut bridge, _) = fixture(None);
     let model = "gpt-6.3-astra";
