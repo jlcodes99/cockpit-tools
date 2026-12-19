@@ -557,10 +557,20 @@ async fn native_ensure_mixed_profile(
             if !is_current() {
                 return Err("NATIVE_PROFILE_START_CANCELLED".into());
             }
+            let key_index = published.api_keys.iter()
+                .position(|key| key.enabled && key.key == key_owned)
+                .ok_or("NATIVE_MIXED_ROUTING_MISSING")?;
+            let key = &published.api_keys[key_index];
+            let accounts = native_profile_catalog_accounts(&published, Some(key), &[]).await?;
+            if !is_current() {
+                return Err("NATIVE_PROFILE_START_CANCELLED".into());
+            }
             let runtime = tokio::runtime::Handle::current();
             tokio::task::spawn_blocking(move || {
                 let profile = profile_owned.as_path();
-                let definitions = mixed_model_catalog_definitions(&routing)?;
+                let key = &published.api_keys[key_index];
+                let routes = key.model_routing.as_ref().ok_or("NATIVE_MIXED_ROUTING_MISSING")?;
+                let definitions = mixed_model_catalog_definitions(routes);
                 save_profile_takeover_backup(profile, &key_owned)?;
                 cleanup_provider_gateway_profile_model_overrides(profile)?;
                 if !definitions.is_empty() {
@@ -572,26 +582,10 @@ async fn native_ensure_mixed_profile(
                             .collect::<Vec<_>>(),
                     )?;
                 }
-                runtime.block_on(write_local_access_profile_takeover(
-                    profile,
-                    &published,
-                    Some(&key_owned),
-                    false,
+                runtime.block_on(write_local_access_profile_credentials(
+                    profile, &published, Some(&key_owned), None, None,
                 ))?;
-                if !definitions.is_empty() {
-                    write_local_access_profile_model_catalog_with_definitions(
-                        profile,
-                        false,
-                        Some(definitions),
-                    )?;
-                }
-                codex_account::reapply_experimental_model_policy_if_enabled(profile)?;
-                runtime.block_on(native_sync_profile_catalog_tool_capabilities(
-                    profile,
-                    &published,
-                    &key_owned,
-                    &[],
-                ))
+                mixed_catalog::publish(profile, &routing, &definitions, &published, key, &accounts)
             })
             .await
             .map_err(|_| "NATIVE_PROFILE_WRITE_FAILED".to_string())??;

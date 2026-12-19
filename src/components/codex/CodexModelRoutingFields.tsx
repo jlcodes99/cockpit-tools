@@ -18,6 +18,7 @@ import type {
 import {
   CODEX_PROVIDER_GATEWAY_INTERNAL_NAMESPACE,
   CodexInstanceApiRoute,
+  type CodexRoutingCatalog,
 } from "../../types/instance";
 export { buildCodexModelRoutingValue } from "../../utils/codexModelRoutingValue";
 import { SingleSelectDropdown } from "../SingleSelectDropdown";
@@ -400,28 +401,24 @@ export function createCodexModelSourceResolver(
   };
 }
 
-export function syncExperimentalModelsWithRouting(
-  currentModels: CodexExperimentalModelDefinition[],
+// Mixed routing is a view, not a destructive edit of the service catalog.
+// Keep the base outside the projection even when the two sources share a slug.
+export function projectRoutingCatalog(
+  base: CodexRoutingCatalog,
+  mixed: CodexRoutingCatalog | undefined,
   routes: CodexInstanceApiRoute[],
   accounts: CodexModelRoutingAccount[],
-  routingEnabled: boolean,
-): CodexExperimentalModelDefinition[] {
-  // 1. 如果未启用第三方路由，清理所有带前缀的第三方模型，只保留官方订阅模型
-  if (!routingEnabled) {
-    return currentModels.filter((model) => !model.model_id.includes("/"));
-  }
-
+  enabled: boolean,
+): CodexRoutingCatalog {
+  if (!enabled) return base;
+  const { models: currentModels, defaultModelId } = mixed ?? base;
   const providerAccounts = eligibleCodexModelRoutingAccounts(accounts);
-  const activeChannelFullModelMap = new Map<
-    string,
-    { model_id: string; display_name: string }
-  >();
+  const additions = new Map<string, CodexExperimentalModelDefinition>();
 
-  // 2. 收集当前所有已启用渠道勾选的模型
   for (const route of routes) {
     if (!route.enabled) continue;
-    const ns = route.namespace.trim().toLowerCase();
-    if (!ns) continue;
+    const namespace = route.namespace.trim();
+    if (!namespace) continue;
 
     const provider = providerAccounts.find(
       (a) => a.id === route.providerAccountId,
@@ -432,44 +429,23 @@ export function syncExperimentalModelsWithRouting(
     for (const upstream of selected) {
       const up = upstream.trim();
       if (!up) continue;
-      const fullId = `${route.namespace}/${up}`;
-      activeChannelFullModelMap.set(fullId.toLowerCase(), {
+      const fullId = `${namespace}/${up}`;
+      additions.set(fullId.toLowerCase(), {
         model_id: fullId,
-        display_name: `${route.namespace} / ${up}`,
+        display_name: `${namespace} / ${up}`,
       });
     }
   }
 
-  // 3. 过滤现有模型列表：
-  //    - 不带 "/" 的模型（官方订阅模型）无条件保留；
-  //    - 带 "/" 的第三方模型：只有在 activeChannelFullModelMap 中存在的才保留（其余历史残留、无效前缀一律清除）！
-  const preservedModels: CodexExperimentalModelDefinition[] = [];
-  const handledChannelIds = new Set<string>();
-
-  for (const model of currentModels) {
-    const norm = model.model_id.trim().toLowerCase();
-    if (!norm.includes("/")) {
-      // 官方订阅模型
-      preservedModels.push(model);
-    } else if (activeChannelFullModelMap.has(norm)) {
-      // 当前启用的第三方渠道模型，保留用户的配置（如上下文窗口、推理强度等）
-      preservedModels.push(model);
-      handledChannelIds.add(norm);
-    }
-    // 否则直接丢弃（清理历史残留的前缀模型）
-  }
-
-  // 4. 将新勾选但在当前列表中还不存在的渠道模型追加进来
-  for (const [key, item] of activeChannelFullModelMap.entries()) {
-    if (!handledChannelIds.has(key)) {
-      preservedModels.push({
-        model_id: item.model_id,
-        display_name: item.display_name,
-      });
-    }
-  }
-
-  return preservedModels;
+  const models = currentModels.filter((model) => {
+    const id = model.model_id.trim().toLowerCase();
+    return !id.includes("/") || additions.delete(id);
+  });
+  for (const model of additions.values()) models.push(model);
+  return {
+    models,
+    defaultModelId: models.some((model) => model.model_id === defaultModelId) ? defaultModelId : null,
+  };
 }
 
 export function toggleRouteModelInRoutes(

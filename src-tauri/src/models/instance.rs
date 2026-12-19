@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::models::codex::CodexAppSpeed;
+use crate::models::codex::{CodexAppSpeed, CodexExperimentalModelDefinition};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -39,6 +39,13 @@ pub struct CodexInstanceApiRoute {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct CodexRoutingCatalog {
+    pub models: Vec<CodexExperimentalModelDefinition>,
+    pub default_model_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct CodexInstanceModelRouting {
     #[serde(default)]
     pub enabled: bool,
@@ -46,6 +53,9 @@ pub struct CodexInstanceModelRouting {
     pub version: u32,
     #[serde(default)]
     pub routes: Vec<CodexInstanceApiRoute>,
+    /// Optional mixed-mode edits follow the instance, not the API Service profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<CodexRoutingCatalog>,
 }
 
 impl Default for CodexInstanceModelRouting {
@@ -54,6 +64,7 @@ impl Default for CodexInstanceModelRouting {
             enabled: false,
             version: default_model_routing_version(),
             routes: Vec::new(),
+            catalog: None,
         }
     }
 }

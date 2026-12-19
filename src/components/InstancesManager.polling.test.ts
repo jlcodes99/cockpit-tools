@@ -49,7 +49,10 @@ function renderInstances(shown: boolean) {
     './FileCorruptedModal': {},
     './ModalErrorMessage': { useModalErrorState: () => ({}) },
     './codex/CodexExperimentalModelEditor': {},
-    './codex/CodexModelRoutingFields': { createCodexModelSourceResolver: () => noop },
+    './codex/CodexModelRoutingFields': {
+      createCodexModelSourceResolver: () => noop,
+      projectRoutingCatalog: (base: unknown) => base,
+    },
     './codex/CodexSpeedSelect': {},
     './SingleSelectDropdown': {},
     './SingleSelectFilterDropdown': {},
