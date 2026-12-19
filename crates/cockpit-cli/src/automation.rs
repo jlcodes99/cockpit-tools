@@ -38,6 +38,15 @@ pub enum AccountCommand {
     },
     /// Show the bound account and runtime state of the default Codex instance
     CodexStatus,
+    /// Merge saved WorkBuddy accounts' local sessions into a target account by UID
+    MergeWorkbuddySessions {
+        /// Source account UIDs to merge from (identity only; no credentials needed)
+        #[arg(required = true)]
+        source_uids: Vec<String>,
+        /// Target account UID to merge into
+        #[arg(long)]
+        target: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -223,6 +232,13 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
             account_id,
         },
         AccountCommand::CodexStatus => Operation::CodexDefaultStatus,
+        AccountCommand::MergeWorkbuddySessions {
+            source_uids,
+            target,
+        } => Operation::MergeWorkbuddySessions {
+            source_uids,
+            target_uid: target,
+        },
     };
     call(command).await
 }

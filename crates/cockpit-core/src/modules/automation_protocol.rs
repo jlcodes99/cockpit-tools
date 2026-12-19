@@ -119,6 +119,11 @@ pub enum Operation {
     ApiRemove {
         account_ids: Vec<String>,
     },
+    /// Merge a WorkBuddy account's local sessions into the target account.
+    MergeWorkbuddySessions {
+        source_uids: Vec<String>,
+        target_uid: String,
+    },
 }
 
 impl Operation {
