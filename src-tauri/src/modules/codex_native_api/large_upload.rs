@@ -1,5 +1,5 @@
-//! Machine-local, FIFO admission for decoded Responses bodies. No request data
-//! or user identity is stored by the queue. Queued futures own their bytes.
+//! Machine-local FIFO admission at the decoded Responses threshold. Waiters
+//! retain only their prefix and decoder, without buffering the rest on disk.
 //! Separate preparation and ready-to-send FIFOs prevent a retry with an account
 //! permit from waiting behind preparation that needs the same permit.
 use super::{
@@ -15,9 +15,17 @@ use std::{
 };
 use tokio::{sync::watch, time::Instant};
 
+#[path = "large_upload_ingress.rs"]
+mod ingress;
+pub(super) use ingress::read;
+
 const MIB: u64 = 1024 * 1024;
 const MAX_WAITERS: usize = 48;
 const MAX_PENDING_BYTES: u64 = 4096 * MIB;
+// An uncommitted stream can retain the source, mapped wire body, bridge and
+// history. Use one quarter of the queue budget as a soft decoded watermark.
+// Existing readers may cross it. Never stop a sender or retry behind it.
+const PRE_OUTPUT_WATERMARK: u64 = MAX_PENDING_BYTES / 4;
 const NAME: &str = "codex_large_upload_queue_v1.json";
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -69,6 +77,12 @@ pub(crate) struct Status {
     active: usize,
     preparing: usize,
     waiting: usize,
+    waiting_bytes: u64,
+    waiting_limit_bytes: u64,
+    waiting_limit: usize,
+    pre_output_bytes: u64,
+    pre_output_watermark: u64,
+    rejected: u64,
     limit: usize,
     admitted: u64,
     timed_out: u64,
@@ -80,11 +94,13 @@ struct State {
     ready: VecDeque<u64>,
     preparing: usize,
     bytes: u64,
+    pre_output: u64,
     next: u64,
     active: usize,
     limit: usize,
     good: usize,
     admitted: u64,
+    rejected: u64,
     timed_out: u64,
     generation: u64,
 }
@@ -94,6 +110,16 @@ pub(super) struct Queue {
     wake: watch::Sender<()>,
 }
 impl Queue {
+    #[cfg(test)]
+    pub(super) fn waiting_bytes(&self) -> u64 {
+        self.lock().bytes
+    }
+
+    #[cfg(test)]
+    pub(super) fn pre_output_bytes(&self) -> u64 {
+        self.lock().pre_output
+    }
+
     #[cfg(test)]
     pub(super) fn counters(&self) -> (usize, usize, u64) {
         let s = self.lock();
@@ -113,11 +139,13 @@ impl Queue {
                 ready: VecDeque::new(),
                 preparing: 0,
                 bytes: 0,
+                pre_output: 0,
                 next: 0,
                 active: 0,
                 limit: settings.max_parallel.min(2),
                 good: 0,
                 admitted: 0,
+                rejected: 0,
                 timed_out: 0,
                 generation: 0,
             }),
@@ -136,6 +164,12 @@ impl Queue {
             active: s.active,
             preparing: s.preparing,
             waiting: s.pending.len() + s.ready.len(),
+            waiting_bytes: s.bytes,
+            waiting_limit_bytes: MAX_PENDING_BYTES,
+            waiting_limit: MAX_WAITERS,
+            pre_output_bytes: s.pre_output,
+            pre_output_watermark: PRE_OUTPUT_WATERMARK,
+            rejected: s.rejected,
             limit: s.limit,
             admitted: s.admitted,
             timed_out: s.timed_out,
@@ -152,13 +186,9 @@ impl Queue {
         self.wake.send_replace(());
     }
 
-    fn settings_for(&self, bytes: u64) -> Option<Settings> {
-        // Small requests bypass even the queue lock.
-        if bytes < 8 * MIB {
-            return None;
-        }
+    fn enabled_settings(&self) -> Option<Settings> {
         let settings = self.lock().settings;
-        (settings.enabled && bytes >= u64::from(settings.threshold_mib) * MIB).then_some(settings)
+        settings.enabled.then_some(settings)
     }
 
     #[cfg(test)]
@@ -167,7 +197,7 @@ impl Queue {
         bytes: u64,
         stop: StopSignal,
     ) -> Result<Option<Lease>, ServiceError> {
-        let Some(settings) = self.settings_for(bytes) else {
+        let Some(settings) = self.enabled_settings().filter(|s| bytes >= s.threshold()) else {
             return Ok(None);
         };
         self.reserve(bytes, stop, Stage::Prepare, settings.wait())
@@ -195,6 +225,7 @@ impl Queue {
             if s.pending.len() + s.ready.len() >= MAX_WAITERS
                 || bytes > MAX_PENDING_BYTES.saturating_sub(s.bytes)
             {
+                s.rejected = s.rejected.saturating_add(1);
                 return Err(stage.rejection(false));
             }
             let id = s.next;
@@ -261,6 +292,10 @@ impl Queue {
 }
 
 impl Settings {
+    fn threshold(self) -> u64 {
+        u64::from(self.threshold_mib) * MIB
+    }
+
     fn wait(self) -> Duration {
         Duration::from_secs(self.wait_seconds)
     }
@@ -284,7 +319,9 @@ impl State {
 
     fn can_grant(&self, stage: Stage) -> bool {
         if stage == Stage::Prepare {
-            self.ready.is_empty() && self.preparing + self.active < self.limit
+            self.ready.is_empty()
+                && self.pre_output < PRE_OUTPUT_WATERMARK
+                && self.preparing + self.active < self.limit
         } else {
             // A prepared sender has obtained its account. Only actual sends
             // can block it, never a request still waiting for an account.
@@ -319,25 +356,24 @@ impl Stage {
 /// lets even the first queue wait respect a shorter total request deadline.
 pub(super) struct Upload {
     bytes: u64,
+    retained_by: Option<Arc<Queue>>,
     settings: Settings,
     policy: Option<ExecutionPolicy>,
     lease: Option<Lease>,
 }
 
 impl Upload {
-    pub(super) async fn begin(
+    async fn begin(
         state: &super::server::AppState,
         tracker: &mut super::lifecycle::RequestTracker,
-        bytes: u64,
-    ) -> Result<(), ServiceError> {
-        let Some(settings) = state.large_uploads.settings_for(bytes) else {
-            return Ok(());
-        };
+        settings: Settings,
+        retained_bytes: u64,
+    ) -> Result<Deadline, ServiceError> {
         let policy = super::retry::execution_policy(state).await?;
         let total = tracker.deadline(policy.total_timeout);
         let lease = Self::prepare(
             &state.large_uploads,
-            bytes,
+            retained_bytes,
             settings,
             state.stop.clone(),
             total,
@@ -347,12 +383,13 @@ impl Upload {
             .network_recovery
             .set_large_window(Duration::from_secs(settings.recovery_seconds));
         tracker.large_upload = Some(Box::new(Self {
-            bytes,
+            bytes: retained_bytes,
+            retained_by: None,
             settings,
             policy: Some(policy),
             lease: Some(lease),
         }));
-        Ok(())
+        Ok(total)
     }
 
     async fn prepare(
@@ -378,6 +415,23 @@ impl Upload {
 
     pub(super) fn take_policy(&mut self) -> Option<ExecutionPolicy> {
         self.policy.take()
+    }
+
+    // Charge once per request, not once per attempt. The preparation lease
+    // already covers the reader. Returning a wire slot at headers must not
+    // hide the retained bodies of slow, metadata-only responses.
+    fn received(&mut self, queue: &Arc<Queue>, bytes: u64) {
+        debug_assert!(self.retained_by.is_none());
+        self.bytes = bytes;
+        self.retained_by = Some(queue.clone());
+        queue.lock().pre_output += bytes;
+    }
+
+    pub(super) fn release_input(&mut self) {
+        if let Some(q) = self.retained_by.take() {
+            q.lock().pre_output -= self.bytes;
+            q.wake.send_replace(());
+        }
     }
 
     // Convert the original preparation reservation into a wire slot. A retry
@@ -413,6 +467,12 @@ impl Upload {
         if let Some(lease) = self.lease.take() {
             lease.finish(success, transport_failed);
         }
+    }
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        self.release_input();
     }
 }
 

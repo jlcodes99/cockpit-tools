@@ -77,6 +77,7 @@ async fn retry_with_only_account_permit_can_send_while_next_request_prepares() {
     let (_tx, stop) = signal();
     let mut first = Upload {
         bytes: 50 * MIB,
+        retained_by: None,
         settings,
         policy: None,
         lease: q.admit(50 * MIB, stop.clone()).await.unwrap(),
@@ -93,6 +94,7 @@ async fn retry_with_only_account_permit_can_send_while_next_request_prepares() {
     assert_eq!((q.status().preparing, q.status().active), (1, 1));
     let mut b = Upload {
         bytes: 50 * MIB,
+        retained_by: None,
         settings,
         policy: None,
         lease: Some(preparing),
@@ -130,6 +132,7 @@ async fn shorter_total_deadline_interrupts_each_wait_and_removes_its_ticket() {
     assert_eq!(q.lock().bytes, 0);
     let mut retry = Upload {
         bytes: 50 * MIB,
+        retained_by: None,
         settings,
         policy: None,
         lease: None,
@@ -238,6 +241,9 @@ async fn memory_and_count_caps_only_reject_unsent_waiters() {
     let full = q.admit(23 * MIB, stop.clone()).await.err().unwrap();
     assert_eq!(full.code, "large_upload_queue_full");
     assert!(full.upstream_not_sent);
+    let status = q.status();
+    assert_eq!(status.waiting_bytes, MAX_WAITERS as u64 * 32 * MIB);
+    assert_eq!(status.rejected, 1);
     drop(pending);
     assert_eq!(q.lock().bytes, 0);
     let too_big = q
@@ -246,6 +252,8 @@ async fn memory_and_count_caps_only_reject_unsent_waiters() {
         .err()
         .unwrap();
     assert!(too_big.upstream_not_sent);
+    assert_eq!(q.status().rejected, 2);
+    assert_eq!(q.status().waiting_bytes, 0);
     assert!(q.admit(10 * MIB, stop).await.unwrap().is_none());
 }
 
@@ -333,4 +341,60 @@ fn settings_validation_and_camelcase_contract() {
     let s = serde_json::to_value(Queue::new(Settings::default()).status()).unwrap();
     assert_eq!(s["settings"], raw);
     assert_eq!(s["timedOut"], 0);
+    assert_eq!(s["waitingLimit"], MAX_WAITERS);
+    assert_eq!(s["waitingLimitBytes"], MAX_PENDING_BYTES);
+    assert_eq!(s["waitingBytes"], 0);
+    assert_eq!(s["preOutputBytes"], 0);
+    assert_eq!(s["preOutputWatermark"], PRE_OUTPUT_WATERMARK);
+    assert_eq!(s["rejected"], 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn delayed_output_pauses_only_new_preparation_and_releases_once() {
+    let settings = Settings::default();
+    let q = Queue::new(settings);
+    let (_tx, stop) = signal();
+    let mut current = Upload {
+        bytes: 20 * MIB,
+        retained_by: None,
+        settings,
+        policy: None,
+        lease: q.admit(20 * MIB, stop.clone()).await.unwrap(),
+    };
+    current.received(&q, PRE_OUTPUT_WATERMARK + MIB);
+    current
+        .open(&q, stop.clone(), Deadline::NONE)
+        .await
+        .unwrap();
+    current.finish(true, false);
+    let mut queued = Box::pin(q.admit(20 * MIB, stop.clone()));
+    assert!(futures_util::poll!(&mut queued).is_pending());
+    assert!(q.admit(MIB, stop.clone()).await.unwrap().is_none());
+    current
+        .open(&q, stop.clone(), Deadline::NONE)
+        .await
+        .unwrap();
+    current.finish(true, false);
+    assert_eq!(q.status().pre_output_bytes, PRE_OUTPUT_WATERMARK + MIB);
+    assert!(futures_util::poll!(&mut queued).is_pending());
+    current.release_input();
+    current.release_input();
+    drop(current);
+    let next = queued.await.unwrap();
+    assert_eq!(q.status().pre_output_bytes, 0);
+    let mut cancelled = Upload {
+        bytes: 20 * MIB,
+        retained_by: None,
+        settings,
+        policy: None,
+        lease: next,
+    };
+    cancelled.received(&q, PRE_OUTPUT_WATERMARK);
+    let mut last = Box::pin(q.admit(20 * MIB, stop));
+    assert!(futures_util::poll!(&mut last).is_pending());
+    drop(cancelled);
+    drop(last.await.unwrap());
+    assert_eq!(q.status().pre_output_bytes, 0);
+    assert_eq!(q.status().rejected, 0);
+    assert_eq!(q.counters(), (0, 0, 4));
 }

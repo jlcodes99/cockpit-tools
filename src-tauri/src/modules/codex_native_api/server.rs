@@ -201,6 +201,16 @@ impl Handle {
         self.state.0.borrow().large_uploads.counters()
     }
 
+    #[cfg(test)]
+    pub(super) fn upload_waiting_bytes(&self) -> u64 {
+        self.state.0.borrow().large_uploads.waiting_bytes()
+    }
+
+    #[cfg(test)]
+    pub(super) fn upload_pre_output_bytes(&self) -> u64 {
+        self.state.0.borrow().large_uploads.pre_output_bytes()
+    }
+
     pub(crate) fn set_timeouts(&self, body: Duration, request: Duration, idle: Duration) {
         self.state.0.send_if_modified(|snapshot| {
             let options = &snapshot.options;

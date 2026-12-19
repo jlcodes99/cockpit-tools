@@ -385,6 +385,7 @@ impl Fixture {
             .shutdown(Duration::from_secs(10))
             .await
             .expect("native HTTP fixture should shut down");
+        assert_eq!(self.handle.upload_pre_output_bytes(), 0);
         self.upstream_task.abort();
         let _ = self.upstream_task.await;
         let _ = self.temp;
@@ -540,11 +541,17 @@ fn stress_batch() -> usize {
 }
 
 fn stress_mib() -> f64 {
-    std::env::var("COCKPIT_LARGE_UPLOAD_STRESS_MIB")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .filter(|value: &f64| (20.0..=55.0).contains(value))
-        .unwrap_or(DEFAULT_STRESS_MIB)
+    let Ok(value) = std::env::var("COCKPIT_LARGE_UPLOAD_STRESS_MIB") else {
+        return DEFAULT_STRESS_MIB;
+    };
+    let size: f64 = value
+        .parse()
+        .expect("Expected MiB for the local stress fixture");
+    assert!(
+        (20.0..=256.0).contains(&size),
+        "Local stress fixture expects 20..=256 MiB"
+    );
+    size
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -594,8 +601,14 @@ async fn large_upload_http_stress_reuses_bodies_without_loss_or_replay() {
     ));
 
     fixture.wait_queued(batch - 2).await;
+    let reserved = fixture.handle.upload_waiting_bytes();
+    let waiters = (batch - 2) as u64;
+    // The wire size can be much greater than the prefix and the combined
+    // requests can exceed 4 GiB. Only retained prefixes count while parked.
+    assert!(reserved >= waiters * LARGE_THRESHOLD as u64);
+    assert!(reserved <= waiters * (LARGE_THRESHOLD + MIB) as u64);
     println!(
-        "held_start={:?} decoded_body_bytes={}",
+        "held_start={:?} decoded_body_bytes={} queued_prefix_bytes={reserved}",
         fixture.handle.upload_counters(),
         payload.len()
     );
@@ -640,6 +653,7 @@ async fn large_upload_http_stress_reuses_bodies_without_loss_or_replay() {
     );
     fixture.wait_reports(batch + 1).await;
     assert_eq!(fixture.handle.upload_counters(), (0, 0, batch as u64));
+    assert_eq!(fixture.handle.upload_waiting_bytes(), 0);
     let reports = fixture.host.reports.lock().unwrap();
     assert_eq!(reports.len(), batch + 1, "all requests produced one report");
     assert!(reports.iter().all(|report| report.success));
@@ -669,6 +683,70 @@ async fn large_upload_http_503_rejoins_queue_once() {
     assert_eq!(fixture.upstream.large_seen.load(Ordering::Acquire), 2);
     assert_eq!(fixture.handle.upload_counters(), (0, 0, 2));
     assert!(fixture.host.reports.lock().unwrap()[0].success);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "local slow body, cancellation and queue budget regression"]
+async fn large_upload_http_admission_pauses_body_clock_and_releases_disconnects() {
+    use tokio::io::AsyncWriteExt;
+    let fixture = Fixture::start(Duration::ZERO, 2).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let payload = shared_payload(22.0);
+    let launch = || {
+        tokio::spawn(submit(
+            client.clone(),
+            fixture.handle.addr,
+            "/v1/responses",
+            payload.clone(),
+        ))
+    };
+    let a = launch();
+    let b = launch();
+    fixture.wait_large(2).await;
+    fixture.handle.set_timeouts(
+        Duration::from_secs(2),
+        Duration::from_secs(30),
+        Duration::from_secs(180),
+    );
+    // Send exactly the queue threshold, leaving the HTTP request unfinished.
+    // Neither waiting for a slot nor disconnecting may create a provider call.
+    let mut socket = tokio::net::TcpStream::connect(fixture.handle.addr)
+        .await
+        .unwrap();
+    socket.write_all(format!(
+        "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
+    ).as_bytes()).await.unwrap();
+    socket.write_all(&payload[..LARGE_THRESHOLD]).await.unwrap();
+    fixture.wait_queued(1).await;
+    let c = launch();
+    fixture.wait_queued(2).await;
+    tokio::time::sleep(Duration::from_millis(2400)).await;
+    assert_eq!(fixture.handle.upload_counters(), (2, 2, 2));
+    drop(socket);
+    fixture.upstream.release_initial_headers();
+    fixture.upstream.release_initial_streams();
+    assert_success(a).await;
+    assert_success(b).await;
+    assert_success(c).await;
+    fixture.wait_reports(4).await;
+    assert_eq!(fixture.handle.upload_waiting_bytes(), 0);
+    let (busy, waiting, _) = fixture.handle.upload_counters();
+    assert_eq!((busy, waiting), (0, 0));
+    assert_eq!(fixture.upstream.records.lock().unwrap().len(), 3);
+    assert_eq!(fixture.host.route_calls.load(Ordering::Acquire), 3);
+    assert_eq!(
+        fixture
+            .host
+            .reports
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.success)
+            .count(),
+        3
+    );
     fixture.finish().await;
 }
 

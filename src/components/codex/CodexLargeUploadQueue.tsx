@@ -7,7 +7,7 @@ import {
 } from '../../utils/mainWindowContentVisibility';
 
 const fields = [
-  ['thresholdMib', '触发大小', 'Request size', 8, 128, 'MiB'],
+  ['thresholdMib', '开始排队的大小', 'Queue threshold', 8, 128, 'MiB'],
   ['maxParallel', '并发上限', 'Parallel uploads', 1, 6, ''],
   ['waitSeconds', '最长排队时间', 'Queue timeout', 30, 900, 's'],
   ['recoverySeconds', '大请求故障恢复时长', 'Recovery window', 30, 120, 's'],
@@ -21,6 +21,12 @@ interface Status {
   active: number;
   preparing: number;
   waiting: number;
+  waitingBytes: number;
+  waitingLimitBytes: number;
+  waitingLimit: number;
+  preOutputBytes: number;
+  preOutputWatermark: number;
+  rejected: number;
   limit: number;
   admitted: number;
   timedOut: number;
@@ -158,10 +164,32 @@ export function CodexLargeUploadQueue({ active }: { active: boolean }) {
             ) : label('正在读取状态…', 'Loading status…')}
         </span>
       </summary>
+      {status && !readFailed && (
+        <p className="codex-api-service-panel-desc" style={{ marginBlock: 8, fontVariantNumeric: 'tabular-nums' }}>
+          {label(
+            `排队名额 ${status.waiting}/${status.waitingLimit} · 排队数据预算 ${Math.ceil(status.waitingBytes / 1048576)}/${status.waitingLimitBytes / 1048576} MiB`,
+            `Queue slots ${status.waiting}/${status.waitingLimit} · Queued data budget ${Math.ceil(status.waitingBytes / 1048576)}/${status.waitingLimitBytes / 1048576} MiB`,
+          )}
+          <br />
+          {status.waiting > 0 && status.preOutputBytes >= status.preOutputWatermark && (
+            <>
+              {label(
+                '已有多条大请求正在等待输出。为减少内存占用，后面的大请求会稍后继续读取。小请求仍可发送。',
+                'Large requests are awaiting output. New large uploads will resume as memory is released. Small requests can still proceed.',
+              )}
+              <br />
+            </>
+          )}
+          {label(
+            `本次启动以来，队满拒绝 ${status.rejected} 次，排队超时 ${status.timedOut} 次。这两项只统计本机排队情况。`,
+            `Since startup, this local queue has rejected ${status.rejected} attempts at capacity and timed out ${status.timedOut} attempts.`,
+          )}
+        </p>
+      )}
       <p className="codex-api-service-panel-desc" style={{ marginBlock: 10 }}>
         {label(
-          '按解压后的大小对本机原生 HTTP Responses 请求（含 compact）排队。收到响应头即释放上传名额。故障恢复时长仅适用于达到 20 MiB 的大请求，仍受更短的总时限和原有重试规则约束。单独保存后生效，无需重启。',
-          'Queues native HTTP Responses requests, including compact, by decoded size. Upload slots are released at response headers. The recovery window applies only at 20 MiB or above. Shorter deadlines and existing retry rules still apply. Save separately, no restart needed.',
+          '触发大小指开始排队的门槛。原生 HTTP Responses 请求（含 compact）解压后达到门槛时排队，轮到后继续读取，收到响应头即释放上传名额。单次请求仍受可用内存、超时和上游限制。故障恢复时长适用于达到 20 MiB 的请求，仍遵守更短的总时限和原有重试规则。单独保存后生效，无需重启。',
+          'The threshold starts queueing. Native HTTP Responses requests, including compact, pause at the decoded threshold and resume when admitted. Upload slots are released at response headers. Available memory, timeouts and provider limits still apply. The recovery window applies from 20 MiB, subject to shorter deadlines and existing retry rules. Save separately, no restart needed.',
         )}
       </p>
       {readFailed && (
