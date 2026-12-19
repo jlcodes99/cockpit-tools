@@ -10,6 +10,8 @@ mod utils;
 mod frontend_smoke;
 #[cfg(target_os = "macos")]
 mod macos_login_restore;
+#[cfg(windows)]
+mod windows_startup;
 
 #[cfg(windows)]
 pub fn try_run_antigravity_background_worker() -> Option<i32> {
@@ -350,6 +352,22 @@ pub fn run() {
 
     // Tauri and the tray's window recreation both read this configuration.
     let mut context = create_app_context();
+    #[cfg(windows)]
+    let mut startup_guard = match windows_startup::acquire(&context.config().identifier) {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => {
+            logger::log_warn(
+                "[SingleInstance] Timed out waiting for startup, canceling this launch",
+            );
+            return;
+        }
+        Err(err) => {
+            logger::log_warn(&format!(
+                "[SingleInstance] Startup lock unavailable, falling back to the plugin: {err}"
+            ));
+            None
+        }
+    };
     configure_main_window_decorations(context.config_mut(), cfg!(target_os = "linux"));
     let startup_main_window_state = context
         .config_mut()
@@ -2119,8 +2137,11 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application");
 
-    app.run(|app_handle, event| {
+    app.run(move |app_handle, event| {
         match &event {
+            // Ready runs on the acquiring thread, after Tauri creates the configured WebViews.
+            #[cfg(windows)]
+            RunEvent::Ready => drop(startup_guard.take()),
             RunEvent::WindowEvent {
                 label,
                 event: WindowEvent::Destroyed,
