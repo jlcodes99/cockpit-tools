@@ -14,8 +14,11 @@
 mod account_cost;
 pub mod aggregator;
 pub mod audit;
+#[cfg(test)]
+mod isolated_tests;
 mod jsonl;
 pub mod models;
+mod orca_roots;
 mod overview_cache;
 pub mod pricing;
 pub mod protobuf;
@@ -23,8 +26,6 @@ pub mod quota_calibration;
 pub mod rehydrate;
 pub mod scanner;
 mod t3_roots;
-#[cfg(test)]
-mod t3_tests;
 pub mod types;
 pub(crate) use account_cost::{
     observe_desktop_usage, query_account_window_costs, AccountWindow, AccountWindowCost,
@@ -80,7 +81,7 @@ struct ScannerState {
     custom_data_dir: Option<String>,
     scanner: AntigravityScanner,
     cli_scanner: Option<AntigravityScanner>,
-    t3_scanners: HashMap<PathBuf, AntigravityScanner>,
+    isolated_scanners: HashMap<PathBuf, AntigravityScanner>,
     #[cfg(target_os = "windows")]
     instance_scanners: HashMap<PathBuf, AntigravityScanner>,
 }
@@ -107,7 +108,7 @@ fn scan_with_companions(state: &mut ScannerState, rebuild: bool) -> ScanResult {
             create_cli_scanner(state.custom_data_dir.as_deref(), &state.storage_dir);
     }
     if state.custom_data_dir.is_some() {
-        state.t3_scanners.clear();
+        state.isolated_scanners.clear();
         return state.scanner.scan(rebuild, true);
     }
     let mut primary = state
@@ -119,24 +120,30 @@ fn scan_with_companions(state: &mut ScannerState, rebuild: bool) -> ScanResult {
         let cli_res = cli_sc.scan_for_merge(rebuild, false);
         merge_companion_scan(&mut primary, cli_res, ClientSourceKind::Cli);
     }
-    let (roots, warnings) = t3_roots::discover_t3_data_dirs();
-    scan_t3_roots(state, &mut primary, rebuild, roots, warnings);
+    scan_isolated_roots(
+        state,
+        &mut primary,
+        rebuild,
+        t3_roots::discover_t3_data_dirs(),
+        orca_roots::discover_orca_data_dirs(),
+    );
     finalize_companion_scan(&mut primary);
     primary
 }
 
-/// Reconcile discovered roots on every sync; scanner caches never live in T3's data.
-fn scan_t3_roots(
+/// Reconcile T3 profiles and Orca slots together so aliases are scanned just once.
+fn scan_isolated_roots(
     state: &mut ScannerState,
     primary: &mut ScanResult,
     rebuild: bool,
-    roots: Vec<PathBuf>,
-    warnings: Vec<String>,
+    (t3, mut warnings): (Vec<PathBuf>, Vec<String>),
+    (orca, orca_warnings): (Vec<PathBuf>, Vec<String>),
 ) {
     if state.custom_data_dir.is_some() {
-        state.t3_scanners.clear();
+        state.isolated_scanners.clear();
         return;
     }
+    warnings.extend(orca_warnings);
     let incomplete = !warnings.is_empty();
     if let Some(error) = warnings.first() {
         primary
@@ -166,14 +173,21 @@ fn scan_t3_roots(
         }
     }
     let mut active = HashSet::new();
-    for root in roots {
+    let roots = t3
+        .into_iter()
+        .map(|root| (root, "t3_cache"))
+        .chain(orca.into_iter().map(|root| (root, "orca_cache")));
+    for (root, cache) in roots {
         if !visited.insert(root.clone()) {
             continue;
         }
         active.insert(root.clone());
-        let scanner = state.t3_scanners.entry(root.clone()).or_insert_with(|| {
-            AntigravityScanner::new(Some(root), state.storage_dir.join("t3_cache"), true)
-        });
+        let scanner = state
+            .isolated_scanners
+            .entry(root.clone())
+            .or_insert_with(|| {
+                AntigravityScanner::new(Some(root), state.storage_dir.join(cache), true)
+            });
         merge_companion_scan(
             primary,
             scanner.scan_for_merge(rebuild, false),
@@ -181,7 +195,9 @@ fn scan_t3_roots(
         );
     }
     if !incomplete {
-        state.t3_scanners.retain(|root, _| active.contains(root));
+        state
+            .isolated_scanners
+            .retain(|root, _| active.contains(root));
     }
 }
 
@@ -401,7 +417,7 @@ fn run_coordinated_scan(
             custom_data_dir: custom.clone(),
             scanner: AntigravityScanner::new(custom.map(PathBuf::from), storage_dir.clone(), true),
             cli_scanner,
-            t3_scanners: HashMap::new(),
+            isolated_scanners: HashMap::new(),
             #[cfg(target_os = "windows")]
             instance_scanners: HashMap::new(),
         }
@@ -415,7 +431,7 @@ fn run_coordinated_scan(
         state.scanner =
             AntigravityScanner::new(custom.map(PathBuf::from), storage_dir.clone(), true);
         state.cli_scanner = create_cli_scanner(state.custom_data_dir.as_deref(), &storage_dir);
-        state.t3_scanners.clear();
+        state.isolated_scanners.clear();
         #[cfg(target_os = "windows")]
         state.instance_scanners.clear();
     }
@@ -551,7 +567,7 @@ pub fn set_custom_data_dir(
         custom_data_dir: next_custom.clone(),
         scanner,
         cli_scanner,
-        t3_scanners: HashMap::new(),
+        isolated_scanners: HashMap::new(),
         #[cfg(target_os = "windows")]
         instance_scanners: HashMap::new(),
     };

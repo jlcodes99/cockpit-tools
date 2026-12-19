@@ -35,7 +35,7 @@ fn state(primary: &Path, cache: &Path, custom: bool) -> ScannerState {
         custom_data_dir: custom.then(|| primary.to_string_lossy().into_owned()),
         scanner: AntigravityScanner::new(Some(primary.to_path_buf()), cache.to_path_buf(), true),
         cli_scanner: None,
-        t3_scanners: HashMap::new(),
+        isolated_scanners: HashMap::new(),
         #[cfg(target_os = "windows")]
         instance_scanners: HashMap::new(),
     }
@@ -44,7 +44,13 @@ fn state(primary: &Path, cache: &Path, custom: bool) -> ScannerState {
 fn sync(state: &mut ScannerState, state_dirs: &[PathBuf], rebuild: bool) -> ScanResult {
     let mut scan = state.scanner.scan_for_merge(rebuild, false);
     let (roots, warnings) = t3_roots::discover_from_state_dirs(state_dirs);
-    scan_t3_roots(state, &mut scan, rebuild, roots, warnings);
+    scan_isolated_roots(
+        state,
+        &mut scan,
+        rebuild,
+        (roots, warnings),
+        Default::default(),
+    );
     finalize_companion_scan(&mut scan);
     scan
 }
@@ -99,7 +105,7 @@ fn t3_usage_merges_profiles_when_desktop_root_is_missing_and_keeps_detail_source
         assert!(!root.join("scan-cache-v4.json").exists());
     }
     let cache_paths: Vec<_> = state
-        .t3_scanners
+        .isolated_scanners
         .values()
         .map(|s| s.cache_file_path())
         .collect();
@@ -194,17 +200,17 @@ fn t3_usage_discovers_new_profiles_and_prunes_removed_roots_on_refresh() {
     assert_eq!(total(&added), 220);
     assert_eq!(added.scan.cache_hits, 1);
     assert_eq!(added.scan.cache_misses, 1);
-    assert_eq!(state.t3_scanners.len(), 2);
+    assert_eq!(state.isolated_scanners.len(), 2);
     assert!(a.starts_with(tmp.path()));
     fs::remove_dir_all(&a).unwrap();
     let removed = sync(&mut state, &[t3.clone()], false);
-    assert_eq!(state.t3_scanners.len(), 1);
+    assert_eq!(state.isolated_scanners.len(), 1);
     assert!(!removed.index_by_id.contains_key("a"));
     assert_eq!(total(&removed), 110);
     assert!(b.starts_with(tmp.path()));
     fs::remove_dir_all(&b).unwrap();
     let empty = sync(&mut state, &[t3], false);
-    assert!(state.t3_scanners.is_empty());
+    assert!(state.isolated_scanners.is_empty());
     assert_eq!(total(&empty), 0);
     assert!(!empty.scan.data_dir_exists);
 }
@@ -219,7 +225,7 @@ fn t3_usage_custom_directory_remains_single_root() {
     let mut state = state(&selected, &tmp.path().join("cache"), true);
     let scan = sync(&mut state, &[t3], false);
     assert_eq!(total(&scan), 110);
-    assert!(state.t3_scanners.is_empty());
+    assert!(state.isolated_scanners.is_empty());
     assert!(!scan.index_by_id.contains_key("other"));
     // Exercise the production gate too: no real T3/default discovery is performed.
     assert_eq!(total(&scan_with_companions(&mut state, false)), 110);
@@ -233,7 +239,7 @@ fn t3_usage_does_not_rescan_the_primary_root_as_a_companion() {
     write_conversation(&root, "same", &["same-message"]);
     let mut state = state(&root, &tmp.path().join("cache"), false);
     let scan = sync(&mut state, &[t3.clone(), t3], false);
-    assert!(state.t3_scanners.is_empty());
+    assert!(state.isolated_scanners.is_empty());
     assert_eq!(scan.scan.total_db_files, 1);
     assert_eq!(total(&scan), 110);
     assert!(scan.companion_data_dirs.is_empty());
@@ -408,10 +414,73 @@ fn t3_directory_failure_keeps_scanners_until_discovery_recovers() {
     fs::rename(&providers, &backup).unwrap();
     fs::write(&providers, b"not a directory").unwrap();
     assert!(sync(&mut state, &dirs, true).scan.discovery_error.is_some());
-    assert_eq!(state.t3_scanners.len(), 1);
+    assert_eq!(state.isolated_scanners.len(), 1);
     fs::remove_file(providers.clone()).unwrap();
     fs::rename(backup, providers).unwrap();
     let restored = sync(&mut state, &dirs, false);
     assert!(restored.scan.discovery_error.is_none());
     assert_eq!(total(&restored), 110);
+}
+
+#[test]
+fn orca_slots_merge_with_t3_and_use_the_winning_store_for_details_and_cache() {
+    let tmp = tempfile::tempdir().unwrap();
+    let orca = tmp.path().join("orca");
+    let gemini = tmp.path().join(".gemini");
+    let t3 = tmp.path().join("t3");
+    let slot = orca.join("agy-sessions").join("a".repeat(32));
+    let fallback = gemini.join("sessions").join("b".repeat(32));
+    let cache = tmp.path().join("cache");
+    write_conversation(&profile(&t3, "profile"), "migrated", &["first"]);
+    write_conversation(&slot, "migrated", &["first", "second"]);
+    write_conversation(&fallback, "other", &["third"]);
+    let desktop = gemini.join("antigravity");
+    let sync_slots = |state: &mut ScannerState, rebuild| {
+        let mut scan = state.scanner.scan_for_merge(rebuild, false);
+        scan_isolated_roots(
+            state,
+            &mut scan,
+            rebuild,
+            t3_roots::discover_from_state_dirs(std::slice::from_ref(&t3)),
+            orca_roots::discover_from_dirs(Some(&orca), Some(&gemini)),
+        );
+        finalize_companion_scan(&mut scan);
+        scan
+    };
+    let mut scanners = state(&desktop, &cache, false);
+    for (rebuild, hits) in [(false, 0), (false, 3), (true, 0)] {
+        let scan = sync_slots(&mut scanners, rebuild);
+        assert_eq!(total(&scan), 330);
+        assert_eq!(scan.scan.cli_sessions_found, 2);
+        assert_eq!(scan.scan.total_db_files, 3);
+        assert_eq!(scan.scan.cache_hits, hits);
+        assert_eq!(
+            scan.companion_data_dirs["migrated"].as_ref(),
+            slot.canonicalize().unwrap()
+        );
+        assert_eq!(
+            build_conversation_detail(&scan, "migrated")
+                .unwrap()
+                .turns
+                .len(),
+            2
+        );
+    }
+    for dir in [&slot, &fallback] {
+        let scanner = &scanners.isolated_scanners[&dir.canonicalize().unwrap()];
+        assert!(scanner
+            .cache_file_path()
+            .starts_with(cache.join("orca_cache")));
+        assert!(scanner.cache_file_path().is_file());
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+    }
+    let mut restarted = state(&desktop, &cache, false);
+    assert_eq!(sync_slots(&mut restarted, false).scan.cache_hits, 3);
+    fs::rename(&slot, tmp.path().join("retired")).unwrap();
+    let after = sync_slots(&mut restarted, false);
+    assert_eq!(total(&after), 220);
+    assert_eq!(restarted.isolated_scanners.len(), 2);
+    let mut custom = state(&fallback, &cache, true);
+    assert_eq!(total(&sync_slots(&mut custom, false)), 110);
+    assert!(custom.isolated_scanners.is_empty());
 }
