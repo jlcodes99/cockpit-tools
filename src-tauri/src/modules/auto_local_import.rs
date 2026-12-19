@@ -13,15 +13,18 @@ use tokio::sync::Notify;
 use crate::models::codebuddy::CodebuddyOAuthCompletePayload;
 use crate::models::workbuddy::WorkbuddyOAuthCompletePayload;
 use crate::modules::{
-    claude_account, codebuddy_account, codebuddy_cn_account, codebuddy_cn_oauth, codebuddy_oauth,
-    codex_account, config, cursor_account, github_copilot_account, github_copilot_instance, import,
-    kiro_account, kiro_oauth, logger, minimax_code_account, qoder_account, qoder_native,
-    trae_account, windsurf_account, windsurf_oauth, workbuddy_account, workbuddy_oauth, zed_account,
+    account, antigravity_credential, claude_account, codebuddy_account, codebuddy_cn_account,
+    codebuddy_cn_oauth, codebuddy_oauth, codex_account, config, cursor_account,
+    github_copilot_account, github_copilot_instance, import, kiro_account, kiro_oauth, logger,
+    minimax_code_account, qoder_account, qoder_native, trae_account, windsurf_account,
+    windsurf_oauth, workbuddy_account, workbuddy_oauth, zed_account,
 };
 use serde::Serialize;
 
 const POLL_INTERVAL_SECONDS: u64 = 30;
+const ANTIGRAVITY_WATCH_INTERVAL_SECONDS: u64 = 2;
 const STARTUP_DELAY_SECONDS: u64 = 10;
+const ANTIGRAVITY_STARTUP_RECONCILE_DELAY_SECONDS: u64 = 1;
 const IDENTITY_SCAN_TIMEOUT: Duration = Duration::from_secs(15);
 
 static WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
@@ -29,6 +32,8 @@ static CONFIG_CHANGED: LazyLock<Notify> = LazyLock::new(Notify::new);
 static LAST_IDENTITIES: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static WATCH_CYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
+static ANTIGRAVITY_RECONCILE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
     LazyLock::new(|| tokio::sync::Mutex::new(()));
 static IDENTITY_SCAN_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
@@ -53,18 +58,46 @@ pub fn ensure_started(app_handle: AppHandle) {
         return;
     }
 
-    logger::log_info("[AutoLocalImport] 本机账号自动导入监听已启动");
+    logger::log_info("[AutoLocalImport] 本机账号自动导入与热同步监听已启动");
     tauri::async_runtime::spawn(async move {
-        tokio::select! {
-            _ = tokio::time::sleep(Duration::from_secs(STARTUP_DELAY_SECONDS)) => {}
-            _ = CONFIG_CHANGED.notified() => {}
-        }
+        let now = tokio::time::Instant::now();
+        let mut next_full_scan = now + Duration::from_secs(STARTUP_DELAY_SECONDS);
+        let mut next_ag_watch =
+            now + Duration::from_secs(ANTIGRAVITY_STARTUP_RECONCILE_DELAY_SECONDS);
+        let mut last_ag_stamp: Option<String> = None;
 
         loop {
-            run_watch_cycle(&app_handle).await;
+            let next_deadline = next_full_scan.min(next_ag_watch);
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(POLL_INTERVAL_SECONDS)) => {}
-                _ = CONFIG_CHANGED.notified() => {}
+                _ = tokio::time::sleep_until(next_deadline) => {
+                    let reached = tokio::time::Instant::now();
+                    if reached >= next_ag_watch {
+                        last_ag_stamp = poll_antigravity_watch_tick(&app_handle, last_ag_stamp).await;
+                        next_ag_watch = tokio::time::Instant::now()
+                            + Duration::from_secs(ANTIGRAVITY_WATCH_INTERVAL_SECONDS);
+                    }
+                    if reached >= next_full_scan {
+                        run_watch_cycle(&app_handle).await;
+                        let outcome = reconcile_antigravity_and_emit(&app_handle).await;
+                        if outcome.as_ref().is_ok_and(|value| !value.is_transient_skip()) {
+                            if let Ok(stamp) = tokio::task::spawn_blocking(
+                                antigravity_credential::read_antigravity_watch_stamp,
+                            )
+                            .await
+                            {
+                                last_ag_stamp = Some(stamp);
+                            }
+                        }
+                        next_full_scan = tokio::time::Instant::now()
+                            + Duration::from_secs(POLL_INTERVAL_SECONDS);
+                    }
+                }
+                _ = CONFIG_CHANGED.notified() => {
+                    run_watch_cycle(&app_handle).await;
+                    let _ = reconcile_antigravity_and_emit(&app_handle).await;
+                    next_full_scan = tokio::time::Instant::now()
+                        + Duration::from_secs(POLL_INTERVAL_SECONDS);
+                }
             }
         }
     });
@@ -135,30 +168,10 @@ fn read_vscdb_string_item(conn: &Connection, key: &str) -> Option<String> {
 }
 
 fn peek_antigravity_identity() -> Option<String> {
-    #[cfg(target_os = "windows")]
-    {
-        let credential =
-            crate::modules::antigravity_credential::read_antigravity_system_credential()
-                .ok()
-                .flatten()?;
-        return identity_key(&[Some(credential.refresh_token.chars().take(24).collect())]);
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        use base64::{engine::general_purpose, Engine as _};
-
-        let db_path = crate::modules::db::get_db_path().ok()?;
-        if !db_path.exists() {
-            return None;
-        }
-        let conn = Connection::open(&db_path).ok()?;
-        let state_data = read_vscdb_string_item(&conn, "antigravityUnifiedStateSync.oauthToken")?;
-        let blob = general_purpose::STANDARD.decode(&state_data).ok()?;
-        let refresh_token =
-            crate::utils::protobuf::extract_refresh_token_from_unified_oauth_token(&blob)?;
-        identity_key(&[Some(refresh_token.chars().take(24).collect())])
-    }
+    let observation = antigravity_credential::read_live_antigravity_credential_silent()
+        .ok()
+        .flatten()?;
+    Some(observation.fingerprint)
 }
 
 fn peek_codex_identity() -> Option<String> {
@@ -391,13 +404,39 @@ async fn enrich_codebuddy_payload(
 
 fn import_antigravity() -> ImportFuture {
     Box::pin(async {
-        // The macOS watcher peeks at the database and must import that same
-        // identity without prompting for Keychain access in the background.
-        #[cfg(target_os = "macos")]
-        let imported = import::import_from_local_state_db_logic().await;
-        #[cfg(not(target_os = "macos"))]
-        let imported = import::import_from_local_logic().await;
-        imported.map(|_| true)
+        if antigravity_credential::is_external_switch_pending() {
+            return Ok(false);
+        }
+
+        // Derive the refresh token and expected fingerprint from the exact same
+        // silent live observation across all platforms so trigger, import, and
+        // pre-commit verification never diverge.
+        let observed = tokio::task::spawn_blocking(|| {
+            antigravity_credential::read_live_antigravity_credential_silent()
+                .ok()
+                .flatten()
+                .map(|obs| (obs.refresh_token, obs.fingerprint))
+        })
+        .await
+        .ok()
+        .flatten();
+
+        let Some((refresh_token, expected_fingerprint)) = observed else {
+            return Ok(false);
+        };
+
+        let imported_account =
+            import::import_from_refresh_token(refresh_token, "Antigravity 本地凭据").await?;
+        let account_id = imported_account.id;
+        let _ = tokio::task::spawn_blocking(move || {
+            account::active_sync::sync_external_antigravity_active_account(
+                &account_id,
+                &expected_fingerprint,
+                account::active_sync::read_live_credential_fingerprint_silent,
+            )
+        })
+        .await;
+        Ok(true)
     })
 }
 
@@ -686,6 +725,89 @@ fn platform_watchers() -> Vec<PlatformWatcher> {
     ]
 }
 
+fn is_antigravity_watch_enabled() -> bool {
+    crate::modules::tray_layout::is_platform_enabled("antigravity")
+        || crate::modules::tray_layout::is_platform_enabled("antigravity_ide")
+}
+
+fn emit_antigravity_sync_events(app_handle: &AppHandle, account_id: Option<&str>, reason: &str) {
+    let mut payload = serde_json::json!({
+        "platformId": "antigravity",
+        "reason": reason,
+    });
+    if let Some(id) = account_id {
+        payload["accountId"] = serde_json::json!(id);
+    }
+    let _ = app_handle.emit("accounts:changed", payload.clone());
+    let _ = app_handle.emit("accounts:current-changed", payload);
+}
+
+async fn reconcile_antigravity_and_emit(
+    app_handle: &AppHandle,
+) -> Result<account::active_sync::ReconcileOutcome, String> {
+    let _guard = ANTIGRAVITY_RECONCILE_LOCK.lock().await;
+    if !tokio::task::spawn_blocking(is_antigravity_watch_enabled)
+        .await
+        .unwrap_or(false)
+    {
+        return Ok(account::active_sync::ReconcileOutcome::Unchanged);
+    }
+    let outcome = tokio::task::spawn_blocking(
+        account::active_sync::reconcile_antigravity_active_account,
+    )
+    .await
+    .map_err(|error| error.to_string())??;
+
+    if let Some(account_id) = outcome.updated_account_id() {
+        emit_antigravity_sync_events(app_handle, Some(account_id), "external_credential_sync");
+        crate::modules::websocket::broadcast_data_changed("external_credential_sync");
+        let _ = crate::modules::tray::update_tray_menu(app_handle);
+    }
+
+    Ok(outcome)
+}
+
+async fn poll_antigravity_watch_tick(
+    app_handle: &AppHandle,
+    last_stamp: Option<String>,
+) -> Option<String> {
+    let enabled = tokio::task::spawn_blocking(is_antigravity_watch_enabled)
+        .await
+        .unwrap_or(false);
+    if !enabled {
+        return last_stamp;
+    }
+
+    let Ok(stamp) =
+        tokio::task::spawn_blocking(antigravity_credential::read_antigravity_watch_stamp).await
+    else {
+        return last_stamp;
+    };
+
+    let is_first = last_stamp.is_none();
+    if last_stamp.as_deref() == Some(stamp.as_str()) {
+        return last_stamp;
+    }
+
+    if !is_first && config::get_user_config().auto_import_from_local_enabled {
+        run_watch_cycle(app_handle).await;
+    }
+
+    match reconcile_antigravity_and_emit(app_handle).await {
+        Ok(outcome) if outcome.is_transient_skip() => last_stamp,
+        Ok(_) => Some(stamp),
+        Err(error) => {
+            logger::log_warn(&format!("[AutoLocalImport] Antigravity 热同步检查失败: {error}"));
+            last_stamp
+        }
+    }
+}
+
+pub async fn reconcile_antigravity_now(app_handle: &AppHandle) -> Result<Option<String>, String> {
+    let outcome = reconcile_antigravity_and_emit(app_handle).await?;
+    Ok(outcome.updated_account_id().map(str::to_string))
+}
+
 async fn run_watch_cycle(app_handle: &AppHandle) {
     if !config::get_user_config().auto_import_from_local_enabled {
         return;
@@ -706,8 +828,12 @@ fn collect_peek_decisions(mode: WatchMode) -> (u32, Vec<PeekDecision>) {
     let mut pending = Vec::new();
 
     for watcher in platform_watchers() {
-        let platform = if watcher.platform == "antigravity" { "antigravity_ide" } else { watcher.platform };
-        if mode == WatchMode::PollOnChange && !crate::modules::tray_layout::is_platform_enabled(platform) {
+        let enabled = if watcher.platform == "antigravity" {
+            is_antigravity_watch_enabled()
+        } else {
+            crate::modules::tray_layout::is_platform_enabled(watcher.platform)
+        };
+        if mode == WatchMode::PollOnChange && !enabled {
             continue;
         }
         let current_identity = (watcher.peek_identity)();
@@ -801,19 +927,28 @@ async fn run_watch_cycle_with_mode(
                     decision.platform,
                     identity_log_tag(&decision.identity)
                 ));
+                let current_account_id = if decision.platform == "antigravity" {
+                    account::get_current_account_id().ok().flatten()
+                } else {
+                    None
+                };
                 let _ = app_handle.emit(
                     "auto_local_import:completed",
                     serde_json::json!({
                         "platform": decision.platform,
                     }),
                 );
-                let _ = app_handle.emit(
-                    "accounts:changed",
-                    serde_json::json!({
-                        "platformId": decision.platform,
-                        "reason": "auto_import_from_local",
-                    }),
-                );
+                let mut changed_payload = serde_json::json!({
+                    "platformId": decision.platform,
+                    "reason": "auto_import_from_local",
+                });
+                if let Some(ref account_id) = current_account_id {
+                    changed_payload["accountId"] = serde_json::json!(account_id);
+                }
+                let _ = app_handle.emit("accounts:changed", changed_payload.clone());
+                if decision.platform == "antigravity" {
+                    let _ = app_handle.emit("accounts:current-changed", changed_payload);
+                }
             }
             Ok(false) => {
                 if let Ok(mut state) = LAST_IDENTITIES.lock() {

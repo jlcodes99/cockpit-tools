@@ -207,6 +207,38 @@ fn native_apply_catalog_account_metadata(
         json!(codex_protocol::derived_auto_compact_token_limit(window));
 }
 
+// Only an eligible official route can restore a previously downgraded
+// official template. Explicit provider gateways own their own capabilities.
+fn native_official_vision(plan: &NativeModelRoutePlan, account: &CodexAccount) -> bool {
+    plan.automatic && !account.is_api_key_auth()
+        && native_plan_account_model(plan, account)
+            .and_then(|id| codex_protocol::known_codex_model_template(&id))
+            .is_some_and(|template| template["input_modalities"].as_array()
+                .is_some_and(|modes| modes.iter().any(|mode| mode == "image")))
+}
+
+fn native_restore_pool_vision(
+    model: &mut Value,
+    collection: &CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    plan: &NativeModelRoutePlan,
+    accounts: &[CodexAccount],
+) {
+    if !plan.automatic || model["input_modalities"].as_array()
+        .is_some_and(|modes| modes.iter().any(|mode| mode == "image")) {
+        return;
+    }
+    let requires_mapping = native_plan_requires_account_mapping(plan, accounts);
+    if accounts.iter().any(|account| {
+        !account.is_api_key_auth()
+            && (!requires_mapping || native_account_mapped_model(account, &plan.model).is_some())
+            && native_model_visible(collection, key, plan, account)
+            && native_official_vision(plan, account)
+    }) {
+        apply_provider_catalog_image_input(model, true);
+    }
+}
+
 fn native_apply_catalog_route_metadata(
     model: &mut Value,
     collection: &CodexLocalAccessCollection,
@@ -219,6 +251,7 @@ fn native_apply_catalog_route_metadata(
         .filter(|account| account.is_api_key_auth()
             || native_account_mapped_model(account, &plan.model).is_some())
     else {
+        native_restore_pool_vision(model, collection, key, plan, accounts);
         return;
     };
     let Some(upstream) = native_plan_account_model(plan, account) else {
@@ -244,6 +277,7 @@ fn native_apply_catalog_route_metadata(
         }
     }
     native_apply_catalog_account_metadata(model, account, &plan.model, &upstream);
+    native_restore_pool_vision(model, collection, key, plan, accounts);
 }
 
 fn native_apply_profile_catalog_capabilities(
@@ -582,4 +616,58 @@ fn provider_search_catalog_negotiates_per_model_and_only_with_eligible_members()
     check(&[second.clone(), account.clone()], false);
     second.api_model_catalog = vec![other.into()];
     check(&[account, second], true);
+}
+
+#[cfg(test)]
+#[test]
+fn regression_mixed_vision_and_disabled_image_tools() {
+    let mut pool: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled":true, "port":1455, "apiKey":"fixture", "accountIds":["oauth","chat"],
+        "createdAt":1, "updatedAt":1
+    }))
+    .unwrap();
+    pool.gateway_mode = CodexLocalAccessGatewayMode::Native;
+    let model = "gpt-6.3-astra";
+    let official = CodexAccount::new(
+        "oauth".into(),
+        "fixture@example.invalid".into(),
+        crate::models::codex::CodexTokens {
+            access_token: "fixture".into(),
+            refresh_token: None,
+            id_token: "fixture".into(),
+        },
+    );
+    let mut chat = official.clone();
+    chat.id = "chat".into();
+    chat.auth_mode = CodexAuthMode::Apikey;
+    chat.openai_api_key = Some("fixture".into());
+    chat.api_wire_api = Some("chat_completions".into());
+    chat.api_base_url = Some("http://127.0.0.1:1/v1".into());
+    chat.api_model_catalog = vec![model.into()];
+
+    chat.api_model_vision_support.insert(model.into(), false);
+    pool.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
+    pool.image_generation_account_policies.insert(chat.id.clone(), CodexLocalAccessImageGenerationPolicy::Disabled);
+    let body = json!({"tools":[{"type":"namespace","name":"image_gen","tools":[{"name":"imagegen"},{"name":"inspect"}]}],
+        "input":[{"type":"additional_tools","tools":[{"name":"image_gen.imagegen"}]},{"type":"input_image"}],
+        "tool_choice":{"type":"function","namespace":"image_gen","name":"imagegen"}});
+    let result = native_prepare_image_body(&pool, &chat, &Default::default(), body, false, false);
+    assert_eq!(result["tools"][0]["tools"], json!([{"name":"inspect"}]));
+    assert_eq!(result["input"], json!([{"type":"input_image"}]));
+    assert!(result.get("tool_choice").is_none());
+    pool.account_ids.reverse();
+    let mut catalog = codex_protocol::build_codex_client_models_response(&[model.to_owned()]);
+    let accounts = [chat, official];
+    for (excluded, vision) in [("oauth", false), ("chat", true), ("", true)] {
+        pool.account_model_rules = normalize_account_model_rules(vec![CodexLocalAccessAccountModelRule {
+            account_id: excluded.into(), excluded_models: vec![model.into()],
+        }], &pool.account_ids);
+        let saved: CodexLocalAccessCollection = serde_json::from_value(serde_json::to_value(&pool).unwrap()).unwrap();
+        native_apply_profile_catalog_capabilities(&mut catalog, &saved, None, &accounts);
+        let live = native_catalog(&saved, None, &accounts).unwrap();
+        for source in [&catalog, &live] {
+            let row = source["models"].as_array().unwrap().iter().find(|row| row["slug"] == model).unwrap();
+            assert_eq!(row["input_modalities"].as_array().unwrap().iter().any(|v| v == "image"), vision, "excluded={excluded}");
+        }
+    }
 }

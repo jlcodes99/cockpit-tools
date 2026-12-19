@@ -196,6 +196,10 @@ async fn write_antigravity_native_cli_login(
     let prepared = account::prepare_account_for_injection(account_id).await?;
     let prepared_clone = prepared.clone();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
+        // Serialize just the shared credential write. Both Orca RPCs can take
+        // 20 seconds and must not hold the switch permit. The caller checks
+        // the account returned by Orca before recording the binding.
+        let _permit = account::try_begin_antigravity_switch(&account::ANTIGRAVITY_SWITCH_GATE)?;
         clear_antigravity_keyring_fallback_marker();
         antigravity_credential::write_antigravity_cli_switch_credentials(&prepared_clone)
     })

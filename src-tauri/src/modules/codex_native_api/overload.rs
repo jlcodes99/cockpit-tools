@@ -12,6 +12,9 @@ use super::{
     server::AppState,
 };
 
+#[path = "overload_diagnostics.rs"]
+pub(super) mod diagnostics;
+
 pub(super) const MAX_RETRIES: u8 = 3;
 pub(super) const RECOVERY_WINDOW: Duration = Duration::from_secs(25);
 
@@ -147,7 +150,7 @@ pub(super) fn retry<'a>(
         if !continuous && tracker.overload.retries >= u32::from(MAX_RETRIES) {
             tracing::info!(
                 target: "codex_api",
-                "[NativeAPI][recovery] request_id={} status=503 early_exit_reason=overload_retry_budget_exhausted",
+                "[NativeAPI][recovery] request_id={} category=overload early_exit_reason=overload_retry_budget_exhausted",
                 tracker.diagnostic_request_id()
             );
             return Ok(None);
@@ -168,7 +171,7 @@ pub(super) fn retry<'a>(
             };
             tracing::info!(
                 target: "codex_api",
-                "[NativeAPI][recovery] request_id={} status=503 early_exit_reason={}",
+                "[NativeAPI][recovery] request_id={} category=overload early_exit_reason={}",
                 tracker.diagnostic_request_id(),
                 reason
             );
@@ -186,7 +189,7 @@ pub(super) fn retry<'a>(
             _ = stop.wait() => {
                 tracing::info!(
                     target: "codex_api",
-                    "[NativeAPI][recovery] request_id={} status=503 early_exit_reason=service_stopping",
+                    "[NativeAPI][recovery] request_id={} category=overload early_exit_reason=service_stopping",
                     tracker.diagnostic_request_id()
                 );
                 return Err(stopping_error());
@@ -199,7 +202,7 @@ pub(super) fn retry<'a>(
                     if deadline.instant().is_some_and(|end| delay >= end.saturating_duration_since(tokio::time::Instant::now())) {
                         tracing::info!(
                             target: "codex_api",
-                            "[NativeAPI][recovery] request_id={} status=503 early_exit_reason=deadline_insufficient_for_backoff delay_ms={}",
+                            "[NativeAPI][recovery] request_id={} category=overload early_exit_reason=deadline_insufficient_for_backoff delay_ms={}",
                             tracker.diagnostic_request_id(),
                             delay.as_millis() as u64
                         );
@@ -281,7 +284,7 @@ pub(super) fn retry<'a>(
             _ if state.stop.stopped() => {
                 tracing::info!(
                     target: "codex_api",
-                    "[NativeAPI][recovery] request_id={} status=503 early_exit_reason=service_stopping",
+                    "[NativeAPI][recovery] request_id={} category=overload early_exit_reason=service_stopping",
                     tracker.diagnostic_request_id()
                 );
                 Err(stopping_error())

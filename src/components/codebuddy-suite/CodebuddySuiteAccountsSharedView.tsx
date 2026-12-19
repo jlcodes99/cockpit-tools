@@ -20,6 +20,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  Crosshair,
   Plus,
   RefreshCw,
   Download,
@@ -199,6 +200,7 @@ export interface CodebuddySuiteAccountsPlatformConfig<
   renderCardNotice?: (account: TAccount) => ReactNode;
   /** 卡片操作按钮组里的额外按钮（如单账号探测） */
   renderCardActionExtra?: (account: TAccount) => ReactNode;
+  onBatchProbe?: () => void;
   usagePrefix: string;
   quotaPrefix: string;
   tableUsageClassName: string;
@@ -1153,6 +1155,18 @@ export function CodebuddySuiteAccountsSharedView<
             />
           </button>
           <ResponsiveDisclosure>
+            {platformConfig.onBatchProbe && (
+              <button
+                type="button"
+                className="btn btn-secondary icon-only"
+                title={t("workbuddy.modelProbe.title")}
+                aria-label={t("workbuddy.modelProbe.title")}
+                aria-haspopup="dialog"
+                onClick={platformConfig.onBatchProbe}
+              >
+                <Crosshair size={14} aria-hidden="true" />
+              </button>
+            )}
             {accountSync && (
               <button
                 className="btn btn-secondary icon-only"

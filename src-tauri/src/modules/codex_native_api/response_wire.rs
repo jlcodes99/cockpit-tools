@@ -107,6 +107,15 @@ impl ResponseWire {
         if let Some(sequence) = sequence {
             self.sequence = self.sequence.max(sequence.saturating_add(1));
         }
+        // Local catalogs have no 1:1 relationship to the selected upstream.
+        // Do not invalidate the client cache every time the pool rotates.
+        if event["type"] == "codex.response.metadata" {
+            if let Some(headers) = event.get_mut("headers").and_then(Value::as_object_mut) {
+                let before = headers.len();
+                headers.retain(|key, _| !key.trim().eq_ignore_ascii_case("x-models-etag"));
+                return before != headers.len();
+            }
+        }
         if !matches!(
             event["type"].as_str(),
             Some(

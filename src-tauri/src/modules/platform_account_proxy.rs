@@ -394,6 +394,20 @@ pub(crate) async fn with_route<T>(
     ACCOUNT_PROXY.scope(proxy, operation).await
 }
 
+pub(crate) async fn with_route_error<T, E>(
+    platform: &str,
+    id: &str,
+    operation: impl Future<Output = Result<T, E>>,
+) -> Result<T, E>
+where
+    E: From<String>,
+{
+    let Some(proxy) = request_proxy(platform, id).await.map_err(E::from)? else {
+        return operation.await;
+    };
+    ACCOUNT_PROXY.scope(proxy, operation).await
+}
+
 pub(crate) async fn request_proxy(
     platform: &str,
     id: &str,

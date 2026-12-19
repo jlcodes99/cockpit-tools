@@ -14,4 +14,5 @@ pub use bindings::{
 pub(crate) use bindings::list_orca_tray_summaries;
 pub use local_import::import_accounts_from_local_orca;
 pub use paths_and_process::detect_and_save_orca_launch_path;
+pub use runtime_rpc::sync_live_antigravity_selection_best_effort;
 pub use usage::get_orca_usage_summary;

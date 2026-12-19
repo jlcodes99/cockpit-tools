@@ -207,6 +207,9 @@ struct Core {
     prompt_done: bool,
     display: Display,
     usage: Option<Value>,
+    // Keep terminal measured usage alive while continue_turn performs its
+    // post-document async work. InterruptedUsage consumes it on cancellation.
+    pending_usage: Option<Value>,
     usage_updates: TurnUsage,
     generation: super::acp_usage::GenerationTime,
     context: super::acp_usage::ContextGauge,
@@ -342,6 +345,7 @@ impl Default for Core {
             prompt_done: false,
             display: Display::default(),
             usage: None,
+            pending_usage: None,
             usage_updates: TurnUsage::default(),
             generation: Default::default(),
             context: Default::default(),
@@ -540,19 +544,29 @@ impl Registry {
         self: &Arc<Self>, owner: Owner, config: LaunchConfig, body: &Value,
         stop: StopSignal, compact: bool, progress: Option<&Progress>,
     ) -> Result<Value, ServiceError> {
-        self.respond_for_delivery(owner, config, body, stop, compact, progress)
+        self.respond_for_delivery(owner, config, body, stop, compact, progress, &mut |_| {})
             .await.map(|(document, _)| document)
     }
 
     pub(super) async fn respond_for_delivery(
         self: &Arc<Self>, owner: Owner, config: LaunchConfig, body: &Value,
         stop: StopSignal, compact: bool, progress: Option<&Progress>,
+        capture: &mut (dyn FnMut(Value) + Send),
     ) -> Result<(Value, pool::TurnGuard), ServiceError> {
         let mut turn = self.start_pool_turn(&owner, config.local.is_some(), stop.clone()).await?;
         if let Some(document) = turn.duplicate(&config, body, compact) {
             return Ok((document, turn));
         }
-        let document = self.continue_turn(owner, &config, body, stop, compact, progress).await?;
+        let mut interrupted = InterruptedUsage { actor: None, capture };
+        let document = self.continue_turn(owner, &config, body, stop, compact, progress, &mut interrupted.actor).await?;
+        // The terminal usage lease is only needed while continue_turn can still
+        // fail after next_document has built the public document. The document
+        // now owns the usage for normal delivery, so release the lease before
+        // leaving the interruption guard.
+        if let Some(actor) = interrupted.actor.as_ref() {
+            actor.core.lock().unwrap_or_else(|e| e.into_inner()).pending_usage = None;
+        }
+        interrupted.actor = None;
         turn.remember(&config, body, compact, &document);
         Ok((document, turn))
     }
@@ -566,6 +580,7 @@ impl Registry {
         compact: bool,
         progress: Option<&Progress>,
         rebuild: bool,
+        active: &mut Option<Arc<Actor>>,
     ) -> Result<Value, ServiceError> {
         if let Some(choice) = body.get("tool_choice") {
             if !matches!(choice.as_str(), Some("auto" | "none")) {
@@ -998,7 +1013,7 @@ impl Registry {
         }
         actor.published.store(false, std::sync::atomic::Ordering::Release);
         let mut result = match actor.configure_turn(&model, &effort, body).await {
-            Ok(()) => actor.respond(body, items, turn_id, stop, progress, tool_resume, image_context, transfer_data, saved.as_ref(), handoff_thread, config.inline_summary, config.turn_idle_timeout).await,
+            Ok(()) => actor.respond(body, items, turn_id, stop, progress, tool_resume, image_context, transfer_data, saved.as_ref(), handoff_thread, config.inline_summary, config.turn_idle_timeout, active).await,
             Err(error) => Err(error),
         };
         // A dedicated account does not rotate. Preserve the previous commit
@@ -1206,6 +1221,30 @@ struct SecretBootstrap(Vec<u8>);
 impl Drop for SecretBootstrap {
     fn drop(&mut self) {
         self.0.fill(0);
+    }
+}
+
+// Keep the exact actor selected for this request. On cancellation we can
+// preserve measured counters without looking up a possibly newer turn.
+struct InterruptedUsage<'a> {
+    actor: Option<Arc<Actor>>,
+    capture: &'a mut (dyn FnMut(Value) + Send),
+}
+
+impl Drop for InterruptedUsage<'_> {
+    fn drop(&mut self) {
+        let Some(actor) = self.actor.take() else { return };
+        let measured = {
+            let mut core = actor.core.lock().unwrap_or_else(|e| e.into_inner());
+            if core.failed.is_none() && !*actor.cancel.borrow() {
+                return;
+            }
+            let previous = core.pending_usage.take().or(core.usage.take());
+            core.usage_updates.interrupted(previous, &Value::Null)
+        };
+        if let Some(usage) = measured {
+            (self.capture)(usage);
+        }
     }
 }
 
@@ -1664,7 +1703,7 @@ impl Actor {
                 core.result_receipts.clear();
                 core.rpc_results.clear();
                 core.rpc_waiting.clear();
-                core.usage = None;
+                // InterruptedUsage takes the measured counters after cleanup.
             }
             monitor_actor
                 .cleaned
@@ -2087,7 +2126,10 @@ impl Actor {
                         core.activity("tool_update");
                         return Ok(());
                     }
-                    let received = core.display.append(update);
+                    let Some(received) = core.display.append_update(update, self.antigravity) else {
+                        core.activity("compaction_update");
+                        return Ok(());
+                    };
                     if received > 0 {
                         core.generation.fragment(Instant::now());
                         core.event_bytes += received;
@@ -2131,6 +2173,8 @@ impl Actor {
             let image_pause = self.antigravity && core.image_pause.take().as_ref() == Some(&id)
                 && frame["result"]["stopReason"] == "cancelled";
             if frame.get("error").is_some() || (!image_pause && frame["result"]["stopReason"] != "end_turn") {
+                let previous = core.usage.take();
+                core.usage = core.usage_updates.interrupted(previous, &frame["result"]);
                 return Err(prompt_failure(&frame, self.antigravity));
             }
             if core.pending.values().any(|call| !call.rpc_id.is_null() && call.delivered.is_none()) {
@@ -2304,7 +2348,7 @@ impl Actor {
     }
 
     async fn respond(
-        &self,
+        self: &Arc<Self>,
         body: &Value,
         items: Vec<Value>,
         turn_id: Option<String>,
@@ -2317,6 +2361,7 @@ impl Actor {
         handoff_thread: Option<uuid::Uuid>,
         inline_summary: bool,
         turn_idle_timeout: Duration,
+        active: &mut Option<Arc<Actor>>,
     ) -> Result<Value, ServiceError> {
         // Buffer the summary until we know it contains a usable answer.
         let progress = progress.filter(|_| !inline_summary);
@@ -2601,6 +2646,7 @@ impl Actor {
             }
             if core.ready {
                 core.ready = false;
+                core.pending_usage = None;
                 core.prompt_done = false;
                 core.awaiting_history_answer = false;
                 core.display = Display::default();
@@ -2657,6 +2703,8 @@ impl Actor {
             }
             core.turn_idle_timeout = turn_idle_timeout;
             core.activity(if returning_tools { "tool_result" } else { "prompt" });
+            // Bind only after request validation and cache checks succeeded.
+            *active = Some(Arc::clone(self));
         }
         if !outgoing.is_empty() {
             self.save_checkpoint(true, previous).await?;
@@ -2928,6 +2976,10 @@ impl Actor {
                 if let Some(ms) = core.generation.milliseconds() {
                     usage["_generation_ms"] = json!(ms);
                 }
+                // Keep a lease until continue_turn has completed its post-document
+                // work. A cancellation in that window must still report this
+                // measured terminal usage.
+                core.pending_usage = Some(usage.clone());
                 document["usage"] = usage;
             }
         }

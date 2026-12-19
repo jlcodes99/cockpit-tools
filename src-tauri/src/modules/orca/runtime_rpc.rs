@@ -12,7 +12,7 @@ use crate::models::orca::OrcaEnvVar;
 use crate::modules::atomic_write;
 
 use super::paths_and_process::{
-    read_live_runtime_connection, OrcaRuntimeConnection, ORCA_DATA_FILE,
+    default_user_data_dir, read_live_runtime_connection, OrcaRuntimeConnection, ORCA_DATA_FILE,
 };
 
 const RPC_DEFAULT_TIMEOUT: Duration = Duration::from_millis(3000);
@@ -476,6 +476,117 @@ fn verify_account_selection(
         "orca.messages.selectionNotConfirmed",
         &[],
     ))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrcaAntigravitySyncOutcome {
+    SkippedNotRunning,
+    AlreadySelected(String),
+    SelectedExisting(String),
+    AddedAndSelected(String),
+    SkippedAmbiguous,
+    SkippedNotFoundAfterAdd,
+}
+
+fn find_matching_antigravity_account_ids(
+    roster: &OrcaRemoteProviderRoster,
+    email: &str,
+) -> Vec<String> {
+    roster
+        .accounts
+        .iter()
+        .filter(|entry| {
+            entry
+                .email
+                .as_deref()
+                .is_some_and(|candidate| candidate.trim().eq_ignore_ascii_case(email))
+        })
+        .map(|entry| entry.id.clone())
+        .collect()
+}
+
+pub fn reconcile_live_antigravity_selection_with<FList, FAdd, FSelect>(
+    email: &str,
+    mut list_fn: FList,
+    mut add_fn: FAdd,
+    mut select_fn: FSelect,
+) -> Result<OrcaAntigravitySyncOutcome, String>
+where
+    FList: FnMut() -> Result<OrcaRemoteProviderRoster, String>,
+    FAdd: FnMut() -> Result<OrcaRemoteProviderRoster, String>,
+    FSelect: FnMut(&str) -> Result<(), String>,
+{
+    let target = email.trim();
+    if target.is_empty() {
+        return Ok(OrcaAntigravitySyncOutcome::SkippedNotFoundAfterAdd);
+    }
+
+    let roster = list_fn()?;
+    let matches = find_matching_antigravity_account_ids(&roster, target);
+    if matches.len() > 1 {
+        return Ok(OrcaAntigravitySyncOutcome::SkippedAmbiguous);
+    }
+    if let [matched_id] = matches.as_slice() {
+        if roster.active_id.as_deref() == Some(matched_id.as_str()) {
+            return Ok(OrcaAntigravitySyncOutcome::AlreadySelected(
+                matched_id.clone(),
+            ));
+        }
+        select_fn(matched_id)?;
+        return Ok(OrcaAntigravitySyncOutcome::SelectedExisting(
+            matched_id.clone(),
+        ));
+    }
+
+    let added = add_fn()?;
+    let added_matches = find_matching_antigravity_account_ids(&added, target);
+    if added_matches.len() > 1 {
+        return Ok(OrcaAntigravitySyncOutcome::SkippedAmbiguous);
+    }
+    let [matched_id] = added_matches.as_slice() else {
+        return Ok(OrcaAntigravitySyncOutcome::SkippedNotFoundAfterAdd);
+    };
+    if added.active_id.as_deref() == Some(matched_id.as_str()) {
+        return Ok(OrcaAntigravitySyncOutcome::AddedAndSelected(
+            matched_id.clone(),
+        ));
+    }
+    select_fn(matched_id)?;
+    Ok(OrcaAntigravitySyncOutcome::AddedAndSelected(
+        matched_id.clone(),
+    ))
+}
+
+#[cfg_attr(test, allow(dead_code))]
+pub fn sync_live_antigravity_selection_best_effort(
+    email: &str,
+    account_id: &str,
+) -> Result<OrcaAntigravitySyncOutcome, String> {
+    let Ok(user_data_dir) = default_user_data_dir() else {
+        return Ok(OrcaAntigravitySyncOutcome::SkippedNotRunning);
+    };
+    let Some(conn) = read_live_runtime_connection(&user_data_dir) else {
+        return Ok(OrcaAntigravitySyncOutcome::SkippedNotRunning);
+    };
+    let ensure_current = || {
+        if crate::modules::account::get_current_account_id()?.as_deref() == Some(account_id) {
+            Ok(())
+        } else {
+            Err("ANTIGRAVITY_SWITCH_SUPERSEDED".to_string())
+        }
+    };
+    reconcile_live_antigravity_selection_with(
+        email,
+        || list_live_antigravity_accounts(&conn),
+        || {
+            ensure_current()?;
+            add_current_live_antigravity_account(&conn)
+        },
+        |id| {
+            ensure_current()?;
+            select_live_antigravity_account(&conn, id)
+        },
+    )
 }
 
 pub fn remove_live_claude_account(
@@ -1002,5 +1113,181 @@ mod tests {
         let err = call_local_rpc(&conn, "settings.get", Value::Null).expect_err("must reject");
         assert!(err.contains("不匹配"));
         server.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod antigravity_sync_tests {
+    use super::*;
+
+    #[test]
+    fn reconcile_antigravity_selection_already_selected_skips_rpc_mutations() {
+        let mut add_called = false;
+        let mut select_called = false;
+        let outcome = reconcile_live_antigravity_selection_with(
+            "B@example.com",
+            || {
+                Ok(OrcaRemoteProviderRoster {
+                    active_id: Some("id-b".to_string()),
+                    accounts: vec![
+                        OrcaRemoteAccountEntry {
+                            id: "id-a".to_string(),
+                            email: Some("a@example.com".to_string()),
+                        },
+                        OrcaRemoteAccountEntry {
+                            id: "id-b".to_string(),
+                            email: Some("b@example.com".to_string()),
+                        },
+                    ],
+                })
+            },
+            || {
+                add_called = true;
+                unreachable!("add should not be called")
+            },
+            |_| {
+                select_called = true;
+                unreachable!("select should not be called")
+            },
+        )
+        .expect("reconcile ok");
+        assert_eq!(
+            outcome,
+            OrcaAntigravitySyncOutcome::AlreadySelected("id-b".to_string())
+        );
+        assert!(!add_called);
+        assert!(!select_called);
+    }
+
+    #[test]
+    fn reconcile_antigravity_selection_existing_unselected_calls_select_without_add() {
+        let mut add_called = false;
+        let mut selected = Vec::new();
+        let outcome = reconcile_live_antigravity_selection_with(
+            "b@example.com",
+            || {
+                Ok(OrcaRemoteProviderRoster {
+                    active_id: Some("id-a".to_string()),
+                    accounts: vec![
+                        OrcaRemoteAccountEntry {
+                            id: "id-a".to_string(),
+                            email: Some("a@example.com".to_string()),
+                        },
+                        OrcaRemoteAccountEntry {
+                            id: "id-b".to_string(),
+                            email: Some("b@example.com".to_string()),
+                        },
+                    ],
+                })
+            },
+            || {
+                add_called = true;
+                unreachable!("add should not be called")
+            },
+            |id| {
+                selected.push(id.to_string());
+                Ok(())
+            },
+        )
+        .expect("reconcile ok");
+        assert_eq!(
+            outcome,
+            OrcaAntigravitySyncOutcome::SelectedExisting("id-b".to_string())
+        );
+        assert!(!add_called);
+        assert_eq!(selected, vec!["id-b"]);
+    }
+
+    #[test]
+    fn reconcile_antigravity_selection_missing_account_calls_add_current_then_select() {
+        let mut add_called = false;
+        let mut selected = Vec::new();
+        let outcome = reconcile_live_antigravity_selection_with(
+            "b@example.com",
+            || {
+                Ok(OrcaRemoteProviderRoster {
+                    active_id: Some("id-a".to_string()),
+                    accounts: vec![OrcaRemoteAccountEntry {
+                        id: "id-a".to_string(),
+                        email: Some("a@example.com".to_string()),
+                    }],
+                })
+            },
+            || {
+                add_called = true;
+                Ok(OrcaRemoteProviderRoster {
+                    active_id: Some("id-a".to_string()),
+                    accounts: vec![
+                        OrcaRemoteAccountEntry {
+                            id: "id-a".to_string(),
+                            email: Some("a@example.com".to_string()),
+                        },
+                        OrcaRemoteAccountEntry {
+                            id: "id-b".to_string(),
+                            email: Some("b@example.com".to_string()),
+                        },
+                    ],
+                })
+            },
+            |id| {
+                selected.push(id.to_string());
+                Ok(())
+            },
+        )
+        .expect("reconcile ok");
+        assert_eq!(
+            outcome,
+            OrcaAntigravitySyncOutcome::AddedAndSelected("id-b".to_string())
+        );
+        assert!(add_called);
+        assert_eq!(selected, vec!["id-b"]);
+    }
+
+    #[test]
+    fn reconcile_antigravity_selection_ambiguous_email_skips_without_select() {
+        let mut select_called = false;
+        let outcome = reconcile_live_antigravity_selection_with(
+            "a@example.com",
+            || {
+                Ok(OrcaRemoteProviderRoster {
+                    active_id: Some("id-1".to_string()),
+                    accounts: vec![
+                        OrcaRemoteAccountEntry {
+                            id: "id-1".to_string(),
+                            email: Some("a@example.com".to_string()),
+                        },
+                        OrcaRemoteAccountEntry {
+                            id: "id-2".to_string(),
+                            email: Some("a@example.com".to_string()),
+                        },
+                    ],
+                })
+            },
+            || unreachable!("add should not be called"),
+            |_| {
+                select_called = true;
+                Ok(())
+            },
+        )
+        .expect("reconcile ok");
+        assert_eq!(outcome, OrcaAntigravitySyncOutcome::SkippedAmbiguous);
+        assert!(!select_called);
+    }
+
+    #[test]
+    fn reconcile_antigravity_selection_missing_after_add_returns_skipped_not_found() {
+        let mut select_called = false;
+        let outcome = reconcile_live_antigravity_selection_with(
+            "b@example.com",
+            || Ok(OrcaRemoteProviderRoster::default()),
+            || Ok(OrcaRemoteProviderRoster::default()),
+            |_| {
+                select_called = true;
+                Ok(())
+            },
+        )
+        .expect("reconcile ok");
+        assert_eq!(outcome, OrcaAntigravitySyncOutcome::SkippedNotFoundAfterAdd);
+        assert!(!select_called);
     }
 }

@@ -40,28 +40,6 @@ pub struct MinimaxCodeCheckinResult {
     pub streak_days: Option<i32>,
 }
 
-// A retry cannot repair an expired bearer token. Refresh belongs to the account
-// layer; never replay a claim after an ambiguous network failure.
-async fn request_json(
-    client: &reqwest::Client,
-    url: &str,
-    access_token: &str,
-    is_post: bool,
-) -> Result<Value, String> {
-    let request = if is_post {
-        client.post(url).json(&serde_json::json!({}))
-    } else {
-        client.get(url)
-    };
-    let response = request.bearer_auth(access_token)
-        .header("accept", "application/json")
-        .send().await.map_err(|error| error.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("HTTP {}", response.status().as_u16()));
-    }
-    response.json::<Value>().await.map_err(|error| format!("解析响应失败: {error}"))
-}
-
 fn check_base_resp(body: &Value) -> Result<(), String> {
     if let Some(code) = body.get("base_resp").and_then(|v| v.get("status_code")).and_then(|v| v.as_i64()) {
         if code == 0 { return Ok(()); }
@@ -83,16 +61,23 @@ fn classify_status(status: i64, points: i64) -> (bool, bool, String) {
     }
 }
 
-fn encode_timezone() -> String {
-    url::form_urlencoded::byte_serialize(iana_timezone().as_bytes()).collect::<String>()
-}
-
-pub async fn get_checkin_status(access_token: &str, region: &str) -> Result<MinimaxCodeCheckinStatus, String> {
-    let origin = super::minimax_code_oauth::resolve_agent_origin(region);
-    let tz = encode_timezone();
-    let url = format!("{origin}{STATUS_PATH}?timezone_id={tz}");
+pub async fn get_checkin_status(
+    access_token: &str,
+    region: &str,
+    account_id: &str,
+    real_user_id: Option<&str>,
+) -> Result<MinimaxCodeCheckinStatus, String> {
     let client = super::minimax_code_oauth::build_client()?;
-    let body = request_json(&client, &url, access_token, false).await?;
+    let body = super::minimax_code_oauth::request_signed_json(
+        &client,
+        access_token,
+        region,
+        account_id,
+        real_user_id,
+        STATUS_PATH,
+        &[("timezone_id", iana_timezone())],
+        false,
+    ).await?;
     parse_checkin_status(&body)
 }
 
@@ -126,12 +111,23 @@ fn parse_checkin_status(body: &Value) -> Result<MinimaxCodeCheckinStatus, String
     })
 }
 
-pub async fn perform_checkin(access_token: &str, region: &str) -> Result<MinimaxCodeCheckinResult, String> {
-    let origin = super::minimax_code_oauth::resolve_agent_origin(region);
-    let tz = encode_timezone();
-    let url = format!("{origin}{CLAIM_PATH}?timezone_id={tz}");
+pub async fn perform_checkin(
+    access_token: &str,
+    region: &str,
+    account_id: &str,
+    real_user_id: Option<&str>,
+) -> Result<MinimaxCodeCheckinResult, String> {
     let client = super::minimax_code_oauth::build_client()?;
-    let body = request_json(&client, &url, access_token, true).await?;
+    let body = super::minimax_code_oauth::request_signed_json(
+        &client,
+        access_token,
+        region,
+        account_id,
+        real_user_id,
+        CLAIM_PATH,
+        &[("timezone_id", iana_timezone())],
+        true,
+    ).await?;
     parse_checkin_result(&body)
 }
 
@@ -154,10 +150,20 @@ fn parse_checkin_result(body: &Value) -> Result<MinimaxCodeCheckinResult, String
 
 pub async fn get_account_checkin_status(account_id: &str) -> Result<MinimaxCodeCheckinStatus, String> {
     let account = super::minimax_code_account::load_account(account_id).ok_or_else(|| format!("账号不存在: {account_id}"))?;
-    match get_checkin_status(&account.access_token, account.region.as_deref().unwrap_or("cn")).await {
+    match get_checkin_status(
+        &account.access_token,
+        account.region.as_deref().unwrap_or("cn"),
+        &account.id,
+        account.uid.as_deref(),
+    ).await {
         Err(error) if error.contains("HTTP 401") => {
             let updated = super::minimax_code_account::refresh_account_token(account_id).await?;
-            get_checkin_status(&updated.access_token, updated.region.as_deref().unwrap_or("cn")).await
+            get_checkin_status(
+                &updated.access_token,
+                updated.region.as_deref().unwrap_or("cn"),
+                &updated.id,
+                updated.uid.as_deref(),
+            ).await
         }
         result => result,
     }
@@ -172,7 +178,12 @@ pub async fn checkin_account(account_id: &str) -> Result<MinimaxCodeCheckinResul
         .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone();
     let _guard = lock.lock().await;
     let account = super::minimax_code_account::refresh_account_token(account_id).await?;
-    let mut result = perform_checkin(&account.access_token, account.region.as_deref().unwrap_or("cn")).await?;
+    let mut result = perform_checkin(
+        &account.access_token,
+        account.region.as_deref().unwrap_or("cn"),
+        &account.id,
+        account.uid.as_deref(),
+    ).await?;
     if result.success {
         super::minimax_code_account::update_checkin_info(account_id, Some(chrono::Utc::now().timestamp()),
             result.streak_days.unwrap_or(0), result.credit.map(|credit| serde_json::json!({"credit":credit})))

@@ -63,7 +63,7 @@ pub struct RequestIdentity {
     pub preferred_account_id: Option<String>,
     /// Hard ownership of an upstream resource required by an incremental request.
     pub state_account_id: Option<String>,
-    pub(super) thread_choice: Option<String>,
+    pub(super) thread_choice: Option<thread_choice::Selection>,
     caller: String,
     session_identity_mapping_enabled: bool,
     pub(super) generated_session: bool,
@@ -128,7 +128,9 @@ pub struct Binding {
     parent_thread_id: Option<String>,
     portable_body: bool,
     input_blobs: Vec<OpaqueRef>,
-    generation: Option<rebuild::Generation>,
+    // Header and event workers clone the binding. Share the potentially large
+    // replay input and parameters until a retry needs to edit its own copy.
+    generation: Option<Arc<rebuild::Generation>>,
     pending_input: Option<Arc<automatic_history::Admission>>,
     partial_content_seen: Arc<AtomicBool>,
 }
@@ -139,7 +141,12 @@ impl Binding {
     }
 
     pub(super) fn repair_rejected_reasoning(&mut self, repair: &super::encrypted_reasoning::Repair) {
-        if let Some(input) = self.generation.as_mut().and_then(|generation|generation.input.as_mut()) {
+        if let Some(input) = self
+            .generation
+            .as_mut()
+            .filter(|generation| generation.input.is_some())
+            .and_then(|generation| Arc::make_mut(generation).input.as_mut())
+        {
             repair.apply_items(input);
         }
     }
@@ -1145,7 +1152,7 @@ impl IdentityStore {
                 .filter(|reference| reference.kind == "encrypted")
                 .cloned()
                 .collect(),
-            generation,
+            generation: generation.map(Arc::new),
             pending_input,
             partial_content_seen: Default::default(),
         })
@@ -1857,4 +1864,55 @@ fn save_affinity(
         params![caller, kind, original, account, owner],
     ).map_err(storage)?;
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn observation_shares_history_until_a_retry_repairs_it() {
+    use serde_json::json;
+
+    let body = json!({"input": [
+        {"type": "message", "role": "user", "content": "hello"},
+        {"type": "reasoning", "encrypted_content": "test-cipher"}
+    ]});
+    let error = json!({"error": {
+        "code": "invalid_encrypted_content", "param": "input[1].encrypted_content"
+    }});
+    let repair = super::encrypted_reasoning::Repair::rejected(&body, &error).unwrap();
+    let original = Binding {
+        caller: "caller".into(),
+        session_identity_mapping_enabled: true,
+        account_id: "account".into(),
+        owner_id: "owner".into(),
+        session_id: None,
+        thread_id: None,
+        turn_id: None,
+        parent_thread_id: None,
+        portable_body: false,
+        input_blobs: vec![],
+        generation: Some(Arc::new(rebuild::Generation {
+            id: "generation".into(),
+            base_revision: 1,
+            activate: true,
+            input: body["input"].as_array().cloned(),
+            parameters: Some(json!({"instructions": "test"})),
+            output: Default::default(),
+            cancelled: Default::default(),
+        })),
+        pending_input: None,
+        partial_content_seen: Default::default(),
+    };
+    let mut retry = original.clone();
+    let before = original.generation.as_ref().unwrap();
+    assert!(Arc::ptr_eq(before, retry.generation.as_ref().unwrap()));
+
+    retry.repair_rejected_reasoning(&repair);
+    let after = retry.generation.as_ref().unwrap();
+    assert_eq!(before.input.as_ref().unwrap(), body["input"].as_array().unwrap());
+    assert_eq!(after.input.as_ref().unwrap(), &[body["input"][0].clone()]);
+    assert_eq!(before.parameters, after.parameters);
+    assert!(Arc::ptr_eq(&before.output, &after.output));
+    retry.abort_rebuild();
+    assert!(before.cancelled.load(Ordering::Acquire));
+    assert!(original.steering_scope().generation.is_none());
 }

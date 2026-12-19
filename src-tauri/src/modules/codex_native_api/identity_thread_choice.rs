@@ -65,17 +65,28 @@ pub(crate) fn set(
     Ok(Some(result))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::modules::codex_native_api) struct Selection {
+    thread: String,
+    account: String,
+    revision: i64,
+}
+
 pub(super) fn selected(
     conn: &Connection,
     caller: &str,
     thread: Option<&str>,
-) -> Result<Option<String>, ServiceError> {
+) -> Result<Option<Selection>, ServiceError> {
     let Some(id) = thread.and_then(|id| uuid::Uuid::parse_str(id).ok()) else {
         return Ok(None);
     };
-    Ok(read(conn, caller, &id.to_string())
-        .map_err(storage)?
-        .account)
+    let thread = id.to_string();
+    let choice = read(conn, caller, &thread).map_err(storage)?;
+    Ok(choice.account.map(|account| Selection {
+        thread,
+        account,
+        revision: choice.revision,
+    }))
 }
 
 impl IdentityStore {
@@ -84,9 +95,40 @@ impl IdentityStore {
         &self,
         caller: &str,
         thread: &str,
-    ) -> Result<Option<String>, ServiceError> {
+    ) -> Result<Option<Selection>, ServiceError> {
         selected(&self.checkpoint_reader()?, caller, Some(thread))
     }
+}
+
+pub(in crate::modules::codex_native_api) async fn resolve(
+    state: &super::super::server::AppState,
+    caller: &super::super::contract::Caller,
+    choice: Option<Selection>,
+) -> Result<Option<String>, ServiceError> {
+    let Some(choice) = choice else {
+        return Ok(None);
+    };
+    if !super::super::execution::within(
+        state,
+        state.host.thread_choice_removed(caller, &choice.account),
+    )
+    .await?
+    {
+        return Ok(Some(choice.account));
+    }
+
+    // Remove the preference only. Response ownership and pending receipts
+    // remain subject to the normal continuation checks. A newer dialog wins.
+    let identity = state.identity.clone();
+    let caller = caller.id.clone();
+    super::super::blocking::run_prepared(state, move || {
+        let mut db = identity.connection.lock().map_err(storage)?;
+        match set(&mut db, &caller, &choice.thread, choice.revision, None).map_err(storage)? {
+            Some(_) => Ok(None),
+            None => Ok(read(&db, &caller, &choice.thread).map_err(storage)?.account),
+        }
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -113,7 +155,10 @@ mod tests {
             .unwrap()
             .is_none());
         assert_eq!(
-            selected(&other, "k", Some(&thread)).unwrap().as_deref(),
+            selected(&other, "k", Some(&thread))
+                .unwrap()
+                .as_ref()
+                .map(|choice| choice.account.as_str()),
             Some("A")
         );
         assert_eq!(

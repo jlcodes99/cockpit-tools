@@ -28,7 +28,22 @@ use tray_click::handle_tray_event;
 mod tray_t3code;
 
 /// 托盘菜单 ID
+#[cfg(not(target_os = "linux"))]
 pub const TRAY_ID: &str = "main-tray";
+#[cfg(target_os = "linux")]
+pub const TRAY_ID: &str = "com.jlcodes.cockpit-tools.main-tray";
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_tray_dir(root: &std::path::Path) -> std::path::PathBuf {
+    root.join("com.jlcodes.cockpit-tools").join("tray-icon")
+}
+
+#[test]
+fn linux_tray_avoids_shared_tauri_directory() {
+    let root = std::path::Path::new("/run/user/1000");
+    assert!(!linux_tray_dir(root).starts_with(root.join("tray-icon")));
+    assert!(linux_tray_dir(root).starts_with(root));
+}
 
 #[cfg(target_os = "macos")]
 const MACOS_STATUS_ITEM_AUTOSAVE_NAME: &str = "com.jlcodes.cockpit-tools.main-tray";
@@ -591,6 +606,11 @@ pub fn create_tray_skeleton<R: Runtime>(
 
     #[cfg(not(target_os = "macos"))]
     let builder = builder.menu(&menu);
+
+    #[cfg(target_os = "linux")]
+    let builder = builder.temp_dir_path(linux_tray_dir(
+        &dirs::runtime_dir().unwrap_or_else(std::env::temp_dir),
+    ));
 
     let tray = builder.build(app)?;
 

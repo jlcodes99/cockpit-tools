@@ -157,7 +157,7 @@ pub fn load(id: &str) -> Result<WorkbuddyAccount, String> {
     secure_account_storage::deserialize_encrypted_snapshot(&content)
 }
 
-pub fn list() -> Result<Vec<WorkbuddyAccount>, String> {
+fn list_inner(tolerate_unreadable: bool) -> Result<Vec<WorkbuddyAccount>, String> {
     let entries = match fs::read_dir(directory()?) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -171,7 +171,16 @@ pub fn list() -> Result<Vec<WorkbuddyAccount>, String> {
             .is_some_and(|extension| extension == "json")
         {
             if let Some(id) = path.file_stem().and_then(|id| id.to_str()) {
-                accounts.push(load(id)?);
+                match load(id) {
+                    Ok(account) => accounts.push(account),
+                    Err(error) if tolerate_unreadable => {
+                        super::logger::log_warn(&format!(
+                            "[WorkBuddy AI Checkin] 跳过无法读取的账号文件: id={}, error={}",
+                            id, error
+                        ));
+                    }
+                    Err(error) => return Err(error),
+                }
             }
         }
     }
@@ -181,6 +190,14 @@ pub fn list() -> Result<Vec<WorkbuddyAccount>, String> {
             .then_with(|| a.id.cmp(&b.id))
     });
     Ok(accounts)
+}
+
+pub fn list() -> Result<Vec<WorkbuddyAccount>, String> {
+    list_inner(false)
+}
+
+pub(crate) fn list_available() -> Result<Vec<WorkbuddyAccount>, String> {
+    list_inner(true)
 }
 
 fn write(account: &WorkbuddyAccount) -> Result<(), String> {
@@ -278,6 +295,9 @@ fn store_session_inner(
         account.quota_query_last_error = previous.quota_query_last_error;
         account.quota_query_last_error_at = previous.quota_query_last_error_at;
         account.usage_updated_at = previous.usage_updated_at;
+        account.last_checkin_time = previous.last_checkin_time;
+        account.checkin_streak = previous.checkin_streak;
+        account.checkin_rewards = previous.checkin_rewards;
     }
     write(&account)?;
     Ok(account)
@@ -315,6 +335,45 @@ pub fn update_tags(id: &str, tags: Vec<String>) -> Result<WorkbuddyAccount, Stri
     account.tags = Some(tags);
     write(&account)?;
     Ok(account)
+}
+
+fn local_date(timestamp: i64) -> Option<chrono::NaiveDate> {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_opt(timestamp, 0)
+        .single()
+        .map(|datetime| datetime.date_naive())
+}
+
+pub fn update_checkin_info(
+    id: &str,
+    last_checkin_time: Option<i64>,
+    streak: Option<i32>,
+    rewards: Option<Value>,
+) -> Result<WorkbuddyAccount, String> {
+    let _guard = WRITE.lock().map_err(|error| error.to_string())?;
+    let mut account = load(id)?;
+    apply_checkin_result(&mut account, last_checkin_time, streak, rewards);
+    write(&account)?;
+    Ok(account)
+}
+
+fn apply_checkin_result(
+    account: &mut WorkbuddyAccount,
+    last_checkin_time: Option<i64>,
+    streak: Option<i32>,
+    rewards: Option<Value>,
+) {
+    let previous_time = account.last_checkin_time;
+    if let Some(time) = last_checkin_time {
+        account.last_checkin_time = Some(time);
+    }
+    account.checkin_streak = streak.or_else(|| {
+        inferred_streak(previous_time?, last_checkin_time?, account.checkin_streak)
+    });
+    if rewards.is_some() {
+        account.checkin_rewards = rewards;
+    }
 }
 
 pub fn delete(ids: Vec<String>) -> Result<(), String> {
@@ -435,6 +494,20 @@ pub(crate) fn executable_at(path: &Path) -> Option<PathBuf> {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub(super) const WINDOWS_LAUNCHER_PATHS: &[&str] = &[
+    r"WorkBuddy AI\WorkBuddyAI.exe",
+    r"workbuddy-ai\WorkBuddyAI.exe",
+    r"WorkBuddyAI\WorkBuddyAI.exe",
+];
+
+#[cfg(target_os = "windows")]
+fn launcher_under(root: PathBuf) -> Option<PathBuf> {
+    WINDOWS_LAUNCHER_PATHS
+        .iter()
+        .find_map(|path| executable_at(&root.join(path)))
+}
+
 pub(crate) fn detect_executable() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -446,12 +519,30 @@ pub(crate) fn detect_executable() -> Option<PathBuf> {
     {
         let local = std::env::var_os("LOCALAPPDATA").map(|path| PathBuf::from(path).join("Programs"));
         let system = ["ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(std::env::var_os);
-        return local.into_iter().chain(system.map(PathBuf::from))
-            .flat_map(|root| ["WorkBuddy AI", "workbuddy-ai"].map(|name| root.join(name)))
-            .find_map(|path| executable_at(&path));
+        return local
+            .into_iter()
+            .chain(system.map(PathBuf::from))
+            .find_map(launcher_under);
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     None
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+fn detects_workbuddy_ai_launcher_without_accepting_versioned_apps() {
+    let root = tempfile::tempdir().unwrap();
+    let install = root.path().join("WorkBuddyAI");
+    let app = install.join("versions/5.12.5/WorkBuddyAI-app.exe");
+    std::fs::create_dir_all(app.parent().unwrap()).unwrap();
+    std::fs::write(&app, []).unwrap();
+    assert_eq!(executable_at(&app), None);
+    assert_eq!(launcher_under(root.path().to_owned()), None);
+
+    let launcher = install.join("WorkBuddyAI.exe");
+    std::fs::write(&launcher, []).unwrap();
+    assert_eq!(launcher_under(root.path().to_owned()), Some(launcher.clone()));
+    assert_eq!(executable_at(&install), Some(launcher));
 }
 
 pub(super) fn resolve_executable() -> Result<PathBuf, String> {
@@ -711,4 +802,33 @@ pub fn switch(id: &str) -> Result<(), String> {
         return Err(SWITCHED_MISSING_APP_PATH.into());
     }
     launch(&executable)
+}
+
+fn inferred_streak(previous: i64, current: i64, count: Option<i32>) -> Option<i32> {
+    match (local_date(current)? - local_date(previous)?).num_days() {
+        0 => count,
+        1 => count.map(|days| days.saturating_add(1)),
+        _ => None,
+    }
+}
+
+#[test]
+fn checkin_does_not_invent_a_streak_after_a_gap() {
+    let now = 1704110400;
+    let mut account: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
+        "id": "fixture", "email": "a@example.org", "access_token": "new",
+        "created_at": now, "last_used": now,
+    })).unwrap();
+    let reward = serde_json::json!({"credit": 5});
+    apply_checkin_result(&mut account, Some(now), Some(5), Some(reward.clone()));
+    assert_eq!(account.checkin_rewards, Some(reward));
+    assert_eq!(account.last_checkin_time, Some(now));
+    assert_eq!(account.checkin_streak, Some(5));
+    assert_eq!(account.access_token, "new");
+    apply_checkin_result(&mut account, Some(now+172800), None, None);
+    assert_eq!(account.checkin_streak, None);
+    assert_eq!(inferred_streak(now, now, Some(5)), Some(5));
+    assert_eq!(inferred_streak(now, now+86400, Some(5)), Some(6));
+    assert_eq!(inferred_streak(now, now+172800, Some(5)), None);
+    assert_eq!(inferred_streak(now, now+86400, None), None);
 }

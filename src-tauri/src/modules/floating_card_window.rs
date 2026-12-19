@@ -8,7 +8,7 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder, Window,
 };
 
-use crate::modules::{config, i18n, logger, main_window_state, process_memory};
+use crate::modules::{config, i18n, logger, main_window_state, process_memory, webview_creation};
 
 pub const FLOATING_CARD_WINDOW_LABEL: &str = "floating-card";
 pub const INSTANCE_FLOATING_CARD_WINDOW_LABEL_PREFIX: &str = "instance-floating-card-";
@@ -278,6 +278,7 @@ fn ensure_floating_card_window_with_label<R: Runtime>(
     }
 
     let window_config = clone_floating_card_window_config(app, label)?;
+    let _creation = webview_creation::begin();
     let window = WebviewWindowBuilder::from_config(app, &window_config)
         .map_err(|err| err.to_string())?
         .build()
@@ -697,6 +698,7 @@ fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> Result<(WebviewWindow<R
         destroyed_to_tray
     ));
     let window_config = clone_main_window_config(app)?;
+    let _creation = webview_creation::begin();
     let window = WebviewWindowBuilder::from_config(app, &window_config)
         .map_err(|err| err.to_string())?
         .build()
@@ -817,10 +819,32 @@ pub async fn show_main_window_and_navigate_async<R: Runtime>(
         .map_err(|_| "主线程重建主窗口任务已取消".to_string())?
 }
 
+fn queue_main_window_open<R: Runtime>(app: AppHandle<R>) {
+    // run_on_main_thread runs inline on the main thread, so queue it from a worker.
+    tauri::async_runtime::spawn(async move {
+        let target = app.clone();
+        let queued = app.run_on_main_thread(move || {
+            if let Err(err) = show_main_window(&target) {
+                logger::log_warn(&format!("[Window] 延后打开主窗口失败: {}", err));
+            }
+        });
+        if let Err(err) = queued {
+            logger::log_warn(&format!("[Window] 调度延后打开主窗口失败: {}", err));
+        }
+    });
+}
+
 pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let window_present = app.get_webview_window(MAIN_WINDOW_LABEL).is_some();
     if main_window_tray_state().defer_restore(window_present) {
         return Ok(());
+    }
+    if !window_present {
+        let app = app.clone();
+        if webview_creation::defer(move || queue_main_window_open(app)) {
+            logger::log_info("[Window] WebView 正在创建，完成后再打开主窗口");
+            return Ok(());
+        }
     }
     #[cfg(windows)]
     if window_present && main_window_tray_state().browser_exited() {

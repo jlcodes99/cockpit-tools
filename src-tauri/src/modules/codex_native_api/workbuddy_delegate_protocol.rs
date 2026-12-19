@@ -387,7 +387,7 @@ impl ToolCatalog {
             }
         }
         let mut description = match declaration.get("description") {
-            Some(Value::String(s)) if s.len() <= 16_384 => s.clone(),
+            Some(Value::String(s)) if s.len() <= MAX_BYTES => s.clone(),
             None => String::new(),
             _ => return Err(invalid("Invalid tool description")),
         };
@@ -1873,3 +1873,14 @@ mod client_input_tests {
 #[cfg(test)]
 #[path = "acp_codex_tools_tests.rs"]
 mod acp_codex_tools_tests;
+
+#[test]
+fn regression_delegate_long_description() {
+    let description = "文".repeat(7286);
+    let mut tools = serde_json::json!([{"type":"function","name":"exec","description":description,"parameters":{"type":"object","properties":{}}}]);
+    assert!(ToolCatalog::from_tools(Some(&tools)).is_ok());
+    tools[0]["description"] = Value::String("a".repeat(MAX_BYTES + 1));
+    assert!(ToolCatalog::from_tools(Some(&tools)).is_err());
+    tools[0]["description"] = Value::Bool(true);
+    assert!(ToolCatalog::from_tools(Some(&tools)).is_err());
+}

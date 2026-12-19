@@ -1,3 +1,4 @@
+use crate::modules::antigravity_switch_diagnostics as ag_diag;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -20,8 +21,20 @@ pub(crate) async fn switch_antigravity_cli(
     terminal: Option<String>,
     custom_command: Option<String>,
 ) -> Result<Account, String> {
+    ag_diag::run("cli", launch, switch_antigravity_cli_inner(app, account_id, working_dir, launch, terminal, custom_command)).await
+}
+
+async fn switch_antigravity_cli_inner(
+    app: AppHandle,
+    account_id: String,
+    working_dir: Option<PathBuf>,
+    launch: bool,
+    terminal: Option<String>,
+    custom_command: Option<String>,
+) -> Result<Account, String> {
     let permit =
         modules::account::try_begin_antigravity_switch(&modules::account::ANTIGRAVITY_SWITCH_GATE)?;
+    ag_diag::acquired();
     if !launch {
         modules::account::ensure_antigravity_proxy_no_restart_switch(&account_id).await?;
     }
@@ -48,11 +61,12 @@ pub(crate) async fn switch_antigravity_cli(
         None
     };
 
-    tokio::task::spawn_blocking(move || {
+    ag_diag::blocking(move || {
         let _permit = permit;
         let (account, _) = modules::antigravity_shared_switch::switch(
             &account,
             modules::antigravity_shared_switch::SwitchTarget::Cli,
+            false,
             false,
             shared_ide,
             &launch_proxy,
@@ -61,6 +75,7 @@ pub(crate) async fn switch_antigravity_cli(
         modules::websocket::broadcast_data_changed("switch_antigravity_cli");
         let _ = modules::tray::update_tray_menu(&app);
         if let Some((terminal, plan)) = terminal_plan {
+            ag_diag::event(format_args!("stage=launch target=terminal"));
             open_terminal(plan, &terminal)
                 .map_err(|error| format!("ANTIGRAVITY_CLI_SWITCHED_TERMINAL_FAILED: {error}"))?;
         }
@@ -437,6 +452,8 @@ pub(crate) fn open_terminal(plan: CodexTerminalLaunchPlan, terminal: &str) -> Re
         fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
             let program = command.get_program().to_string_lossy().into_owned();
             let _guard = modules::app_lifecycle::acquire_process_spawn_guard(&program)?;
+            #[cfg(target_os = "linux")]
+            crate::commands::linux_terminal::configure(command);
             #[cfg(target_os = "windows")]
             {
                 use std::os::windows::process::CommandExt;

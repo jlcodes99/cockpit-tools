@@ -1,5 +1,168 @@
 use super::*;
 
+#[test]
+fn acp_same_turn_agent_steering_requires_a_verified_append() {
+    let mut source = config();
+    source.turn_id = Some("same-turn".into());
+    let agent = |text: &str| {
+        json!({"type":"agent_message","author":"root","recipient":"worker",
+        "content":[{"type":"input_text","text":text}]})
+    };
+    let mut body = json!({"model":"antigravity/fixture-model","input":[
+        {"role":"user","content":"prior task"},
+        {"type":"function_call","call_id":"a","name":"exec_command","arguments":"{}"},
+        {"type":"function_call_output","call_id":"a","output":"complete"},
+        {"role":"assistant","content":"done"},
+        agent("start")
+    ]});
+    let items = protocol::input_items(&body).unwrap();
+    let mut saved = Checkpoint {
+        workspace_owner: None,
+        cursors: vec![],
+        capsule_owner: None,
+        pool_history: None,
+        context: Default::default(),
+        account_id: source.account_id.clone(),
+        model: source.model.clone(),
+        source_generation: source.source_generation.clone(),
+        session_id: "fixture".into(),
+        latest_response: None,
+        incomplete: true,
+        active_turn: Some(ActiveTurn {
+            id: source.turn_id.clone(),
+            user_digest: digest(&semantic(&items[4])),
+            occurrences: 1,
+        }),
+        history: items.iter().map(|v| history_item(&semantic(v))).collect(),
+        tool_step: None,
+    };
+    let accepts = |saved: &Checkpoint, body: &Value| {
+        let items = protocol::input_items(body).unwrap();
+        continuation::appended_agent_message(saved, &items, body, &source)
+    };
+    assert!(!accepts(&saved, &body));
+    body["input"].as_array_mut().unwrap().extend([
+        agent("steer"),
+        json!({"role":"developer","content":"runtime update"}),
+    ]);
+    assert!(accepts(&saved, &body));
+    let items = protocol::input_items(&body).unwrap();
+    let (_, active) = protocol::recovery_turn(&items).unwrap();
+    assert_eq!(protocol::user_prompt(active).unwrap(), "steer");
+    for replacement in [
+        agent("start"),
+        agent("prior task"),
+        agent("  "),
+        json!({"role":"user","content":"steer"}),
+        json!({"type":"function_call_output","call_id":"a","output":"complete"}),
+    ] {
+        let mut retry = body.clone();
+        retry["input"][5] = replacement;
+        assert!(!accepts(&saved, &retry));
+    }
+    let mut changed = body.clone();
+    changed["input"][2]["output"] = json!("different");
+    assert!(!accepts(&saved, &changed));
+    let mut extra = body.clone();
+    extra["input"]
+        .as_array_mut()
+        .unwrap()
+        .insert(5, agent("extra"));
+    assert!(!accepts(&saved, &extra));
+    assert!(!accepts(&saved, &json!({"input":[agent("steer")]})));
+    let mut referenced = body.clone();
+    referenced["previous_response_id"] = json!("resp_wb_old");
+    assert!(!accepts(&saved, &referenced));
+    saved.source_generation.push('x');
+    assert!(!accepts(&saved, &body));
+    saved.source_generation.pop();
+    saved.tool_step = Some(ToolStep {
+        history_len: 5,
+        calls: vec!["pending".into()],
+    });
+    assert!(!accepts(&saved, &body));
+    saved.tool_step = None;
+    saved.history.push(history_item(&semantic(&items[5])));
+    assert!(!accepts(&saved, &body));
+}
+
+#[tokio::test]
+async fn antigravity_accepts_one_appended_agent_message_after_cancellation() {
+    let workspace = tempfile::tempdir().unwrap();
+    let service = registry(workspace.path());
+    let (_stop, signal) = watch::channel(false);
+    let stop = StopSignal(signal);
+    let owner = Owner {
+        caller_id: "key".into(),
+        thread_id: "steering".into(),
+    };
+    let mut source = config();
+    source.turn_id = Some("same-turn".into());
+    let agent = |text: &str| {
+        json!({"type":"agent_message","author":"root","recipient":"worker",
+        "content":[{"type":"input_text","text":text}]})
+    };
+    let mut request =
+        json!({"model":"antigravity/fixture-model","input":[agent("wait for cancellation")]});
+    let task = tokio::spawn({
+        let (service, owner, source, request, stop) = (
+            service.clone(),
+            owner.clone(),
+            source.clone(),
+            request.clone(),
+            stop.clone(),
+        );
+        async move {
+            service
+                .respond(owner, source, &request, stop, false, None)
+                .await
+        }
+    });
+    let files = service.session_files(&owner, true);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !files.read().await.unwrap().is_some_and(|s| s.incomplete) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    let send = |body: Value| {
+        let (service, owner, source, stop) =
+            (service.clone(), owner.clone(), source.clone(), stop.clone());
+        async move {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                service.respond(owner, source, &body, stop, false, None),
+            )
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        send(request.clone()).await.unwrap_err().code,
+        "antigravity_acp_turn_interrupted"
+    );
+    request["input"]
+        .as_array_mut()
+        .unwrap()
+        .push(agent("continue here"));
+    let reply = send(request.clone()).await.unwrap();
+    assert_eq!(
+        reply["output"][0]["content"][0]["text"],
+        "early turn 1 after 0 compactions"
+    );
+    service
+        .delivery_guard(&owner.caller_id, reply["id"].as_str().unwrap())
+        .unwrap()
+        .commit()
+        .await
+        .unwrap();
+    assert_eq!(send(request).await.unwrap()["id"], reply["id"]);
+    service.shutdown().await;
+}
+
 fn tools() -> Value {
     json!([
         {"type":"function","name":"update_plan","parameters":{"type":"object","properties":{"plan":{"type":"array"}},"required":["plan"]}},
@@ -32,6 +195,65 @@ async fn exchange(
         .await
         .unwrap();
     doc
+}
+
+#[test]
+fn acp_interrupted_usage_is_captured_when_the_pending_request_is_dropped() {
+    use std::future::Future;
+    use std::task::{Context, Waker};
+
+    let (cancel, _) = watch::channel(false);
+    let (outgoing, _) = mpsc::channel(1);
+    let actor = Arc::new(Actor {
+        core: Mutex::new(Core::default()),
+        notify: Notify::new(),
+        outgoing,
+        cancel,
+        entry: Weak::new(),
+        registry: Weak::new(),
+        cleanup: Notify::new(),
+        profile_dir: PathBuf::new(),
+        antigravity: true,
+        published: false.into(),
+        cleaned: false.into(),
+    });
+    let mut ledger = Vec::new();
+    let mut capture = |usage| ledger.push(usage);
+    let update = json!({"messageId":"step","used":5000,"usage":{"inputTokens":13,"outputTokens":2}});
+    actor.core.lock().unwrap().usage_updates.observe(&update);
+    // next_document has already moved the terminal usage into its lease while
+    // continue_turn is still doing post-document work. Keep a distinct older
+    // value in the legacy slot so this proves the lease is preferred.
+    {
+        let mut core = actor.core.lock().unwrap();
+        core.usage = Some(json!({"input_tokens":13,"output_tokens":2,"total_tokens":15}));
+        core.pending_usage =
+            Some(json!({"input_tokens":99,"output_tokens":1,"total_tokens":100}));
+    }
+
+    // A successful tool handoff leaves the prompt open. A rejected receipt
+    // or a duplicate must also leave the measurements with the live actor.
+    drop(InterruptedUsage { actor: Some(actor.clone()), capture: &mut capture });
+    drop(InterruptedUsage { actor: None, capture: &mut capture });
+
+    // Mirror the nested delivery and request futures. No code after the
+    // pending await can run when a streaming client disconnects.
+    let mut request = Box::pin(async {
+        let mut guard = InterruptedUsage { actor: None, capture: &mut capture };
+        async {
+            let _cancel = RequestCancellation { cancel: actor.cancel.clone(), armed: true };
+            guard.actor = Some(actor.clone());
+            actor.core.lock().unwrap().usage_updates.observe(&update);
+            std::future::pending::<()>().await;
+        }.await;
+        guard.actor = None;
+    });
+    assert!(request.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    drop(request);
+    assert!(*actor.cancel.borrow());
+    // A second cleanup cannot book the same counters again.
+    drop(InterruptedUsage { actor: Some(actor), capture: &mut capture });
+    assert_eq!(ledger, vec![json!({"input_tokens":112,"output_tokens":3,"total_tokens":115})]);
 }
 
 #[tokio::test]
@@ -426,7 +648,7 @@ async fn acp_rollback_to_a_prior_tool_result_can_start_a_new_turn() {
                 old.push(json!({"type":"function_call_output","call_id":call["output"][1]["call_id"],
                     "output":"fixture command exited with exit code 1"}));
                 let err = reg.respond_once(owner.clone(), &source,
-                    &json!({"model":model,"input":old,"tools":tools()}),stop.clone(),false,None,false)
+                    &json!({"model":model,"input":old,"tools":tools()}),stop.clone(),false,None,false,&mut None)
                     .await.unwrap_err();
                 assert!(matches!(err.code, "workbuddy_prompt_failed" | "antigravity_acp_prompt_failed"));
                 reg.shutdown().await;
@@ -618,7 +840,7 @@ async fn acp_continues_new_turn_only_with_the_original_recorded_tool_output() {
             "output":"fixture command exited with exit code 1"}));
         // Stop before automatic retry to preserve the receipt written just before disconnection.
         tokio::time::timeout(Duration::from_secs(10),
-            reg.respond_once(owner.clone(), &source, &request, stop.clone(), false, None, false))
+            reg.respond_once(owner.clone(), &source, &request, stop.clone(), false, None, false, &mut None))
             .await.unwrap().unwrap_err();
         reg.shutdown().await;
         let reg = registry(temp.path());

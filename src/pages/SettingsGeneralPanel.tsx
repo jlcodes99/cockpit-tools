@@ -1282,16 +1282,10 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                 <div className="settings-row">
                   <div className="row-label">
                     <div className="row-title">
-                      {t(
-                        'settings.general.antigravityDualSwitchNoRestart',
-                        '无感双通道切号（不重启）'
-                      )}
+                      {t('settings.general.antigravityDualSwitchNoRestart')}
                     </div>
                     <div className="row-desc">
-                      {t(
-                        'settings.general.antigravityDualSwitchNoRestartDesc',
-                        '切号时同时执行本地落盘与扩展无感切号，不再自动重启 Antigravity IDE。'
-                      )}
+                      {t('settings.general.antigravityDualSwitchNoRestartDesc')}
                     </div>
                   </div>
                   <div className="row-control">

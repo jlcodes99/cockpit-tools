@@ -50,6 +50,7 @@
     "auth": "Không thể xác thực tài khoản {{to}} hiện tại. Đang chuyển tài khoản để tiếp tục."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Đã đổi tài khoản nhưng chưa xác nhận được dịch vụ đã tải lại. Hãy khởi động lại ứng dụng đã chọn.",
     "desktopRestartRequired": "Đã chuyển tài khoản. Hãy đóng rồi mở lại ứng dụng Antigravity trên máy tính để áp dụng thay đổi.",
     "standaloneAcp": "Đồng bộ ACP độc lập / tiện ích IDE",
     "standaloneAcpReconnect": "Kết nối lại ACP độc lập để dùng tài khoản này trong các phiên mới.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Mặc định",
     "desktopPermissionAuto": "Tự động",
     "desktopPermissionTurbo": "Hoàn toàn tự động",
+    "quotaAgyOnly": "Chỉ kiểm tra hạn mức qua agy",
+    "quotaSourceTooltip": "Khi chỉ dùng agy, Cockpit không truy vấn trực tiếp hạn mức hay gói đăng ký. Nếu agy gặp lỗi, hạn mức trước đó được giữ lại. Lịch làm mới không đổi.",
     "desktopQuotaCapsule": "Chỉ báo hạn mức",
     "desktopQuotaCapsuleRecommended": "Đề xuất",
     "desktopQuotaCapsuleTooltip": "Tự động làm mới hạn ngạch trong Cockpit bằng cách đọc trạng thái từ ứng dụng Antigravity đang chạy mà không phụ thuộc vào tự động làm mới của Cockpit. Cũng hoạt động khi đã tắt \"Tự động làm mới hạn ngạch\".",
@@ -775,6 +778,9 @@
         "retry": "Tạo lại thông tin ủy quyền",
         "timeoutRetry": "Làm mới liên kết ủy quyền",
         "waiting": "Đang chờ ủy quyền...",
+        "accountSaved": "Đã lưu tài khoản",
+        "accountSaveFailed": "Không thể lưu tài khoản",
+        "checkInApp": "Kiểm tra kết quả trong ứng dụng",
         "manualCallbackLabel": "Nhập URL callback thủ công",
         "manualCallbackPlaceholder": "Dán đầy đủ URL callback, ví dụ: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Đăng nhập bằng công cụ dành cho nhà phát triển WeChat",
@@ -1799,8 +1805,8 @@
       "sideNavLayoutDesc": "Chuyển giữa bố cục thanh bên gốc và cổ điển",
       "sideNavLayoutOriginal": "Bố cục gốc",
       "sideNavLayoutClassic": "Bố cục cổ điển",
-      "antigravityDualSwitchNoRestart": "Chuyển đôi không cần khởi động lại",
-      "antigravityDualSwitchNoRestartDesc": "Khi chuyển tài khoản, việc ghi dữ liệu cục bộ và chuyển đổi liền mạch qua tiện ích mở rộng được thực hiện trong một luồng, không cần khởi động lại Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "Giữ cửa sổ mở",
+      "antigravityDualSwitchNoRestartDesc": "Khi dùng chung đăng nhập, dịch vụ nền của ứng dụng đã chọn sẽ tải lại. IDE độc lập dùng tiện ích mở rộng. Đổi proxy có thể cần khởi động lại.",
       "appAutoLaunch": "Khởi chạy Cockpit Tools khi đăng nhập",
       "appAutoLaunchDesc": "Tự khởi động sau đăng nhập. Nếu Windows báo lỗi PowerShell lúc boot, hãy tắt.",
       "startupWakeupDisabled": "Tắt",
@@ -3507,6 +3513,7 @@
         "weekly": "Tuần"
       },
       "sessionResume": {
+        "waitSeconds": "Thời gian chờ tối đa để mỗi phiên sẵn sàng (giây)",
         "allRunning": "Tất cả phiên đang chạy trước khi dừng",
         "allRunningHint": "Chỉ dành cho phiên bản máy tính. Sau khi đợi Codex tự khôi phục, gửi lời nhắc bên dưới một lần đến mỗi phiên vẫn bị gián đoạn do lần dừng này.",
         "title": "Tiếp tục phiên",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "Khu vực mạng hiện tại không hỗ trợ làm mới ủy quyền Codex. Dịch vụ ủy quyền OpenAI đã từ chối lối ra mạng này. Hãy chuyển sang khu vực được hỗ trợ rồi thử lại."
     },
     "switchAuth": {
+      "profileBusy": "Một thao tác khác đang dùng hồ sơ Codex này. Hãy thử lại khi thao tác đó hoàn tất.",
       "reauthorizeTitle": "Ủy quyền Codex đã hết hạn",
       "observationInstance": "Phiên bản được kiểm tra: {{instance}}",
       "reauthorizeDescription": "Không thể làm mới thông tin đăng nhập và access_token không còn dùng được cho dịch vụ API. Hãy ủy quyền lại tài khoản để tiếp tục.",

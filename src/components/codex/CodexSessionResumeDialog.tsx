@@ -13,6 +13,7 @@ import {
 import { ModalErrorMessage } from "../ModalErrorMessage";
 import { SingleSelectDropdown } from "../SingleSelectDropdown";
 
+const waitOptions = [25, 60, 120] as const;
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function ResumeForm({ instanceId, cli, onSaving }: {
@@ -111,6 +112,21 @@ function ResumeForm({ instanceId, cli, onSaving }: {
                   <input id={`${field}-thread`} className="form-input" disabled={saving}
                     value={settings.threadId ?? ""}
                     onChange={(event) => edit({ ...settings, threadId: event.target.value })} />
+                </div>
+              )}
+              {!cli && (
+                <div className="form-group">
+                  <label>{t("codex.instances.sessionResume.waitSeconds")}</label>
+                  <SingleSelectDropdown
+                    value={String(settings.waitSeconds ?? 25)}
+                    options={waitOptions.map(seconds => ({ value: String(seconds), label: String(seconds) }))}
+                    onChange={(value) => {
+                      const waitSeconds = waitOptions.find(seconds => String(seconds) === value);
+                      if (waitSeconds !== undefined) edit({ ...settings, waitSeconds });
+                    }}
+                    disabled={saving}
+                    ariaLabel={t("codex.instances.sessionResume.waitSeconds")}
+                  />
                 </div>
               )}
               <div className="form-group">

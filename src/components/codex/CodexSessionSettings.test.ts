@@ -29,17 +29,26 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
       return form.type(form.props);
     });
     await settlePromises();
-    const select = elements(h.flush()).find(item => item.type === 'select').props;
+    const selects = elements(h.flush()).filter(item => item.type === 'select');
+    assert.equal(selects.length, launchMode === 'app' ? 2 : 1);
+    const select = selects[0].props;
     const original = ['recentActivity', 'lastCreated', 'previousDesktopSession', 'specific'];
     assert.deepEqual(Array.from(select.options, (v: any) => v.value),
       launchMode === 'cli' ? original : [...original, 'allRunning']);
     if (launchMode === 'app') {
-      select.onChange('allRunning');
+      const wait = selects[1].props;
+      assert.equal(wait.ariaLabel, 'codex.instances.sessionResume.waitSeconds');
+      assert.equal(wait.value, '25');
+      assert.deepEqual(Array.from(wait.options, (v: any) => v.value), ['25', '60', '120']);
+      wait.onChange('120');
+      const updated = elements(h.flush()).filter(item => item.type === 'select');
+      assert.equal(updated[1].props.value, '120');
+      updated[0].props.onChange('allRunning');
       const view = elements(h.flush());
       assert.ok(view.some(item => item.props.children === 'codex.instances.sessionResume.allRunningHint'));
       view.find(item => item.type === 'form').props.onSubmit({ preventDefault() {} });
       await settlePromises();
-      assert.deepEqual(saved, [['test', { enabled: true, target: 'allRunning', prompt: 'continue', threadId: null }]]);
+      assert.deepEqual(saved, [['test', { enabled: true, target: 'allRunning', prompt: 'continue', threadId: null, waitSeconds: 120 }]]);
     }
     h.unmount();
   }

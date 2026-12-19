@@ -24,11 +24,10 @@ fn json_version(path: &Path) -> Option<String> {
 }
 #[cfg(target_os = "macos")]
 fn plist_version(path: &Path) -> Option<String> {
-    let out = std::process::Command::new("plutil")
-        .args(["-p"])
-        .arg(path)
-        .output()
-        .ok()?;
+    let out = super::process_timeout::output_with_timeout(
+        std::process::Command::new("plutil").args(["-p"]).arg(path),
+        std::time::Duration::from_secs(5),
+    ).ok()?;
     if !out.status.success() {
         return None;
     }
@@ -111,7 +110,7 @@ fn candidates(product: &str, configured_path: Option<&str>) -> Vec<PathBuf> {
 #[cfg(target_os = "windows")]
 fn windows_file_version(path: &Path) -> Option<String> {
     use std::os::windows::process::CommandExt;
-    let out = std::process::Command::new("powershell").creation_flags(0x08000000).args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$p=$env:COCKPIT_CLIENT_EXE;$v=(Get-Item $p).VersionInfo;$value=$v.ProductVersion;if([string]::IsNullOrWhiteSpace($value)){$value=$v.FileVersion};Write-Output $value"]).env("COCKPIT_CLIENT_EXE", path).output().ok()?;
+    let out = super::process_timeout::output_with_timeout(std::process::Command::new("powershell").creation_flags(0x08000000).args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$p=$env:COCKPIT_CLIENT_EXE;$v=(Get-Item $p).VersionInfo;$value=$v.ProductVersion;if([string]::IsNullOrWhiteSpace($value)){$value=$v.FileVersion};Write-Output $value"]).env("COCKPIT_CLIENT_EXE", path), std::time::Duration::from_secs(5)).ok()?;
     if out.status.success() {
         normalize(Some(&String::from_utf8_lossy(&out.stdout)))
     } else {

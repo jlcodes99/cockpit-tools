@@ -1447,3 +1447,79 @@ async fn acp_inline_compaction_recovers_trimmed_history_without_executing_old_to
         reg.shutdown().await;
     }
 }
+
+#[tokio::test]
+async fn acp_removed_member_releases_the_choice_and_transfers_the_same_thread() {
+    use super::super::super::{
+        contract::{Caller, Host, RequestReport, Route, RouteRequest, WorkbuddyDelegateSelection},
+        identity::thread_choice, server,
+    };
+    use futures_util::future::BoxFuture;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Pool {
+        fixture: TransportHost,
+        removed: AtomicBool,
+    }
+    impl Host for Pool {
+        fn antigravity_fixture(&self) -> bool { true }
+        fn authorize<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
+            self.fixture.authorize(key)
+        }
+        fn route<'a>(&'a self, caller: &'a Caller, request: RouteRequest) -> BoxFuture<'a, Result<Route, ServiceError>> {
+            self.fixture.route(caller, request)
+        }
+        fn models<'a>(&'a self, caller: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
+            self.fixture.models(caller)
+        }
+        fn record(&self, report: RequestReport) -> BoxFuture<'_, ()> {
+            self.fixture.record(report)
+        }
+        fn thread_choice_removed<'a>(&'a self, _: &'a Caller, account: &'a str) -> BoxFuture<'a, Result<bool, ServiceError>> {
+            Box::pin(async move { Ok(self.removed.load(Ordering::SeqCst) && account.ends_with(":fixture-account")) })
+        }
+        fn workbuddy_delegate_route<'a>(
+            &'a self, caller: &'a Caller, model: &'a str, pinned: Option<&'a str>,
+            required: bool, effort: Option<&'a str>, excluded: &'a [String],
+        ) -> BoxFuture<'a, Result<Option<WorkbuddyDelegateSelection>, ServiceError>> {
+            Box::pin(async move {
+                assert!(excluded.is_empty(), "should select an eligible account on the first attempt");
+                let removed = self.removed.load(Ordering::SeqCst);
+                if removed && required {
+                    return Err(error(403, "antigravity_acp_model_unavailable", "No active member"));
+                }
+                if !removed { assert!(required); }
+                let first = format!("{}-oauth:fixture-account", model.split('/').next().unwrap());
+                let retired = [first];
+                self.fixture.workbuddy_delegate_route(caller, model, pinned, required, effort,
+                    if removed { &retired } else { excluded }).await
+            })
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("identity.sqlite");
+    let pool = Arc::new(Pool { fixture: TransportHost(None), removed: AtomicBool::new(false) });
+    let mut gateway = server::start("127.0.0.1:0".parse().unwrap(), pool.clone(), path.clone(), Default::default()).await.unwrap();
+    let mut db = rusqlite::Connection::open(path).unwrap();
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    for platform in ["antigravity", "workbuddy"] {
+        let thread = uuid::Uuid::new_v4().to_string();
+        let model = format!("{platform}/fixture-model");
+        pool.removed.store(false, Ordering::SeqCst);
+        thread_choice::set(&mut db, "fixture-key", &thread, 0, Some(&format!("{platform}-oauth:fixture-account"))).unwrap().unwrap();
+        let send = |input: &str| client.post(format!("http://{}/v1/responses", gateway.addr))
+            .bearer_auth("fixture-key").header("thread-id", &thread).header("session-id", &thread)
+            .json(&json!({"model":model, "input":input})).send();
+        let first = send("first pool request").await.unwrap().error_for_status().unwrap();
+        let _: Value = first.json().await.unwrap();
+        pool.removed.store(true, Ordering::SeqCst);
+        let reply = send("switch pool member").await.unwrap();
+        let status = reply.status();
+        let text = reply.text().await.unwrap();
+        assert_eq!(status, 200, "{platform} {text}");
+        assert!(text.contains("continued on secondary"), "{platform} {text}");
+        let saved = thread_choice::read(&db, "fixture-key", &thread).unwrap();
+        assert_eq!((saved.account, saved.revision), (None, 2));
+    }
+    gateway.shutdown(Duration::from_secs(3)).await.unwrap();
+}

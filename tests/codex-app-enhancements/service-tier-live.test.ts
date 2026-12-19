@@ -265,3 +265,77 @@ test('mismatched imports, ambiguous native menus, denied policies and OAuth stay
   assert.notEqual((await oauth.live.prepare()).state, 'ready');
   assert.equal(oauth.reads(), 0);
 });
+
+function loadDirectCalls(env: ReturnType<typeof fixture>, menuKey = repacked[6]) {
+  const [settings, picker, hook, limits, requestKey, pickerKey, hookKey, normalizeKey] = repacked;
+  env.load(hook, `let f=load("${limits}");const retry=()=>"retry";out.${hookKey}=function(p){
+    let s=p.authMethod==="chatgpt"?f.${normalizeKey}(p):current();
+    return {serviceTierAccess:s,isLoading:!!p.isLoading,retry}}`);
+  env.load(settings, `let $settings=load("${hook}");out.bindRequest=h=>{$settings=h};out.${requestKey}=function(p){
+    let{serviceTierAccess:a,retry:r}=$settings.${hookKey}(p);
+    return {retry:r,availableOptions:p.availableOptions,selectedServiceTier:p.selected,
+      serviceTierForRequest:a?.[p.selected]?p.selected:null}}`);
+  env.load(picker, `let ui=load("${hook}");out.bindMenu=h=>{ui=h};out.${pickerKey}=function(p){
+    let other=p.hostId, {serviceTierAccess:b,retry:t}=ui.${menuKey}(p);
+    return typeof t==="function"&&other==="local"&&b!=null&&p.availableOptions.length>1}`);
+  return env.runtime.c[hook].exports;
+}
+
+test('direct hook and policy calls keep options, retry and permissions working', async () => {
+  const env = fixture();
+  env.policy.ultrafast_mode = false;
+  const original = loadDirectCalls(env);
+  const ready = await env.live.prepare();
+  assert.equal(ready.state, 'ready');
+  assert.deepEqual([...ready.bindings], ['$settings', 'ui']);
+  assert.equal(env.reads(), 1);
+  assert.equal(env.live.arm(), true);
+  const adapted = env.live.capture(0, original);
+  env.runtime.c[repacked[0]].exports.bindRequest(adapted);
+  assert.equal(env.live.capture(1, original), adapted);
+  env.runtime.c[repacked[1]].exports.bindMenu(adapted);
+
+  const p = { hostId: 'local', availableOptions: ['standard', 'fast', 'ultrafast'], selected: 'fast' };
+  const request = () => env.live.target(0)(p);
+  const visible = () => env.live.target(1)(p);
+  assert.equal(request().retry, original[repacked[6]](p).retry);
+  assert.equal(request().serviceTierForRequest, 'fast');
+  assert.equal(visible(), true);
+  p.selected = 'ultrafast';
+  assert.equal(request().serviceTierForRequest, null);
+  p.selected = 'fast';
+  assert.equal(request().serviceTierForRequest, 'fast');
+  env.state.nativeFast = false;
+  assert.equal(request().serviceTierForRequest, null);
+  assert.equal(visible(), false);
+  env.state.nativeFast = true;
+  p.availableOptions = ['standard'];
+  assert.equal(visible(), false);
+  p.availableOptions = ['standard', 'fast', 'ultrafast'];
+  env.state.apiKeyAuthVerified = false;
+  const denied = adapted[repacked[6]](p);
+  assert.equal(denied.serviceTierAccess, null);
+  assert.equal(denied.retry, original[repacked[6]](p).retry);
+  assert.equal(request().serviceTierForRequest, null);
+});
+
+test('closures reading different hook keys stay native and never read the policy', async () => {
+  const env = fixture(repacked, []);
+  loadDirectCalls(env, 'y$');
+  assert.equal((await env.live.prepare()).state, 'hook-mismatch');
+  assert.equal(env.live.arm(), false);
+  assert.equal(env.reads(), 0);
+});
+
+test('replaces a stale resolver on reconnect and reuses the current one', async () => {
+  const env = fixture();
+  loadDirectCalls(env);
+  const previous = { resolverVersion: 3 };
+  env.ctx.__cockpitServiceTierLive = previous;
+  runInContext(script, env.ctx);
+  const live = env.ctx.__cockpitServiceTierLive;
+  assert.notEqual(live, previous);
+  assert.equal((await live.prepare()).state, 'ready');
+  runInContext(script, env.ctx);
+  assert.equal(env.ctx.__cockpitServiceTierLive, live);
+});

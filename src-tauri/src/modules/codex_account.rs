@@ -25,6 +25,8 @@ include!("codex_account_chatgpt_plan.rs");
 include!("codex_account_recycle_bin.rs");
 include!("codex_account_authority_sync.rs");
 include!("codex_account_windows_auth_store.rs");
+#[path = "../../../crates/cockpit-core/src/modules/codex_login_metadata.rs"]
+mod codex_login_metadata;
 include!("codex_account_projection.rs");
 include!("codex_account_runtime_switch.rs");
 include!("codex_account_import.rs");

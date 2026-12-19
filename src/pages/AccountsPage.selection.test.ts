@@ -19,7 +19,11 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
   const wakeups: string[] = [];
   const recycleMoves: string[][] = [];
   const assigned: string[][] = [];
+  const accountFetchCalls: unknown[] = [];
+  const currentFetchCalls: unknown[] = [];
   const errors: unknown[] = [];
+  let callbackSubscriptions = 0;
+  let receiveCallback: () => void = () => {};
   let onRefresh: (event: { payload: string }) => Promise<void>;
   const noop = () => {};
   const window = new EventTarget();
@@ -52,14 +56,28 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
         return noop;
       },
     },
-    '../utils/tauriEventListener': { subscribeTauriEvent: () => noop },
+    '../utils/tauriEventListener': {
+      subscribeTauriEvent: (name: string, callback: () => void) => {
+        if (name === 'oauth-callback-received') {
+          callbackSubscriptions++;
+          receiveCallback = callback;
+        }
+        return noop;
+      },
+    },
     'react-i18next': { useTranslation: () => ({
       t: (key: string, values?: { failList?: string; error?: string }) =>
         [key, values?.failList || values?.error].filter(Boolean).join(' '),
       i18n: { language: 'en' },
     }) },
     '../stores/useAccountStore': {
-      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: async () => {}, fetchCurrentAccount: noop, refreshQuota }),
+      useAccountStore: () => ({
+        accounts,
+        currentAccountsByTarget: {},
+        fetchAccounts: async (options?: unknown) => { accountFetchCalls.push(options ?? null); },
+        fetchCurrentAccount: async (...args: unknown[]) => { currentFetchCalls.push(args); },
+        refreshQuota,
+      }),
     },
     '../services/accountService': { ...accountService, importFromLocal: async () => accounts[0] },
     '../services/platformGroupService': {
@@ -114,12 +132,80 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
     wakeups,
     recycleMoves,
     assigned,
+    callbackReceived: () => receiveCallback(),
+    callbackSubscriptions: () => callbackSubscriptions,
+    accountFetchCalls,
+    currentFetchCalls,
     refreshEvent: (payload: string) => onRefresh({ payload }),
     errors,
     unmount: controllerModule.unmount,
   };
 }
 
+for (const command of ['start_oauth_login', 'complete_oauth_login']) {
+  test(`manual callback can be submitted again after a waiting ${command} fails`, async (t) => {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+    t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+    const pending = deferred<Account>();
+    const retried = deferred<Account>();
+    const cancellation = deferred<void>();
+    let cancellations = 0;
+    let links = 0;
+    let attempts = 0;
+    let submissions = 0;
+    mockIPC((name) => {
+      if (name === 'prepare_oauth_url') return `link-${++links}`;
+      if (name === 'submit_oauth_callback_url') { submissions++; return; }
+      if (name === 'cancel_oauth_login') { cancellations++; return cancellation.promise; }
+      if (name === 'complete_oauth_login' && submissions === 2) { attempts++; return retried.promise; }
+      if (name === command) { attempts++; return pending.promise; }
+      assert.fail(name);
+    });
+    const fixture = renderOverview();
+    t.after(fixture.unmount);
+    fixture.overview.openAddModal('oauth');
+    fixture.flush();
+    await settlePromises();
+    const modal = fixture.flush();
+    assert.equal(modal.oauthUrl, 'link-1');
+    const waiting = command === 'start_oauth_login' ? modal.handleOAuthStart(null) : modal.handleOAuthComplete();
+    fixture.flush().setOauthCallbackInput('first callback');
+    await fixture.flush().handleSubmitOauthCallbackUrl();
+    fixture.callbackReceived();
+    assert.equal(fixture.flush().oauthCallbackSubmitting, true);
+    assert.equal(attempts, 1);
+    pending.reject(new Error(command === 'start_oauth_login' ? 'AUTHORIZATION_BROWSER_OPEN_FAILED' : 'save failed'));
+    await settlePromises();
+    assert.equal(cancellations, 1);
+    fixture.callbackReceived();
+    const cancelling = fixture.flush();
+    assert.equal(cancelling.addStatus, 'loading');
+    assert.equal(cancelling.oauthUrl, 'link-1');
+    assert.equal(attempts, 1);
+    assert.equal(links, 1);
+    cancellation.resolve();
+    await waiting;
+    fixture.flush();
+    await settlePromises();
+    const retry = fixture.flush();
+    assert.equal(retry.addStatus, 'error');
+    assert.equal(retry.oauthUrl, 'link-2');
+    assert.equal(retry.oauthCallbackInput, '');
+    assert.equal(retry.oauthCallbackSubmitting, false);
+    retry.setOauthCallbackInput('second callback');
+    await fixture.flush().handleSubmitOauthCallbackUrl();
+    assert.equal(submissions, 2);
+    // The IPC acknowledgement can arrive before the callback event.
+    assert.equal(attempts, 2);
+    assert.equal(fixture.flush().addStatus, 'loading');
+    fixture.callbackReceived();
+    assert.equal(attempts, 2);
+    assert.equal(fixture.callbackSubscriptions(), 1);
+    retried.reject(new Error('retry failed'));
+    await settlePromises();
+    assert.equal(fixture.flush().oauthCallbackSubmitting, false);
+  });
+}
 test('pasted tokens request background quota and JSON keeps saved rows visible through partial or complete failure', async (t) => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
   t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
@@ -267,4 +353,34 @@ test('Antigravity batch actions share the filtered selection across pages of a f
   overview.setSearchQuery('');
   overview = fixture.flush();
   assert.equal(overview.selected.size, 0);
+});
+
+test('external credential and auto-local sync refresh active account quietly without quota storm', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  let foregroundQuotaRefreshes = 0;
+  const fixture = renderOverview(async () => { foregroundQuotaRefreshes++; });
+  t.after(fixture.unmount);
+
+  const baselineAccountFetches = fixture.accountFetchCalls.length;
+  const baselineCurrentFetches = fixture.currentFetchCalls.length;
+
+  await fixture.refreshEvent('auto_import_from_local');
+  await fixture.refreshEvent('external_credential_sync');
+
+  assert.equal(foregroundQuotaRefreshes, 0);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(fixture.accountFetchCalls.slice(baselineAccountFetches))),
+    [
+      { background: true, fresh: true },
+      { background: true, fresh: true },
+    ],
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(fixture.currentFetchCalls.slice(baselineCurrentFetches))),
+    [
+      ['ide', { fresh: true }],
+      ['ide', { fresh: true }],
+    ],
+  );
 });

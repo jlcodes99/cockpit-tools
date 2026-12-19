@@ -13,6 +13,7 @@ type ViewProps = {
   children?: ReactNode;
   'aria-label'?: string;
   checked?: boolean;
+  title?: string;
   role?: string;
   message?: string;
   onClick?: () => void;
@@ -103,6 +104,32 @@ for (const variant of ['overview', 'general', 'quick'] as const) {
     ));
   });
 }
+
+test('agy-only is opt-in and restoring desktop defaults leaves the quota policy alone', () => {
+  const { harness } = setupVisibility();
+  const { AntigravityDesktopSettingsFields, readAntigravityDesktopSettings } = harness.exports;
+  assert.equal(readAntigravityDesktopSettings({}).antigravity_quota_agy_only, false);
+  for (const variant of ['general', 'quick'] as const) {
+    let updates: Record<string, unknown> = {};
+    const view = harness.render(() => AntigravityDesktopSettingsFields({
+      settings: readAntigravityDesktopSettings({ antigravity_quota_agy_only: true }),
+      onChange: (patch: Record<string, unknown>) => { updates = patch; },
+      variant,
+    }));
+    const toggle = findView(view, props => props['aria-label'] === 'antigravityLaunch.quotaAgyOnly');
+    assert.equal(toggle?.role, 'switch');
+    assert.equal(toggle?.checked, true);
+    assert.ok(toggle.onChange);
+    toggle.onChange({ currentTarget: { checked: false } });
+    assert.deepEqual({ ...updates }, { antigravity_quota_agy_only: false });
+    toggle.onChange({ currentTarget: { checked: true } });
+    assert.equal(updates.antigravity_quota_agy_only, true);
+    const restore = findView(view, props => props.title === 'antigravityLaunch.restoreDesktopDefaults');
+    assert.ok(restore?.onClick);
+    restore.onClick();
+    assert.equal('antigravity_quota_agy_only' in updates, false);
+  }
+});
 
 test('both settings entries wire the desktop language field and the same quota polling hint', () => {
   const general = readFileSync(new URL('../../pages/SettingsGeneralPanel.tsx', import.meta.url), 'utf8');

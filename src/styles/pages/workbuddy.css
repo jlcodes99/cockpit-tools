@@ -717,6 +717,7 @@
   line-height: 1.4;
 }
 
+.wb-probe-scope-options,
 .wb-probe-account-controls {
   display: flex;
   flex-wrap: wrap;

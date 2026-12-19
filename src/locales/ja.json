@@ -50,6 +50,7 @@
     "auth": "現在の {{to}} アカウントで認証できないため、別のアカウントに切り替えています。"
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "アカウントを切り替えました。サービスの再起動を確認できません。対象のクライアントを手動で再起動してください。",
     "desktopRestartRequired": "アカウントを切り替えました。変更を反映するには、Antigravity デスクトップアプリを終了して開き直してください。",
     "standaloneAcp": "独立版 ACP / IDE プラグインに同期",
     "standaloneAcpReconnect": "独立版 ACP に再接続すると、新しいセッションでこのアカウントを使えます。",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "既定",
     "desktopPermissionAuto": "自動",
     "desktopPermissionTurbo": "完全自動",
+    "quotaAgyOnly": "agy のみで使用枠を確認",
+    "quotaSourceTooltip": "agy のみの場合、Cockpit は使用枠やプランを直接照会しません。agy が失敗した場合は前回の使用枠を保持します。更新のタイミングは変わりません。",
     "desktopQuotaCapsule": "クォータ表示",
     "desktopQuotaCapsuleRecommended": "推奨",
     "desktopQuotaCapsuleTooltip": "Cockpit の自動更新に頼らず、実行中の Antigravity アプリから状態を読み取って Cockpit 内のクォータを自動更新します。「クォータ自動更新」が無効でも動作します。",
@@ -780,6 +783,9 @@
         "retry": "認可情報を再生成",
         "timeoutRetry": "認可リンクを更新",
         "waiting": "認可待ち...",
+        "accountSaved": "アカウントを保存しました",
+        "accountSaveFailed": "アカウントを保存できませんでした",
+        "checkInApp": "アプリで結果を確認してください",
         "manualCallbackLabel": "手動でコールバックURLを入力",
         "manualCallbackPlaceholder": "完全なコールバックURLを貼り付けてください。例: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "WeChat 開発者ツールでログイン",
@@ -1799,8 +1805,8 @@
       "sideNavLayoutDesc": "元のサイドバーとクラシックなサイドバーのレイアウトを切り替えます",
       "sideNavLayoutOriginal": "元のレイアウト",
       "sideNavLayoutClassic": "クラシックレイアウト",
-      "antigravityDualSwitchNoRestart": "再起動なしデュアル切替",
-      "antigravityDualSwitchNoRestartDesc": "切替時にローカルのアカウントデータ書き込みと拡張機能のシームレス切替を1つのフローで実行し、Antigravity IDE を再起動しません。",
+      "antigravityDualSwitchNoRestart": "ウィンドウを保持",
+      "antigravityDualSwitchNoRestartDesc": "共有ログインでは対象クライアントのバックグラウンドサービスを再起動し、独立した IDE では拡張機能で切り替えます。プロキシ変更時は再起動が必要な場合があります。",
       "appAutoLaunch": "ログイン時に Cockpit Tools を起動",
       "appAutoLaunchDesc": "サインイン後に自動起動。Windows 起動時に PowerShell エラーが出る場合はオフにしてください。",
       "startupWakeupDisabled": "無効",
@@ -3507,6 +3513,7 @@
         "weekly": "週間"
       },
       "sessionResume": {
+        "waitSeconds": "各セッションの準備が整うまでの最大待機時間（秒）",
         "allRunning": "停止前に実行中だったすべてのセッション",
         "allRunningHint": "デスクトップ専用です。Codex の自動再開を待ち、今回の停止で中断したままのセッションにのみ、以下のプロンプトを 1 回ずつ送信します。",
         "title": "セッションの再開",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "現在のネットワーク地域では Codex 認証を更新できません。OpenAI 認証サービスがこのネットワーク出口を拒否しました。対応地域に切り替えてから再試行してください。"
     },
     "switchAuth": {
+      "profileBusy": "この Codex プロファイルは別の操作で使用中です。操作が完了してから再試行してください。",
       "reauthorizeTitle": "Codex の認証期限切れ",
       "observationInstance": "確認したインスタンス：{{instance}}",
       "reauthorizeDescription": "ログイン情報を更新できず、access_token も API サービスで利用できません。続行するには再認証してください。",

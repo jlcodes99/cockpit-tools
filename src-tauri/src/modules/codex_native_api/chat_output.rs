@@ -21,6 +21,7 @@ pub fn response_to_chat(response: &Value, context: &ChatContext) -> Result<Value
     let mut text = String::new();
     let mut refusal = String::new();
     let mut reasoning = String::new();
+    let mut last_commentary = false;
     let mut reasoning_details = Vec::new();
     let mut calls = Vec::new();
     let mut annotations = Vec::new();
@@ -31,6 +32,8 @@ pub fn response_to_chat(response: &Value, context: &ChatContext) -> Result<Value
     for item in output {
         match item.get("type").and_then(Value::as_str) {
             Some("message") => {
+                let commentary = item["phase"] == "commentary";
+                let mut first_text = true;
                 for part in item
                     .get("content")
                     .and_then(Value::as_array)
@@ -38,10 +41,32 @@ pub fn response_to_chat(response: &Value, context: &ChatContext) -> Result<Value
                     .flatten()
                 {
                     match part.get("type").and_then(Value::as_str) {
-                    Some("output_text") | Some("text") => text.push_str(part.get("text").and_then(Value::as_str).unwrap_or_default()),
-                    Some("refusal") => refusal.push_str(part.get("refusal").and_then(Value::as_str).unwrap_or_default()),
-                    _ => return Err(upstream_error("This assistant output content cannot be represented as a Chat text completion")),
-                }
+                        Some("output_text" | "text") => {
+                            let value = part["text"].as_str().unwrap_or_default();
+                            if value.is_empty() {
+                                continue;
+                            }
+                            let target = if commentary { &mut reasoning } else { &mut text };
+                            if first_text && !target.is_empty() {
+                                target.push_str("\n\n");
+                                if !commentary {
+                                    text_offset += 2;
+                                }
+                            }
+                            first_text = false;
+                            target.push_str(value);
+                            if commentary {
+                                last_commentary = true;
+                                continue;
+                            }
+                        }
+                        Some("refusal") => {
+                            refusal.push_str(part["refusal"].as_str().unwrap_or_default())
+                        }
+                        _ => return Err(upstream_error(
+                            "This assistant output content cannot be represented as a Chat text completion",
+                        )),
+                    }
                     annotations.extend(url_citations(
                         part.get("annotations"),
                         text_offset,
@@ -76,6 +101,7 @@ pub fn response_to_chat(response: &Value, context: &ChatContext) -> Result<Value
                 calls.push(call);
             }
             Some("reasoning") => {
+                let start = reasoning.len();
                 for part in item
                     .get("summary")
                     .and_then(Value::as_array)
@@ -94,6 +120,12 @@ pub fn response_to_chat(response: &Value, context: &ChatContext) -> Result<Value
                     if part["type"] == "reasoning_text" {
                         reasoning.push_str(part["text"].as_str().unwrap_or_default());
                     }
+                }
+                if reasoning.len() != start {
+                    if last_commentary {
+                        reasoning.insert_str(start, "\n\n");
+                    }
+                    last_commentary = false;
                 }
                 reasoning_details.push(item.clone());
             }

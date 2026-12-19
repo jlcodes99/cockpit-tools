@@ -16,6 +16,7 @@ pub(super) async fn recover(
 ) -> Result<Option<HttpResponseStream>, ServiceError> {
     let original = frame.identity_event.as_ref().or(frame.value.as_ref());
     let mut status_503_or_overload = false;
+    let mut event_status = None;
     if let Some(event) = original {
         if let Some(code) = super::super::quota_exhaustion::code(event) {
             let wait = previous_wait.max(super::super::events::retry_after_event(event));
@@ -29,7 +30,11 @@ pub(super) async fn recover(
         status_503_or_overload = overloaded
             || super::super::bootstrap::rejection(event).is_some_and(|(status, _)| status == 503);
         if status_503_or_overload {
-            tracing::info!(target: "codex_api", "[NativeAPI][recovery] request_id={} status=503 fence_active={} pre_execution={} switch_allowed={} rebuild_available={}",
+            event_status = super::super::upstream_errors::explicit_error_status(event);
+            tracing::info!(target: "codex_api",
+                event_status,
+                retry_after_ms_hint = super::super::overload::diagnostics::event_hint_ms(event),
+                "[NativeAPI][recovery] request_id={} transport=sse fence_active={} pre_execution={} switch_allowed={} rebuild_available={}",
                 tracker.diagnostic_request_id(), fence.active(), super::super::bootstrap::pre_execution(event),
                 super::super::retry::can_switch_account(prepared), prepared.rebuild_plan.is_some());
         }
@@ -52,7 +57,8 @@ pub(super) async fn recover(
             };
             tracing::info!(
                 target: "codex_api",
-                "[NativeAPI][recovery] request_id={} status=503 early_exit_reason={}",
+                event_status,
+                "[NativeAPI][recovery] request_id={} transport=sse early_exit_reason={}",
                 tracker.diagnostic_request_id(),
                 reason
             );

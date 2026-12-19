@@ -10,6 +10,13 @@ const UNAVAILABLE: &str = "profile_state_unavailable";
 const INVALID: &str = "profile_state_invalid";
 const UNSUPPORTED: &str = "profile_state_unsupported";
 
+#[path = "ssh_server_sidebar.rs"]
+mod sidebar;
+
+#[cfg(test)]
+#[path = "ssh_server_desktop_state_tests.rs"]
+mod tests;
+
 type StateResult<T> = Result<T, &'static str>;
 
 fn sqlite_error(error: rusqlite::Error) -> &'static str {
@@ -79,8 +86,17 @@ pub(super) fn prepare_sqlite_startup(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sqlite_error)?;
     let mut state = read_sqlite_state(&transaction, Some(next_owner))?;
+    let signed_out = identity::renderer_owner(&state) == Some(identity::SIGNED_OUT_OWNER);
+    let projects = sidebar::saved_projects(&state);
+    let sidebar_changed = sidebar::restore_sections(&transaction, &state, next_owner, &projects)?;
+    let pins_changed = sidebar::restore_pin_order(&transaction, profile, &state, next_owner)?;
     let mut changed_keys = identity::inherit_scoped_owner_local_state(&mut state, next_owner);
-    if identity::inherit_scoped_auto_connect(&mut state, next_owner) {
+    // After sign-out only explicit signed-out preferences can seed a missing map.
+    let preserve_target = signed_out
+        && state
+            .get(identity::scoped_auto_connect_key(next_owner))
+            .is_some();
+    if !preserve_target && identity::inherit_scoped_auto_connect(&mut state, next_owner) {
         changed_keys.push(identity::scoped_auto_connect_key(next_owner));
     }
     for key in &changed_keys {
@@ -93,12 +109,18 @@ pub(super) fn prepare_sqlite_startup(
             .map_err(sqlite_error)?;
     }
     transaction.commit().map_err(sqlite_error)?;
-    Ok(Some((state, !changed_keys.is_empty())))
+    // Only the startup alias resolver needs the incoming owner. Desktop alone
+    // owns the persisted renderer identity, including the signed-out transition.
+    if signed_out && next_owner != identity::SIGNED_OUT_OWNER {
+        state[identity::RENDERER_OWNER] = Value::String(next_owner.to_owned());
+    }
+    let changed = sidebar_changed || pins_changed || !changed_keys.is_empty();
+    Ok(Some((state, changed)))
 }
 
 pub(super) fn load_optional_sqlite_state(profile: &Path) -> Result<Option<Value>, String> {
-    let Some(mut db) = open_sqlite(profile, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| e.to_string())?
+    let Some(mut db) =
+        open_sqlite(profile, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?
     else {
         return Ok(None);
     };
@@ -113,20 +135,17 @@ pub(super) fn sync_repaired_project_state_to_sqlite(
     before: &Value,
     after: &Value,
 ) -> Result<(), String> {
-    let Some(mut db) = open_sqlite(profile, OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .map_err(|e| e.to_string())?
+    let Some(mut db) =
+        open_sqlite(profile, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e| e.to_string())?
     else {
         return Ok(());
     };
     let transaction = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
-    let mut sqlite_state =
-        read_sqlite_state(&transaction, None).map_err(|e| e.to_string())?;
+    let mut sqlite_state = read_sqlite_state(&transaction, None).map_err(|e| e.to_string())?;
     let mut changed_keys = Vec::new();
-    if let (Some(after_map), Some(sqlite_map)) =
-        (after.as_object(), sqlite_state.as_object_mut())
-    {
+    if let (Some(after_map), Some(sqlite_map)) = (after.as_object(), sqlite_state.as_object_mut()) {
         for (key, value) in after_map {
             if before.get(key) != Some(value) && sqlite_map.get(key) != Some(value) {
                 sqlite_map.insert(key.clone(), value.clone());
@@ -162,8 +181,8 @@ pub(super) fn rollback_repaired_project_state_in_sqlite(
     before: &Value,
     after: &Value,
 ) -> Result<(), String> {
-    let Some(mut db) = open_sqlite(profile, OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .map_err(|e| e.to_string())?
+    let Some(mut db) =
+        open_sqlite(profile, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e| e.to_string())?
     else {
         return Ok(());
     };

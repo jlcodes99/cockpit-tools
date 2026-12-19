@@ -312,7 +312,9 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         json!(selected)
     );
     let mut stage = String::from("window");
-    let prepared = timeout(Duration::from_secs(25), async {
+    let wait = settings.preparation_timeout();
+    let started = std::time::Instant::now();
+    let prepared = timeout(wait, async {
         loop {
             if resume_cancelled(instance, job.retry_id) {
                 return Err("cancelled");
@@ -390,7 +392,11 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         Ok(Err("cancelled")) => return Ok("cancelled"),
         Ok(Err(error)) => return Err(error.into()),
         Err(_) => {
-            logger::log_warn(&format!("[Codex Session Resume] timeout stage={stage}"));
+            logger::log_warn(&format!(
+                "[Codex Session Resume] timeout stage={stage} elapsed_ms={} limit_s={}",
+                started.elapsed().as_millis(),
+                wait.as_secs()
+            ));
             return Ok(match stage.as_str() {
                 "turn" => "turnNotReady",
                 "window" | "connection" => "clientNotReady",

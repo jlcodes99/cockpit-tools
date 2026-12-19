@@ -414,7 +414,8 @@ async fn dispatch_inner(
     };
     let (document, turn) = state
         .workbuddy_delegate
-        .respond_for_delivery(owner.clone(), config, &input.body, state.stop.clone(), compact, progress)
+        .respond_for_delivery(owner.clone(), config, &input.body, state.stop.clone(), compact, progress,
+            &mut |usage| input.tracker.capture_usage(&Some(usage)))
         .await.map_err(|mut error| {
             if let Some(platform) = super::acp_runtime::issue(error.code) {
                 if let Some(progress) = progress {

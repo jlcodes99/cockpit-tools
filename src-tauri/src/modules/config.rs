@@ -160,6 +160,9 @@ pub struct UserConfig {
     /// 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_auto_refresh")]
     pub auto_refresh_minutes: i32,
+    /// 仅通过 agy 查询 Antigravity 配额，不回退旧接口或补查订阅等级。
+    #[serde(default)]
+    pub antigravity_quota_agy_only: bool,
     /// Codex 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_codex_auto_refresh")]
     pub codex_auto_refresh_minutes: i32,
@@ -1479,6 +1482,7 @@ impl Default for UserConfig {
             reduced_motion_enabled: default_reduced_motion_enabled(),
             ui_scale: default_ui_scale(),
             auto_refresh_minutes: default_auto_refresh(),
+            antigravity_quota_agy_only: false,
             codex_auto_refresh_minutes: default_codex_auto_refresh(),
             codex_auto_refresh_plan_types: default_codex_auto_refresh_plan_types(),
             codex_sync_wsl: default_codex_sync_wsl(),
@@ -2927,6 +2931,13 @@ pub(super) fn menu_bar_left_click_opens_main_window() -> bool {
     get_runtime_state()
         .read()
         .is_ok_and(|state| state.user_config.menu_bar_left_click_opens_main_window)
+}
+
+pub(super) fn antigravity_quota_agy_only() -> bool {
+    get_runtime_state()
+        .read()
+        .map(|state| state.user_config.antigravity_quota_agy_only)
+        .unwrap_or(false)
 }
 
 pub(crate) fn get_codex_proxy_direct_hosts() -> Vec<String> {

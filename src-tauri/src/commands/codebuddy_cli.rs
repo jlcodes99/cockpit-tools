@@ -146,6 +146,8 @@ fn open_terminal(command: &str, terminal: Option<String>) -> Result<(), String> 
         fn spawn(process: &mut Command) -> std::io::Result<std::process::Child> {
             let program = process.get_program().to_string_lossy().into_owned();
             let _guard = crate::modules::app_lifecycle::acquire_process_spawn_guard(&program)?;
+            #[cfg(target_os = "linux")]
+            super::linux_terminal::configure(process);
             #[cfg(target_os = "windows")]
             {
                 use std::os::windows::process::CommandExt;

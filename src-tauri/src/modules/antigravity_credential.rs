@@ -1,3 +1,8 @@
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+#[path = "antigravity_desktop_storage.rs"]
+mod desktop_storage;
+
+use super::antigravity_switch_diagnostics as diag;
 use crate::models::Account;
 
 pub(super) const DESKTOP_FALLBACK_FILE: &str = "jetski-standalone-oauth-token";
@@ -14,6 +19,7 @@ struct AntigravityCredentialToken {
 struct AntigravityCredentialPayload {
     token: AntigravityCredentialToken,
     auth_method: String,
+    id_token_email: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     id_token: Option<String>,
 }
@@ -30,6 +36,8 @@ struct StoredAntigravityCredentialToken {
 struct StoredAntigravityCredentialPayload {
     token: StoredAntigravityCredentialToken,
     auth_method: Option<String>,
+    id_token_email: Option<String>,
+    id_token: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -39,6 +47,80 @@ pub struct AntigravitySystemCredential {
     pub token_type: Option<String>,
     pub expiry: Option<String>,
     pub auth_method: Option<String>,
+    pub id_token_email: Option<String>,
+    pub id_token: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AntigravityCredentialObservation {
+    pub refresh_token: String,
+    pub verified_email: Option<String>,
+    pub fingerprint: String,
+}
+
+impl AntigravitySystemCredential {
+    /// Extract a verified email for account matching while rejecting bare
+    /// metadata-only `id_token_email`, missing/false `email_verified`, and
+    /// chimeras where `id_token` and `id_token_email` disagree.
+    pub fn verified_email(&self) -> Option<String> {
+        let jwt = self.id_token.as_deref()?;
+        let jwt_email = decode_verified_id_token_email_claim(jwt).ok().flatten()?;
+        if let Some(meta_email) = normalize_non_empty(self.id_token_email.as_deref()) {
+            if !jwt_email.eq_ignore_ascii_case(&meta_email) {
+                return None;
+            }
+        }
+        Some(jwt_email)
+    }
+}
+
+fn id_token_claims(id_token: &str) -> Result<serde_json::Value, ()> {
+    use base64::{
+        engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
+        Engine as _,
+    };
+
+    let payload_b64 = id_token.split('.').nth(1).ok_or(())?;
+    let decoded = URL_SAFE_NO_PAD
+        .decode(payload_b64)
+        .or_else(|_| URL_SAFE.decode(payload_b64))
+        .map_err(|_| ())?;
+    serde_json::from_slice(&decoded).map_err(|_| ())
+}
+
+// Treat claims only as a routing hint, never as proof of identity.
+// Older sessions may have no ID token or audience.
+fn uses_cloud_client(id_token: Option<&str>) -> bool {
+    const CLOUD: &str = "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
+    let Some(claims) = id_token.and_then(|jwt| id_token_claims(jwt).ok()) else {
+        return false;
+    };
+    claims["azp"].as_str().or_else(|| claims["aud"].as_str()) == Some(CLOUD)
+}
+
+fn decode_verified_id_token_email_claim(id_token: &str) -> Result<Option<String>, ()> {
+    let payload = id_token_claims(id_token)?;
+    if payload
+        .get("email_verified")
+        .and_then(serde_json::Value::as_bool)
+        != Some(true)
+    {
+        return Err(());
+    }
+    Ok(normalize_non_empty(
+        payload.get("email").and_then(serde_json::Value::as_str),
+    ))
+}
+
+pub(crate) fn token_fingerprint(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
+
+pub(crate) fn observation_fingerprint(refresh_token: &str, verified_email: Option<&str>) -> String {
+    let email = verified_email.map(str::trim).unwrap_or("");
+    token_fingerprint(&format!("{refresh_token}\n{}", email.to_ascii_lowercase()))
 }
 
 fn normalize_non_empty(value: Option<&str>) -> Option<String> {
@@ -80,6 +162,8 @@ fn parse_antigravity_system_credential(
         token_type: normalize_non_empty(payload.token.token_type.as_deref()),
         expiry: normalize_non_empty(payload.token.expiry.as_deref()),
         auth_method: normalize_non_empty(payload.auth_method.as_deref()),
+        id_token_email: normalize_non_empty(payload.id_token_email.as_deref()),
+        id_token: normalize_non_empty(payload.id_token.as_deref()),
     })
 }
 
@@ -96,6 +180,7 @@ fn credential_payload(account: &Account) -> AntigravityCredentialPayload {
             expiry,
         },
         auth_method: "consumer".to_string(),
+        id_token_email: account.email.trim().to_string(),
         id_token: account.token.id_token.clone(),
     }
 }
@@ -122,6 +207,12 @@ pub(super) fn write_cli_profile_token(
 }
 
 pub fn write_antigravity_system_credential(account: &Account) -> Result<(), String> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
+        desktop_storage::switch(&home.join(".gemini"), account, CliSync::Skip)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     write_antigravity_credentials(account, CliSync::Skip)
 }
 
@@ -130,29 +221,32 @@ pub(crate) fn write_antigravity_instance_credential(
     gemini_dir: &std::path::Path,
     account: &Account,
 ) -> Result<(), String> {
-    let payload = build_antigravity_credential_payload(account)?;
-    crate::modules::atomic_write::write_secret_string_atomic(
-        &gemini_dir.join(DESKTOP_FALLBACK_FILE),
-        &payload,
-    )
+    desktop_storage::write_instance(gemini_dir, account)
+}
+
+#[cfg(any(test, target_os = "windows"))]
+pub(crate) fn read_antigravity_instance_credential(
+    dir: &std::path::Path,
+) -> Result<Option<AntigravitySystemCredential>, String> {
+    read_antigravity_credential_file(&desktop_storage::instance_file(dir)?)
 }
 
 pub fn write_antigravity_desktop_switch_credentials(
     account: &Account,
     desktop_is_shared: bool,
 ) -> Result<(), String> {
-    #[cfg(not(target_os = "windows"))]
-    let _ = desktop_is_shared;
-    #[cfg(target_os = "windows")]
     if desktop_is_shared {
         let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
-        return switch_windows_desktop(
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        return desktop_storage::switch(&home.join(".gemini"), account, CliSync::IfInitialized);
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        return switch_shared_desktop(
             &home.join(".gemini"),
             account,
-            || read_windows_secret(UNIFIED_USER),
+            || read_system_secret_for(UNIFIED_USER),
             |payload| write_system_payload_for(UNIFIED_USER, payload),
             || {
-                sync_windows_desktop_stores(
+                sync_shared_desktop_stores(
                     &home.join(".gemini"),
                     account,
                     write_antigravity_system_payload,
@@ -164,7 +258,17 @@ pub fn write_antigravity_desktop_switch_credentials(
 }
 
 pub(crate) fn write_antigravity_cli_switch_credentials(account: &Account) -> Result<(), String> {
-    write_antigravity_credentials(account, CliSync::Always)
+    let dir = dirs::home_dir().ok_or("无法获取 Home 目录")?.join(".gemini");
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    return desktop_storage::switch(&dir, account, CliSync::Always);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    switch_shared_desktop(
+        &dir,
+        account,
+        || read_system_secret_for(UNIFIED_USER),
+        |text| write_system_payload_for(UNIFIED_USER, text),
+        || write_antigravity_credentials(account, CliSync::Always),
+    )
 }
 
 enum CliSync {
@@ -186,10 +290,9 @@ fn write_antigravity_credentials(account: &Account, sync_cli: CliSync) -> Result
         CliSync::Always => Some(cli_session_path(&gemini_dir.join("antigravity-cli"))),
     };
 
-    crate::modules::logger::log_info(&format!(
-        "[Antigravity 2.0] 写入系统凭据: {}",
-        account.email
-    ));
+    #[cfg(target_os = "windows")]
+    validate_windows_credential_size(payload_json.len())?;
+    crate::modules::logger::log_info("[Antigravity 2.0] 写入系统凭据");
 
     write_antigravity_credential_payload(
         &payload_json,
@@ -223,15 +326,39 @@ fn write_antigravity_credential_payload(
     cli_session: Option<&std::path::Path>,
     write_system: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    write_system(payload_json)?;
-    // Use the same payload in both stores: an old fallback must not resurrect a
-    // previous account after a Keyring timeout. Never report a partial sync as success.
-    crate::modules::atomic_write::write_secret_string_atomic(fallback_path, payload_json).map_err(
-        |error| format!("系统凭据已写入，但同步 Antigravity 桌面回退凭据失败，请重试切号: {error}"),
-    )?;
-    if let Some(path) = cli_session {
-        crate::modules::atomic_write::write_secret_string_atomic(path, payload_json)
-            .map_err(|error| format!("ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED: agy: {error}"))?;
+    use crate::modules::atomic_write::replace_secret_string_if_matches as replace;
+    diag::event(format_args!("stage=credential store=personal bytes={} cli={}", payload_json.len(), cli_session.is_some()));
+    let mut saved = Vec::new();
+    let result = (|| {
+        for path in [Some(fallback_path), cli_session].into_iter().flatten() {
+            let store = if path == fallback_path { "desktop_file" } else { "cli_file" };
+            diag::event(format_args!("stage=write store={store}"));
+            let previous = match std::fs::read_to_string(path) {
+                Ok(text) => Some(text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.to_string()),
+            };
+            if !replace(path, previous.as_deref(), Some(payload_json))? {
+                return Err("ANTIGRAVITY_SWITCH_BUSY".into());
+            }
+            saved.push((path, previous));
+            if std::fs::read_to_string(path).map_err(|e| e.to_string())? != payload_json {
+                return Err("ANTIGRAVITY_SWITCH_BUSY".into());
+            }
+            diag::event(format_args!("stage=readback store={store} matched=true"));
+        }
+        write_system(payload_json)
+    })();
+    if let Err(mut error) = result {
+        for (path, previous) in saved.into_iter().rev() {
+            let rollback = replace(path, Some(payload_json), previous.as_deref());
+            let status = match &rollback { Ok(true) => "restored", Ok(false) => "changed", Err(_) => "failed" };
+            diag::event(format_args!("stage=rollback store={} status={status}", if path == fallback_path {"desktop_file"} else {"cli_file"}));
+            if let Err(e) = rollback {
+                error.push_str(&format!(" (rollback: {e})"));
+            }
+        }
+        return Err(error);
     }
     Ok(())
 }
@@ -255,11 +382,9 @@ fn windows_credential_write_error(error: std::io::Error) -> String {
 }
 
 const LEGACY_USER: &str = "antigravity";
-#[cfg(target_os = "windows")]
 const UNIFIED_USER: &str = "antigravity-unified";
 
-#[cfg(any(test, target_os = "windows"))]
-fn unified_session(gemini_dir: &std::path::Path) -> Result<bool, String> {
+pub(crate) fn unified_session(gemini_dir: &std::path::Path) -> Result<bool, String> {
     match gemini_dir.join("antigravity-unified-session").metadata() {
         Ok(metadata) => Ok(metadata.is_file()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -267,73 +392,80 @@ fn unified_session(gemini_dir: &std::path::Path) -> Result<bool, String> {
     }
 }
 
+#[cfg(any(test, not(any(target_os = "macos", target_os = "windows"))))]
 // Commit the legacy Credential Manager entry last. An error writing a file
 // or a full credential store must not leave agy using a different account.
-#[cfg(any(test, target_os = "windows"))]
-fn sync_windows_desktop_stores(
+fn sync_shared_desktop_stores(
     dir: &std::path::Path,
     account: &Account,
     write_system: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    use crate::modules::atomic_write::replace_secret_string_if_matches as replace;
-    let payload = build_antigravity_credential_payload(account)?;
-    validate_windows_credential_size(payload.len())?;
-    let mut saved = Vec::new();
-    let paths = [
-        Some(dir.join(DESKTOP_FALLBACK_FILE)),
-        initialized_cli_session_path(dir)?,
-    ];
-    let result = (|| {
-        for path in paths.into_iter().flatten() {
-            let previous = match std::fs::read_to_string(&path) {
-                Ok(text) => Some(text),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e.to_string()),
-            };
-            if !replace(&path, previous.as_deref(), Some(&payload))? {
-                return Err("ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE".into());
-            }
-            saved.push((path, previous));
-        }
-        write_system(&payload)
-    })();
-    if let Err(mut error) = result {
-        for (path, previous) in saved.into_iter().rev() {
-            if let Err(e) = replace(&path, Some(&payload), previous.as_deref()) {
-                error.push_str(&format!(" (rollback: {e})"));
-            }
-        }
-        return Err(error);
-    }
-    Ok(())
+    write_antigravity_credential_payload(
+        &build_antigravity_credential_payload(account)?,
+        &dir.join(DESKTOP_FALLBACK_FILE),
+        initialized_cli_session_path(dir)?.as_deref(),
+        write_system,
+    )
 }
 
-#[cfg(any(test, target_os = "windows"))]
-fn switch_windows_desktop(
+#[cfg(any(test, not(any(target_os = "macos", target_os = "windows"))))]
+fn switch_shared_desktop(
     gemini_dir: &std::path::Path,
     account: &Account,
     read: impl Fn() -> Result<Option<String>, String>,
     write: impl Fn(&str) -> Result<(), String>,
     sync_existing: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    if !unified_session(gemini_dir)? {
+    let unified = unified_session(gemini_dir)?;
+    diag::event(format_args!("stage=route unified_marker={unified}"));
+    if !unified {
         return sync_existing();
     }
 
+    switch_unified(account, read()?, read, |_, next| write(next), sync_existing)
+}
+
+fn switch_unified(
+    account: &Account,
+    initial: Option<String>,
+    read: impl Fn() -> Result<Option<String>, String>,
+    write: impl Fn(&str, &str) -> Result<(), String>,
+    sync_existing: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     // A marker alone is not enough to create a new shared Google session.
     let invalid = "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE";
-    let current = read()?.ok_or(invalid)?;
-    let mut payload: serde_json::Value = serde_json::from_str(&current).map_err(|_| invalid)?;
+    diag::event(format_args!("stage=read store=unified"));
+    let current_raw = initial.ok_or_else(|| {
+        diag::event(format_args!("stage=read store=unified status=missing"));
+        invalid
+    })?;
+    let current = normalize_antigravity_credential_secret(&current_raw).map_err(|_| invalid)?;
+    let mut payload: serde_json::Value = serde_json::from_str(&current).map_err(|_| {
+        diag::event(format_args!("stage=read store=unified status=invalid_json"));
+        invalid
+    })?;
+    if uses_cloud_client(payload["id_token"].as_str())
+        || payload["token"]["scope"].as_str().is_some_and(|scope| {
+            scope.split_whitespace().any(|s| s == "https://www.googleapis.com/auth/flexible-api")
+        })
+    {
+        diag::event(format_args!("stage=read store=unified status=oauth_client_conflict"));
+        return Err(invalid.into());
+    }
     if payload
         .get("auth_method")
         .is_some_and(|method| method != "consumer")
     {
+        diag::event(format_args!("stage=read store=unified status=unsupported_method"));
         return Err(invalid.into());
     }
     let token = payload
         .get_mut("token")
         .and_then(|v| v.as_object_mut())
-        .ok_or(invalid)?;
+        .ok_or_else(|| {
+            diag::event(format_args!("stage=read store=unified status=missing_token_object"));
+            invalid
+        })?;
     let replacement: serde_json::Value =
         serde_json::to_value(credential_payload(account)).map_err(|_| invalid)?;
     // Keep client-owned fields, but never carry the previous account's ID token forward.
@@ -343,26 +475,32 @@ fn switch_windows_desktop(
     if token.contains_key("expires_in") {
         token.insert("expires_in".into(), account.token.expires_in.into());
     }
-    payload["id_token_email"] = account.email.clone().into();
+    payload["id_token_email"] = account.email.trim().into();
     payload["id_token"] = replacement["id_token"].clone();
     let updated = payload.to_string();
-    validate_windows_credential_size(updated.len())?;
+    diag::event(format_args!("stage=write store=unified bytes={}", updated.len()));
 
-    write(&updated)?;
+    let normalized_matches_updated = |raw: Option<&str>| -> bool {
+        raw.and_then(|text| normalize_antigravity_credential_secret(text).ok())
+            .as_deref()
+            == Some(updated.as_str())
+    };
+
+    write(&current_raw, &updated)?;
     let result = read().and_then(|observed| {
-        if observed.as_deref() != Some(updated.as_str()) {
+        let matched = normalized_matches_updated(observed.as_deref());
+        diag::event(format_args!("stage=readback store=unified matched={matched}"));
+        if !matched {
             return Err(invalid.into());
         }
         sync_existing()
     });
     if let Err(error) = result {
         // Never undo a newer login written by the desktop itself.
-        if read()
-            .map_err(|e| format!("{error} (rollback: {e})"))?
-            .as_deref()
-            == Some(&updated)
-        {
-            write(&current).map_err(|e| format!("{error} (rollback: {e})"))?;
+        let latest = read().map_err(|e| format!("{error} (rollback: {e})"))?;
+        if normalized_matches_updated(latest.as_deref()) {
+            diag::event(format_args!("stage=rollback store=unified"));
+            write(&updated, &current_raw).map_err(|e| format!("{error} (rollback: {e})"))?;
         }
         return Err(error);
     }
@@ -370,14 +508,54 @@ fn switch_windows_desktop(
 }
 
 fn write_antigravity_system_payload(payload_json: &str) -> Result<(), String> {
-    write_system_payload_for(LEGACY_USER, payload_json)
+    write_verified_personal_payload(
+        payload_json,
+        read_antigravity_system_credential_secret,
+        |text| write_system_payload_for(LEGACY_USER, text),
+    )
+}
+
+fn write_verified_personal_payload(
+    payload: &str,
+    read: impl Fn() -> Result<Option<String>, String>,
+    write: impl Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let read_normalized = || {
+        read()?.as_deref().map(normalize_antigravity_credential_secret).transpose()
+    };
+    diag::event(format_args!("stage=read store=system"));
+    let previous = read_normalized()?;
+    diag::event(format_args!("stage=write store=system bytes={}", payload.len()));
+    write(payload)?;
+    let observed = read_normalized();
+    let status = match &observed {
+        Ok(Some(v)) if v == payload => "match",
+        Ok(Some(_)) => "mismatch",
+        Ok(None) => "absent",
+        Err(_) => "unreadable",
+    };
+    diag::event(format_args!("stage=readback store=system status={status}"));
+    match observed {
+        Ok(Some(value)) if value == payload => Ok(()),
+        // A different value can be a concurrent login. Never overwrite it.
+        Ok(_) => Err("ANTIGRAVITY_SWITCH_BUSY".into()),
+        Err(error) => {
+            if let Some(previous) = previous {
+                let latest = read_normalized().map_err(|e| format!("{error} (rollback: {e})"))?;
+                if latest.as_deref() == Some(payload) {
+                    diag::event(format_args!("stage=rollback store=system"));
+                    write(&previous).map_err(|e| format!("{error} (rollback: {e})"))?;
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 fn write_system_payload_for(user: &str, payload_json: &str) -> Result<(), String> {
-    #[cfg(not(target_os = "windows"))]
-    let _ = user;
     #[cfg(target_os = "macos")]
     write_antigravity_keychain_payload(
+        user,
         payload_json,
         std::ffi::OsStr::new("security"),
         std::time::Duration::from_secs(15),
@@ -469,7 +647,7 @@ fn write_system_payload_for(user: &str, payload_json: &str) -> Result<(), String
             "service",
             "gemini",
             "username",
-            "antigravity",
+            user,
         ]);
         let output = crate::modules::process_timeout::output_with_input_timeout(
             &mut command,
@@ -488,6 +666,7 @@ fn write_system_payload_for(user: &str, payload_json: &str) -> Result<(), String
 
 #[cfg(target_os = "macos")]
 fn write_antigravity_keychain_payload(
+    user: &str,
     payload_json: &str,
     program: &std::ffi::OsStr,
     timeout: std::time::Duration,
@@ -506,7 +685,7 @@ fn write_antigravity_keychain_payload(
         "-s",
         "gemini",
         "-a",
-        "antigravity",
+        user,
         "-w",
         &keychain_value,
     ]);
@@ -519,13 +698,37 @@ fn write_antigravity_keychain_payload(
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
+fn read_system_secret_for(user: &str) -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        read_windows_secret(user)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        read_macos_secret(user)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        read_linux_secret(user)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = user;
+        Ok(None)
+    }
+}
+
 fn read_antigravity_system_credential_secret() -> Result<Option<String>, String> {
-    read_windows_secret(LEGACY_USER)
+    read_system_secret_for(LEGACY_USER)
 }
 
 #[cfg(target_os = "windows")]
 fn read_windows_secret(user: &str) -> Result<Option<String>, String> {
+    Ok(read_windows_credential_record(user)?.map(|(secret, _)| secret))
+}
+
+#[cfg(target_os = "windows")]
+fn read_windows_credential_record(user: &str) -> Result<Option<(String, u64)>, String> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
@@ -595,6 +798,8 @@ fn read_windows_secret(user: &str) -> Result<Option<String>, String> {
         }
 
         let credential = &*credential_ptr;
+        let last_written = ((credential.last_written.dw_high_date_time as u64) << 32)
+            | (credential.last_written.dw_low_date_time as u64);
         let secret = if credential.credential_blob.is_null() || credential.credential_blob_size == 0
         {
             String::new()
@@ -610,22 +815,15 @@ fn read_windows_secret(user: &str) -> Result<Option<String>, String> {
         if secret.is_empty() {
             Ok(None)
         } else {
-            Ok(Some(secret))
+            Ok(Some((secret, last_written)))
         }
     }
 }
 
 #[cfg(target_os = "macos")]
-fn read_antigravity_system_credential_secret() -> Result<Option<String>, String> {
+fn read_macos_secret(user: &str) -> Result<Option<String>, String> {
     let mut command = std::process::Command::new("/usr/bin/security");
-    command.args([
-        "find-generic-password",
-        "-s",
-        "gemini",
-        "-a",
-        "antigravity",
-        "-w",
-    ]);
+    command.args(["find-generic-password", "-s", "gemini", "-a", user, "-w"]);
     let output = crate::modules::process_timeout::output_with_timeout(
         &mut command,
         std::time::Duration::from_secs(15),
@@ -633,7 +831,10 @@ fn read_antigravity_system_credential_secret() -> Result<Option<String>, String>
     .map_err(|error| format!("执行 macOS Keychain 读取失败: {error}"))?;
     if output.status.success() {
         return String::from_utf8(output.stdout)
-            .map(Some)
+            .map(|text| {
+                let trimmed = text.trim().to_string();
+                (!trimmed.is_empty()).then_some(trimmed)
+            })
             .map_err(|_| "Antigravity Keychain 凭据不是有效 UTF-8".to_string());
     }
     if output.status.code() == Some(44) {
@@ -646,9 +847,9 @@ fn read_antigravity_system_credential_secret() -> Result<Option<String>, String>
 }
 
 #[cfg(target_os = "linux")]
-fn read_antigravity_system_credential_secret() -> Result<Option<String>, String> {
+fn read_linux_secret(user: &str) -> Result<Option<String>, String> {
     let mut command = std::process::Command::new("secret-tool");
-    command.args(["lookup", "service", "gemini", "username", "antigravity"]);
+    command.args(["lookup", "service", "gemini", "username", user]);
     let output = match crate::modules::process_timeout::output_with_timeout(
         &mut command,
         std::time::Duration::from_secs(15),
@@ -681,19 +882,328 @@ pub fn read_antigravity_system_credential() -> Result<Option<AntigravitySystemCr
 pub fn read_antigravity_desktop_credential() -> Result<Option<AntigravitySystemCredential>, String>
 {
     let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    return desktop_storage::read(&home.join(".gemini"), read_system_secret_for);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     if unified_session(&home.join(".gemini"))? {
-        return read_windows_secret(UNIFIED_USER)?
+        return read_system_secret_for(UNIFIED_USER)?
             .as_deref()
             .map(parse_antigravity_system_credential)
             .transpose();
     }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     read_desktop_credential(
         &home.join(".gemini").join(DESKTOP_FALLBACK_FILE),
         read_antigravity_system_credential,
     )
 }
 
+pub fn read_preferred_antigravity_credential() -> Result<Option<AntigravitySystemCredential>, String>
+{
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    return read_antigravity_desktop_credential();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    if let Some(credential) = read_antigravity_desktop_credential()? {
+        return Ok(Some(credential));
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    read_antigravity_system_credential()
+}
+
+fn observation_from_credential(
+    credential: AntigravitySystemCredential,
+) -> AntigravityCredentialObservation {
+    let verified_email = credential.verified_email();
+    let fingerprint = observation_fingerprint(&credential.refresh_token, verified_email.as_deref());
+    AntigravityCredentialObservation {
+        refresh_token: credential.refresh_token,
+        verified_email,
+        fingerprint,
+    }
+}
+
+/// Observe the live Antigravity credential without triggering interactive OS prompts
+/// (for example macOS `/usr/bin/security` Keychain dialogs during background polling).
+pub fn read_live_antigravity_credential_silent(
+) -> Result<Option<AntigravityCredentialObservation>, String> {
+    let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
+    let gemini_dir = home.join(".gemini");
+    #[cfg(target_os = "windows")]
+    {
+        let route = desktop_storage::resolve(&gemini_dir)?;
+        let credential = desktop_storage::read_selected(&gemini_dir, route, read_windows_secret)?;
+        if credential.is_some() || route.unified || route.file_only {
+            return Ok(credential.map(observation_from_credential));
+        }
+        if crate::modules::antigravity_legacy_instance::resolve_auth_mode()
+            == crate::modules::antigravity_legacy_instance::AntigravityDesktopAuthMode::LegacyStateDb
+        {
+            if let Ok(db_path) = crate::modules::antigravity_paths::legacy_state_db_path() {
+                if let Some(refresh_token) = read_state_db_refresh_token_from_path_silent(&db_path)
+                {
+                    let fingerprint = observation_fingerprint(&refresh_token, None);
+                    return Ok(Some(AntigravityCredentialObservation {
+                        refresh_token,
+                        verified_email: None,
+                        fingerprint,
+                    }));
+                }
+            }
+        }
+        return Ok(None);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        #[cfg(target_os = "macos")]
+        {
+            let route = desktop_storage::resolve(&gemini_dir)?;
+            if route.unified || route.file_only {
+                return Ok(read_antigravity_credential_file(&route.file(&gemini_dir))?
+                    .map(observation_from_credential));
+            }
+        }
+        let modified_at = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .ok()
+                .and_then(|meta| meta.modified().ok())
+        };
+        let fallback_path = gemini_dir.join(DESKTOP_FALLBACK_FILE);
+        let fallback_mtime = modified_at(&fallback_path);
+        let db_path = crate::modules::db::get_db_path().ok();
+        let db_mtime = db_path.as_deref().and_then(|path| {
+            let wal = path.with_extension("vscdb-wal");
+            match (modified_at(path), modified_at(&wal)) {
+                (Some(main_ts), Some(wal_ts)) => Some(main_ts.max(wal_ts)),
+                (main_ts, wal_ts) => main_ts.or(wal_ts),
+            }
+        });
+        let prefer_db_over_fallback = !crate::commands::system::antigravity_ide_uses_shared_credentials()
+            && matches!((db_mtime, fallback_mtime), (Some(db), Some(fb)) if db > fb);
+
+        if prefer_db_over_fallback {
+            if let Some(refresh_token) = db_path
+                .as_deref()
+                .and_then(read_state_db_refresh_token_from_path_silent)
+            {
+                let fingerprint = observation_fingerprint(&refresh_token, None);
+                return Ok(Some(AntigravityCredentialObservation {
+                    refresh_token,
+                    verified_email: None,
+                    fingerprint,
+                }));
+            }
+        }
+        if let Some(cred) = read_antigravity_credential_file(&fallback_path)? {
+            return Ok(Some(observation_from_credential(cred)));
+        }
+        Ok(db_path
+            .as_deref()
+            .and_then(read_state_db_refresh_token_from_path_silent)
+            .map(|refresh_token| {
+                let fingerprint = observation_fingerprint(&refresh_token, None);
+                AntigravityCredentialObservation {
+                    refresh_token,
+                    verified_email: None,
+                    fingerprint,
+                }
+            }))
+    }
+}
+
+fn read_state_db_refresh_token_from_path_silent(db_path: &std::path::Path) -> Option<String> {
+    use base64::{engine::general_purpose, Engine as _};
+    use rusqlite::{Connection, OpenFlags, OptionalExtension};
+
+    if !db_path.is_file() {
+        return None;
+    }
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let state_data: Option<String> = conn
+        .query_row(
+            "SELECT value FROM ItemTable WHERE key = ?",
+            ["antigravityUnifiedStateSync.oauthToken"],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let encoded = state_data?.trim().to_string();
+    if encoded.is_empty() {
+        return None;
+    }
+    let blob = general_purpose::STANDARD.decode(&encoded).ok()?;
+    crate::utils::protobuf::extract_refresh_token_from_unified_oauth_token(&blob)
+}
+
+fn agy_powertools_candidate_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join(".config").join("agy-powertools"));
+    }
+    if let Some(config) = dirs::config_dir() {
+        dirs.push(config.join("agy-powertools"));
+    }
+    if let Some(data_local) = dirs::data_local_dir() {
+        dirs.push(data_local.join("agy-powertools"));
+    }
+    dirs.sort();
+    dirs.dedup();
+    dirs
+}
+
+fn file_modified_within_seconds(path: &std::path::Path, max_age_secs: u64) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    match metadata.modified().and_then(|mtime| {
+        std::time::SystemTime::now()
+            .duration_since(mtime)
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, "clock"))
+    }) {
+        Ok(elapsed) => elapsed.as_secs() <= max_age_secs,
+        Err(_) => true,
+    }
+}
+
+pub(crate) fn is_external_switch_pending_in_dirs(dirs: &[std::path::PathBuf]) -> bool {
+    const PENDING_SWITCH_MAX_AGE_SECS: u64 = 120;
+
+    for dir in dirs {
+        let pending_file = dir.join("pending-switch.json");
+        if file_modified_within_seconds(&pending_file, PENDING_SWITCH_MAX_AGE_SECS) {
+            return true;
+        }
+        let accounts_file = dir.join("accounts.json");
+        if file_modified_within_seconds(&accounts_file, PENDING_SWITCH_MAX_AGE_SECS) {
+            if let Ok(content) = std::fs::read_to_string(&accounts_file) {
+                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&content) {
+                    if parsed
+                        .get("pendingSwitch")
+                        .is_some_and(|value| !value.is_null())
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+pub fn is_external_switch_pending() -> bool {
+    is_external_switch_pending_in_dirs(&agy_powertools_candidate_dirs())
+}
+
+fn path_stamp(path: &std::path::Path) -> String {
+    match std::fs::metadata(path) {
+        Ok(meta) => {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            format!("1:{}:{modified}", meta.len())
+        }
+        Err(_) => "0".to_string(),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_credential_stamp(user: &str) -> String {
+    match read_windows_credential_record(user) {
+        Ok(Some((secret, last_written))) => {
+            if let Ok(cred) = parse_antigravity_system_credential(&secret) {
+                let verified = cred.verified_email();
+                return format!(
+                    "parsed:{}",
+                    observation_fingerprint(&cred.refresh_token, verified.as_deref())
+                );
+            }
+            format!("raw:{last_written}:{}", token_fingerprint(&secret))
+        }
+        Ok(None) => "none".to_string(),
+        Err(_) => "err".to_string(),
+    }
+}
+
+/// Build a cheap change stamp for 2-second Antigravity external-switch polling
+/// without spawning external Keychain tools or making network calls.
+pub fn read_antigravity_watch_stamp() -> String {
+    let mut parts = Vec::new();
+    let pending = is_external_switch_pending();
+    parts.push(format!("pending={}", if pending { 1 } else { 0 }));
+
+    if let Some(home) = dirs::home_dir() {
+        let gemini_dir = home.join(".gemini");
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        desktop_storage::append_stamp(&gemini_dir, &mut parts);
+        #[cfg(target_os = "windows")]
+        if let Ok(route) = desktop_storage::resolve(&gemini_dir) {
+            if !route.file_only {
+                let user = if route.unified { UNIFIED_USER } else { LEGACY_USER };
+                parts.push(format!("keyring={}", windows_credential_stamp(user)));
+            }
+        }
+
+        parts.push(format!(
+            "u={}",
+            path_stamp(&gemini_dir.join("antigravity-unified-session"))
+        ));
+        parts.push(format!(
+            "f={}",
+            path_stamp(&gemini_dir.join(DESKTOP_FALLBACK_FILE))
+        ));
+        parts.push(format!(
+            "c={}",
+            path_stamp(&gemini_dir.join("antigravity-cli").join(CLI_TOKEN_FILE))
+        ));
+    }
+
+    for dir in agy_powertools_candidate_dirs() {
+        parts.push(format!(
+            "ptp={}",
+            path_stamp(&dir.join("pending-switch.json"))
+        ));
+        parts.push(format!("pta={}", path_stamp(&dir.join("accounts.json"))));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if crate::modules::antigravity_legacy_instance::resolve_auth_mode()
+            == crate::modules::antigravity_legacy_instance::AntigravityDesktopAuthMode::LegacyStateDb
+        {
+            if let Ok(legacy_db) = crate::modules::antigravity_paths::legacy_state_db_path() {
+                if legacy_db.is_file() {
+                    parts.push(format!("ldb={}", path_stamp(&legacy_db)));
+                    parts.push(format!(
+                        "lwal={}",
+                        path_stamp(&legacy_db.with_extension("vscdb-wal"))
+                    ));
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(db_path) = crate::modules::db::get_db_path() {
+            parts.push(format!("db={}", path_stamp(&db_path)));
+            parts.push(format!(
+                "dbw={}",
+                path_stamp(&db_path.with_extension("vscdb-wal"))
+            ));
+        }
+    }
+
+    parts.join("|")
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn read_desktop_credential(
     fallback_path: &std::path::Path,
     read_system: impl FnOnce() -> Result<Option<AntigravitySystemCredential>, String>,
@@ -718,7 +1228,7 @@ pub(super) fn read_antigravity_credential_file(
 mod instance_credential_tests {
     use super::*;
 
-    fn account_with_id_token(id_token: Option<&str>) -> crate::models::Account {
+    pub(super) fn account_with_id_token(id_token: Option<&str>) -> crate::models::Account {
         let mut token = crate::models::TokenData::new(
             "fixture-access".into(),
             "fixture-refresh".into(),
@@ -737,9 +1247,72 @@ mod instance_credential_tests {
     }
 
     #[test]
+    fn personal_switch_does_not_overwrite_cloud_or_flexible_tokens() {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("antigravity-unified-session"), "").unwrap();
+        let claims = URL_SAFE_NO_PAD.encode(br#"{"aud":"884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com"}"#);
+        for original in [
+            serde_json::json!({"token": {}, "id_token": format!("a.{claims}.c")}),
+            serde_json::json!({"token":{"scope":"https://www.googleapis.com/auth/flexible-api"}}),
+        ] {
+            let result = switch_shared_desktop(
+                dir.path(),
+                &account_with_id_token(None),
+                || Ok(Some(original.to_string())),
+                |_| panic!("overwrote a different OAuth client"),
+                || panic!("unexpected file sync"),
+            );
+            assert_eq!(result.unwrap_err(), "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE");
+        }
+    }
+
+    #[test]
+    fn personal_readback_failure_restores_files_and_preserves_concurrent_login() {
+        use std::cell::{Cell, RefCell};
+        let dir = tempfile::tempdir().unwrap();
+        let fallback = dir.path().join(DESKTOP_FALLBACK_FILE);
+        let cli = cli_session_path(dir.path());
+        std::fs::write(&fallback, "old").unwrap();
+        for concurrent in [false, true] {
+            let slot = RefCell::new("old".to_owned());
+            let reads = Cell::new(0);
+            let result = write_antigravity_credential_payload("new", &fallback, Some(&cli), |text| {
+                write_verified_personal_payload(text, || {
+                    reads.set(reads.get() + 1);
+                    if reads.get() == 2 {
+                        if concurrent {
+                            slot.replace("external".into());
+                        } else {
+                            return Err("read failed".into());
+                        }
+                    }
+                    Ok(Some(slot.borrow().clone()))
+                }, |value| {
+                    slot.replace(value.into());
+                    Ok(())
+                })
+            });
+            assert!(result.is_err());
+            assert_eq!(*slot.borrow(), if concurrent { "external" } else { "old" });
+            assert_eq!(std::fs::read_to_string(&fallback).unwrap(), "old");
+            assert!(!cli.exists());
+        }
+    }
+
+    #[test]
+    fn personal_switch_file_failure_skips_system_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let fallback = dir.path().join(DESKTOP_FALLBACK_FILE);
+        assert!(write_antigravity_credential_payload("new", &fallback, Some(dir.path()),
+            |_| panic!("system write before file sync")).is_err());
+        assert!(!fallback.exists());
+    }
+
+    #[test]
     fn legacy_desktop_never_touches_the_unified_slot() {
         let dir = tempfile::tempdir().unwrap();
-        let result = switch_windows_desktop(
+        let result = switch_shared_desktop(
             dir.path(),
             &account_with_id_token(None),
             || panic!("unexpected read"),
@@ -762,7 +1335,7 @@ mod instance_credential_tests {
                 .to_string(),
             );
             let synced = std::cell::Cell::new(false);
-            switch_windows_desktop(
+            switch_shared_desktop(
                 dir.path(),
                 &account_with_id_token(id),
                 || Ok(Some(slot.borrow().clone())),
@@ -797,9 +1370,8 @@ mod instance_credential_tests {
             Some("invalid".into()),
             Some("{}".into()),
             Some(r#"{"auth_method":"unknown","token":{}}"#.into()),
-            Some(serde_json::json!({"token":{}, "extra":"x".repeat(2560)}).to_string()),
         ] {
-            assert!(switch_windows_desktop(
+            assert!(switch_shared_desktop(
                 dir.path(),
                 &account_with_id_token(None),
                 || Ok(old.clone()),
@@ -826,7 +1398,7 @@ mod instance_credential_tests {
                 std::fs::write(root.path().join("antigravity-unified-session"), "").unwrap();
             }
             let slot = std::cell::RefCell::new(r#"{"token":{"refresh_token":"old"}}"#.to_owned());
-            switch_windows_desktop(
+            switch_shared_desktop(
                 root.path(),
                 &account,
                 || Ok(Some(slot.borrow().clone())),
@@ -834,7 +1406,7 @@ mod instance_credential_tests {
                     slot.replace(value.to_owned());
                     Ok(())
                 },
-                || sync_windows_desktop_stores(root.path(), &account, |_| Ok(())),
+                || sync_shared_desktop_stores(root.path(), &account, |_| Ok(())),
             )
             .unwrap();
             for path in files {
@@ -856,7 +1428,7 @@ mod instance_credential_tests {
         let cli = dir.path().join("antigravity-cli");
         std::fs::create_dir(&cli).unwrap();
         for concurrent in [false, true] {
-            let error = switch_windows_desktop(
+            let error = switch_shared_desktop(
                 dir.path(),
                 &account,
                 || Ok(Some(slot.borrow().clone())),
@@ -865,7 +1437,7 @@ mod instance_credential_tests {
                     Ok(())
                 },
                 || {
-                    sync_windows_desktop_stores(dir.path(), &account, |_| {
+                    sync_shared_desktop_stores(dir.path(), &account, |_| {
                         if concurrent {
                             slot.replace("new login".to_owned());
                             std::fs::write(&fallback, "new login").unwrap();
@@ -881,7 +1453,7 @@ mod instance_credential_tests {
             assert_eq!(std::fs::read_to_string(&fallback).unwrap(), expected);
             assert!(!cli_session_path(&cli).exists());
         }
-        let error = switch_windows_desktop(
+        let error = switch_shared_desktop(
             dir.path(),
             &account,
             current,
@@ -896,7 +1468,7 @@ mod instance_credential_tests {
     fn unified_switch_rejects_stale_readback() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("antigravity-unified-session"), "").unwrap();
-        let error = switch_windows_desktop(
+        let error = switch_shared_desktop(
             dir.path(),
             &account_with_id_token(None),
             || Ok(Some(r#"{"token":{"refresh_token":"old"}}"#.into())),
@@ -930,5 +1502,123 @@ mod instance_credential_tests {
             let token = parse_antigravity_system_credential(&payload).unwrap();
             assert_eq!(token.refresh_token, expected);
         }
+    }
+
+    fn jwt_with_claims(claims: &serde_json::Value) -> String {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
+        let body = URL_SAFE_NO_PAD.encode(claims.to_string());
+        format!("{header}.{body}.sig")
+    }
+
+    #[test]
+    fn verified_email_rejects_chimeras_and_unverified_jwt() {
+        let valid_jwt = jwt_with_claims(&serde_json::json!({
+            "email": "Alice@Example.test",
+            "email_verified": true
+        }));
+        let matching = parse_antigravity_system_credential(&serde_json::json!({
+            "token": { "refresh_token": "rt-1" },
+            "id_token_email": "alice@example.test",
+            "id_token": valid_jwt,
+        }).to_string())
+        .unwrap();
+        assert_eq!(matching.verified_email().as_deref(), Some("Alice@Example.test"));
+
+        let jwt_only_no_verified_claim = jwt_with_claims(&serde_json::json!({
+            "email": "Alice@Example.test",
+        }));
+        let unverified_no_claim = parse_antigravity_system_credential(&serde_json::json!({
+            "token": { "refresh_token": "rt-1" },
+            "id_token_email": "alice@example.test",
+            "id_token": jwt_only_no_verified_claim,
+        }).to_string())
+        .unwrap();
+        assert_eq!(unverified_no_claim.verified_email(), None);
+
+        let jwt_only = parse_antigravity_system_credential(&serde_json::json!({
+            "token": { "refresh_token": "rt-1" },
+            "id_token": valid_jwt,
+        }).to_string())
+        .unwrap();
+        assert_eq!(jwt_only.verified_email().as_deref(), Some("Alice@Example.test"));
+
+        // Bare metadata-only `id_token_email` without a verified `id_token` JWT is untrusted.
+        let meta_only = parse_antigravity_system_credential(&serde_json::json!({
+            "token": { "refresh_token": "rt-1" },
+            "id_token_email": "alice@example.test",
+        }).to_string())
+        .unwrap();
+        assert_eq!(meta_only.verified_email(), None);
+
+        let chimera = parse_antigravity_system_credential(&serde_json::json!({
+            "token": { "refresh_token": "rt-1" },
+            "id_token_email": "bob@example.test",
+            "id_token": valid_jwt,
+        }).to_string())
+        .unwrap();
+        assert_eq!(chimera.verified_email(), None);
+
+        let unverified_jwt = jwt_with_claims(&serde_json::json!({
+            "email": "alice@example.test",
+            "email_verified": false
+        }));
+        let unverified = parse_antigravity_system_credential(&serde_json::json!({
+            "token": { "refresh_token": "rt-1" },
+            "id_token_email": "alice@example.test",
+            "id_token": unverified_jwt,
+        }).to_string())
+        .unwrap();
+        assert_eq!(unverified.verified_email(), None);
+
+        let malformed_jwt = parse_antigravity_system_credential(&serde_json::json!({
+            "token": { "refresh_token": "rt-1" },
+            "id_token_email": "alice@example.test",
+            "id_token": "not-a-jwt",
+        }).to_string())
+        .unwrap();
+        assert_eq!(malformed_jwt.verified_email(), None);
+    }
+
+    #[test]
+    fn external_switch_pending_detects_active_files_and_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = vec![dir.path().to_path_buf()];
+        assert!(!is_external_switch_pending_in_dirs(&dirs));
+
+        let pending_file = dir.path().join("pending-switch.json");
+        std::fs::write(&pending_file, r#"{"target":"acct-1"}"#).unwrap();
+        assert!(is_external_switch_pending_in_dirs(&dirs));
+
+        std::fs::remove_file(&pending_file).unwrap();
+        assert!(!is_external_switch_pending_in_dirs(&dirs));
+
+        let accounts_file = dir.path().join("accounts.json");
+        std::fs::write(&accounts_file, r#"{"pendingSwitch":{"id":"acct-1"}}"#).unwrap();
+        assert!(is_external_switch_pending_in_dirs(&dirs));
+
+        std::fs::write(&accounts_file, r#"{"pendingSwitch":null}"#).unwrap();
+        assert!(!is_external_switch_pending_in_dirs(&dirs));
+    }
+    #[test]
+    fn unified_switch_normalizes_whitespace_around_readback() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("antigravity-unified-session"), "").unwrap();
+        let slot = std::cell::RefCell::new(
+            "  {\"token\":{\"refresh_token\":\"old\"},\"auth_method\":\"consumer\"}\n".to_string(),
+        );
+        switch_shared_desktop(
+            dir.path(),
+            &account_with_id_token(None),
+            || Ok(Some(format!("  {} \n", slot.borrow()))),
+            |value| {
+                slot.replace(value.to_string());
+                Ok(())
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(slot.borrow().trim()).unwrap();
+        assert_eq!(parsed["id_token_email"], "fixture@example.com");
     }
 }

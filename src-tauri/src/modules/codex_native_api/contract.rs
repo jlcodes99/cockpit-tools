@@ -421,6 +421,14 @@ pub struct WorkbuddyDelegateSelection {
 }
 
 pub trait Host: Send + Sync + 'static {
+    /// Only a confirmed pool removal retires a manual choice. A paused,
+    /// temporarily unavailable or incompatible member is still in the pool.
+    fn thread_choice_removed<'a>(
+        &'a self, _caller: &'a Caller, _account: &'a str,
+    ) -> BoxFuture<'a, Result<bool, ServiceError>> {
+        Box::pin(async { Ok(false) })
+    }
+
     /// Local display policy. Account identifiers never become public text.
     fn switch_notice<'a>(&'a self, _caller: &'a Caller, _from: &'a str,
         _to: &'a str, _model: &'a str, reason: String) -> BoxFuture<'a, Option<String>> {

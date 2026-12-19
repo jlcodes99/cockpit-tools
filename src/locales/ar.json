@@ -50,6 +50,7 @@
     "auth": "تعذر الحصول على تفويض لحساب {{to}} الحالي. جارٍ تبديل الحساب للمتابعة."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "تم تبديل الحساب وتعذّر تأكيد إعادة تشغيل الخدمة. أعد تشغيل العميل المحدد يدويًا.",
     "desktopRestartRequired": "تم تبديل الحساب. أغلق تطبيق Antigravity لسطح المكتب وأعد فتحه لتطبيق التغيير.",
     "standaloneAcp": "مزامنة ACP المستقل / إضافة IDE",
     "standaloneAcpReconnect": "أعد توصيل ACP المستقل لاستخدام هذا الحساب في الجلسات الجديدة.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "افتراضي",
     "desktopPermissionAuto": "تلقائي",
     "desktopPermissionTurbo": "تلقائي بالكامل",
+    "quotaAgyOnly": "التحقق من الحصة عبر agy فقط",
+    "quotaSourceTooltip": "عند استخدام agy فقط لا يستعلم Cockpit مباشرة عن الحصة أو الاشتراك. عند فشل agy تبقى الحصة السابقة. لا يتغير جدول التحديث.",
     "desktopQuotaCapsule": "مؤشر الحصة",
     "desktopQuotaCapsuleRecommended": "موصى به",
     "desktopQuotaCapsuleTooltip": "يُحدّث الحصة تلقائياً داخل Cockpit عبر قراءة الحالة من تطبيق Antigravity النشط دون الاعتماد على التحديث التلقائي في Cockpit. يعمل أيضاً عند تعطيل \"التحديث التلقائي للحصة\".",
@@ -775,6 +778,9 @@
         "retry": "إعادة إنشاء معلومات التفويض",
         "timeoutRetry": "تحديث رابط التفويض",
         "waiting": "بانتظار التفويض...",
+        "accountSaved": "تم حفظ الحساب",
+        "accountSaveFailed": "تعذر حفظ الحساب",
+        "checkInApp": "تحقق من النتيجة في التطبيق",
         "manualCallbackLabel": "إدخال رابط رد النداء يدويًا",
         "manualCallbackPlaceholder": "الصق رابط رد النداء الكامل، مثل: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "تسجيل الدخول عبر أدوات مطوّري WeChat",
@@ -1842,8 +1848,8 @@
       "sideNavLayoutDesc": "التبديل بين التخطيط الأصلي والكلاسيكي للشريط الجانبي",
       "sideNavLayoutOriginal": "التخطيط الأصلي",
       "sideNavLayoutClassic": "التخطيط الكلاسيكي",
-      "antigravityDualSwitchNoRestart": "تبديل ثنائي بدون إعادة تشغيل",
-      "antigravityDualSwitchNoRestartDesc": "عند تبديل الحساب، يتم تنفيذ كتابة بيانات الحساب محليًا والتبديل السلس عبر الإضافة في تدفق واحد، دون إعادة تشغيل Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "إبقاء النوافذ مفتوحة",
+      "antigravityDualSwitchNoRestartDesc": "عند مشاركة تسجيل الدخول، تُعاد تهيئة خدمة العميل المحدد في الخلفية. تستخدم بيئات التطوير المستقلة الإضافة. قد يتطلب تغيير الوكيل إعادة التشغيل.",
       "appAutoLaunch": "تشغيل Cockpit Tools عند تسجيل الدخول",
       "appAutoLaunchDesc": "تشغيل بعد تسجيل الدخول. إذا ظهر خطأ PowerShell عند إقلاع Windows فعطّله.",
       "startupWakeupDisabled": "معطل",
@@ -3554,6 +3560,7 @@
         "weekly": "أسبوعي"
       },
       "sessionResume": {
+        "waitSeconds": "أقصى مدة لانتظار جاهزية كل جلسة (بالثواني)",
         "allRunning": "كل الجلسات التي كانت قيد التنفيذ قبل الإيقاف",
         "allRunningHint": "لنسخ سطح المكتب فقط. بعد انتظار الاستئناف التلقائي من Codex، تُرسل التعليمة أدناه مرة واحدة إلى كل جلسة ما زالت منقطعة بسبب هذا الإيقاف.",
         "title": "استئناف الجلسة",
@@ -3678,6 +3685,7 @@
       "unsupportedCountryRegion": "منطقة الشبكة الحالية لا تدعم تحديث تفويض Codex. رفضت خدمة تفويض OpenAI هذا منفذ الشبكة. انتقل إلى منطقة مدعومة ثم أعد المحاولة."
     },
     "switchAuth": {
+      "profileBusy": "تستخدم عملية أخرى ملف تعريف Codex هذا. أعد المحاولة بعد انتهائها.",
       "reauthorizeTitle": "انتهى تفويض Codex",
       "observationInstance": "مثيل الرصد: {{instance}}",
       "reauthorizeDescription": "تعذر تحديث بيانات تسجيل الدخول ولم يعد access_token متاحًا لخدمة API. أعد تفويض الحساب للمتابعة.",

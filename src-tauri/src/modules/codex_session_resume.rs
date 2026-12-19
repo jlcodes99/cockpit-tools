@@ -17,16 +17,39 @@ pub(crate) enum ResumeTarget {
     AllRunning,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct ResumeSettings {
     pub enabled: bool,
     pub target: ResumeTarget,
     pub thread_id: Option<Uuid>,
     pub prompt: String,
+    pub wait_seconds: u64,
+}
+
+const DEFAULT_WAIT_SECONDS: u64 = 25;
+
+impl Default for ResumeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            target: ResumeTarget::default(),
+            thread_id: None,
+            prompt: String::new(),
+            wait_seconds: DEFAULT_WAIT_SECONDS,
+        }
+    }
 }
 
 impl ResumeSettings {
+    pub(crate) fn preparation_timeout(&self) -> Duration {
+        // Bound the wait even when settings were edited outside the app.
+        Duration::from_secs(match self.wait_seconds {
+            60 | 120 => self.wait_seconds,
+            _ => DEFAULT_WAIT_SECONDS,
+        })
+    }
+
     pub(crate) fn uses_all_running(&self) -> bool {
         self.enabled && self.target == ResumeTarget::AllRunning
     }
@@ -40,6 +63,9 @@ impl ResumeSettings {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if !matches!(self.wait_seconds, DEFAULT_WAIT_SECONDS | 60 | 120) {
+            return Err("CODEX_SESSION_RESUME_INVALID_WAIT".into());
+        }
         if self.enabled && self.prompt.trim().is_empty() {
             return Err("CODEX_SESSION_RESUME_PROMPT_REQUIRED".into());
         }
@@ -440,6 +466,52 @@ fn settle_in_db(
 }
 
 #[test]
+fn preparation_wait_defaults_to_25_and_is_scoped_to_each_instance() {
+    let mut db = Connection::open_in_memory().unwrap();
+    initialize(&db).unwrap();
+    db.execute(
+        "INSERT INTO resume_settings VALUES ('legacy', ?1)",
+        [r#"{"enabled":true,"prompt":"resume"}"#],
+    )
+    .unwrap();
+    let legacy = read_settings(&db, "legacy").unwrap();
+    assert_eq!(legacy.preparation_timeout(), Duration::from_secs(25));
+    assert_eq!(ResumeSettings::default().wait_seconds, 25);
+    for seconds in [25, 60, 120] {
+        let settings = ResumeSettings {
+            wait_seconds: seconds,
+            ..legacy.clone()
+        };
+        settings.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(&settings).unwrap()["waitSeconds"],
+            seconds
+        );
+        save_in_db(&mut db, "other", &settings).unwrap();
+        let saved = read_settings(&db, "other").unwrap();
+        assert_eq!(saved.preparation_timeout(), Duration::from_secs(seconds));
+        assert_eq!(read_settings(&db, "legacy").unwrap(), legacy);
+    }
+    let id = Uuid::new_v4();
+    assert!(!claim_in_db(&mut db, "other", id, "start", &legacy, 1, false).unwrap());
+    let current = read_settings(&db, "other").unwrap();
+    assert!(claim_in_db(&mut db, "other", id, "start", &current, 1, false).unwrap());
+    assert!(!claim_in_db(&mut db, "other", id, "start", &current, 121, false).unwrap());
+}
+
+#[test]
+fn unsupported_preparation_wait_is_rejected_and_never_used_as_a_timeout() {
+    for wait_seconds in [0, 30, 121, u64::MAX] {
+        let settings = ResumeSettings {
+            wait_seconds,
+            ..Default::default()
+        };
+        assert!(settings.validate().is_err());
+        assert_eq!(settings.preparation_timeout(), Duration::from_secs(25));
+    }
+}
+
+#[test]
 fn stopped_turns_are_scoped_to_one_instance_and_one_launch() {
     let mut db = Connection::open_in_memory().unwrap();
     initialize(&db).unwrap();
@@ -545,7 +617,7 @@ fn rapid_restarts_only_reclaim_a_different_confirmed_turn() {
         enabled: true,
         prompt: "resume".into(),
         target: ResumeTarget::AllRunning,
-        thread_id: None,
+        ..Default::default()
     };
     save_in_db(&mut db, "test", &settings).unwrap();
     for outcome in ["started", "uncertain", "submitted"] {

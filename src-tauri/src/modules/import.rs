@@ -355,7 +355,7 @@ pub async fn import_from_local_logic() -> Result<models::Account, String> {
             || (cfg!(target_os = "macos")
                 && crate::commands::system::antigravity_ide_uses_shared_credentials())
         {
-            modules::antigravity_credential::read_antigravity_system_credential()?
+            modules::antigravity_credential::read_preferred_antigravity_credential()?
                 .map(Some)
                 .ok_or_else(|| "未找到系统凭据，请确保 Antigravity IDE 客户端已登录".to_string())
         } else {
@@ -370,7 +370,7 @@ pub async fn import_from_local_logic() -> Result<models::Account, String> {
     import_from_local_state_db_logic().await
 }
 
-async fn import_from_refresh_token(
+pub(crate) async fn import_from_refresh_token(
     refresh_token: String,
     source_label: &str,
 ) -> Result<models::Account, String> {

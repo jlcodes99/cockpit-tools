@@ -50,6 +50,7 @@
     "auth": "Falha na autorização da conta atual do {{to}}. Mudando de conta para continuar."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Conta alterada. Não foi possível confirmar a recarga do serviço. Reinicie o cliente selecionado.",
     "desktopRestartRequired": "Conta trocada. Feche e reabra o aplicativo de desktop do Antigravity para aplicar a alteração.",
     "standaloneAcp": "Sincronizar ACP independente / plugin da IDE",
     "standaloneAcpReconnect": "Reconecte o ACP independente para usar esta conta em novas sessões.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Padrão",
     "desktopPermissionAuto": "Automático",
     "desktopPermissionTurbo": "Totalmente automático",
+    "quotaAgyOnly": "Consultar cota apenas via agy",
+    "quotaSourceTooltip": "Com apenas agy, o Cockpit não consulta diretamente a cota ou a assinatura. Se o agy falhar, a cota anterior será mantida. O agendamento não muda.",
     "desktopQuotaCapsule": "Indicador de cota",
     "desktopQuotaCapsuleRecommended": "Recomendado",
     "desktopQuotaCapsuleTooltip": "Atualiza automaticamente a cota no Cockpit lendo o status do app Antigravity ativo sem depender da atualização automática do Cockpit. Também funciona quando \"Atualização automática de cota\" está desativada.",
@@ -780,6 +783,9 @@
         "retry": "Gerar novamente as informações de autorização",
         "timeoutRetry": "Atualizar link de autorização",
         "waiting": "Aguardando autorização...",
+        "accountSaved": "Conta salva",
+        "accountSaveFailed": "Não foi possível salvar a conta",
+        "checkInApp": "Confira o resultado no aplicativo",
         "manualCallbackLabel": "Inserir URL de callback manualmente",
         "manualCallbackPlaceholder": "Cole a URL de callback completa, por exemplo: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Entrar com as ferramentas de desenvolvedor do WeChat",
@@ -1799,8 +1805,8 @@
       "sideNavLayoutDesc": "Alternar entre os layouts originais e clássicos da barra lateral",
       "sideNavLayoutOriginal": "Layout original",
       "sideNavLayoutClassic": "Layout clássico",
-      "antigravityDualSwitchNoRestart": "Troca dupla sem reiniciar",
-      "antigravityDualSwitchNoRestartDesc": "Ao trocar de conta, a gravação local dos dados e a troca contínua da extensão são executadas em um único fluxo, sem reiniciar o Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "Manter janelas abertas",
+      "antigravityDualSwitchNoRestartDesc": "No login compartilhado, o serviço do cliente escolhido é recarregado. IDEs independentes usam a extensão. Mudar o proxy pode exigir uma reinicialização.",
       "appAutoLaunch": "Iniciar o Cockpit Tools ao entrar no sistema",
       "appAutoLaunchDesc": "Iniciar após o login. Se o PowerShell falhar no boot do Windows, desative.",
       "startupWakeupDisabled": "Desativado",
@@ -3507,6 +3513,7 @@
         "weekly": "Semanal"
       },
       "sessionResume": {
+        "waitSeconds": "Tempo máximo de espera até que cada sessão esteja pronta (segundos)",
         "allRunning": "Todas as sessões em andamento antes do encerramento",
         "allRunningHint": "Somente para instâncias de desktop. Após aguardar a retomada automática do Codex, envia o prompt abaixo uma vez a cada sessão que continuar interrompida por este encerramento.",
         "title": "Retomar sessão",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "A região de rede atual não permite atualizar a autorização do Codex. O serviço de autorização da OpenAI recusou esta saída de rede. Mude para uma região compatível e tente novamente."
     },
     "switchAuth": {
+      "profileBusy": "Outra operação está usando este perfil do Codex. Tente novamente quando ela terminar.",
       "reauthorizeTitle": "Autorização do Codex expirada",
       "observationInstance": "Instância observada: {{instance}}",
       "reauthorizeDescription": "As credenciais não puderam ser renovadas e o access_token não está mais disponível para o serviço de API. Reautorize a conta para continuar.",

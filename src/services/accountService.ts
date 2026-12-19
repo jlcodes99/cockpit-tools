@@ -65,6 +65,10 @@ export async function setCurrentAccount(
     return await invoke('set_current_account', { accountId, runtimeTarget });
 }
 
+export async function reconcileAntigravityActiveAccount(): Promise<string | null> {
+    return await invoke('reconcile_antigravity_active_account');
+}
+
 export async function fetchAccountQuota(accountId: string): Promise<Account> {
     return await invoke('fetch_account_quota', { accountId });
 }

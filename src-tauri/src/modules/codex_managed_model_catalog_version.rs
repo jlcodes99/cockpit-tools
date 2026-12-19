@@ -30,7 +30,14 @@ use std::path::{Path, PathBuf};
 /// 18：按官方 Codex 选择器顺序排列默认 GPT 模型。
 /// 19：WorkBuddy 和 Antigravity 增加多步骤任务的进度提示。
 /// 20：清除无推理档位的 ACP 模型继承的通用档位。
-pub(crate) const MANAGED_MODEL_CATALOG_GENERATOR_VERSION: u32 = 20;
+/// 21：供应商目录保留 GPT-6.3 Astra，直连不使用网关别名。
+pub(crate) const MANAGED_MODEL_CATALOG_GENERATOR_VERSION: u32 = 21;
+
+pub(crate) fn needs_provider_route_check(path: &Path) -> bool {
+    fs::read_to_string(managed_catalog_meta_path(path)).ok()
+        .and_then(|text| serde_json::from_str::<ManagedModelCatalogMeta>(&text).ok())
+        .is_none_or(|meta| meta.generator < 21)
+}
 
 const V18_ACP_INSTRUCTIONS: &str = "You are a coding assistant in Codex. Follow the user and project instructions. Use Codex tools for local workspace actions. Codex handles permissions and approvals.";
 
@@ -112,7 +119,7 @@ pub(crate) fn catalog_refresh(catalog_path: &Path) -> CatalogRefresh {
         return CatalogRefresh::Rebuild;
     }
     match meta.generator {
-        MANAGED_MODEL_CATALOG_GENERATOR_VERSION => CatalogRefresh::Current,
+        20 | MANAGED_MODEL_CATALOG_GENERATOR_VERSION => CatalogRefresh::Current,
         // Keep instance-specific ranks and limits when upgrading ACP metadata.
         18 | 19 => {
             if content.contains(V18_ACP_INSTRUCTIONS) {

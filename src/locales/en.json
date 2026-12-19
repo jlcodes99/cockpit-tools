@@ -50,6 +50,7 @@
     "auth": "Authorization failed for the current {{to}} account. Switching accounts to continue."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Account switched. The background service reload could not be confirmed. Restart the selected client manually.",
     "desktopRestartRequired": "Account switched. Close and reopen the Antigravity desktop app to apply the change.",
     "standaloneAcp": "Sync standalone ACP / IDE plugin",
     "standaloneAcpReconnect": "Reconnect standalone ACP to use this account in new sessions.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Default",
     "desktopPermissionAuto": "Auto",
     "desktopPermissionTurbo": "Turbo",
+    "quotaAgyOnly": "Check quota only via agy",
+    "quotaSourceTooltip": "Skip legacy and separate plan lookups. Keep the last known plan if agy omits it and the previous quota if the query fails.",
     "desktopQuotaCapsule": "Quota capsule",
     "desktopQuotaCapsuleRecommended": "Suggested",
     "desktopQuotaCapsuleTooltip": "Automatically refreshes quota inside Cockpit by reading status from the active Antigravity app without relying on Cockpit's auto-refresh. Also works when Quota Auto Refresh is disabled.",
@@ -787,6 +790,9 @@
         "retry": "Regenerate authorization info",
         "timeoutRetry": "Refresh authorization link",
         "waiting": "Waiting for authorization...",
+        "accountSaved": "Account saved",
+        "accountSaveFailed": "Could not save account",
+        "checkInApp": "Check the result in the app",
         "manualCallbackLabel": "Manual callback URL",
         "manualCallbackPlaceholder": "Paste the full callback URL, e.g. http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Sign in with WeChat DevTools",
@@ -2081,8 +2087,8 @@
       "grokOpencodeRestartDesc": "After overwriting OpenCode login info, restart OpenCode to apply it immediately",
       "grokOpencodeRestartRequiresOverwrite": "Enable \"Overwrite OpenCode login when switching Grok\" first",
       "ghcpLaunchOnSwitch": "Launch GitHub Copilot App when switching GitHub Copilot",
-      "antigravityDualSwitchNoRestart": "Dual switch without restart",
-      "antigravityDualSwitchNoRestartDesc": "On switch, write local account data and call extension seamless switch in one flow, without restarting Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "Keep windows open",
+      "antigravityDualSwitchNoRestartDesc": "Shared logins reload the selected client’s background service. Independent IDEs use the extension. A proxy change may require a restart.",
       "codebuddyCnAppPath": "CodeBuddy CN App Path",
       "codebuddyCnAppPathDesc": "Leave blank to use the default path",
       "codebuddyCnAppPathPlaceholder": "Default path",
@@ -3752,6 +3758,7 @@
         "weekly": "Weekly"
       },
       "sessionResume": {
+        "waitSeconds": "Maximum wait for each session to be ready (seconds)",
         "allRunning": "All sessions running before shutdown",
         "allRunningHint": "Desktop instances only. Wait for Codex to resume tasks, then send the prompt below once to each session still interrupted by this shutdown.",
         "title": "Session resume",
@@ -3876,6 +3883,7 @@
       "unsupportedCountryRegion": "The current network region does not support refreshing Codex authorization. OpenAI authorization rejected this network exit. Switch to a supported region and retry."
     },
     "switchAuth": {
+      "profileBusy": "Another operation is using this Codex profile. Try again when it finishes.",
       "reauthorizeTitle": "Codex Authorization Expired",
       "observationInstance": "Observed instance: {{instance}}",
       "reauthorizeDescription": "The login credentials could not be refreshed and the access_token is no longer available to the API service. Reauthorize the account to continue.",

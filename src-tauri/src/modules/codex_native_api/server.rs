@@ -662,7 +662,7 @@ async fn cors(mut request: axum::extract::Request, next: axum::middleware::Next)
     );
     response.headers_mut().insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("x-request-id, retry-after, location, x-codex-turn-state"),
+        HeaderValue::from_static("x-request-id, retry-after, location, x-codex-turn-state, etag"),
     );
     response
 }
@@ -709,10 +709,32 @@ fn client_api_key(request: &axum::extract::Request) -> Option<String> {
 async fn models(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-) -> Result<Json<serde_json::Value>, ServiceError> {
+) -> Result<Response, ServiceError> {
     let _request = state.begin()?;
     let caller = state.authorize(&headers).await?;
-    state.model_catalog(&caller).await.map(Json)
+    let catalog = state.model_catalog(&caller).await?;
+    Ok(catalog_response(&headers, &catalog))
+}
+
+// The served catalog is a caller-specific projection of several accounts.
+// Revalidate the actual projection after authorization, never a provider ETag.
+fn catalog_response(headers: &HeaderMap, catalog: &serde_json::Value) -> Response {
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(catalog).expect("model catalog is JSON");
+    let tag = format!("\"{:x}\"", Sha256::digest(&bytes));
+    let matched = headers.get_all(header::IF_NONE_MATCH).iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(',')).map(str::trim)
+        .any(|s| s == "*" || s.strip_prefix("W/").unwrap_or(s) == tag);
+    let mut response = if matched {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        ([(header::CONTENT_TYPE, "application/json")], bytes).into_response()
+    };
+    response.headers_mut().insert(header::ETAG, HeaderValue::from_str(&tag).unwrap());
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    response.headers_mut().append(header::VARY, HeaderValue::from_static("Authorization, X-API-Key"));
+    response
 }
 
 impl IntoResponse for ServiceError {
@@ -847,6 +869,7 @@ pub(super) fn downstream_response(status: StatusCode, headers: &HeaderMap, body:
                     | "access-control-allow-credentials"
                     | "access-control-expose-headers"
                     | "access-control-max-age"
+                    | "x-models-etag"
                     | "x-cpa-trace-id"
             )
         {
@@ -875,4 +898,28 @@ fn outbound_headers_strip_cloudflare_access_but_keep_provider_headers() {
     assert_eq!(outgoing.len(), 2);
     assert_eq!(outgoing["cf-aig-authorization"], "provider");
     assert_eq!(outgoing["x-request-id"], "request");
+}
+
+#[test]
+fn catalog_etag_matches_only_the_served_projection() {
+    use serde_json::json;
+    let mut headers = HeaderMap::new();
+    let catalog = json!({"models":[{"slug":"test","input_modalities":["text"]}]});
+    let first = catalog_response(&headers, &catalog);
+    let tag = &first.headers()[header::ETAG];
+    headers.insert(header::IF_NONE_MATCH,format!("\"other\", W/{}",tag.to_str().unwrap()).parse().unwrap());
+    let cached = catalog_response(&headers, &catalog);
+    assert_eq!(cached.status(),304);
+    assert_eq!(&cached.headers()[header::ETAG],tag);
+    let other = catalog_response(&headers,&json!({"models":[]}));
+    assert_eq!(other.status(),200);
+    assert_ne!(&other.headers()[header::ETAG],tag);
+    let mut event = json!({"type":"codex.response.metadata","headers":{"X-Models-ETag":["foreign"],"Other":"keep"}});
+    let mut wire = super::response_wire::ResponseWire::default();
+    event["sequence_number"] = json!(12);
+    assert!(wire.stamp_event(&mut event));
+    assert_eq!(event["headers"],json!({"Other":"keep"}));
+    let mut next = json!({"type":"response.completed","response":{"status":"completed"}});
+    assert!(wire.stamp_event(&mut next));
+    assert_eq!(next["sequence_number"],13);
 }

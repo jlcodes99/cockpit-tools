@@ -716,6 +716,7 @@ fn frame_end(bytes: &[u8]) -> Option<(usize, usize)> {
 
 #[derive(Default)]
 pub(super) struct ResponseObservation {
+    pub(super) visible_product: bool,
     pub terminal: bool,
     pub succeeded: bool,
     pub usage: Option<Value>,

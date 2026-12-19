@@ -65,6 +65,20 @@ pub(super) struct ImageRequest {
     parts: Option<Vec<ImagePart>>,
     input_images: Vec<Value>,
     mask: Option<Value>,
+    markup: Option<Value>,
+}
+
+// Standalone Codex edits need normalized image references, but their data URLs
+// can be several MiB each. Borrow them from the request on every attempt.
+#[derive(serde::Serialize)]
+struct CodexEditBody<'a> {
+    #[serde(flatten)]
+    fields: &'a Value,
+    images: &'a [Value],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mask: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    markup: Option<&'a Value>,
 }
 
 fn bad(message: impl Into<String>) -> ServiceError {
@@ -137,16 +151,14 @@ impl ImageRequest {
         if operation == ImageOperation::Edit && input_images.is_empty() {
             return Err(bad("Image edits require at least one input image"));
         }
-        if operation == ImageOperation::Generation && !input_images.is_empty() {
-            return Err(bad("Use images/edits when providing input images"));
-        }
         let mask = object
             .get("mask")
             .filter(|value| !value.is_null())
             .map(image_reference)
             .transpose()?;
-        if mask.is_some() && operation != ImageOperation::Edit {
-            return Err(bad("An image mask is only valid for image edits"));
+        let markup = object.get("markup").filter(|v| !v.is_null()).map(image_reference).transpose()?;
+        if input_images.is_empty() && (mask.is_some() || markup.is_some()) {
+            return Err(bad("A mask or markup requires an input image"));
         }
         Ok(Self {
             operation,
@@ -160,6 +172,7 @@ impl ImageRequest {
             parts: None,
             input_images,
             mask,
+            markup,
         })
     }
 
@@ -231,19 +244,24 @@ impl ImageRequest {
     }
 
     /// Standalone Codex OAuth ignores these geometry fields, so omit them here.
-    /// Edits additionally normalize singular images and multipart references.
-    pub(super) fn codex_native_json(&self, actual_model: &str) -> Value {
-        let edit = self.operation == ImageOperation::Edit;
+    /// Apply installation metadata to these fields before attaching edit inputs.
+    fn codex_native_fields(&self, actual_model: &str) -> Value {
+        let edit = !self.input_images.is_empty();
         let mut body: Map<String, Value> = self.original.as_object().unwrap().iter()
             .filter(|(key, _)| !matches!(key.as_str(), "size" | "width" | "height" | "aspect_ratio" | "resolution")
-                && !(edit && matches!(key.as_str(), "image" | "images" | "mask")))
+                && !(edit && matches!(key.as_str(), "image" | "images" | "mask" | "markup")))
             .map(|(key, value)| (key.clone(), value.clone())).collect();
         body.insert("model".into(), json!(actual_model));
-        if edit {
-            body.insert("images".into(), Value::Array(self.input_images.clone()));
-            if let Some(mask) = &self.mask { body.insert("mask".into(), mask.clone()); }
-        }
         Value::Object(body)
+    }
+
+    fn codex_edit_body<'a>(&'a self, fields: &'a Value) -> CodexEditBody<'a> {
+        CodexEditBody {
+            fields,
+            images: &self.input_images,
+            mask: self.mask.as_ref(),
+            markup: self.markup.as_ref(),
+        }
     }
 
     pub(super) fn native_parts(&self, actual_model: &str) -> Option<Vec<ImagePart>> {
@@ -269,7 +287,7 @@ impl ImageRequest {
         image_model: &str,
     ) -> Result<Value, ServiceError> {
         let mut tool = json!({"type":"image_generation", "model":image_model,
-            "action": if self.operation == ImageOperation::Edit { "edit" } else { "generate" }});
+            "action": if self.input_images.is_empty() { "generate" } else { "edit" }});
         for key in [
             "size",
             "complexity",
@@ -304,7 +322,7 @@ impl ImageRequest {
         }
         // Never silently reinterpret vendor-specific image controls as model instructions.
         for key in ["style", "aspect_ratio", "resolution", "markup"] {
-            if self.original.get(key).is_some() {
+            if self.original.get(key).is_some_and(|v| !v.is_null()) {
                 return Err(bad(format!("{key} requires a native Images API source")));
             }
         }
@@ -422,4 +440,117 @@ fn part_reference(part: &ImagePart) -> Result<Value, ServiceError> {
         _ => return Err(bad("Unsupported image content type")),
     };
     Ok(json!({"image_url":format!("data:{mime};base64,{}", STANDARD.encode(&part.bytes))}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_edit_attempts_borrow_inputs_and_keep_route_specific_fields() {
+        let inline = "data:image/png;base64,AAEC";
+        let original = json!({
+            "prompt": "edit", "model": "requested", "image": inline,
+            "images": [{"file_id": "second"}], "mask": {"url": inline},
+            "size": "1024x1024", "vendor_field": true, "n": 2
+        });
+        let mut request = ImageRequest::from_json(ImageOperation::Edit, original.clone()).unwrap();
+        for (model, remaining) in [("first", 2), ("retry", 1)] {
+            request.original["n"] = json!(remaining);
+            let mut fields = request.codex_native_fields(model);
+            fields["client_metadata"] = json!({"installation_id": model});
+            let body = request.codex_edit_body(&fields);
+            assert!(std::ptr::eq(body.images, request.input_images.as_slice()));
+            assert!(std::ptr::eq(
+                body.mask.unwrap(),
+                request.mask.as_ref().unwrap()
+            ));
+            assert_eq!(
+                serde_json::to_value(body).unwrap(),
+                json!({
+                    "prompt": "edit", "model": model, "vendor_field": true, "n": remaining,
+                    "client_metadata": {"installation_id": model},
+                    "images": [{"image_url": inline}, {"file_id": "second"}],
+                    "mask": {"image_url": inline}
+                })
+            );
+        }
+        let mut expected = original;
+        expected["model"] = json!("vendor");
+        expected["n"] = json!(1);
+        assert_eq!(request.native_json("vendor"), expected);
+    }
+
+    #[test]
+    fn codex_edit_omits_absent_mask_and_keeps_multipart_bytes_for_retry() {
+        let part = |name: &str, filename: Option<String>, bytes: Vec<u8>| ImagePart {
+            name: name.into(),
+            filename,
+            content_type: None,
+            bytes,
+        };
+        let png = b"\x89PNG\r\n\x1a\n";
+        let request = ImageRequest::from_multipart(
+            ImageOperation::Edit,
+            vec![
+                part("prompt", None, b"edit".to_vec()),
+                part("image", Some("input.png".into()), png.to_vec()),
+            ],
+        )
+        .unwrap();
+        let fields = request.codex_native_fields("first");
+        let body = serde_json::to_value(request.codex_edit_body(&fields)).unwrap();
+        assert_eq!(
+            body,
+            json!({
+                "prompt": "edit", "model": "first",
+                "images": [{"image_url": "data:image/png;base64,iVBORw0KGgo="}]
+            })
+        );
+        let parts = request.native_parts("second").unwrap();
+        assert_eq!(parts[1].bytes, png);
+        assert_eq!(parts[2].bytes, b"second");
+    }
+}
+
+#[cfg(test)]
+mod unified_images_tests {
+    use super::*;
+
+    #[test]
+    fn reference_generation_keeps_public_endpoint_and_uses_edit_tool() {
+        let mut body = json!({"prompt":"adjust","image":{"file_id":"original"},"mask":{"file_id":"mask"}});
+        let request = ImageRequest::from_json(ImageOperation::Generation, body.clone()).unwrap();
+        assert_eq!(request.operation.path(), "images/generations");
+        let wire = request.to_responses("gpt", "image").unwrap();
+        assert_eq!(wire["tools"][0]["action"], "edit");
+        assert_eq!(wire["tools"][0]["input_image_mask"], body["mask"]);
+        assert_eq!(wire["input"][0]["content"][1]["file_id"], "original");
+
+        body["markup"] = json!({"file_id":"marks"});
+        let request = ImageRequest::from_json(ImageOperation::Generation, body.clone()).unwrap();
+        let fields = request.codex_native_fields("image");
+        let payload = serde_json::to_value(request.codex_edit_body(&fields)).unwrap();
+        assert_eq!(payload["images"][0], body["image"]);
+        assert_eq!(payload["markup"], body["markup"]);
+        assert_eq!(payload["mask"], body["mask"]);
+        assert!(request.to_responses("gpt", "image").is_err());
+        body["image"] = Value::Null;
+        assert!(ImageRequest::from_json(ImageOperation::Generation, body).is_err());
+    }
+
+    #[test]
+    fn generation_multipart_retains_files_and_checks_markup_url() {
+        let parts = ["prompt","image[]","mask","markup"].map(|key| ImagePart {
+            name:key.into(), filename: (key!="prompt").then(||"a.png".into()),
+            content_type:(key!="prompt").then(||"image/png".into()), bytes:vec![65],
+        });
+        let request = ImageRequest::from_multipart(ImageOperation::Generation, parts.into()).unwrap();
+        assert_eq!(request.input_images.len(),1);
+        assert_eq!(request.markup,request.mask);
+        assert_eq!(request.native_parts("m").unwrap()[3].bytes,vec![65]);
+        assert!(ImageRequest::from_json(ImageOperation::Generation, json!({
+            "prompt":"p","image":{"file_id":"x"},"markup":"http://127.0.0.1/internal"
+        })).is_err());
+    }
 }

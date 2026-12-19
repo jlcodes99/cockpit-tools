@@ -50,6 +50,7 @@
     "auth": "Autorizace aktuálního účtu {{to}} se nezdařila. Pro pokračování se přepíná účet."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Účet přepnut. Opětovné načtení služby nelze potvrdit. Restartujte vybraného klienta.",
     "desktopRestartRequired": "Účet byl přepnut. Změna se projeví po zavření a opětovném otevření aplikace Antigravity.",
     "standaloneAcp": "Synchronizovat samostatné ACP / doplněk IDE",
     "standaloneAcpReconnect": "Znovu připojte samostatné ACP, aby nové relace používaly tento účet.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Výchozí",
     "desktopPermissionAuto": "Automaticky",
     "desktopPermissionTurbo": "Plně automaticky",
+    "quotaAgyOnly": "Zjišťovat kvótu pouze přes agy",
+    "quotaSourceTooltip": "V režimu pouze agy se Cockpit neptá přímo na kvótu ani předplatné. Při selhání agy zůstane předchozí kvóta. Plán obnovování se nemění.",
     "desktopQuotaCapsule": "Ukazatel kvóty",
     "desktopQuotaCapsuleRecommended": "Doporučeno",
     "desktopQuotaCapsuleTooltip": "Automaticky obnovuje kvótu v Cockpit čtením stavu z aktivní aplikace Antigravity bez spoléhání na automatické obnovení Cockpit. Funguje i při vypnutém „Automatickém obnovení kvóty“.",
@@ -775,6 +778,9 @@
         "retry": "Znovu vygenerovat autorizační údaje",
         "timeoutRetry": "Obnovit autorizační odkaz",
         "waiting": "Čekání na autorizaci...",
+        "accountSaved": "Účet byl uložen",
+        "accountSaveFailed": "Účet se nepodařilo uložit",
+        "checkInApp": "Zkontrolujte výsledek v aplikaci",
         "manualCallbackLabel": "Ručně zadat callback URL",
         "manualCallbackPlaceholder": "Vložte celý callback URL, např.: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Přihlášení přes vývojářské nástroje WeChat",
@@ -1795,8 +1801,8 @@
       "sideNavLayoutDesc": "Přepnutí mezi původním a klasickým rozložením postranního panelu",
       "sideNavLayoutOriginal": "Původní rozložení",
       "sideNavLayoutClassic": "Klasické rozložení",
-      "antigravityDualSwitchNoRestart": "Duální přepnutí bez restartu",
-      "antigravityDualSwitchNoRestartDesc": "Při přepnutí účtu se v jednom kroku zapíší lokální data účtu a provede plynulé přepnutí rozšíření bez restartu Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "Ponechat okna otevřená",
+      "antigravityDualSwitchNoRestartDesc": "Při sdíleném přihlášení se znovu načte služba vybraného klienta. Samostatná IDE používají rozšíření. Změna proxy může vyžadovat restart.",
       "appAutoLaunch": "Spustit Cockpit Tools po přihlášení",
       "appAutoLaunchDesc": "Spustit po přihlášení. Při chybě PowerShell při startu Windows vypněte.",
       "startupWakeupDisabled": "Vypnuto",
@@ -3507,6 +3513,7 @@
         "weekly": "Týdně"
       },
       "sessionResume": {
+        "waitSeconds": "Maximální doba čekání na připravenost každé relace (sekundy)",
         "allRunning": "Všechny relace běžící před zastavením",
         "allRunningHint": "Pouze pro desktopové instance. Po vyčkání na automatické obnovení v Codexu se následující pokyn odešle jednou do každé relace, která po tomto zastavení zůstala přerušená.",
         "title": "Obnovení relace",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "Aktuální síťová oblast nepodporuje obnovení autorizace Codexu. Autorizační služba OpenAI odmítla tento síťový výstup. Přepněte na podporovanou oblast a zkuste to znovu."
     },
     "switchAuth": {
+      "profileBusy": "Tento profil Codex používá jiná operace. Zkuste to znovu po jejím dokončení.",
       "reauthorizeTitle": "Autorizace Codex vypršela",
       "observationInstance": "Sledovaná instance: {{instance}}",
       "reauthorizeDescription": "Přihlašovací údaje se nepodařilo obnovit a access_token už nelze použít pro službu API. Pokračujte novou autorizací.",

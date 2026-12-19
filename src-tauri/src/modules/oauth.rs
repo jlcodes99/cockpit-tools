@@ -8,9 +8,20 @@ const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const DEFAULT_OAUTH_CLIENT_KEY: &str = "antigravity_enterprise";
 const TOKEN_REFRESH_SKEW_SECONDS: i64 = 900;
 pub const AICODE_SCOPE: &str = "https://www.googleapis.com/auth/aicode";
-// Match Antigravity-Manager's native OAuth UA and known-stable fallback.
-// Do not run version probes or remote discovery on the authorization path.
-const NATIVE_OAUTH_USER_AGENT: &str = "vscode/1.X.X (Antigravity/4.3.0)";
+#[path = "oauth_agent.rs"]
+mod oauth_agent;
+
+fn cached_desktop_version() -> Option<String> {
+    crate::commands::system::get_cached_antigravity_installed_version_info_for_target(
+        Some("antigravity"),
+    ).map(|info| info.version)
+}
+
+fn detect_desktop_version() -> Option<String> {
+    crate::commands::system::resolve_antigravity_installed_version_info_quick_for_target(
+        Some("antigravity"),
+    ).map(|info| info.version)
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TokenResponse {
@@ -91,6 +102,7 @@ pub(crate) fn oauth_client_config(
 /// 生成 OAuth 授权 URL
 pub fn get_auth_url(redirect_uri: &str, state: Option<&str>) -> String {
     let (client_id, _, _) = oauth_client_config(None).expect("默认 OAuth client 配置无效");
+    let _ = oauth_agent::user_agent();
     let scopes = vec![
         "openid",
         "https://www.googleapis.com/auth/cloud-platform",
@@ -137,7 +149,7 @@ pub async fn exchange_code(code: &str, redirect_uri: &str) -> Result<TokenRespon
 
     let response = client
         .post(TOKEN_URL)
-        .header(reqwest::header::USER_AGENT, NATIVE_OAUTH_USER_AGENT)
+        .header(reqwest::header::USER_AGENT, oauth_agent::user_agent())
         .form(&params)
         .send()
         .await
@@ -224,7 +236,7 @@ async fn refresh_access_token_at(
     for attempt in 0..2 {
         let response = client
             .post(token_url)
-            .header(reqwest::header::USER_AGENT, NATIVE_OAUTH_USER_AGENT)
+            .header(reqwest::header::USER_AGENT, oauth_agent::user_agent())
             .form(&params)
             .send()
             .await
@@ -317,7 +329,9 @@ pub async fn ensure_fresh_token_with_http_client(
 ) -> Result<crate::models::TokenData, String> {
     let now = chrono::Local::now().timestamp();
 
-    if !token_needs_refresh(current_token.expiry_timestamp, now) {
+    let refresh = token_needs_refresh(current_token.expiry_timestamp, now);
+    super::antigravity_switch_diagnostics::event(format_args!("stage=oauth refresh_requested={refresh}"));
+    if !refresh {
         return Ok(current_token.clone());
     }
 
@@ -329,16 +343,23 @@ pub async fn ensure_fresh_token_with_http_client(
     )
     .await
     {
-        Ok(response) => Ok(build_refreshed_token(current_token, response)),
+        Ok(response) => {
+            super::antigravity_switch_diagnostics::event(format_args!("stage=oauth refresh=success"));
+            Ok(build_refreshed_token(current_token, response))
+        }
         Err(error)
             if can_reuse_access_token(current_token, &error, chrono::Utc::now().timestamp()) =>
         {
+            super::antigravity_switch_diagnostics::event(format_args!("stage=oauth refresh=failed_reused_valid_token"));
             crate::modules::logger::log_warn(
                 "[OAuth] 提前续期暂时失败，继续使用仍有效的 access_token",
             );
             Ok(current_token.clone())
         }
-        Err(error) => Err(error),
+        Err(error) => {
+            super::antigravity_switch_diagnostics::event(format_args!("stage=oauth refresh=failed"));
+            Err(error)
+        }
     }
 }
 

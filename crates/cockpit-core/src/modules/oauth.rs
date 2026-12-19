@@ -7,9 +7,16 @@ const USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v2/userinfo";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const DEFAULT_OAUTH_CLIENT_KEY: &str = "antigravity_enterprise";
 const TOKEN_REFRESH_SKEW_SECONDS: i64 = 900;
-// Match Antigravity-Manager's native OAuth UA and known-stable fallback.
-// Do not run version probes or remote discovery on the authorization path.
-const NATIVE_OAUTH_USER_AGENT: &str = "vscode/1.X.X (Antigravity/4.3.0)";
+#[path = "../../../../src-tauri/src/modules/oauth_agent.rs"]
+mod oauth_agent;
+
+fn cached_desktop_version() -> Option<String> {
+    None
+}
+
+fn detect_desktop_version() -> Option<String> {
+    super::client_version::detect_client_version("Antigravity", None)
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TokenResponse {
@@ -83,6 +90,7 @@ fn oauth_client_config(
 /// 生成 OAuth 授权 URL
 pub fn get_auth_url(redirect_uri: &str, state: Option<&str>) -> String {
     let (client_id, _, _) = oauth_client_config(None).expect("默认 OAuth client 配置无效");
+    let _ = oauth_agent::user_agent();
     let scopes = vec![
         "openid",
         "https://www.googleapis.com/auth/cloud-platform",
@@ -129,7 +137,7 @@ pub async fn exchange_code(code: &str, redirect_uri: &str) -> Result<TokenRespon
 
     let response = client
         .post(TOKEN_URL)
-        .header(reqwest::header::USER_AGENT, NATIVE_OAUTH_USER_AGENT)
+        .header(reqwest::header::USER_AGENT, oauth_agent::user_agent())
         .form(&params)
         .send()
         .await
@@ -198,7 +206,7 @@ async fn refresh_access_token_at(
     for attempt in 0..2 {
         let response = client
             .post(token_url)
-            .header(reqwest::header::USER_AGENT, NATIVE_OAUTH_USER_AGENT)
+            .header(reqwest::header::USER_AGENT, oauth_agent::user_agent())
             .form(&params)
             .send()
             .await

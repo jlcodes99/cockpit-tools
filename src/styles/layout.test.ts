@@ -33,3 +33,42 @@ test('classic sidebar keeps a single icon column when collapsed and fits six too
   assert.equal(styles(classic)['--side-nav-classic-nav-item-height-scaled'], 'calc(38px * var(--side-nav-classic-adaptive-scale))');
   assert.equal(expanded['--side-nav-classic-nav-item-height-scaled'], 'calc(36px * var(--side-nav-classic-adaptive-scale))');
 });
+
+test('classic sidebar synchronizes collapse transitions across rail, main wrapper, handle, and labels', () => {
+  const stylesheet = postcss.parse(readFileSync(new URL('./layout.css', import.meta.url), 'utf8'));
+  function styles(selector: string) {
+    const values: Record<string, string> = {};
+    stylesheet.walkRules(selector, (rule) => {
+      rule.walkDecls((declaration) => { values[declaration.prop] = declaration.value; });
+    });
+    return values;
+  }
+
+  const classicContainer = styles('.app-container-side-nav-classic');
+  assert.ok(classicContainer['--side-nav-classic-transition-duration']);
+  assert.ok(classicContainer['--side-nav-classic-transition-easing']);
+
+  const rail = styles('.side-nav.side-nav-classic');
+  assert.equal(rail.contain, 'layout style');
+  assert.match(rail.transition ?? '', /width\s+var\(--side-nav-classic-transition-duration\)\s+var\(--side-nav-classic-transition-easing\)/);
+
+  const mainWrapper = styles('.app-container-side-nav-classic .main-wrapper');
+  assert.equal(mainWrapper.transition, undefined);
+  assert.match(
+    styles('.app-container-side-nav-classic .main-wrapper.is-collapsing').animation ?? '',
+    /main-wrapper-collapse-glide/,
+  );
+  assert.match(
+    styles('.app-container-side-nav-classic .main-wrapper.is-expanding').animation ?? '',
+    /main-wrapper-expand-glide/,
+  );
+
+  const handle = styles('.side-nav-classic-handle');
+  assert.match(handle.transition ?? '', /transform\s+var\(--side-nav-classic-transition-duration/);
+
+  const collapsedTitle = styles('.side-nav.side-nav-classic.side-nav-classic-collapsed .side-nav-brand-title');
+  assert.equal(collapsedTitle.display, 'none');
+
+  const collapsedText = styles('.side-nav.side-nav-classic.side-nav-classic-collapsed .nav-item-text');
+  assert.equal(collapsedText.opacity, '0');
+});
