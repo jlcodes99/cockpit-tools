@@ -693,6 +693,128 @@ fn inaccessible_directory_keeps_disk_totals_until_a_complete_scan() {
     assert_eq!(dashboard_total(&restarted.scan(false, false)), 0);
 }
 
+fn write_planner_transcript(root: &Path, text: &str) -> PathBuf {
+    let path = root.join("brain/fixture/.system_generated/logs/transcript.jsonl");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+#[test]
+fn sqlite_planner_picks_up_a_late_transcript_without_a_db_write() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("data");
+    let db = database(&root.join("conversations/fixture.db"));
+    step(&db, 0, 15, 1, None);
+    drop(db);
+    let mut scanner = AntigravityScanner::new(Some(root.clone()), temp.path().join("cache"), true);
+    let cold = scanner.scan(false, false);
+    assert_eq!(cold.conversations[0].summary.estimated_turn_count, 1);
+    assert_eq!(dashboard_total(&cold), 0);
+    assert_eq!(scanner.scan(false, false).scan.cache_hits, 1);
+
+    write_planner_transcript(
+        &root,
+        r#"{"type":"PLANNER_RESPONSE","step_index":0,"input_tokens":90,"output_tokens":10}"#,
+    );
+    let refreshed = scanner.scan(false, false);
+    let detail = build_conversation_detail(&refreshed, "fixture").unwrap();
+    assert_eq!(detail.turns[0].exact.total_tokens, 100);
+    let mut fresh = AntigravityScanner::new(Some(root), temp.path().join("fresh"), false);
+    let rebuilt = fresh.scan(true, false);
+    assert_eq!(dashboard_total(&rebuilt), 100);
+    assert_eq!(dashboard_total(&refreshed), dashboard_total(&rebuilt));
+    assert_eq!(refreshed.conversations[0].summary.estimated_turn_count, 0);
+    assert_eq!(scanner.scan(false, false).scan.cache_hits, 1);
+}
+
+#[test]
+fn sqlite_planner_rechecks_transcript_changes_across_disk_cache_restarts() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("data");
+    let db = database(&root.join("conversations/fixture.db"));
+    step(&db, 0, 15, 1, None);
+    step(&db, 1, 15, 1, None);
+    drop(db);
+    let first = r#"{"type":"PLANNER_RESPONSE","step_index":0,"input_tokens":100}"#;
+    let second = r#"{"type":"PLANNER_RESPONSE","step_index":1,"input_tokens":200}"#;
+    let path = write_planner_transcript(&root, first);
+    let open = || AntigravityScanner::new(Some(root.clone()), temp.path().join("cache"), true);
+    assert_eq!(dashboard_total(&open().scan(false, false)), 100);
+    assert_eq!(open().scan(false, false).scan.cache_hits, 1);
+
+    std::fs::write(&path, format!("{first}\n{second}\n")).unwrap();
+    let updated = open().scan(false, false);
+    assert_eq!(open().scan(false, false).scan.cache_hits, 1);
+
+    std::fs::remove_file(&path).unwrap();
+    let removed = open().scan(false, false);
+    assert_eq!(
+        (dashboard_total(&updated), dashboard_total(&removed)),
+        (300, 0)
+    );
+    assert_eq!(updated.conversations[0].summary.exact_turn_count, 2);
+    assert_eq!(removed.conversations[0].summary.estimated_turn_count, 2);
+}
+
+#[test]
+fn sqlite_planner_rechecks_a_cached_estimate_without_a_transcript_marker_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("data");
+    let db = database(&root.join("conversations/fixture.db"));
+    step(&db, 0, 15, 1, None);
+    drop(db);
+    let open = || AntigravityScanner::new(Some(root.clone()), temp.path().join("cache"), true);
+    assert_eq!(dashboard_total(&open().scan(false, false)), 0);
+
+    // Simulate a v6 cache written before SQLite transcript dependencies were tracked.
+    let cache = Connection::open(open().cache_file_path()).unwrap();
+    let payload: Vec<u8> = cache
+        .query_row(
+            "SELECT payload FROM conversation WHERE id='fixture'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut row: ScanCacheRow = serde_json::from_slice(&payload).unwrap();
+    assert_eq!(row.entry.sqlite_needs_transcript.take(), Some(true));
+    cache
+        .execute(
+            "UPDATE conversation SET payload=?1 WHERE id='fixture'",
+            [serde_json::to_vec(&row).unwrap()],
+        )
+        .unwrap();
+    drop(cache);
+
+    write_planner_transcript(
+        &root,
+        r#"{"type":"PLANNER_RESPONSE","step_index":0,"input_tokens":90}"#,
+    );
+    assert_eq!(dashboard_total(&open().scan(false, false)), 90);
+    assert_eq!(open().scan(false, false).scan.cache_hits, 1);
+}
+
+#[test]
+fn sqlite_planner_ignores_transcript_changes_when_db_and_rpc_cover_all_steps() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("data");
+    let db = database(&root.join("conversations/fixture.db"));
+    step(&db, 0, 15, 1, Some(&usage(None, 90, 10, 0, 0, 0)));
+    step(&db, 1, 15, 1, None);
+    drop(db);
+    std::fs::write(rpc_file(&root, "fixture"), rpc_record(1, 200)).unwrap();
+    let open = || AntigravityScanner::new(Some(root.clone()), temp.path().join("cache"), true);
+    assert_eq!(dashboard_total(&open().scan(false, false)), 300);
+
+    write_planner_transcript(
+        &root,
+        r#"{"type":"PLANNER_RESPONSE","step_index":1,"input_tokens":999}"#,
+    );
+    let warm = open().scan(false, false);
+    assert_eq!(warm.scan.cache_hits, 1);
+    assert_eq!(dashboard_total(&warm), 300);
+}
+
 #[test]
 fn sqlite_planner_preserves_exact_totals_when_its_supplement_cannot_be_read() {
     for rpc in [false, true] {
