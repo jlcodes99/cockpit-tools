@@ -7,6 +7,7 @@
 //! is ever needed.
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use std::io::{self, Write};
 
 const ZSTD_PREFIX: &str = "zstd:";
 const PARTIAL_COMPRESS_THRESHOLD_BYTES: usize = 4 * 1024;
@@ -181,39 +182,110 @@ fn transcript_items<'a>(input: &'a [Value], output: &'a [Value]) -> Vec<&'a Valu
         .collect()
 }
 
-// Stop serializing as soon as even the compressed representation cannot fit.
+// Stop serializing as soon as the compressed representation cannot fit.
 struct LimitedBuffer {
     bytes: Vec<u8>,
     limit: usize,
-    full: bool,
 }
 
-impl std::io::Write for LimitedBuffer {
-    fn write(&mut self, part: &[u8]) -> std::io::Result<usize> {
+impl Write for LimitedBuffer {
+    fn write(&mut self, part: &[u8]) -> io::Result<usize> {
         if part.len() > self.limit.saturating_sub(self.bytes.len()) {
-            self.full = true;
-            return Err(std::io::ErrorKind::FileTooLarge.into());
+            return Err(io::ErrorKind::FileTooLarge.into());
         }
         self.bytes.extend_from_slice(part);
         Ok(part.len())
     }
-    fn flush(&mut self) -> std::io::Result<()> {
+
+    fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
 
-struct CountRaw<W> {
-    inner: W,
-    bytes: usize,
+// serde_json scans a string for escapes before it calls Write. Restarting
+// serialization after a failed plain write scans a giant tool result twice.
+// Instead, send the existing prefix through zstd once and continue in place.
+struct JsonCell {
+    plain: Vec<u8>,
+    plain_limit: usize,
+    compressed_budget: usize,
+    encoder: Option<zstd::stream::write::Encoder<'static, LimitedBuffer>>,
+    raw_bytes: usize,
 }
-impl<W: std::io::Write> std::io::Write for CountRaw<W> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let n = self.inner.write(bytes)?;
-        self.bytes += n;
-        Ok(n)
+
+impl JsonCell {
+    fn encode<T: serde::Serialize + ?Sized>(
+        value: &T,
+        plain_limit: usize,
+        compressed_budget: usize,
+    ) -> io::Result<Self> {
+        let mut cell = Self {
+            plain: Vec::new(),
+            plain_limit,
+            compressed_budget,
+            encoder: None,
+            raw_bytes: 0,
+        };
+        serde_json::to_writer(&mut cell, value)?;
+        Ok(cell)
     }
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.inner.flush()
+
+    fn compress(&mut self) -> io::Result<()> {
+        if self.encoder.is_none() {
+            // Standard padded base64 consumes four bytes per three input bytes.
+            let limit = self.compressed_budget.saturating_sub(ZSTD_PREFIX.len()) / 4 * 3;
+            let dest = LimitedBuffer {
+                bytes: Vec::new(),
+                limit,
+            };
+            let mut encoder = zstd::stream::write::Encoder::new(dest, 1)?;
+            encoder.write_all(&std::mem::take(&mut self.plain))?;
+            self.encoder = Some(encoder);
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> io::Result<String> {
+        let Some(encoder) = self.encoder else {
+            return String::from_utf8(self.plain).map_err(io::Error::other);
+        };
+        let bytes = encoder.finish()?.bytes;
+        let mut text = String::with_capacity(ZSTD_PREFIX.len() + bytes.len().div_ceil(3) * 4);
+        text.push_str(ZSTD_PREFIX);
+        STANDARD.encode_string(bytes, &mut text);
+        Ok(text)
+    }
+}
+
+impl Write for JsonCell {
+    fn write(&mut self, part: &[u8]) -> io::Result<usize> {
+        if part.len() > self.plain_limit.saturating_sub(self.raw_bytes) {
+            self.compress()?;
+        }
+        if let Some(encoder) = &mut self.encoder {
+            encoder.write_all(part)?;
+        } else {
+            self.plain.extend_from_slice(part);
+        }
+        self.raw_bytes += part.len();
+        Ok(part.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match &mut self.encoder {
+            Some(encoder) => encoder.flush(),
+            None => Ok(()),
+        }
+    }
+}
+
+// Only our size limit is a cache miss. Propagate serialization and zstd errors,
+// including errors raised by the final flush.
+fn within_budget<T>(result: io::Result<T>) -> Result<Option<T>, ServiceError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if e.kind() == io::ErrorKind::FileTooLarge => Ok(None),
+        Err(e) => Err(storage(e)),
     }
 }
 
@@ -221,55 +293,16 @@ fn fit_partial<T: serde::Serialize + ?Sized>(
     value: &T,
     budget: usize,
 ) -> Result<Option<(String, usize)>, ServiceError> {
-    if let Some((text, raw)) = fit_json(value, PARTIAL_COMPRESS_THRESHOLD_BYTES, false)? {
-        return Ok((text.chars().count() <= budget).then_some((text, raw)));
-    }
-    fit_json(value, budget, true)
-}
-
-fn fit_json<T: serde::Serialize + ?Sized>(
-    items: &T,
-    budget: usize,
-    compress: bool,
-) -> Result<Option<(String, usize)>, ServiceError> {
-    let limit = if compress {
-        // Standard padded base64 consumes four bytes for each three input bytes.
-        budget.saturating_sub(ZSTD_PREFIX.len()) / 4 * 3
-    } else {
-        budget
-    };
-    let mut dest = LimitedBuffer {
-        bytes: Vec::new(),
-        limit,
-        full: false,
-    };
-    let result = if compress {
-        let encoder = zstd::stream::write::Encoder::new(&mut dest, 1).map_err(storage)?;
-        let mut counted = CountRaw {
-            inner: encoder,
-            bytes: 0,
-        };
-        serde_json::to_writer(&mut counted, items)
-            .map_err(std::io::Error::other)
-            .and_then(|_| counted.inner.finish().map(|_| counted.bytes))
-    } else {
-        serde_json::to_writer(&mut dest, items)
-            .map(|_| dest.bytes.len())
-            .map_err(std::io::Error::other)
-    };
-    if dest.full {
-        return Ok(None);
-    }
-    let raw = result.map_err(storage)?;
-    let text = if compress {
-        let mut text = String::with_capacity(ZSTD_PREFIX.len() + dest.bytes.len().div_ceil(3) * 4);
-        text.push_str(ZSTD_PREFIX);
-        STANDARD.encode_string(dest.bytes, &mut text);
-        text
-    } else {
-        String::from_utf8(dest.bytes).map_err(storage)?
-    };
-    Ok(Some((text, raw)))
+    within_budget(
+        JsonCell::encode(value, PARTIAL_COMPRESS_THRESHOLD_BYTES, budget).and_then(|cell| {
+            let raw = cell.raw_bytes;
+            let text = cell.finish()?;
+            if raw <= PARTIAL_COMPRESS_THRESHOLD_BYTES && text.chars().count() > budget {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
+            Ok((text, raw))
+        }),
+    )
 }
 
 pub(super) struct Completed {
@@ -282,40 +315,41 @@ impl Completed {
         parameters: Option<&Value>,
     ) -> Result<Self, ServiceError> {
         let items = transcript_items(input, output);
-        for compress in [false, true] {
-            let params = if let Some(value) = parameters {
-                let raw_limit = if compress {
-                    PARAMETER_COMPRESS_THRESHOLD_BYTES
-                } else {
-                    MAX_CHECKPOINT_BYTES
-                };
-                match fit_json(value, raw_limit, false)? {
-                    Some((text, _)) => Some(text),
-                    None if !compress => continue,
-                    None => match fit_json(value, MAX_CHECKPOINT_BYTES, true)? {
-                        Some((text, _)) => Some(text),
-                        None => break,
-                    },
-                }
-            } else {
-                None
-            };
-            let p_len = params.as_ref().map_or(0, String::len);
-            let Some(budget) = MAX_CHECKPOINT_BYTES.checked_sub(p_len) else {
-                continue;
-            };
-            if let Some((transcript, _)) = fit_json(&items, budget, compress)? {
-                let bytes = transcript.len() + p_len;
-                return Ok(Self {
-                    hot: Some(StoredPayload {
-                        transcript,
-                        parameters: params,
-                        bytes,
-                    }),
-                });
+        Ok(Self {
+            hot: within_budget(Self::encode(&items, parameters))?,
+        })
+    }
+
+    fn encode(items: &[&Value], parameters: Option<&Value>) -> io::Result<StoredPayload> {
+        let mut params = parameters
+            .map(|value| JsonCell::encode(value, MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_BYTES))
+            .transpose()?;
+        let raw_params = params.as_ref().map_or(0, |p| p.raw_bytes);
+        let remaining = MAX_CHECKPOINT_BYTES.saturating_sub(raw_params);
+        // When the combined raw size is too large, always compress the
+        // transcript. Only parameters above 64 KiB change format with it.
+        let packed_limit = if raw_params > PARAMETER_COMPRESS_THRESHOLD_BYTES {
+            MAX_CHECKPOINT_BYTES
+        } else {
+            remaining
+        };
+        let transcript = JsonCell::encode(items, remaining, packed_limit)?;
+        if transcript.encoder.is_some() && raw_params > PARAMETER_COMPRESS_THRESHOLD_BYTES {
+            if let Some(p) = &mut params {
+                p.compress()?;
             }
         }
-        Ok(Self { hot: None })
+        let parameters = params.map(JsonCell::finish).transpose()?;
+        let transcript = transcript.finish()?;
+        let bytes = transcript.len() + parameters.as_ref().map_or(0, String::len);
+        if bytes > MAX_CHECKPOINT_BYTES {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        Ok(StoredPayload {
+            transcript,
+            parameters,
+            bytes,
+        })
     }
 
     pub fn publish(
@@ -386,20 +420,25 @@ mod bounded_tests {
     fn bounded_hot_checkpoint_exact_limits_and_decodable_compression() {
         let data = json!({"role":"user","content":"abc中文".repeat(2000)});
         let items = [&data];
-        for compressed in [false, true] {
-            let (text, count) = fit_json(&items, MAX_CHECKPOINT_BYTES, compressed)
-                .unwrap()
-                .unwrap();
-            assert_eq!(count, serde_json::to_vec(&items).unwrap().len());
-            assert_eq!(decode_transcript(&text).unwrap(), [data.clone()]);
-            assert!(fit_json(&items, text.len() - 1, compressed)
-                .unwrap()
-                .is_none());
-            assert_eq!(
-                fit_json(&items, text.len(), compressed).unwrap(),
-                Some((text, count))
-            );
-        }
+        let raw = serde_json::to_string(&items).unwrap();
+        let fit = |plain_limit, budget| {
+            within_budget(
+                JsonCell::encode(&items, plain_limit, budget).and_then(|cell| {
+                    assert_eq!(cell.raw_bytes, raw.len());
+                    cell.finish()
+                }),
+            )
+            .unwrap()
+        };
+        assert_eq!(fit(raw.len(), 0).as_deref(), Some(raw.as_str()));
+        let compressed = fit(raw.len() - 1, MAX_CHECKPOINT_BYTES).unwrap();
+        assert!(compressed.starts_with(ZSTD_PREFIX));
+        assert_eq!(
+            decode_transcript(&compressed).unwrap(),
+            std::slice::from_ref(&data)
+        );
+        assert!(fit(raw.len() - 1, compressed.len() - 1).is_none());
+        assert_eq!(fit(raw.len() - 1, compressed.len()), Some(compressed));
         let input = [json!({"role":"user","content":"z".repeat(MAX_CHECKPOINT_BYTES)})];
         let params = json!({"instructions":"a".repeat(PARAMETER_COMPRESS_THRESHOLD_BYTES)});
         let hot = Completed::prepare(&input, &[], Some(&params))
@@ -413,6 +452,94 @@ mod bounded_tests {
             decode_text(hot.parameters.as_deref().unwrap()).unwrap(),
             params.to_string()
         );
+    }
+
+    #[test]
+    fn large_tool_results_switch_to_compression_without_restarting_serialization() {
+        struct Once<'a>(&'a Value, std::cell::Cell<bool>);
+        impl serde::Serialize for Once<'_> {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                assert!(
+                    !self.1.replace(true),
+                    "serialized the entire tool result twice"
+                );
+                self.0.serialize(serializer)
+            }
+        }
+        let result = json!({"type":"function_call_output","output":format!(
+            "{}\n\"\\{}尾", "界".repeat(1300), "x".repeat(MAX_CHECKPOINT_BYTES)
+        )});
+        let once = Once(&result, std::cell::Cell::new(false));
+        let (text, raw) = fit_partial(&once, 1024 * 1024).unwrap().unwrap();
+        let expected = result.to_string();
+        assert_eq!(raw, expected.len());
+        assert_eq!(decode_text(&text).unwrap(), expected);
+        let hot = Completed::prepare(std::slice::from_ref(&result), &[], None)
+            .unwrap()
+            .hot
+            .unwrap();
+        assert_eq!(decode_transcript(&hot.transcript).unwrap(), [result]);
+    }
+
+    #[test]
+    fn partial_switch_counts_escaped_bytes_and_propagates_real_errors() {
+        // Each newline occupies two bytes in JSON, plus two surrounding quotes.
+        let exact = Value::String("\n".repeat(PARTIAL_COMPRESS_THRESHOLD_BYTES / 2 - 1));
+        let (text, bytes) = fit_partial(&exact, PARTIAL_COMPRESS_THRESHOLD_BYTES)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes, PARTIAL_COMPRESS_THRESHOLD_BYTES);
+        assert_eq!(text, exact.to_string());
+        let over = Value::String(format!("{}x", exact.as_str().unwrap()));
+        let (text, bytes) = fit_partial(&over, PARTIAL_COMPRESS_THRESHOLD_BYTES)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes, PARTIAL_COMPRESS_THRESHOLD_BYTES + 1);
+        assert!(text.starts_with(ZSTD_PREFIX));
+        assert_eq!(decode_text(&text).unwrap(), over.to_string());
+        assert!(fit_partial(&over, ZSTD_PREFIX.len()).unwrap().is_none());
+
+        struct Invalid;
+        impl serde::Serialize for Invalid {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("invalid checkpoint"))
+            }
+        }
+        assert!(fit_partial(&Invalid, MAX_CHECKPOINT_BYTES).is_err());
+    }
+
+    #[test]
+    fn completed_combined_boundary_preserves_parameter_threshold_and_raw_json() {
+        for parameter_size in [
+            PARAMETER_COMPRESS_THRESHOLD_BYTES,
+            PARAMETER_COMPRESS_THRESHOLD_BYTES + 1,
+        ] {
+            let params = Value::String("p".repeat(parameter_size - 2));
+            // Account for two quotes and the enclosing array brackets.
+            let size = MAX_CHECKPOINT_BYTES - parameter_size - 4;
+            let input = [Value::String("r".repeat(size))];
+            let hot = Completed::prepare(&input, &[], Some(&params))
+                .unwrap()
+                .hot
+                .unwrap();
+            assert_eq!(hot.bytes, MAX_CHECKPOINT_BYTES);
+            assert_eq!(hot.transcript, serde_json::to_string(&input).unwrap());
+            assert_eq!(hot.parameters.unwrap(), params.to_string());
+
+            let input = [Value::String("r".repeat(size + 1))];
+            let hot = Completed::prepare(&input, &[], Some(&params))
+                .unwrap()
+                .hot
+                .unwrap();
+            let settings = hot.parameters.unwrap();
+            assert_eq!(
+                settings.starts_with(ZSTD_PREFIX),
+                parameter_size > PARAMETER_COMPRESS_THRESHOLD_BYTES
+            );
+            assert!(hot.transcript.starts_with(ZSTD_PREFIX));
+            assert_eq!(decode_text(&settings).unwrap(), params.to_string());
+            assert_eq!(decode_transcript(&hot.transcript).unwrap(), input);
+        }
     }
 
     #[test]
