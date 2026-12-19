@@ -39,10 +39,11 @@ function launchPage(language = "en") {
   let focused = true;
   const redirects: string[] = [];
   const message = { textContent: "" };
+  const resume = { hidden: true, textContent: "继续登录", onclick: () => {} };
   const document = {
     hidden: false, documentElement: { lang: "" }, title: "",
     hasFocus: () => focused,
-    querySelector: (selector: string) => selector === "main" ? message : { textContent: "" },
+    querySelector: (selector: string) => selector === "main" ? message : selector === "button" ? resume : { textContent: "" },
   };
   const timers: Array<{ at: number; fn: () => void }> = [];
   vm.runInNewContext(script, {
@@ -51,7 +52,7 @@ function launchPage(language = "en") {
     setTimeout: (fn: () => void, ms: number) => timers.push({ at: now + ms, fn }),
   });
   return {
-    redirects, message, document,
+    redirects, message, document, resume,
     focus: (value: boolean) => { focused = value; },
     advance(until: number) {
       while (timers.length && timers[0].at <= until) {
@@ -65,7 +66,7 @@ function launchPage(language = "en") {
   };
 }
 
-test("a cold Edge launch allows a three-second worker startup and redirects once in the foreground", () => {
+test("a cold Edge launch waits through the browser startup focus change and redirects only once", () => {
   const page = launchPage();
   page.advance(3000);
   assert.deepEqual(page.redirects, []);
@@ -80,6 +81,42 @@ test("a cold Edge launch allows a three-second worker startup and redirects once
   page.advance(7250);
   page.advance(30000);
   assert.deepEqual(page.redirects, ["continue"]);
+});
+
+test("a visible but unfocused Edge launch offers recovery before the one-use redirect", () => {
+  for (const language of ["en", "zh-CN"]) {
+    const page = launchPage(language);
+    page.advance(5100);
+    assert.deepEqual(page.redirects, []);
+    page.focus(false);
+    page.advance(6100);
+    assert.equal(page.resume.hidden, false);
+    assert.equal(page.resume.textContent, language === "en" ? "Continue sign-in" : "继续登录");
+    page.resume.onclick();
+    page.document.hidden = true;
+    page.focus(true);
+    page.resume.onclick();
+    page.advance(7000);
+    assert.deepEqual(page.redirects, []);
+    page.document.hidden = false;
+    page.resume.onclick();
+    page.resume.onclick();
+    page.advance(30000);
+    assert.deepEqual(page.redirects, ["continue"]);
+  }
+});
+
+test("an uninterrupted Edge launch needs no click and an expired recovery button does nothing", () => {
+  const active = launchPage();
+  active.advance(6100);
+  assert.equal(active.resume.hidden, true);
+  assert.deepEqual(active.redirects, ["continue"]);
+  const stale = launchPage();
+  stale.focus(false);
+  stale.advance(26000);
+  stale.focus(true);
+  stale.resume.onclick();
+  assert.deepEqual(stale.redirects, []);
 });
 
 test("an expired background launch cannot redirect when the user returns", () => {
