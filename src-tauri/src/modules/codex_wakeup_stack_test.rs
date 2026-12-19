@@ -110,7 +110,6 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     account.requires_reauth = false;
     account.token_updated_at = Some(now);
     std::fs::create_dir_all(data_dir.join("codex_accounts")).unwrap();
-    codex_account::save_account(&account).unwrap();
     let mut index = codex_account::load_account_index();
     index
         .accounts
@@ -122,7 +121,6 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
             created_at: account.created_at,
             last_used: account.last_used,
         });
-    codex_account::save_account_index(&index).unwrap();
 
     let task = codex_wakeup::CodexWakeupTask {
         id: "task-wakeup-stack-test".to_string(),
@@ -160,19 +158,14 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     let mut reset_task = task.clone();
     reset_task.id = "reset".into();
     reset_task.schedule.kind = "quota_reset".into();
-    account.quota = Some(serde_json::from_value(serde_json::json!({
-        "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now - 60,
-        "weekly_percentage": 0, "weekly_window_present": true, "weekly_reset_time": now + 3600
-    })).unwrap());
+    account.quota = Some(
+        serde_json::from_value(serde_json::json!({
+            "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now - 60,
+            "weekly_percentage": 0, "weekly_window_present": true, "weekly_reset_time": now + 3600
+        }))
+        .unwrap(),
+    );
     codex_account::save_account(&account).unwrap();
-    let timing = quota_reset_timing(&reset_task, now);
-    assert_eq!(timing.due, None);
-    assert_eq!(timing.next, Some(now + 3600));
-    assert_eq!(quota_reset_timing(&reset_task, now + 3600).due, Some(now + 3600));
-    reset_task.schedule.quota_reset_delay_minutes = Some(2);
-    assert_eq!(quota_reset_timing(&reset_task, now + 3600).due, None);
-    reset_task.schedule.quota_reset_delay_minutes = None;
-
     let mut ready = account.clone();
     ready.id = "ready".into();
     ready.email = "ready@example.invalid".into();
@@ -183,6 +176,14 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     summary.email = ready.email.clone();
     index.accounts.push(summary);
     codex_account::save_account_index(&index).unwrap();
+    let timing = quota_reset_timing(&reset_task, now);
+    assert_eq!(timing.due, None);
+    assert_eq!(timing.next, Some(now + 3600));
+    assert_eq!(quota_reset_timing(&reset_task, now + 3600).due, Some(now + 3600));
+    reset_task.schedule.quota_reset_delay_minutes = Some(2);
+    assert_eq!(quota_reset_timing(&reset_task, now + 3600).due, None);
+    reset_task.schedule.quota_reset_delay_minutes = None;
+
     reset_task.account_ids.push(ready.id.clone());
 
     let mut state = codex_wakeup::CodexWakeupState::default();
