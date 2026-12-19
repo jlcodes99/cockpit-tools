@@ -94,7 +94,7 @@ fn installed_application(id: &str) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-fn installed_application(id: &str) -> Option<PathBuf> {
+pub(super) fn installed_application(id: &str) -> Option<PathBuf> {
     use winreg::{
         enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
         RegKey,

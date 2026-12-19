@@ -1,3 +1,4 @@
+import { guideAdded } from '../components/account-guide/model';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -12,6 +13,9 @@ import {
   resolveImportedCodexAccountIdsForLocalAccess,
 } from '../utils/codexLocalAccessAccounts.ts';
 import type { CodexAccount } from '../types/codex';
+import { inspectCodexAccountPaste, parseCodexAccountRow, shouldReviewCodexAccountPaste } from '../utils/codexAccountPaste';
+import { codexLoginEmailKey, resolveSavedCodexLogin, resolveSavedCodexLogins } from '../utils/codexSavedLogin';
+import { importCodexPastedLogin } from '../services/codexService';
 import { parseCodexSwitchAuthFailure } from '../utils/codexSwitchAuthFailure';
 
 // Exercise the production handlers without mounting their unrelated page UI.
@@ -77,6 +81,137 @@ function harness(file: string, name: string, enabled: boolean, confirmResult = t
   return { action: handler(file, name, context), calls, state, next, messages, errors, t: context.t };
 }
 
+function dialogImportHarness() {
+  const file = './useCodexAccountsAccessController.tsx';
+  const pasteRevision = { current: 0 };
+  const importDraftRevision = { current: 0 };
+  const beginDialogImport = handler(file, 'beginDialogImport', { pasteRevision, importDraftRevision });
+  const status: string[] = [];
+  const completed: number[] = [];
+  const closed: number[] = [];
+  const context = {
+    beginDialogImport, pasteRevision, importDraftRevision, guideAdded,
+    page: { setAddStatus: (value: string) => status.push(value), setAddMessage() {} },
+    setCompletedImportRevision: (revision: number) => completed.push(revision),
+    closeAddModal: () => closed.push(pasteRevision.current),
+    t: (key: string) => key, maskAccountText: (value: string) => value,
+    resolveCodexAccountDisplayName: () => 'example.invalid',
+  };
+  return { file, context, status, completed, closed };
+}
+
+test('the success timer belongs to one submitted draft, even if the same tab reopens', async () => {
+  const { file, context, closed } = dialogImportHarness();
+  const timers: Array<() => void> = [];
+  const closeSuccessfulImport: { current: (() => void) | null } = { current: context.closeAddModal };
+  const schedule = () => handler(file, 'scheduleImportClose', {
+    ...context, completedImportRevision: context.pasteRevision.current, showAddModal: true, closeSuccessfulImport,
+    window: { setTimeout(run: () => void, delay: number) {
+      assert.equal(delay, 1200);
+      timers.push(run);
+    } },
+  })();
+  await schedule();
+  context.importDraftRevision.current++;
+  timers[0]();
+  await schedule();
+  context.pasteRevision.current++;
+  timers[1]();
+  await schedule();
+  closeSuccessfulImport.current = null;
+  timers[2]();
+  assert.deepEqual(closed, []);
+  closeSuccessfulImport.current = context.closeAddModal;
+  // A successful API key reset may update the draft before the timer starts.
+  context.importDraftRevision.current++;
+  await schedule();
+  timers[3]();
+  assert.deepEqual(closed, [1]);
+});
+
+test('an older local session or file picker never replaces a newer paste or dialog', async () => {
+  const { file, context, status, completed, closed } = dialogImportHarness();
+  const local = (input: string) => handler(file, 'reportCodexLocalImportSuccess', {
+    ...context, tokenInput: input, ungroupedPaste: [],
+  });
+  await local('unsaved')({}, 1);
+  assert.deepEqual(completed, []);
+  await local('')({}, 2);
+  assert.deepEqual(completed, [2]);
+  const load = handler(file, 'handleImportFromLocal', {
+    ...context, codexInstanceStore: { refreshInstances: async () => [] },
+    buildCodexLocalImportInstanceOptions: () => [{ id: 'first' }],
+    importCodexLocalAccount: async () => {
+      context.pasteRevision.current++;
+      return { account: {} };
+    },
+    reportCodexLocalImportSuccess: local(''),
+  });
+  await load();
+  assert.deepEqual(status, ['success', 'success', 'loading']);
+  assert.deepEqual(completed, [2]);
+  const select = handler(file, 'handleImportFromFiles', {
+    ...context, openFileDialog: async () => {
+      context.importDraftRevision.current++;
+      return ['example.json'];
+    },
+    setBatchImportTargetGroupId() {}, resolveValidCodexGroupId() {}, codexAddTargetGroupId: null,
+    startBatchImportFromPaths: () => assert.fail('stale file choice opened the batch dialog'),
+  });
+  await select();
+  assert.deepEqual(closed, []);
+});
+
+test('a late API key completion cannot clear fields in a new dialog or the next draft', async () => {
+  for (const change of ['reopen', 'edit', 'none']) {
+    const { file, context, status, completed } = dialogImportHarness();
+    let resets = 0;
+    await handler(file, 'handleApiKeyLogin', {
+      ...context, effectiveApiKeyInput: 'fixture', apiBaseUrlInput: '', accounts: [],
+      validateApiKeyCredentialInputs: () => ({ ok: true, apiKey: 'fixture' }),
+      apiSyncModelCatalogToCodex: false, apiModelCatalogDraft: [], apiModelContextWindowsInput: {},
+      parseContextWindowDrafts: () => ({ ok: true, windows: {} }), setApiModelCatalogError() {},
+      apiProviderPresetId: '', managedProviderId: '', newManagedProviderNameInput: '',
+      selectedManagedProviderApiKey: null, selectedManagedProvider: null, defaultApiProviderPresetId: '',
+      buildApiProviderPayload: () => ({}),
+      codexService: { addCodexAccountWithApiKey: async () => {
+        if (change === 'reopen') context.pasteRevision.current++;
+        if (change === 'edit') context.importDraftRevision.current++;
+        return { id: 'fixture' };
+      } },
+      prefetchCodexLaunchModels() {}, fetchAccounts() {}, fetchCurrentAccount() {}, assignCodexAccountsToTargetGroup() {},
+      emitAccountsChanged() {}, syncImportedAccountsToApiService() {},
+      setApiKeyInput() { resets++; }, setApiBaseUrlInput() {}, setApiProviderPresetId() {},
+      setManagedProviderId() {}, setManagedProviderApiKeyId() {}, setNewManagedProviderNameInput() {},
+    })();
+    assert.equal(resets, change === 'none' ? 1 : 0);
+    assert.deepEqual(completed, change === 'none' ? [1] : []);
+    assert.deepEqual(status, change === 'reopen' ? ['loading'] : ['loading', change === 'edit' ? 'idle' : 'success']);
+  }
+});
+
+test('only the current token import may close its own dialog, immediately or after feedback', async () => {
+  for (const stale of [true, false]) for (const sync of [true, false]) {
+    const { file, context, status, completed, closed } = dialogImportHarness();
+    const pasteSaving = { current: false };
+    await handler(file, 'performTokenImport', {
+      ...context, pasteSaving, splitCodexImportPayloads: () => ['fixture'],
+      setImporting() {}, setTokenImportProgress() {},
+      codexService: { importCodexFromJson: async () => [{ id: 'item' }] },
+      fetchAccounts() {}, assignCodexAccountsToTargetGroup() {}, notifyImportedAccounts: () => [],
+      resolveImportedCodexAccountIdsForLocalAccess: () => ['item'], syncImportedToApiService: sync,
+      syncImportedAccountsToApiService: async () => {
+        if (stale) context.pasteRevision.current++;
+        return { syncedAccountIds: sync ? ['item'] : [] };
+      },
+    })('fixture');
+    assert.equal(pasteSaving.current, false);
+    assert.deepEqual(closed, !stale && sync ? [1] : []);
+    assert.deepEqual(completed, !stale && !sync ? [1] : []);
+    assert.deepEqual(status, stale ? ['loading'] : ['loading', 'success']);
+  }
+});
+
 test('Codex imports skip unrelated provider storage and continue API sync on provider errors', async (test) => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
   invalidateCodexModelProviderCache();
@@ -91,11 +226,15 @@ test('Codex imports skip unrelated provider storage and continue API sync on pro
     Reflect.deleteProperty(globalThis, 'window');
   });
   const file = './useCodexAccountsAccessController.tsx';
-  const oauth = { id: 'oauth', auth_mode: 'oauth', tokens: { access_token: 'token' } };
+  const oauth = {
+    id: 'oauth', auth_mode: 'oauth', tokens: { access_token: 'token' },
+    email: 'saved@example.invalid', two_factor_secret: 'fixture-seed', account_note: 'fixture-note',
+  };
   const key = { id: 'key', auth_mode: 'apikey', api_provider_mode: 'openai_builtin', openai_api_key: 'fixture' };
   const notified: string[] = [];
   const synced: string[][] = [];
   const messages: string[] = [];
+  let mfaWrites = 0;
   const t = (id: string, options?: { error?: string }) => [id, options?.error].filter(Boolean).join(' ');
   const notifyImportedAccounts = handler(file, 'notifyImportedAccounts', {
     SyntaxError, t, syncImportedCodexModelProviders,
@@ -119,10 +258,14 @@ test('Codex imports skip unrelated provider storage and continue API sync on pro
 
   await handler(file, 'performTokenImport', {
     ...context, resolveImportedCodexAccountIdsForLocalAccess, syncImportedToApiService: true,
-    setImporting() {}, setTokenImportProgress() {}, setSavedMfaRecords() {}, upsertSavedMfaRecords: async () => [],
+    pasteSaving: { current: false }, beginDialogImport: () => ({ current: () => true }),
+    setImporting() {}, setTokenImportProgress() {},
+    setSavedMfaRecords: () => { mfaWrites += 1; },
+    upsertSavedMfaRecords: async () => { mfaWrites += 1; return []; },
     splitCodexImportPayloads: () => ['valid', 'bad'],
     page: { setAddStatus() {}, setAddMessage: (message: string) => messages.push(message) },
   })('mixed');
+  assert.equal(mfaWrites, 0, 'Codex token imports must not copy TOTP seeds into the plaintext MFA quick-reference vault');
   const pasted = messages[messages.length - 1];
   assert.match(pasted, /codex.token.importPartial/);
   assert.match(pasted, /codex.import.providerSyncFailed/);
@@ -637,4 +780,467 @@ test('API service activation displays the bound account error without exposing t
     },
   });
   await assert.rejects(activate('second'), {message: 'expired'});
+});
+
+test('account titles never substitute saved credentials or recovery details for a note', () => {
+  const title = handler('./codexAccountsControllerModel.ts', 'getCodexAccountNoteTitle', {});
+  const record = {
+    account_password: 'fixture-password', two_factor_secret: 'fixture-factor',
+    phone_number: 'fixture-phone', mail_url: 'https://example.invalid/recovery',
+  };
+  for (const [key, value] of Object.entries(record)) {
+    assert.equal(title({ [key]: value }, 'Edit note'), 'Edit note');
+  }
+  assert.equal(title({ ...record, account_note: '   ' }, ''), '');
+  assert.equal(title({ ...record, account_note: '  Work  ' }, 'Edit note'), 'Work');
+});
+
+test('whole-field account pastes in Token / JSON redirect for review without importing or replacing edits', () => {
+  const row = 'demo@example.invalid----fixture-----JBSWY3DPEHPK3PXP';
+  const open: string[] = [];
+  let input = '';
+  let prevented = 0;
+  const paste = handler('./CodexAddAccountDialog.tsx', 'handleAccountRowsPaste', {
+    importing: false, shouldReviewCodexAccountPaste,
+    openCodexAddModal: (tab: string) => { open.push(tab); input = ''; },
+    setTokenInput: (value: string) => { input = value; },
+  });
+  const run = (text: string, value = '', start = 0, end = value.length) => paste({
+    currentTarget: { value, selectionStart: start, selectionEnd: end },
+    clipboardData: { getData: (type: string) => { assert.equal(type, 'text/plain'); return text; } },
+    preventDefault: () => { prevented++; },
+  });
+  run('{"example":"' + row + '"}');
+  run(row + '----https://example.invalid/');
+  run('ordinary-token');
+  run(row, 'partial', 1);
+  run(row, 'partial', 0, 2);
+  assert.equal(prevented, 0);
+  assert.deepEqual(open, []);
+  run(row);
+  assert.equal(input, row);
+  const duplicate = row + '\r\n\r\n' + row;
+  run(duplicate, 'selected');
+  assert.equal(input, duplicate);
+  assert.equal(prevented, 2);
+  assert.deepEqual(open, ['import', 'import']);
+  run(row + '\nordinary-token');
+  assert.equal(prevented, 3);
+  assert.equal(input, row + '\nordinary-token');
+});
+
+test('submitting edited rows also redirects before generic token parsing or service sync', async () => {
+  const input = 'demo@example.invalid----example----not-a-key\nother';
+  const events: string[] = [];
+  const submit = handler('./useCodexAccountsAccessController.tsx', 'handleTokenImport', {
+    tokenInput: input, shouldReviewCodexAccountPaste,
+    openCodexAddModal: (tab: string) => events.push(tab),
+    setTokenInput: (value: string) => events.push(value),
+    findCodexWebSessionImports: () => assert.fail('account rows entered generic parsing'),
+    performTokenImport: () => assert.fail('account rows entered generic storage'),
+  });
+  await submit();
+  assert.deepEqual(events, ['import', input]);
+});
+
+test('paste sends separate note fields only to the local pending account command', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  t.after(() => {
+    clearMocks();
+    Reflect.deleteProperty(globalThis, 'window');
+  });
+  const calls: string[] = [];
+  const expected = [
+    { email: 'demo@example.invalid', accountPassword: 'sample-*汉字-', twoFactorSecret: 'JBSWY3DPEHPK3PXP' },
+    { email: 'demo+alias@example.invalid', accountPassword: 'a,b=c!#', twoFactorSecret: 'GEZDGNBVGY3TQOJQ' },
+  ];
+  mockIPC((command, args) => {
+    const index = calls.push(command) - 1;
+    assert.equal(command, 'import_codex_pasted_login');
+    assert.deepEqual(args, expected[index]);
+    return { id: 'row-' + index, email: expected[index].email, existing: false, pending: true };
+  });
+  const events: string[] = [];
+  const savedInput: string[] = [];
+  const save = handler('./useCodexAccountsAccessController.tsx', 'savePastedAccounts', {
+    pasteRevision: { current: 0 }, pasteSaving: { current: false }, ungroupedPaste: [],
+    inspectCodexAccountPaste, parseCodexAccountRow, codexLoginEmailKey,
+    codexService: { importCodexPastedLogin }, codexAddTargetGroupId: null,
+    isCodexPendingOAuthAccount: (a: CodexAccount) => a.authorization_status === 'pending',
+    page: { setAddStatus: (status: string) => events.push(status), setAddMessage() {} },
+    setTokenInput: (input: string) => savedInput.push(input),
+    setImporting() {}, setTokenImportProgress() {},
+    fetchAccounts(options: { throwOnError: boolean }) { assert.equal(options.throwOnError, true); },
+    assignCodexAccountsToTargetGroup() { assert.fail('no group was selected'); },
+    emitAccountsChanged: (value: { reason: string }) => events.push(value.reason),
+    t: (key: string) => key,
+  });
+  const result = await save('\uFEFFdemo@example.invalid----sample-*汉字-----jbsw y3dp ehpk 3pxp\r\n' +
+    '\r\ndemo+alias@example.invalid----a,b=c!#----GEZDGNBVGY3TQOJQ');
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), [
+    { id: 'row-0', email: expected[0].email, line: 1 }, { id: 'row-1', email: expected[1].email, line: 3 },
+  ]);
+  assert.deepEqual(calls, Array(2).fill('import_codex_pasted_login'));
+  assert.deepEqual(events, ['loading', 'pending_oauth', 'success']);
+  assert.deepEqual(savedInput, ['']);
+});
+
+test('recent and card selections use the refreshed pending identity and keep the picker visible', () => {
+  const choice = { id: 'selected', email: 'selected@example.invalid', authorization_status: 'pending' };
+  const state = { accounts: [choice] };
+  const pastedOAuthTargetRef = { current: null };
+  const opened: string[] = [];
+  const show = handler('./useCodexAccountsAccessController.tsx', 'openPendingAccountLogin', {
+    resolveSavedCodexLogin, pastedOAuthTargetRef, useCodexAccountStore: { getState: () => state },
+    isCodexPendingOAuthAccount: (row: CodexAccount) => row.authorization_status === 'pending',
+    openCodexAddModal: (tab: string, row: CodexAccount, options: { fromSavedLogin: boolean }) => {
+      assert.equal(options.fromSavedLogin, true);
+      assert.equal(row, state.accounts[0]);
+      opened.push(tab);
+    },
+  });
+  state.accounts = [{ ...choice, email: 'replacement@example.invalid' }];
+  show(choice);
+  state.accounts = [choice, { ...choice }];
+  show(choice);
+  state.accounts = [{ ...choice, authorization_status: 'active' }];
+  show(choice);
+  assert.equal(pastedOAuthTargetRef.current, null);
+  state.accounts = [{ ...choice }];
+  show(choice);
+  assert.deepEqual(opened, ['oauth']);
+  assert.deepEqual(JSON.parse(JSON.stringify(pastedOAuthTargetRef.current)), {
+    accountId: 'selected', mode: 'cockpit',
+  });
+  show(choice, 'edge-private');
+  assert.deepEqual(JSON.parse(JSON.stringify(pastedOAuthTargetRef.current)), {
+    accountId: 'selected', mode: 'edge-private',
+  });
+  assert.deepEqual(opened, ['oauth', 'oauth']);
+});
+
+test('pasted accounts use local pending notes and open only the selected saved row', async () => {
+  const file = './useCodexAccountsAccessController.tsx';
+  const line = (name: string) => name + '@example.invalid----test\\*密,碼!---' + '----jbsw y3dp ehpk 3pxp';
+  const opened: string[] = [];
+  const pastedOAuthTargetRef = { current: null };
+  const messages: string[] = [];
+  const inputs: string[] = [];
+  const pasteRevision = { current: 0 };
+  const pasteSaving = { current: false };
+  const attempts: string[] = [];
+  let busy = false;
+  let failRefresh = false;
+  let notified = 0;
+  const refreshed = new Map<string, Partial<CodexAccount>>();
+  const groups: string[][] = [];
+  let pendingGroup: { id: string; email: string }[] = [];
+  let groupAvailable = true;
+  const run = handler(file, 'savePastedAccounts', {
+    t: (id: string, params?: object) => id + JSON.stringify(params), pastedOAuthTargetRef,
+    pasteRevision, pasteSaving, setTokenInput: (value: string) => inputs.push(value),
+    inspectCodexAccountPaste, parseCodexAccountRow, codexLoginEmailKey, resolveSavedCodexLogin, resolveSavedCodexLogins,
+    useCodexAccountStore: { getState: () => ({ accounts: [...refreshed.values()] }) },
+    codexAddTargetGroupId: 'group', ungroupedPaste: [],
+    setUngroupedPaste: (rows: typeof pendingGroup) => { pendingGroup = rows; },
+    isCodexPendingOAuthAccount: (account: CodexAccount) => account.authorization_status === 'pending',
+    openCodexAddModal: (tab: string, acc: CodexAccount, options: { fromSavedLogin: boolean }) => {
+      assert.equal(options.fromSavedLogin, true);
+      opened.push(tab + ':' + acc.id);
+    },
+    codexService: { importCodexPastedLogin: async ({ email, ...note }: { email: string }) => {
+      const id = email.split('@')[0];
+      attempts.push(id);
+      assert.deepEqual({ ...note }, { accountPassword: 'test\\*密,碼!---', twoFactorSecret: 'JBSWY3DPEHPK3PXP' });
+      if (id === 'cancel') pasteRevision.current++;
+      if (id === 'empty') return null;
+      if (id === 'bad') throw new Error('sensitive-fixture');
+      if (id === 'conflict') throw 'CODEX_PASTE_CONFLICT';
+      refreshed.set(id, { id, email: id === 'changed' ? 'replacement@example.invalid' : email,
+        authorization_status: id === 'active' ? 'active' : 'pending' });
+      return { id, email: id === 'wrong' ? 'different@example.invalid' : email,
+        existing: id === 'existing', pending: true };
+    } },
+    page: { setAddMessage(value: string) { messages.push(value); }, setAddStatus() {} },
+    fetchAccounts(options: { throwOnError: boolean }) {
+      assert.equal(options.throwOnError, true);
+      if (failRefresh) throw new Error('sensitive-refresh-fixture');
+    },
+    assignCodexAccountsToTargetGroup(rows: { id: string }[], target: string) {
+      assert.equal(target, 'group');
+      groups.push(Array.from(rows, row => row.id));
+      return groupAvailable;
+    },
+    emitAccountsChanged() { notified++; },
+    setImporting(value: boolean) { busy = value; }, setTokenImportProgress() {},
+  });
+  const select = { index: 0, mode: 'cockpit' };
+  await run('malformed', select);
+  await run(line('one') + '\n' + line('ONE').replace('test', 'different'), select);
+  assert.equal(attempts.length, 0);
+  await run(line('cancel') + '\n' + line('stale'), select);
+  assert.deepEqual(attempts, ['cancel']);
+  assert.deepEqual(groups, [['cancel']]);
+  assert.deepEqual(inputs, []);
+  assert.equal(busy, false);
+  const first = run(line('one'));
+  await run(line('duplicate-click'), select);
+  await first;
+  assert.deepEqual(attempts, ['cancel', 'one']);
+  assert.equal(notified, 1);
+  assert.match(messages[messages.length - 1], /pasteSaved.*"count":1/);
+  await run(line('one') + '\r\n\r\n' + line('bad'), select);
+  assert.equal(inputs[inputs.length - 1], line('bad'));
+  assert.match(messages[messages.length - 1], /pasteRejected.*"rows":"3".*"saved":1/);
+  await run([line('empty'), '', line('valid'), line('bad')].join('\n'), select);
+  assert.equal(inputs[inputs.length - 1], line('empty') + '\n' + line('bad'));
+  assert.match(messages[messages.length - 1], /pasteRejected.*"rows":"1, 4"/);
+  for (const name of ['bad', 'wrong']) {
+    await run(line(name), select);
+    assert.match(messages[messages.length - 1], /pasteRejected.*"rows":"1"/);
+  }
+  await run(line('existing'));
+  assert.match(messages[messages.length - 1], /skippedRows.*"rows":"1"/);
+  assert.doesNotMatch(messages[messages.length - 1], /pasteSaved/);
+  await run([line('existing'), '', line('added'), line('conflict')].join('\n'), select);
+  assert.match(messages[messages.length - 1], /pasteRejected.*"rows":"4".*"saved":1.*pasteConflict.*"rows":"4".*skippedRows.*"rows":"1"/);
+  assert.equal(inputs[inputs.length - 1], line('conflict'));
+  for (const name of ['changed', 'active']) {
+    await run(line(name), select);
+    assert.match(messages[messages.length - 1], /selectionGone/);
+  }
+  groupAvailable = false;
+  await run(line('group-failed'), select);
+  assert.match(messages[messages.length - 1], /pasteGroupFailed/);
+  assert.equal(pendingGroup[0].id, 'group-failed');
+  assert.doesNotMatch(JSON.stringify(pendingGroup), /密,碼|JBSW/i);
+  assert.equal(inputs[inputs.length - 1], '');
+  groupAvailable = true;
+  failRefresh = true;
+  await run(line('one'), select);
+  assert.equal(inputs[inputs.length - 1], '');
+  assert.match(messages[messages.length - 1], /pasteRefresh/);
+  assert.doesNotMatch(messages.join(' '), /sensitive|example\.invalid|密,碼|JBSW/i);
+  failRefresh = false;
+  assert.deepEqual(opened, []);
+  assert.equal(pastedOAuthTargetRef.current, null);
+  await run(line('one'), { index: 0, mode: 'private' });
+  assert.deepEqual(opened, ['oauth:one']);
+  assert.deepEqual(JSON.parse(JSON.stringify(pastedOAuthTargetRef.current)), {
+    accountId: 'one', mode: 'private',
+  });
+  pastedOAuthTargetRef.current = null;
+  const writesBefore = attempts.length;
+  await run([line('one'), line('ONE'), '', line('one+alias'), line('one')].join('\n'),
+    { index: 1, mode: 'cockpit' });
+  assert.deepEqual(attempts.slice(writesBefore), ['one', 'one+alias']);
+  assert.deepEqual(JSON.parse(JSON.stringify(pastedOAuthTargetRef.current)), {
+    accountId: 'one+alias', mode: 'cockpit',
+  });
+  assert.deepEqual(opened, ['oauth:one', 'oauth:one+alias']);
+  assert.equal(pasteSaving.current, false);
+});
+
+test('re-pasting connected logins skips writes and keeps the original selection across mixed batches', async () => {
+  const fixture = (id: string) => id + '@example.invalid----fixture----JBSWY3DPEHPK3PXP';
+  const active = { id: 'ready', email: 'ready@example.invalid', account_password: 'fixture',
+    authorization_status: 'active', tokens: { access_token: 'fixture' } };
+  const draft = { id: 'draft', email: 'draft@example.invalid', authorization_status: 'pending' };
+  let accounts: unknown[] = [draft, active];
+  const grouped: string[][] = [], opened: string[] = [], messages: string[] = [];
+  let notifications = 0, rejected = '';
+  const save = handler('./useCodexAccountsAccessController.tsx', 'savePastedAccounts', {
+    pasteRevision: { current: 0 }, pasteSaving: { current: false }, ungroupedPaste: [],
+    inspectCodexAccountPaste, parseCodexAccountRow, codexLoginEmailKey, resolveSavedCodexLogin,
+    codexAddTargetGroupId: 'chosen', pastedOAuthTargetRef: { current: null },
+    useCodexAccountStore: { getState: () => ({ accounts }) },
+    isCodexPendingOAuthAccount: (a: CodexAccount) => a.authorization_status === 'pending',
+    openCodexAddModal: (_: string, account: CodexAccount) => opened.push(account.id),
+    codexService: { importCodexPastedLogin: async ({ email }: { email: string }) => {
+      const id = email.split('@')[0];
+      return { id, email, existing: id === 'ready', pending: id === 'draft' };
+    } },
+    page: { setAddStatus() {}, setAddMessage(value: string) { messages.push(value); } },
+    t: (id: string, params?: object) => id + JSON.stringify(params),
+    fetchAccounts() {}, setImporting() {}, setTokenImportProgress() {},
+    setTokenInput(value: string) { rejected = value; },
+    assignCodexAccountsToTargetGroup(rows: { id: string }[]) {
+      grouped.push(Array.from(rows, row => row.id));
+      return true;
+    },
+    emitAccountsChanged() { notifications++; },
+  });
+  const connected = fixture('ready');
+  assert.deepEqual(JSON.parse(JSON.stringify(await save(connected))), []);
+  assert.equal(rejected, '');
+  assert.equal(notifications, 0);
+  assert.match(messages[messages.length - 1], /skippedRows.*"rows":"1"/);
+  assert.deepEqual(grouped, []);
+  assert.deepEqual(opened, []);
+  const mixed = [connected, '', fixture('draft')].join('\n');
+  const recent = await save(mixed);
+  assert.deepEqual(JSON.parse(JSON.stringify(recent)), [{ id: draft.id, email: draft.email, line: 3 }]);
+  assert.deepEqual(grouped, [['draft']]);
+  assert.match(messages[messages.length - 1], /pasteSaved.*"count":1.*skippedRows.*"rows":"1"/);
+  await save(mixed, { index: 1, mode: 'edge-private' });
+  await save(mixed, { index: 0, mode: 'cockpit' });
+  assert.deepEqual(opened, ['draft', 'ready']);
+  for (const changed of [[], [active, active], [{ ...active, email: draft.email }],
+    [{ ...active, authorization_status: 'pending' }]]) {
+    accounts = changed;
+    await save(connected, { index: 0, mode: 'cockpit' });
+    assert.match(messages[messages.length - 1], /selectionGone/);
+  }
+  await save(fixture('impossible'), { index: 0, mode: 'cockpit' });
+  assert.equal(rejected, fixture('impossible'));
+  assert.match(messages[messages.length - 1], /pasteRejected/);
+  assert.deepEqual(opened, ['draft', 'ready']);
+  assert.deepEqual(grouped, [['draft'], ['draft'], ['draft']]);
+  assert.doesNotMatch(messages.join(' '), /fixture|JBSW|example\.invalid/);
+});
+
+function pasteGroupHarness() {
+  const file = './useCodexAccountsAccessController.tsx';
+  type Row = Pick<CodexAccount, 'id' | 'email'>;
+  const state = {
+    accounts: [] as Partial<CodexAccount>[],
+    writes: [] as string[],
+    assignments: [] as { ids: string[]; target: string }[],
+    messages: [] as string[], statuses: [] as string[],
+    input: '', refreshes: 0, groupReloads: 0, importing: false,
+    refresh: async () => {}, assign: async () => false,
+  };
+  const context = {
+    pasteRevision: { current: 0 }, pasteSaving: { current: false },
+    ungroupedPaste: [] as Row[], codexAddTargetGroupId: 'first' as string | null,
+    setUngroupedPaste(rows: Row[]) { context.ungroupedPaste = rows; },
+    setTokenInput(value: string) { state.input = value; },
+    setImporting(value: boolean) { state.importing = value; },
+    setTokenImportProgress() {}, emitAccountsChanged() {},
+    inspectCodexAccountPaste, parseCodexAccountRow, codexLoginEmailKey, resolveSavedCodexLogin, resolveSavedCodexLogins,
+    isCodexPendingOAuthAccount: (row: CodexAccount) => row.authorization_status === 'pending',
+    useCodexAccountStore: { getState: () => ({ accounts: state.accounts }) },
+    codexService: { importCodexPastedLogin: async ({ email }: { email: string }) => {
+      const id = email.split('@')[0];
+      state.writes.push(id);
+      state.accounts.push({ id, email, authorization_status: 'pending' });
+      return { id, email, existing: false, pending: true };
+    } },
+    t: (key: string) => key,
+    page: {
+      setAddMessage(value: string) { state.messages.push(value); },
+      setAddStatus(value: string) { state.statuses.push(value); },
+    },
+    async fetchAccounts(options: { throwOnError: boolean }) {
+      assert.equal(options.throwOnError, true);
+      state.refreshes++;
+      await state.refresh();
+    },
+    async reloadCodexGroups() { state.groupReloads++; },
+    async assignCodexAccountsToTargetGroup(rows: Row[], target: string) {
+      state.assignments.push({ ids: Array.from(rows, row => row.id), target });
+      return state.assign();
+    },
+  };
+  const save = handler(file, 'savePastedAccounts', context);
+  const retry = handler(file, 'retryPastedAccountGroup', context);
+  const row = (id: string) => id + '@example.invalid----fixture----JBSWY3DPEHPK3PXP';
+  const pending = () => Array.from(context.ungroupedPaste, item => item.id);
+  return { state, context, save, retry, row, pending };
+}
+
+test('group retry uses only the saved batch and permits a fresh batch after success or explicit skip', async () => {
+  const { state, context, save, retry, row, pending } = pasteGroupHarness();
+  await save([row('one'), row('two')].join('\n'));
+  assert.deepEqual(pending(), ['one', 'two']);
+  assert.deepEqual(Object.keys(context.ungroupedPaste[0]).sort(), ['email', 'id']);
+  state.input = row('next');
+  await save(state.input);
+  assert.deepEqual(state.writes, ['one', 'two']);
+  assert.deepEqual(pending(), ['one', 'two']);
+  context.codexAddTargetGroupId = null;
+  await retry();
+  assert.equal(state.assignments.length, 1);
+  context.codexAddTargetGroupId = 'replacement';
+  state.assign = async () => { throw new Error('sensitive-group-fixture'); };
+  await retry();
+  assert.equal(state.groupReloads, 1);
+  assert.equal(state.messages[state.messages.length - 1], 'codex.token.pasteGroupFailed');
+  assert.deepEqual(pending(), ['one', 'two']);
+  state.assign = async () => true;
+  const successful = retry();
+  await retry();
+  await retry('skip');
+  await save(state.input);
+  await successful;
+  assert.deepEqual(state.assignments, [
+    { ids: ['one', 'two'], target: 'first' },
+    { ids: ['one', 'two'], target: 'replacement' },
+    { ids: ['one', 'two'], target: 'replacement' },
+  ]);
+  assert.equal(state.messages[state.messages.length - 1], 'codex.token.pasteGroupDone');
+  assert.deepEqual(pending(), []);
+  assert.equal(state.input, row('next'));
+  state.assign = async () => false;
+  await save(state.input);
+  assert.deepEqual(pending(), ['next']);
+  state.input = row('last');
+  context.codexAddTargetGroupId = null;
+  const beforeSkip = [state.writes.length, state.assignments.length, state.refreshes, state.accounts.length];
+  await retry('skip');
+  await retry();
+  assert.deepEqual([state.writes.length, state.assignments.length, state.refreshes, state.accounts.length], beforeSkip);
+  assert.deepEqual(pending(), []);
+  assert.equal(state.input, row('last'));
+  assert.equal(state.statuses[state.statuses.length - 1], 'idle');
+  await save(state.input);
+  assert.deepEqual(state.writes, ['one', 'two', 'next', 'last']);
+  assert.doesNotMatch(state.messages.join(' '), /sensitive|example\.invalid|JBSW|fixture/);
+});
+
+test('group retry refuses missing, ambiguous, replaced or newly authorized rows as a batch', async () => {
+  const { state, save, retry, row, pending } = pasteGroupHarness();
+  await save([row('one'), row('two')].join('\n'));
+  const [one, two] = state.accounts;
+  state.assign = async () => true;
+  for (const rows of [
+    [one], [one, two, { ...two }], [one, { ...two, email: 'other@example.invalid' }],
+    [one, { ...two, authorization_status: 'active', account_password: 'fixture' }],
+  ]) {
+    state.accounts = rows;
+    await retry();
+    assert.equal(state.messages[state.messages.length - 1], 'codex.token.selectionGone');
+    assert.deepEqual(pending(), ['one', 'two']);
+    assert.equal(state.assignments.length, 1);
+  }
+  state.accounts = [two, one];
+  await retry();
+  assert.deepEqual(pending(), []);
+  assert.equal(state.assignments.length, 2);
+  assert.equal(state.importing, false);
+});
+
+test('stale group retry results cannot change a reopened dialog or start a later write', async () => {
+  const { state, context, save, retry, row, pending } = pasteGroupHarness();
+  await save(row('first'));
+  const invalidate = () => { context.pasteRevision.current++; };
+  const expectedMessages = state.messages.length;
+  state.refresh = async () => { invalidate(); };
+  await retry();
+  assert.equal(state.assignments.length, 1);
+  state.refresh = async () => {};
+  for (const outcome of ['success', 'throw']) {
+    state.assign = async () => {
+      invalidate();
+      if (outcome === 'throw') throw new Error('sensitive-write-fixture');
+      return true;
+    };
+    await retry();
+    assert.equal(state.importing, false);
+    assert.equal(context.pasteSaving.current, false);
+  }
+  assert.deepEqual(pending(), ['first']);
+  assert.equal(state.messages.length, expectedMessages);
+  assert.equal(state.groupReloads, 0);
+  assert.deepEqual(state.writes, ['first']);
 });

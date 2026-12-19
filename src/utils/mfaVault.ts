@@ -355,11 +355,11 @@ export function exportGoogleAuthenticatorMigrationUris(
   return batches.map((items, index) => ({ uri: encode(items, index, batches.length), count: items.length }));
 }
 
-export function getMfaOtpToken(secret: string): string {
+export function getMfaOtpToken(secret: string, timestamp = Date.now()): string {
   const totp = buildMfaTotp(secret);
   if (!totp) return '';
   try {
-    return totp.generate();
+    return totp.generate({ timestamp });
   } catch {
     return '';
   }

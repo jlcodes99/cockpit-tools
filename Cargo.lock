@@ -1020,8 +1020,10 @@ dependencies = [
  "brotli",
  "cbc",
  "chrono",
+ "clipboard-win",
  "core-foundation 0.10.1",
  "crypto_box",
+ "data-encoding",
  "dirs 5.0.1",
  "dotenvy",
  "ed25519-dalek",
@@ -1110,6 +1112,7 @@ dependencies = [
  "winreg 0.55.0",
  "wry",
  "yawc",
+ "zeroize",
  "zip",
  "zstd",
 ]

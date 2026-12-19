@@ -301,6 +301,42 @@ mod provider_list_storage_tests {
     use super::*;
 
     #[test]
+    fn pending_details_round_trip_and_updates_stay_with_the_selected_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let first = root.join("first.json");
+        let other = root.join("other.json");
+        let record = |id: &str, revision: &str| {
+            serde_json::json!({
+                "id": id,
+                "email": format!("{id}@example.invalid"),
+                "authorization_status": "pending",
+                "account_password": format!("fixture-password-{revision}"),
+                "two_factor_secret": format!("fixture-factor-{revision}"),
+            })
+        };
+        let a = record("first", "initial");
+        let b = record("other", "second");
+        let revised = record("first", "updated");
+        let read = |path: &Path| read_at::<serde_json::Value>(root, path).unwrap();
+        write_at(root, &first, "codex", &a, &[]).unwrap();
+        write_at(root, &other, "codex", &b, &[]).unwrap();
+        assert_eq!(read(&first), a);
+        let untouched = fs::read(&other).unwrap();
+        write_at(root, &first, "codex", &revised, &[]).unwrap();
+        assert!(write_at(root, &first, "codex", &b, &[]).is_err());
+        assert_eq!(read(&first), revised);
+        assert_eq!(read(&other), b);
+        assert_eq!(fs::read(&other).unwrap(), untouched);
+        for path in [&first, &other] {
+            let sealed = fs::read_to_string(path).unwrap();
+            assert!(!sealed.contains("fixture-"));
+            assert!(!sealed.contains("@example.invalid"));
+            assert!(serde_json::from_str::<SecureAccountEnvelope>(&sealed).is_ok());
+        }
+    }
+
+    #[test]
     fn provider_list_can_read_its_backup_without_restoring_the_account_file() {
         let dir = tempfile::tempdir().unwrap();
         let primary = dir.path().join("test.json");

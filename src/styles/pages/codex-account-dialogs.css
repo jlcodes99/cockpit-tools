@@ -550,9 +550,14 @@
 }
 
 .codex-pending-oauth-draft .codex-account-note-chip {
-  align-self: flex-start;
   max-width: 160px;
   background: var(--bg-card);
+}
+
+.codex-pending-oauth-draft .codex-login-actions .codex-account-note-chip {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
 }
 
 .codex-account-note-modal {
@@ -807,6 +812,7 @@
 
 .codex-account-note-otp-preview {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -3450,6 +3456,84 @@
   min-height: 120px;
 }
 
+.codex-add-modal .codex-account-paste {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.codex-add-modal .codex-edge-setup {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.codex-add-modal .codex-edge-setup summary {
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.codex-add-modal .codex-edge-setup p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.codex-add-modal .codex-paste-routing {
+  display: grid;
+  /* Reserve at most two columns even when the action spans the whole row. */
+  grid-template-columns: repeat(auto-fit, minmax(clamp(45%, 190px, 100%), 1fr));
+  gap: 10px;
+}
+.codex-add-modal .codex-paste-routing label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.codex-add-modal .codex-paste-routing select {
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+}
+
+.codex-add-modal .codex-paste-recent > button {
+  grid-column: 1 / -1;
+}
+
+.codex-add-modal .codex-account-paste:has(.codex-paste-recent) .codex-paste-actions {
+  display: none;
+}
+
+.codex-add-modal .codex-paste-locate {
+  justify-self: start;
+}
+
+.codex-add-modal .codex-paste-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.codex-add-modal .codex-paste-status {
+  max-height: 6em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.codex-add-modal .codex-paste-masked:not(:placeholder-shown) {
+  -webkit-text-security: disc;
+}
+
+.codex-add-modal .codex-paste-status:empty {
+  display: none;
+}
+
 .codex-add-modal .token-input:focus {
   outline: none;
   border-color: var(--primary);
@@ -4118,3 +4202,185 @@
 }
 
 /* Dark Mode Table Overrides */
+
+.codex-add-modal .codex-login-picker {
+  position: relative;
+  min-width: 0;
+}
+
+.codex-add-modal .codex-login-picker .oauth-url-box {
+  flex-wrap: nowrap;
+}
+
+.codex-add-modal .codex-login-picker .oauth-url-box > button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 0;
+  padding: 0;
+}
+
+.codex-add-modal .codex-login-picker input,
+.codex-add-modal .codex-login-create-group input {
+  min-width: 0;
+}
+
+.codex-login-options {
+  position: absolute;
+  z-index: 4;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: min(240px, 35vh);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 18%);
+}
+
+.codex-login-options > button,
+.codex-login-options > [role="status"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  text-align: start;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.codex-login-options > button {
+  cursor: pointer;
+}
+
+.codex-login-options > button:hover,
+.codex-login-options > button[aria-selected="true"],
+.codex-login-group-list button[aria-pressed="true"] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+}
+
+.codex-login-options small,
+.codex-login-selection span,
+.codex-login-groups summary span,
+.codex-login-code small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.codex-login-options small {
+  max-width: 42%;
+  text-align: end;
+}
+
+.codex-login-options > button > span,
+.codex-login-options > button > small {
+  min-width: 0;
+  white-space: normal;
+}
+
+.codex-add-modal .codex-login-secondary {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.codex-login-secondary > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.codex-login-secondary > .oauth-link {
+  margin-top: 10px;
+}
+
+.codex-login-selection,
+.codex-login-actions,
+.codex-login-otp,
+.codex-login-code,
+.codex-login-create-group,
+.codex-login-group-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.codex-login-selection {
+  justify-content: space-between;
+}
+
+.codex-login-selection > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.codex-login-selection strong,
+.codex-login-code strong {
+  font: 600 14px var(--font-mono);
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.codex-login-code strong {
+  letter-spacing: 0.12em;
+}
+
+.codex-login-groups {
+  font-size: 13px;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codex-login-groups summary {
+  cursor: pointer;
+}
+
+.codex-login-groups summary svg {
+  vertical-align: -2px;
+  margin-inline-end: 5px;
+}
+
+.codex-login-groups summary span {
+  margin-inline-start: 8px;
+}
+
+.codex-login-group-list,
+.codex-login-create-group {
+  margin-top: 8px;
+}
+
+.codex-login-group-list button,
+.codex-login-create-group input {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.codex-login-group-list button {
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.codex-login-group-list button[aria-pressed="true"] {
+  border-color: var(--primary);
+}
+
+.codex-login-create-group input {
+  flex: 1 1 130px;
+}

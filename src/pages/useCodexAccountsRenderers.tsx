@@ -132,6 +132,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
   | "openAccountNoteModal"
   | "openApiKeyCredentialsModal"
   | "openCodexAddModal"
+  | "openPendingAccountLogin"
   | "openCodexApiServicePage"
   | "openLocalAccessMemberPicker"
   | "openLocalAccessOAuthBindingModal"
@@ -278,6 +279,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     openAccountNoteModal,
     openApiKeyCredentialsModal,
     openCodexAddModal,
+    openPendingAccountLogin,
     openCodexApiServicePage,
     openLocalAccessMemberPicker,
     openLocalAccessOAuthBindingModal,
@@ -458,6 +460,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
         const isCurrent = overviewCurrentAccountId === account.id;
         const isSelected = selected.has(account.id);
         const isApiKeyAccount = isCodexApiKeyAccount(account);
+        const pendingLogin = isPendingOAuthCodexAccount(account);
         const serverRevokedReauth = isCodexServerRevokedReauth(account);
         const refreshTokenReusedState = isCodexRefreshTokenReusedAccount(account);
         const reauthNoticeOnly =
@@ -475,7 +478,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
         ).filter((item) => item.key === "primary" || item.key === "secondary");
         const subscriptionInfo = resolveSubscriptionPresentation(account);
         const showCompactExpiry =
-          !isApiKeyAccount && !isAgentIdentityAccount;
+          !pendingLogin && !isApiKeyAccount && !isAgentIdentityAccount;
         const showSubscriptionRefreshAction =
           !isApiKeyAccount &&
           !isAgentIdentityAccount &&
@@ -518,7 +521,12 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             </div>
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
             <div className="codex-compact-quotas">
-              {isApiKeyAccount ? (
+              {pendingLogin ? (
+                <button type="button" className="btn btn-sm btn-outline"
+                  onClick={() => openPendingAccountLogin(account)}>
+                  {t("codex.token.openInCockpit")}
+                </button>
+              ) : isApiKeyAccount ? (
                 (!hideRelayQuota || apiKeyUsageMap[account.id]?.summary?.cockpit || shouldShowCodexApiKeyUsagePanel(account, hideRelayQuota)) &&
                 (isOpenAIOfficialUsageAccount(account) || isMoonshotBalanceUrl(account.api_base_url)
                   ? renderApiKeyUsagePanel(account, resolveUsageProviderForApiKeyAccount(account), 'table')
@@ -565,7 +573,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 "codex-compact-api-service-btn",
                 13,
               )}
-              {isCodexAccountReauthRequired(account) && (
+              {!pendingLogin && isCodexAccountReauthRequired(account) && (
                 <button
                   type="button"
                   className="codex-compact-note-btn codex-compact-reauthorize-btn"
@@ -581,15 +589,16 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   className={`codex-compact-note-btn ${hasCodexAccountNoteDetails(account) ? "has-note" : ""}`}
                   onClick={() => openAccountNoteModal(account)}
                   title={
-                    getCodexAccountNoteTitle(account, "") ||
-                    t("codex.accountNote.emptyTitle", "填写账号备注")
+                    getCodexAccountNoteTitle(account, hasCodexAccountNoteDetails(account)
+                    ? t("codex.accountNote.short", "账号备注")
+                    : t("codex.accountNote.emptyTitle", "填写账号备注"))
                   }
                   aria-label={t("codex.accountNote.title", "账号备注")}
                 >
                   <FileText size={13} />
                 </button>
               )}
-              <button
+              {!pendingLogin && <button
                 className={`codex-compact-switch-btn ${!isCurrent ? "success" : ""}`}
                 data-guide-use={account.id} onClick={() => handleSwitch(account.id)}
                 disabled={!!switching || Boolean(switchOrLaunchBlockedReason)}
@@ -600,7 +609,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 ) : (
                   <Play size={14} />
                 )}
-              </button>
+              </button>}
             </div>
           </div>
         );
@@ -976,7 +985,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       })}
                     {account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={quotaItems} t={t} />}
                     <CodexTeamQuotaHistory account={account} />
-                    {quotaItems.length === 0 && (
+                    {!isPendingOAuthAccount && quotaItems.length === 0 && (
                       <div className="quota-empty">
                         {t("common.shared.quota.noData", "暂无配额数据")}
                       </div>
@@ -985,10 +994,10 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       <div className="codex-card-action-inline">
                         <button
                           className="btn btn-sm btn-outline"
-                          onClick={() => openCodexAddModal("oauth", account)}
-                          title={t("common.shared.addModal.oauth", "OAuth 授权")}
+                          onClick={() => openPendingAccountLogin(account)}
+                          title={t("codex.token.openInCockpit")}
                         >
-                          {t("common.shared.addModal.oauth", "OAuth 授权")}
+                          {t("codex.token.openInCockpit")}
                         </button>
                       </div>
                     )}
@@ -1085,8 +1094,9 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       className={`card-action-btn ${hasCodexAccountNoteDetails(account) ? "active" : ""}`}
                       onClick={() => openAccountNoteModal(account)}
                       title={
-                        getCodexAccountNoteTitle(account, "") ||
-                        t("codex.accountNote.emptyTitle", "填写账号备注")
+                        getCodexAccountNoteTitle(account, hasCodexAccountNoteDetails(account)
+                        ? t("codex.accountNote.short", "账号备注")
+                        : t("codex.accountNote.emptyTitle", "填写账号备注"))
                       }
                       aria-label={t("codex.accountNote.title", "账号备注")}
                     >
@@ -2216,7 +2226,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   <div className="quota-grid">
                     {account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={quotaItems} t={t} />}
                     <CodexTeamQuotaHistory account={account} />
-                    {quotaItems.length === 0 && (
+                    {!isPendingOAuthAccount && quotaItems.length === 0 && (
                       <span style={{ color: "var(--text-muted)", fontSize: 13 }}>
                         {t("common.shared.quota.noData", "暂无配额数据")}
                       </span>
@@ -2250,14 +2260,14 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     <div className="quota-error-inline table quota-refresh-notice">
                       <Info size={12} />
                       <span>
-                        {t("common.shared.quota.noData", "暂无配额数据")}
+                        {t("codex.pendingAuth.badge", "待授权")}
                       </span>
                       <button
                         className="btn btn-sm btn-outline"
-                        onClick={() => openCodexAddModal("oauth", account)}
-                        title={t("common.shared.addModal.oauth", "OAuth 授权")}
+                        onClick={() => openPendingAccountLogin(account)}
+                        title={t("codex.token.openInCockpit")}
                       >
-                        {t("common.shared.addModal.oauth", "OAuth 授权")}
+                        {t("codex.token.openInCockpit")}
                       </button>
                     </div>
                   )}
@@ -2335,8 +2345,9 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       className={`action-btn ${hasCodexAccountNoteDetails(account) ? "active" : ""}`}
                       onClick={() => openAccountNoteModal(account)}
                       title={
-                        getCodexAccountNoteTitle(account, "") ||
-                        t("codex.accountNote.emptyTitle", "填写账号备注")
+                        getCodexAccountNoteTitle(account, hasCodexAccountNoteDetails(account)
+                        ? t("codex.accountNote.short", "账号备注")
+                        : t("codex.accountNote.emptyTitle", "填写账号备注"))
                       }
                       aria-label={t("codex.accountNote.title", "账号备注")}
                     >

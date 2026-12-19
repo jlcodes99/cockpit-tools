@@ -195,7 +195,24 @@ pub fn upsert_account_for_reauth(
         None,
         None,
         None,
-        Some(target_account_id),
+        Some((target_account_id, None)),
+        None,
+    )
+}
+
+/// An account picked by email must never be renamed, merged with a second
+/// account, or switched to a different workspace by a browser's existing login.
+pub fn upsert_account_for_saved_login(
+    tokens: CodexTokens,
+    target_account_id: &str,
+    expected_email: &str,
+) -> Result<CodexAccount, String> {
+    upsert_account_with_hints_and_reauth_target(
+        tokens,
+        None,
+        None,
+        None,
+        Some((target_account_id, Some(expected_email))),
         None,
     )
 }
@@ -474,9 +491,10 @@ fn upsert_account_with_hints_and_reauth_target(
     account_id_hint: Option<String>,
     organization_id_hint: Option<String>,
     subscription_active_until_hint: Option<String>,
-    reauth_target_account_id: Option<&str>,
+    reauth: Option<(&str, Option<&str>)>,
     selected_proxy: Option<String>,
 ) -> Result<CodexAccount, String> {
+    let reauth_target_account_id = reauth.map(|(id, _)| id);
     crate::modules::codex_auth_diagnostic::log_event(
         if reauth_target_account_id.is_some() {
             "reauth_upsert_start"
@@ -519,6 +537,30 @@ fn upsert_account_with_hints_and_reauth_target(
     let mut index = read_saved_account_index()?.unwrap_or(initial_index);
     let generated_id =
         build_account_storage_id(&email, account_id.as_deref(), organization_id.as_deref());
+    // Run under CODEX_ACCOUNT_MUTATION_LOCK, against the current index and
+    // encrypted record. A stale selection must fail before either file changes.
+    if let Some((id, Some(expected))) = reauth {
+        const CHANGED: &str = "CODEX_OAUTH_RESTART_REQUIRED: CODEX_SAVED_LOGIN_CHANGED";
+        let mut matches = index.accounts.iter().filter(|entry| entry.id == id);
+        if !expected.eq_ignore_ascii_case(&email)
+            || !matches.next().is_some_and(|entry| entry.email.eq_ignore_ascii_case(expected))
+            || matches.next().is_some()
+            || (generated_id != id && index.accounts.iter().any(|entry| entry.id == generated_id))
+        {
+            return Err(CHANGED.into());
+        }
+        let target = load_account_checked(id)?.ok_or(CHANGED)?;
+        if target.id != id || !target.email.eq_ignore_ascii_case(expected)
+            || !is_oauth_identity_candidate(&target) || target.is_web_session_auth()
+            || is_chatgpt_plan_account(&target)
+            || (!is_pending_oauth_account(&target)
+                && !oauth_reauth_matches_user_and_workspace(
+                    &target, user_id.as_deref(), account_id.as_deref(), organization_id.as_deref(),
+                ))
+        {
+            return Err(CHANGED.into());
+        }
+    }
     let reauth_target = resolve_reauth_target_account_id(
         reauth_target_account_id,
         &email,

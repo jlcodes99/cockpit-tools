@@ -8,7 +8,7 @@ import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName
 import { isCodexRemoteGateway } from '../utils/codexRemotePresentation';
 import { listenSafely as listen } from "../utils/tauriEventListener";
 import { subscribeVisibleInterval } from "../utils/mainWindowContentVisibility";
-import { useState, useEffect, useMemo, useCallback, useRef, type ReactElement } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, type ReactElement } from "react";
 import { RefreshCw, CircleAlert, Eye, EyeOff, Link2 } from "lucide-react";
 import * as codexService from "../services/codexService";
 import { readCodexAccountForEditing, useCodexAccountStore } from "../stores/useCodexAccountStore";
@@ -16,7 +16,7 @@ import { useAccountFormLoad } from "../hooks/useAccountFormLoad";
 import * as codexInstanceService from "../services/codexInstanceService";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { presentWindowsOperationError } from "../utils/windowsOperationDialog";
-import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexWebSessionAccount, isCodexNewApiAccount } from "../types/codex";
+import { isCodexPendingOAuthAccount, isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexWebSessionAccount, isCodexNewApiAccount } from "../types/codex";
 import { isCodexOAuthBindingEligibleAccount, resolveImportedCodexAccountIdsForLocalAccess } from "../utils/codexLocalAccessAccounts";
 import { buildCodexLocalImportInstanceOptions, type CodexLocalImportInstanceOption } from "../utils/codexLocalImportInstances";
 import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
@@ -41,6 +41,8 @@ import { contextWindowDraftsFromRecord, parseContextWindowDrafts } from "../util
 import type { CodexAccount } from "../types/codex";
 import type { CodexAccountRefreshOutcome } from "../utils/codexQuotaRefreshFeedback";
 import { CODEX_API_SERVICE_BIND_ID, type InstanceProfile } from "../types/instance";
+import { inspectCodexAccountPaste, parseCodexAccountRow, shouldReviewCodexAccountPaste } from "../utils/codexAccountPaste";
+import { codexLoginEmailKey, resolveSavedCodexLogin, resolveSavedCodexLogins, type CodexLoginWindow } from "../utils/codexSavedLogin";
 import { findCodexWebSessionImports, splitCodexImportPayloads } from "../utils/codexJsonImportProgress";
 import { emitAccountsChanged } from "../utils/accountSyncEvents";
 import { resolveCodexProviderCapabilityProfile } from "../utils/codexProviderGateway";
@@ -54,7 +56,6 @@ import { buildCodexModelProviderAccountSnapshot, mergeCodexModelProviderCredenti
 import { CODEX_API_KEY_USAGE_REFRESHED_EVENT, readCodexApiKeyUsageCache, writeCodexApiKeyUsageCache, type CodexApiKeyUsageState } from "../services/codexApiKeyUsageRefreshService";
 import { isModelProviderUsageUnavailableError, isRelayBalanceDisabledError, listModelProviderModels } from "../services/modelProviderUsageService";
 import { prefetchCodexLaunchModels } from "../services/codexLaunchModelDiscovery";
-import { upsertSavedMfaRecords } from "../services/mfaRecoveryService";
 import md5 from "blueimp-md5";
 import { CODEX_BATCH_IMPORT_SESSION_STORAGE_KEY, DEFAULT_CODEX_API_BASE_URL, inferCodexAccountProviderMode, isRelayApiProviderTemplateId, isSameHttpBaseUrl, joinFilePath, maskCodexApiKey, normalizeHttpBaseUrl, normalizePathForCompare, OPENAI_OFFICIAL_PRESET_ID, parseApiModelCatalogText, parseOAuthQuotaReservePercent, persistLastCodexCliWorkingDir, readLastCodexCliWorkingDir, sanitizeCodexCliInstanceName, type CodexCliInstanceDraft, type CodexCliLaunchModalState, type OAuthBindingQuotaReserveFieldErrors } from "./codexAccountsControllerModel";
 import { useCodexApiKeyUsageFormatting } from "./codexApiKeyUsageFormatting";
@@ -128,6 +129,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     oauthBindingWeeklyReserveDraft,
     oauthBindingWeeklyReserveInputRef,
     openCodexAddModal,
+    pastedOAuthTargetRef,
     page,
     pendingApiKeyFunCodexPrefillRef,
     quickSwitchAccount,
@@ -200,10 +202,10 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     setQuickSwitchError,
     setQuickSwitchProviderId,
     setQuickSwitchSubmitting,
-    setSavedMfaRecords,
     setSavingApiKeyNameId,
     setSwitching,
     setTokenImportProgress,
+    setTokenInput,
     setVisibleApiKeyAccountIds,
     showAddModal,
     skipManagedProviderApiKeyAutofillRef,
@@ -558,12 +560,56 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     const [localImportError, setLocalImportError] = useState<string | null>(
       null,
     );
-    // 添加账号弹框关闭（含 Esc、成功后自动关闭）时一并收起实例选择弹框，避免下次残留。
-    useEffect(() => {
-      if (showAddModal || !localImportInstances) return;
+    // Only the current dialog and import may update the draft or close it.
+    const pasteRevision = useRef(0);
+    const pasteSaving = useRef(false);
+    const [ungroupedPaste, setUngroupedPaste] = useState<Pick<CodexAccount, "id" | "email">[]>([]);
+    useLayoutEffect(() => {
+      return () => { pasteRevision.current += 1; };
+    }, [showAddModal, addTab]);
+    useLayoutEffect(() => {
+      if (showAddModal && addTab === "import") return;
+      setUngroupedPaste([]);
       setLocalImportInstances(null);
       setLocalImportError(null);
-    }, [showAddModal, localImportInstances]);
+      setLocalImportBusy(false);
+    }, [showAddModal, addTab]);
+
+    // The local import and API key form remain editable while native work
+    // finishes. Remember only a revision, never a second copy of the input.
+    const importDraftRevision = useRef(0);
+    useLayoutEffect(() => {
+      importDraftRevision.current += 1;
+    }, [tokenInput, codexAddTargetGroupId]);
+    useLayoutEffect(() => {
+      if (addTab === "apikey") importDraftRevision.current += 1;
+    }, [addTab, apiKeyInput, apiBaseUrlInput, apiProviderPresetId, managedProviderId, newManagedProviderNameInput]);
+    const beginDialogImport = () => {
+      const revision = ++pasteRevision.current;
+      const draft = importDraftRevision.current;
+      return {
+        revision,
+        current: () => revision === pasteRevision.current && draft === importDraftRevision.current,
+      };
+    };
+    const [completedImportRevision, setCompletedImportRevision] = useState<number | null>(null);
+    const closeSuccessfulImport = useRef<(() => void) | null>(null);
+    useLayoutEffect(() => {
+      closeSuccessfulImport.current = page.addStatus === "success" ? closeAddModal : null;
+    }, [page.addStatus, closeAddModal]);
+    // Start the grace period after React has applied the successful API key
+    // form reset. A subsequent edit or a new attempt invalidates this timer.
+    const scheduleImportClose = () => {
+      if (!showAddModal || completedImportRevision === null || completedImportRevision !== pasteRevision.current) return;
+      const draft = importDraftRevision.current;
+      const timer = window.setTimeout(() => {
+        if (completedImportRevision === pasteRevision.current && draft === importDraftRevision.current) {
+          closeSuccessfulImport.current?.();
+        }
+      }, 1200);
+      return () => window.clearTimeout(timer);
+    };
+    useLayoutEffect(scheduleImportClose, [showAddModal, addTab, completedImportRevision]);
     const activeLaunchPreviewAccount = useMemo(() => {
       if (!launchPreviewAccount) return null;
       return (
@@ -1564,7 +1610,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       return { account, warning: warnings.join("\n") };
     };
 
-    const reportCodexLocalImportSuccess = (account: CodexAccount) => {
+    const reportCodexLocalImportSuccess = (account: CodexAccount, revision: number) => {
       guideAdded("codex", account);
       page.setAddStatus("success");
       page.setAddMessage(
@@ -1573,27 +1619,38 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           maskAccountText(resolveCodexAccountDisplayName(account, t("common.apiKeyAccount"))),
         ),
       );
-      setTimeout(() => {
-        closeAddModal();
-      }, 1200);
+      // A local session can be added while an unrelated paste is unfinished.
+      if (!tokenInput && !ungroupedPaste.length) setCompletedImportRevision(revision);
     };
 
-    /** 直接读取指定实例的本地账号，结果提示写在添加账号弹框内。 */
-    const importCodexLocalAccountDirectly = async (
-      instanceId: string | null,
-    ) => {
+    /** 单实例直接读取，多实例先选择账号来源。 */
+    const handleImportFromLocal = async () => {
+      const attempt = beginDialogImport();
       page.setAddStatus("loading");
       page.setAddMessage(t("codex.import.importing", "正在导入本地账号..."));
       try {
+        const instances = await codexInstanceStore.refreshInstances();
+        if (!attempt.current()) return;
+        const options = buildCodexLocalImportInstanceOptions(instances);
+        if (options.length > 1) {
+          // 多实例时先指定读取哪个 profile，避免误导入默认实例。
+          page.setAddStatus("idle");
+          page.setAddMessage("");
+          setLocalImportError(null);
+          setLocalImportInstances(options);
+          return;
+        }
         const { account, warning } =
-          await importCodexLocalAccount(instanceId);
+          await importCodexLocalAccount(options[0]?.id ?? null);
+        if (!attempt.current()) return;
         if (warning) {
           page.setAddStatus("error");
           page.setAddMessage(warning);
           return;
         }
-        reportCodexLocalImportSuccess(account);
+        reportCodexLocalImportSuccess(account, attempt.revision);
       } catch (e) {
+        if (!attempt.current()) return;
         page.setAddStatus("error");
         page.setAddMessage(
           t("common.shared.import.failedMsg", "导入失败: {{error}}").replace(
@@ -1601,45 +1658,31 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
             String(e).replace(/^Error:\s*/, ""),
           ),
         );
+      } finally {
+        if (attempt.revision === pasteRevision.current && !attempt.current()) {
+          page.setAddStatus("idle");
+          page.setAddMessage("");
+        }
       }
-    };
-
-    /**
-     * 获取本地账号：只有一个实例时直接读取，多个实例时先在弹框内选择实例。
-     *
-     * 官方客户端按 `CODEX_HOME` 分别落盘凭据，多开实例的账号只存在于各自 profile
-     * 目录里，因此多实例必须由用户指定读取哪个实例。
-     */
-    const handleImportFromLocal = async () => {
-      page.setAddStatus("loading");
-      page.setAddMessage(t("codex.import.importing", "正在导入本地账号..."));
-      const instances = await codexInstanceStore.refreshInstances();
-      const options = buildCodexLocalImportInstanceOptions(instances);
-      if (options.length > 1) {
-        // 多实例：状态改由选择弹框展示，避免添加弹框停留在「正在导入」。
-        page.setAddStatus("idle");
-        page.setAddMessage("");
-        setLocalImportError(null);
-        setLocalImportInstances(options);
-        return;
-      }
-      await importCodexLocalAccountDirectly(options[0]?.id ?? null);
     };
 
     /** 在实例选择弹框内选中实例后，读取该实例的本地账号。 */
     const handleSelectLocalImportInstance = async (instanceId: string) => {
+      const attempt = beginDialogImport();
       setLocalImportBusy(true);
       setLocalImportError(null);
       try {
         const { account, warning } =
           await importCodexLocalAccount(instanceId);
+        if (!attempt.current()) return;
         if (warning) {
           setLocalImportError(warning);
           return;
         }
         setLocalImportInstances(null);
-        reportCodexLocalImportSuccess(account);
+        reportCodexLocalImportSuccess(account, attempt.revision);
       } catch (e) {
+        if (!attempt.current()) return;
         setLocalImportError(
           t("common.shared.import.failedMsg", "导入失败: {{error}}").replace(
             "{{error}}",
@@ -1647,7 +1690,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           ),
         );
       } finally {
-        setLocalImportBusy(false);
+        if (attempt.revision === pasteRevision.current) setLocalImportBusy(false);
       }
     };
 
@@ -1799,12 +1842,13 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     };
 
     const handleImportFromFiles = async () => {
+      const attempt = beginDialogImport();
       try {
         const selected = await openFileDialog({
           multiple: true,
           filters: [{ name: "JSON", extensions: ["json"] }],
         });
-        if (!selected || (Array.isArray(selected) && selected.length === 0)) {
+        if (!attempt.current() || !selected || (Array.isArray(selected) && selected.length === 0)) {
           return;
         }
         const paths = Array.isArray(selected) ? selected : [selected];
@@ -1815,6 +1859,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         // 1.3.0 交互：打开批量导入弹框，默认不检测；可选开启导入前检测。
         await startBatchImportFromPaths(paths, false);
       } catch (e) {
+        if (!attempt.current()) return;
         setBatchImportBusy(false);
         setBatchImportError(String(e).replace(/^Error:\s*/, ""));
       }
@@ -2455,6 +2500,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     }, []);
 
     const handleApiKeyLogin = async (usageApiKey?: string) => {
+      const attempt = beginDialogImport();
       const validation = validateApiKeyCredentialInputs(
         effectiveApiKeyInput,
         apiBaseUrlInput,
@@ -2581,6 +2627,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         try {
           await syncImportedAccountsToApiService([account.id]);
         } catch (error) {
+          if (!attempt.current()) return;
           page.setAddStatus("error");
           page.setAddMessage(
             t(
@@ -2590,6 +2637,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           );
           return;
         }
+        if (!attempt.current()) return;
         guideAdded("codex", account);
         page.setAddStatus("success");
         page.setAddMessage(
@@ -2609,10 +2657,9 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         setManagedProviderId("");
         setManagedProviderApiKeyId("");
         setNewManagedProviderNameInput("");
-        setTimeout(() => {
-          closeAddModal();
-        }, 1200);
+        setCompletedImportRevision(attempt.revision);
       } catch (e) {
+        if (!attempt.current()) return;
         page.setAddStatus("error");
         page.setAddMessage(
           t("common.shared.token.importFailedMsg", "导入失败: {{error}}").replace(
@@ -2620,10 +2667,185 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
             String(e).replace(/^Error:\s*/, ""),
           ),
         );
+      } finally {
+        // An edit to this same form cancels its feedback, but must release
+        // the loading state. A new tab or submission owns its own status.
+        if (attempt.revision === pasteRevision.current && !attempt.current()) {
+          page.setAddStatus("idle");
+          page.setAddMessage("");
+        }
+      }
+    };
+
+    const openPendingAccountLogin = (account: CodexAccount, mode: CodexLoginWindow = "cockpit") => {
+      const current = resolveSavedCodexLogin(useCodexAccountStore.getState().accounts, account);
+      if (!current || !isCodexPendingOAuthAccount(current)) return;
+      pastedOAuthTargetRef.current = { accountId: current.id, mode };
+      openCodexAddModal("oauth", current, { fromSavedLogin: true });
+    };
+
+    const retryPastedAccountGroup = async (action: "retry" | "skip" = "retry") => {
+      if (pasteSaving.current || !ungroupedPaste.length) return;
+      if (action === "skip") {
+        // Dismiss only the outstanding assignment. The encrypted records and
+        // any unfinished lines in the editor remain untouched.
+        setUngroupedPaste([]);
+        page.setAddStatus("idle");
+        page.setAddMessage("");
+        return;
+      }
+      if (!codexAddTargetGroupId) return;
+      const revision = ++pasteRevision.current;
+      pasteSaving.current = true;
+      setImporting(true);
+      try {
+        await fetchAccounts({ throwOnError: true });
+        if (revision !== pasteRevision.current) return;
+        const accounts = useCodexAccountStore.getState().accounts;
+        if (!resolveSavedCodexLogins(accounts, ungroupedPaste)
+          .every(account => account && isCodexPendingOAuthAccount(account))) {
+          page.setAddStatus("error");
+          page.setAddMessage(t("codex.token.selectionGone"));
+          return;
+        }
+        const assigned = await assignCodexAccountsToTargetGroup(ungroupedPaste, codexAddTargetGroupId);
+        if (revision !== pasteRevision.current) return;
+        if (!assigned) throw new Error("group unavailable");
+        setUngroupedPaste([]);
+        page.setAddStatus("success");
+        page.setAddMessage(t("codex.token.pasteGroupDone"));
+      } catch {
+        if (revision !== pasteRevision.current) return;
+        // A concurrent group edit can invalidate a cached target. Allow the
+        // user to select a replacement without re-importing any credentials.
+        await reloadCodexGroups().catch(() => {});
+        if (revision !== pasteRevision.current) return;
+        page.setAddStatus("error");
+        page.setAddMessage(t("codex.token.pasteGroupFailed"));
+      } finally {
+        pasteSaving.current = false;
+        setImporting(false);
+      }
+    };
+
+    const savePastedAccounts = async (
+      input: string,
+      launch?: { index: number; mode: CodexLoginWindow },
+    ) => {
+      // Resolve or explicitly skip the previous batch before changing which
+      // records the retry button refers to, even on a second submit event.
+      if (pasteSaving.current || ungroupedPaste.length) return;
+      const preview = inspectCodexAccountPaste(input);
+      if (!preview.ready) return;
+      const source = input.split(/\r?\n/);
+      const rows = preview.lines.map(line => ({ text: source[line - 1], line }));
+      const revision = ++pasteRevision.current;
+      const current = () => revision === pasteRevision.current;
+      const saved: (codexService.PastedCodexLogin & { line: number })[] = [];
+      const savedIds = new Set<string>();
+      const rejected: typeof rows = [];
+      const conflicts: number[] = [];
+      let groupFailed = false;
+      pasteSaving.current = true;
+      setImporting(true);
+      page.setAddStatus("loading");
+      try {
+        for (const [index, row] of rows.entries()) {
+          if (!current()) break;
+          const progress = { current: index + 1, total: rows.length };
+          setTokenImportProgress(progress);
+          page.setAddMessage(t("common.shared.externalImport.statusImporting", progress));
+          // This is a local note write. Never feed pasted fields to the generic
+          // Token / JSON importer, quota refresh, or API service sync.
+          const fields = parseCodexAccountRow(row.text);
+          if (!fields) {
+            rejected.push(row);
+            continue;
+          }
+          try {
+            const account = await codexService.importCodexPastedLogin(fields);
+            if (!account?.id?.trim() || savedIds.has(account.id) ||
+                typeof account.existing !== "boolean" || typeof account.pending !== "boolean" ||
+                (!account.existing && !account.pending) ||
+                codexLoginEmailKey(account.email) !== codexLoginEmailKey(fields.email)) {
+              rejected.push(row);
+              continue;
+            }
+            savedIds.add(account.id);
+            saved.push({ id: account.id, email: account.email, existing: account.existing,
+              pending: account.pending, line: row.line });
+          } catch (error) {
+            // A native error can include an address or input. Show row numbers only.
+            if (error === "CODEX_PASTE_CONFLICT") conflicts.push(row.line);
+            rejected.push(row);
+          }
+        }
+        if (current()) setTokenInput(rejected.map(row => row.text).join("\n"));
+        // Keep the original row order for an explicit launch. A repeat of a
+        // connected login must not move that account into the import group.
+        const recent = saved.filter(row => row.pending).map(({ id, email, line }) => ({ id, email, line }));
+        if (recent.length && codexAddTargetGroupId) {
+          try {
+            groupFailed = !await assignCodexAccountsToTargetGroup(recent, codexAddTargetGroupId);
+          } catch {
+            groupFailed = true;
+            if (current()) await reloadCodexGroups().catch(() => {});
+          }
+          if (groupFailed && current()) setUngroupedPaste(recent.map(({ id, email }) => ({ id, email })));
+        }
+        if (saved.length) await fetchAccounts({ throwOnError: true });
+        if (!current()) return;
+        if (recent.length) await emitAccountsChanged({ platformId: "codex", reason: "pending_oauth" });
+        if (!current()) return;
+        const skipped = [...preview.skipped, ...saved.filter(row => row.existing).map(row => row.line)]
+          .sort((a, b) => a - b);
+        const added = saved.filter(row => !row.existing).length;
+        const messages: string[] = [];
+        if (rejected.length) {
+          messages.push(t("codex.token.pasteRejected", {
+            rows: rejected.map(row => row.line).join(", "), saved: added,
+          }));
+          if (conflicts.length) messages.push(t("codex.token.pasteConflict", { rows: conflicts.join(", ") }));
+        } else if (added) messages.push(t("codex.token.pasteSaved", { count: added }));
+        if (skipped.length) messages.push(t("codex.token.skippedRows", { rows: skipped.join(", ") }));
+        if (groupFailed) messages.push(t("codex.token.pasteGroupFailed"));
+        if (rejected.length || groupFailed) {
+          page.setAddStatus("error");
+          page.setAddMessage(messages.join(" "));
+          return recent;
+        }
+        if (launch) {
+          const intended = saved[launch.index];
+          const chosen = intended && resolveSavedCodexLogin(useCodexAccountStore.getState().accounts, intended);
+          if (!chosen || isCodexPendingOAuthAccount(chosen) !== intended.pending) {
+            page.setAddStatus("error");
+            page.setAddMessage(t("codex.token.selectionGone"));
+            return recent;
+          }
+          pastedOAuthTargetRef.current = { accountId: chosen.id, mode: launch.mode };
+          openCodexAddModal("oauth", chosen, { fromSavedLogin: true });
+          return;
+        }
+        // Leave this panel open for the next paste. No delayed close can erase it.
+        page.setAddStatus("success");
+        page.setAddMessage(messages.join(" "));
+        return recent;
+      } catch {
+        if (!current()) return;
+        page.setAddStatus("error");
+        page.setAddMessage(groupFailed
+          ? [t("codex.token.pasteRefresh"), t("codex.token.pasteGroupFailed")].join(" ")
+          : t("codex.token.pasteRefresh"));
+      } finally {
+        pasteSaving.current = false;
+        setImporting(false);
+        setTokenImportProgress(null);
       }
     };
 
     const performTokenImport = async (rawContent: string) => {
+      if (pasteSaving.current) return;
+      const attempt = beginDialogImport();
       const trimmed = rawContent.trim();
       if (!trimmed) {
         page.setAddStatus("error");
@@ -2641,6 +2863,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         return;
       }
 
+      pasteSaving.current = true;
       setImporting(true);
       setTokenImportProgress({ current: 0, total: payloads.length });
       page.setAddStatus("loading");
@@ -2648,6 +2871,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         const imported: CodexAccount[] = [];
         const failures: string[] = [];
         for (let index = 0; index < payloads.length; index += 1) {
+          if (!attempt.current()) break;
           const current = index + 1;
           setTokenImportProgress({ current, total: payloads.length });
           page.setAddMessage(
@@ -2670,11 +2894,9 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         if (imported.length === 0) {
           throw new Error(failures.join("; ") || "无法解析导入内容");
         }
-        // 待授权账号若带 2FA 秘钥，同步写入本地 MFA 速查
-        void upsertSavedMfaRecords(imported.flatMap(account => {
-          const secret = account.two_factor_secret?.trim();
-          return secret ? [{ secret, accountName: account.email, remark: account.account_note }] : [];
-        })).then(setSavedMfaRecords);
+        // Imported Codex login details stay in the encrypted account record. Do not
+        // copy their password, TOTP seed, or note into the separate MFA quick-reference
+        // vault, which is included in plaintext configuration backups.
         await fetchAccounts();
         await assignCodexAccountsToTargetGroup(imported);
         const warnings = await notifyImportedAccounts(imported);
@@ -2702,6 +2924,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
             errors: failures.slice(0, 3).join("; "),
           }));
         }
+        if (!attempt.current()) return;
         if (warnings.length) {
           page.setAddStatus("error");
           page.setAddMessage(warnings.join("\n"));
@@ -2713,9 +2936,10 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         if (addedToService) {
           closeAddModal();
         } else {
-          setTimeout(() => closeAddModal(), 1200);
+          setCompletedImportRevision(attempt.revision);
         }
       } catch (e) {
+        if (!attempt.current()) return;
         page.setAddStatus("error");
         page.setAddMessage(
           t("common.shared.token.importFailedMsg", "导入失败: {{error}}").replace(
@@ -2724,12 +2948,18 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           ),
         );
       } finally {
+        pasteSaving.current = false;
         setImporting(false);
         setTokenImportProgress(null);
       }
     };
 
     const handleTokenImport = async () => {
+      if (shouldReviewCodexAccountPaste(tokenInput)) {
+        openCodexAddModal("import");
+        setTokenInput(tokenInput);
+        return;
+      }
       const trimmed = tokenInput.trim();
       if (!trimmed) {
         page.setAddStatus("error");
@@ -3329,6 +3559,10 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     openOAuthBindingQuotaReserveEditor,
     openQuickSwitchProviderModal,
     performTokenImport,
+    savePastedAccounts,
+    ungroupedPaste,
+    retryPastedAccountGroup,
+    openPendingAccountLogin,
     prepareCodexCliLaunch,
     refreshApiKeyUsage,
     refreshApiKeyUsageByAccountId,
