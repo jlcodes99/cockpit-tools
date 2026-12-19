@@ -352,3 +352,4 @@ pub mod buddy_resource_api;
 pub mod qoder_usage;
 
 pub mod client_extensions;
+pub(crate) mod main_window_theme;

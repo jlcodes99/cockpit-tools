@@ -688,3 +688,29 @@ pub async fn save_user_memory_list(
 pub fn get_local_timezone() -> i64 {
     chrono::Local::now().offset().local_minus_utc() as i64 / 60
 }
+
+#[tauri::command]
+pub async fn sync_main_window_theme(
+    app: tauri::AppHandle,
+    is_dark: bool,
+    background_color: Option<String>,
+) -> Result<(), String> {
+    let appearance =
+        modules::main_window_theme::update_saved_appearance(is_dark, background_color.as_deref());
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        let app_for_task = app.clone();
+        app.run_on_main_thread(move || {
+            if let Some(main) = app_for_task.get_webview_window("main") {
+                modules::main_window_theme::apply_appearance_to_window(&main, appearance);
+            }
+        })
+        .map_err(|err| format!("同步主窗口主题失败: {}", err))?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, appearance);
+    }
+    Ok(())
+}

@@ -311,8 +311,8 @@ fn summarize_deep_link_args(args: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn configure_main_window_decorations(config: &mut tauri::Config, is_linux: bool) {
-    if is_linux {
+fn configure_main_window_decorations(config: &mut tauri::Config, disable_decorations: bool) {
+    if disable_decorations {
         if let Some(main) = config.app.windows.iter_mut().find(|window| window.label == "main") {
             main.decorations = false;
         }
@@ -350,7 +350,10 @@ pub fn run() {
 
     // Tauri and the tray's window recreation both read this configuration.
     let mut context = create_app_context();
-    configure_main_window_decorations(context.config_mut(), cfg!(target_os = "linux"));
+    configure_main_window_decorations(
+        context.config_mut(),
+        cfg!(any(target_os = "linux", target_os = "windows")),
+    );
     let startup_main_window_state = context
         .config_mut()
         .app
@@ -745,6 +748,10 @@ pub fn run() {
                 startup_external_import_handled
             ));
 
+            #[cfg(windows)]
+            if let Some(main) = app.get_webview_window("main") {
+                modules::main_window_theme::apply_to_window(&main);
+            }
             if defer_windows {
                 #[cfg(target_os = "macos")]
                 if let Some(probe) = window_probe {
@@ -1162,6 +1169,7 @@ pub fn run() {
             commands::system::show_instance_floating_card_window,
             commands::system::get_floating_card_context,
             commands::system::get_local_timezone,
+            commands::system::sync_main_window_theme,
             commands::system::hide_floating_card_window,
             commands::system::hide_current_floating_card_window,
             commands::system::set_floating_card_always_on_top,
