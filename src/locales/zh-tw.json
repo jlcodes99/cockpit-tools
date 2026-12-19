@@ -6111,6 +6111,27 @@
       "legacy4eb75d96": "4eb75d96 邏輯",
       "current": "目前邏輯"
     },
+    "pendingBatch": {
+      "tab": "批次待授權",
+      "hint": "每行一個電子郵件地址。只保留第一個 ---- 前的地址，其他欄位會被捨棄。儲存後請逐一完成瀏覽器授權。",
+      "file": "選擇 TXT 檔案",
+      "paste": "貼上電子郵件清單",
+      "tooLarge": "請將清單拆分為每份不超過 1 MB 的文字檔。",
+      "empty": "清單是空的，請選擇文字檔或複製電子郵件地址後再試。",
+      "readError": "無法讀取清單，請檢查檔案或剪貼簿。",
+      "preview": "新增 {{ready}} 個，已存在 {{existing}} 個，重複 {{repeated}} 行，無效 {{invalid}} 行",
+      "ignored": "已捨棄電子郵件地址以外的欄位。",
+      "invalid": "無效行號：{{lines}}",
+      "repeated": "重複行號：{{lines}}",
+      "save": "儲存 {{count}} 張待授權卡片",
+      "stop": "停止匯入",
+      "report": "已儲存 {{saved}} 個，已存在 {{existing}} 個，失敗 {{failed}} 個，未處理 {{remaining}} 個。",
+      "groupError": "卡片已儲存，但群組更新失敗，請在帳號清單中檢查群組。",
+      "syncError": "無法更新帳號清單。請重新整理並確認已儲存的卡片後再試。",
+      "queue": "待完成授權（{{count}}）",
+      "authorize": "前往授權",
+      "reauthorize": "重新授權"
+    },
     "pendingAuth": {
       "badge": "待授權",
       "emailRequired": "請輸入帳號信箱",
@@ -7377,6 +7398,27 @@
       "legacyReasonQuota": "低額度使用",
       "legacyReasonManual": "手動重設",
       "legacyReasonCheck": "背景檢查"
+    },
+    "autoLogin": {
+      "toolbar": "自動匯入",
+      "toolbarHint": "每行 信箱----密碼----2FA密鑰，自動完成 OAuth 登入並匯入帳號",
+      "tab": "批次自動登入",
+      "hint": "每行一個帳號：信箱----密碼----2FA金鑰，可選第 4 欄郵件網址。自動開啟無痕視窗登入並授權，完成後自動取得額度；遇到風控或驗證碼的帳號會個別回報失敗。",
+      "file": "選擇 TXT 檔案",
+      "paste": "貼上帳號清單",
+      "tooLarge": "請將清單拆分為每份不超過 1 MB 的文字。",
+      "empty": "找不到有效的帳號行（每行：信箱----密碼----2FA金鑰）。",
+      "readError": "無法讀取清單或解析失敗，請檢查格式。",
+      "preview": "可登入 {{ready}} 個，無效 {{invalid}} 行，重複 {{repeated}} 行",
+      "invalid": "無效行號：{{lines}}",
+      "repeated": "重複行號：{{lines}}",
+      "start": "開始批次登入（{{count}} 個）",
+      "progress": "正在登入 {{email}}（{{done}} / {{total}}）",
+      "stop": "停止",
+      "failedQueue": "需人工處理",
+      "report": "完成 {{ok}} 個，失敗 {{failed}} 個。",
+      "startError": "無法啟動批次登入，請確認目前沒有其他授權流程。",
+      "stopError": "取消失敗，請稍後重試。"
     }
   },
   "githubCopilot": {

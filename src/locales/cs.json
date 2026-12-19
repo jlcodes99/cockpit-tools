@@ -6111,6 +6111,27 @@
       "legacy4eb75d96": "Logika 4eb75d96",
       "current": "Aktuální logika"
     },
+    "pendingBatch": {
+      "tab": "Seznam e-mailů",
+      "hint": "Na každý řádek zadejte jeden e-mail. Uloží se pouze adresa před prvním ----. Každý účet poté autorizujte v prohlížeči.",
+      "file": "Vybrat soubor TXT",
+      "paste": "Vložit seznam e-mailů",
+      "tooLarge": "Rozdělte seznam na textové soubory o velikosti do 1 MB.",
+      "empty": "Seznam je prázdný. Vyberte textový soubor nebo zkopírujte adresy a zkuste to znovu.",
+      "readError": "Seznam se nepodařilo načíst. Zkontrolujte soubor nebo schránku.",
+      "preview": "Nové {{ready}}, stávající {{existing}}, duplicitní řádky {{repeated}}, neplatné řádky {{invalid}}",
+      "ignored": "Další sloupce byly vynechány.",
+      "invalid": "Neplatné řádky {{lines}}",
+      "repeated": "Duplicitní řádky {{lines}}",
+      "save": "Uložit čekající účty ({{count}})",
+      "stop": "Zastavit import",
+      "report": "Uloženo {{saved}}, již existuje {{existing}}, selhalo {{failed}}, nezpracováno {{remaining}}.",
+      "groupError": "Účty jsou uložené, ale skupinu se nepodařilo aktualizovat. Zkontrolujte ji v seznamu účtů.",
+      "syncError": "Seznam účtů se nepodařilo aktualizovat. Obnovte ho a před dalším pokusem zkontrolujte uložené účty.",
+      "queue": "Čeká na autorizaci ({{count}})",
+      "authorize": "Autorizovat",
+      "reauthorize": "Znovu autorizovat"
+    },
     "pendingAuth": {
       "badge": "Čeká na auth",
       "emailRequired": "Zadejte e-mail účtu",
@@ -7377,6 +7398,27 @@
       "legacyReasonQuota": "Nízká kvóta",
       "legacyReasonManual": "Ruční reset",
       "legacyReasonCheck": "Kontrola na pozadí"
+    },
+    "autoLogin": {
+      "toolbar": "Automaticky importovat",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Hromadné automatické přihlášení",
+      "hint": "Jeden účet na řádek: e-mail----heslo----2FA tajemství, volitelný 4. sloupec pro URL pošty. Otevře inkognito okno pro automatické přihlášení a autorizaci a poté načte kvótu. Účty zablokované rizikovou kontrolou nebo CAPTCHA jsou hlášeny jednotlivě.",
+      "file": "Vybrat TXT soubor",
+      "paste": "Vložit seznam účtů",
+      "tooLarge": "Rozdělte seznam na textové soubory o velikosti nejvýše 1 MB.",
+      "empty": "Nenalezeny žádné platné řádky (jeden na řádek: e-mail----heslo----2FA tajemství).",
+      "readError": "Seznam nelze přečíst nebo analyzovat. Zkontrolujte formát.",
+      "preview": "{{ready}} připraveno, {{invalid}} neplatných řádků, {{repeated}} duplicit",
+      "invalid": "Neplatné řádky {{lines}}",
+      "repeated": "Duplicitní řádky {{lines}}",
+      "start": "Spustit hromadné přihlášení ({{count}})",
+      "progress": "Přihlašování k {{email}} ({{done}} / {{total}})",
+      "stop": "Zastavit",
+      "failedQueue": "Vyžaduje ruční zásah",
+      "report": "{{ok}} úspěšných, {{failed}} neúspěšných.",
+      "startError": "Hromadné přihlášení nelze spustit. Zkontrolujte, zda neběží jiný autorizační proces.",
+      "stopError": "Zrušení se nepodařilo. Zkuste to znovu."
     }
   },
   "githubCopilot": {

@@ -6111,6 +6111,27 @@
       "legacy4eb75d96": "Logique 4eb75d96",
       "current": "Logique actuelle"
     },
+    "pendingBatch": {
+      "tab": "Liste d’adresses",
+      "hint": "Une adresse e-mail par ligne. Seule l’adresse avant le premier ---- est conservée. Autorisez ensuite chaque compte dans le navigateur.",
+      "file": "Choisir un fichier TXT",
+      "paste": "Coller les adresses",
+      "tooLarge": "Découpez la liste en fichiers texte de 1 Mo maximum chacun.",
+      "empty": "La liste est vide. Choisissez un fichier texte ou copiez des adresses, puis réessayez.",
+      "readError": "Lecture impossible. Vérifiez le fichier ou le presse-papiers.",
+      "preview": "{{ready}} nouveaux comptes, {{existing}} existants, {{repeated}} lignes en double, {{invalid}} lignes non valides",
+      "ignored": "Les autres colonnes ont été ignorées.",
+      "invalid": "Lignes non valides {{lines}}",
+      "repeated": "Doublons aux lignes {{lines}}",
+      "save": "Enregistrer les comptes en attente ({{count}})",
+      "stop": "Arrêter l’importation",
+      "report": "{{saved}} enregistrés, {{existing}} existants, {{failed}} en échec, {{remaining}} non traités.",
+      "groupError": "Comptes enregistrés. La mise à jour du groupe a échoué. Vérifiez le groupe dans la liste des comptes.",
+      "syncError": "Mise à jour de la liste impossible. Actualisez-la et vérifiez les comptes enregistrés avant de réessayer.",
+      "queue": "Autorisation en attente ({{count}})",
+      "authorize": "Autoriser",
+      "reauthorize": "Réautoriser"
+    },
     "pendingAuth": {
       "badge": "Autorisation requise",
       "emailRequired": "Saisissez l’e-mail du compte",
@@ -7377,6 +7398,27 @@
       "legacyReasonQuota": "Quota faible",
       "legacyReasonManual": "Réinitialisation manuelle",
       "legacyReasonCheck": "Vérification en arrière-plan"
+    },
+    "autoLogin": {
+      "toolbar": "Importation automatique",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Connexion automatique en lot",
+      "hint": "Un compte par ligne : e-mail----mot de passe----secret 2FA, 4e colonne facultative pour l'URL mail. Ouvre une fenêtre privée pour se connecter et s'autoriser automatiquement, puis récupère le quota. Les comptes bloqués par le contrôle de risque ou un CAPTCHA sont signalés individuellement.",
+      "file": "Choisir un fichier TXT",
+      "paste": "Coller la liste des comptes",
+      "tooLarge": "Divisez votre liste en fichiers texte de 1 Mo maximum.",
+      "empty": "Aucune ligne de compte valide (une par ligne : e-mail----mot de passe----secret 2FA).",
+      "readError": "Impossible de lire ou d'analyser la liste. Vérifiez le format.",
+      "preview": "{{ready}} connectables, {{invalid}} lignes invalides, {{repeated}} lignes en double",
+      "invalid": "Lignes invalides {{lines}}",
+      "repeated": "Lignes en double {{lines}}",
+      "start": "Démarrer la connexion en lot ({{count}})",
+      "progress": "Connexion à {{email}} ({{done}} / {{total}})",
+      "stop": "Arrêter",
+      "failedQueue": "Traitement manuel requis",
+      "report": "{{ok}} réussis, {{failed}} échoués.",
+      "startError": "Impossible de démarrer la connexion en lot. Vérifiez qu'aucun autre flux d'autorisation n'est actif.",
+      "stopError": "Annulation impossible. Réessayez."
     }
   },
   "githubCopilot": {

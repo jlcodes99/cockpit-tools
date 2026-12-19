@@ -4098,6 +4098,27 @@
       "saved": "Account note saved",
       "saveFailed": "Failed to save account note: {{error}}"
     },
+    "pendingBatch": {
+      "tab": "Email list",
+      "hint": "Use one email per line. Only the email before the first ---- is kept. Authorize each saved account in your browser.",
+      "file": "Choose TXT file",
+      "paste": "Paste email list",
+      "tooLarge": "Split your list into text files of up to 1 MB each.",
+      "empty": "The list is empty. Choose a text file or copy email addresses and try again.",
+      "readError": "Could not read the list. Check your file or clipboard.",
+      "preview": "{{ready}} new, {{existing}} existing, {{repeated}} duplicate rows, {{invalid}} invalid rows",
+      "ignored": "Additional columns were discarded.",
+      "invalid": "Invalid rows {{lines}}",
+      "repeated": "Duplicate rows {{lines}}",
+      "save": "Save pending accounts ({{count}})",
+      "stop": "Stop import",
+      "report": "{{saved}} saved, {{existing}} already present, {{failed}} failed, {{remaining}} unprocessed.",
+      "groupError": "Accounts were saved but the group could not be updated. Check the group in your account list.",
+      "syncError": "Could not update the account list. Refresh it and check the saved accounts before retrying.",
+      "queue": "Awaiting authorization ({{count}})",
+      "authorize": "Authorize",
+      "reauthorize": "Reauthorize"
+    },
     "pendingAuth": {
       "badge": "Pending auth",
       "emailRequired": "Enter the account email",
@@ -7622,6 +7643,27 @@
       "legacyReasonQuota": "Low quota",
       "legacyReasonManual": "Manual reset",
       "legacyReasonCheck": "Background check"
+    },
+    "autoLogin": {
+      "toolbar": "Auto Import",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Batch auto login",
+      "hint": "One account per line: email----password----2FA secret, with optional 4th column for mail URL. Opens an incognito window to sign in and authorize automatically, then fetches quota. Accounts blocked by risk control or CAPTCHA are reported individually.",
+      "file": "Choose TXT file",
+      "paste": "Paste account list",
+      "tooLarge": "Split your list into text files of up to 1 MB each.",
+      "empty": "No valid account rows found (one per line: email----password----2FA secret).",
+      "readError": "Could not read the list or parse it. Check the format.",
+      "preview": "{{ready}} ready, {{invalid}} invalid rows, {{repeated}} duplicate rows",
+      "invalid": "Invalid rows {{lines}}",
+      "repeated": "Duplicate rows {{lines}}",
+      "start": "Start batch login ({{count}})",
+      "progress": "Signing in {{email}} ({{done}} / {{total}})",
+      "stop": "Stop",
+      "failedQueue": "Needs manual handling",
+      "report": "{{ok}} succeeded, {{failed}} failed.",
+      "startError": "Could not start batch login. Make sure no other authorization flow is active.",
+      "stopError": "Could not cancel. Try again."
     }
   },
   "codebuddy": {

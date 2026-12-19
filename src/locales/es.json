@@ -6111,6 +6111,27 @@
       "legacy4eb75d96": "Lógica 4eb75d96",
       "current": "Lógica actual"
     },
+    "pendingBatch": {
+      "tab": "Lista de correos",
+      "hint": "Escribe un correo por línea. Solo se guarda la dirección anterior al primer ----. Autoriza cada cuenta en el navegador.",
+      "file": "Elegir archivo TXT",
+      "paste": "Pegar lista de correos",
+      "tooLarge": "Divide la lista en archivos de texto de hasta 1 MB cada uno.",
+      "empty": "La lista está vacía. Elige un archivo de texto o copia las direcciones e inténtalo de nuevo.",
+      "readError": "No se pudo leer la lista. Revisa el archivo o el portapapeles.",
+      "preview": "{{ready}} nuevas, {{existing}} existentes, {{repeated}} filas duplicadas y {{invalid}} no válidas",
+      "ignored": "Se descartaron las demás columnas.",
+      "invalid": "Filas no válidas {{lines}}",
+      "repeated": "Filas duplicadas {{lines}}",
+      "save": "Guardar cuentas pendientes ({{count}})",
+      "stop": "Detener importación",
+      "report": "Guardadas {{saved}}, existentes {{existing}}, con errores {{failed}}, sin procesar {{remaining}}.",
+      "groupError": "Se guardaron las cuentas, pero no se pudo actualizar el grupo. Revísalo en la lista de cuentas.",
+      "syncError": "No se pudo actualizar la lista de cuentas. Vuelve a cargarla y revisa las cuentas guardadas antes de reintentar.",
+      "queue": "Autorización pendiente ({{count}})",
+      "authorize": "Autorizar",
+      "reauthorize": "Volver a autorizar"
+    },
     "pendingAuth": {
       "badge": "Auth pendiente",
       "emailRequired": "Introduce el correo de la cuenta",
@@ -7377,6 +7398,27 @@
       "legacyReasonQuota": "Cuota baja",
       "legacyReasonManual": "Restablecimiento manual",
       "legacyReasonCheck": "Comprobación en segundo plano"
+    },
+    "autoLogin": {
+      "toolbar": "Importacion automatica",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Inicio de sesión masivo",
+      "hint": "Una cuenta por línea: correo----contraseña----secreto 2FA, con una 4.ª columna opcional para la URL del correo. Abre una ventana de incógnito para iniciar sesión y autorizar automáticamente, y después obtiene la cuota. Las cuentas bloqueadas por control de riesgos o CAPTCHA se informan individualmente.",
+      "file": "Elegir archivo TXT",
+      "paste": "Pegar lista de cuentas",
+      "tooLarge": "Divide tu lista en archivos de texto de hasta 1 MB.",
+      "empty": "No se encontraron filas válidas (una por línea: correo----contraseña----secreto 2FA).",
+      "readError": "No se pudo leer o analizar la lista. Comprueba el formato.",
+      "preview": "{{ready}} listas, {{invalid}} filas inválidas, {{repeated}} filas duplicadas",
+      "invalid": "Filas inválidas {{lines}}",
+      "repeated": "Filas duplicadas {{lines}}",
+      "start": "Iniciar sesión masiva ({{count}})",
+      "progress": "Iniciando sesión en {{email}} ({{done}} / {{total}})",
+      "stop": "Detener",
+      "failedQueue": "Requiere manejo manual",
+      "report": "{{ok}} correctos, {{failed}} fallidos.",
+      "startError": "No se pudo iniciar la sesión masiva. Asegúrate de que no haya otro flujo de autorización activo.",
+      "stopError": "No se pudo cancelar. Inténtalo de nuevo."
     }
   },
   "githubCopilot": {
