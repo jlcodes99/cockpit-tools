@@ -401,7 +401,9 @@ pub async fn update_local_access_account_model_rules(
         return Err("本地接入集合尚未创建".to_string());
     };
 
-    collection.account_model_rules = normalize_account_model_rules(rules, &collection.account_ids);
+    let rules = normalize_account_model_rules(rules, &collection.account_ids);
+    let refresh_catalogs = collection.enabled && collection.account_model_rules != rules;
+    collection.account_model_rules = rules;
     collection.updated_at = now_ms();
     save_collection_to_disk(&collection)?;
 
@@ -411,6 +413,22 @@ pub async fn update_local_access_account_model_rules(
     }
 
     ensure_gateway_matches_runtime().await?;
+    if refresh_catalogs {
+        tokio::task::spawn_blocking(|| {
+            let Some(collection) = gateway_runtime().blocking_lock().collection.clone() else {
+                return;
+            };
+            for profile in collect_local_access_routing_sync_dirs(&collection) {
+                if let Err(error) = refresh_account_rule_catalog(&profile, &collection) {
+                    logger::log_codex_api_warn(&format!(
+                        "[CodexLocalAccess] 刷新账号模型规则目录失败: {}: {error}", profile.display()
+                    ));
+                }
+            }
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
     snapshot_state().await
 }
 
