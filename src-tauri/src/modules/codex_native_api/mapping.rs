@@ -11,6 +11,7 @@ use super::{
 #[path = "mapping_capability.rs"]
 mod capability;
 pub(super) use capability::retry as retry_capability;
+pub(super) use capability::retry_audio;
 #[path = "mapping_official_fallback.rs"]
 mod official_fallback;
 pub(super) use official_fallback::retry as retry_official_local;
@@ -843,7 +844,7 @@ async fn finalize(
         request,
         transport_pinned || image_route_request.is_some(),
         force_capability_fallback,
-        "preflight",
+        capability::Reason::Preflight,
     )
     .await.map_err(|error| {
         match (official_candidate, error.code) {

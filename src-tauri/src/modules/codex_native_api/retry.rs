@@ -859,6 +859,7 @@ async fn send_inner(
         let mut request_scoped = false;
         let mut execution_observed = false;
         let mut capability_rejection = false;
+        let mut audio_rejection = false;
         let mut official_failure = None;
         let mut upstream_error_code = None;
         let mut explicit_capacity = false;
@@ -932,12 +933,19 @@ async fn send_inner(
             model_unavailable = !compact && inspected.4;
             request_scoped = inspected.5;
             capability_rejection = inspected.6;
+            audio_rejection = inspected.10.as_ref().is_some_and(|error| {
+                super::request_compat::audio_rejection(prepared, status.as_u16(), error)
+            });
             official_failure = inspected.7;
             upstream_error_code = inspected.8.clone();
             execution_observed = inspected.9 || prepared.image_route_request.is_some()
                 && inspected.10.as_ref().is_some_and(super::bootstrap::image_execution_observed);
             tracker.capture_request_fault(request_scoped);
-            tracker.attempt_result(status.as_u16(), false, Some(inspected.8.as_deref().unwrap_or("upstream_http_error")));
+            tracker.attempt_result(status.as_u16(), false, Some(if audio_rejection {
+                "upstream_audio_unsupported"
+            } else {
+                inspected.8.as_deref().unwrap_or("upstream_http_error")
+            }));
         }
         // A provider device refusal is terminal for this request. Preserve its
         // error and let the final report record the original request timestamp;
@@ -1024,6 +1032,25 @@ async fn send_inner(
                 send_attempts = 0; status_attempts = 0; open_attempts = 1; refreshed = false;
                 continue;
             }
+        }
+        if audio_rejection && !execution_observed {
+            state.host.note_astra_audio_rejection(&prepared.caller, &prepared.route);
+            if !credential_limit_allows(policy, credential_attempts)
+                || prepared.request.excluded_account_ids.len() >= super::capabilities::MAX_REPLACEMENTS
+            {
+                return Ok(response);
+            }
+            tracker.release_route();
+            if mapping::retry_audio(state, prepared).await? {
+                drop(response);
+                credential_attempts += 1;
+                tracker.routed(&prepared.caller, &prepared.route, &prepared.request.model);
+                tracker.routing_identity(&prepared.request);
+                tracker.track_rebuild(prepared.binding.rebuild_abort_handle());
+                tracker.prepared_metadata(&prepared);
+                continue;
+            }
+            return Ok(response);
         }
         if capability_rejection
             && prepared.capability_fallback_enabled
