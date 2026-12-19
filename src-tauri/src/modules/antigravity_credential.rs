@@ -88,14 +88,47 @@ fn id_token_claims(id_token: &str) -> Result<serde_json::Value, ()> {
     serde_json::from_slice(&decoded).map_err(|_| ())
 }
 
+const PERSONAL_OAUTH_CLIENT_ID: &str =
+    "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
+const CLOUD_OAUTH_CLIENT_ID: &str =
+    "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
+
 // Treat claims only as a routing hint, never as proof of identity.
 // Older sessions may have no ID token or audience.
-fn uses_cloud_client(id_token: Option<&str>) -> bool {
-    const CLOUD: &str = "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
-    let Some(claims) = id_token.and_then(|jwt| id_token_claims(jwt).ok()) else {
-        return false;
-    };
-    claims["azp"].as_str().or_else(|| claims["aud"].as_str()) == Some(CLOUD)
+fn id_token_client_id(id_token: Option<&str>) -> Option<String> {
+    let claims = id_token.and_then(|jwt| id_token_claims(jwt).ok())?;
+    normalize_non_empty(claims["azp"].as_str())
+        .or_else(|| normalize_non_empty(claims["aud"].as_str()))
+}
+
+fn has_unified_oauth_client_conflict(payload: &serde_json::Value) -> bool {
+    let claims = payload["id_token"]
+        .as_str()
+        .and_then(|jwt| id_token_claims(jwt).ok());
+    if claims.as_ref().is_some_and(|c| {
+        c["azp"].as_str() == Some(CLOUD_OAUTH_CLIENT_ID)
+            || c["aud"].as_str() == Some(CLOUD_OAUTH_CLIENT_ID)
+    }) {
+        return true;
+    }
+    if payload["token"]["scope"].as_str().is_some_and(|scope| {
+        scope
+            .split_whitespace()
+            .any(|s| s == "https://www.googleapis.com/auth/flexible-api")
+    }) {
+        return true;
+    }
+    // `agy` / unified OAuth (`flexible-api`, PKCE client 884354919052-...)
+    // stores `"unified": true` via Go's `oauth2.Token` without `id_token` or
+    // `token.scope`. Reject overwriting `"unified": true` unless the stored
+    // `id_token` explicitly identifies the personal OAuth client.
+    if payload.get("unified").and_then(serde_json::Value::as_bool) == Some(true)
+        && id_token_client_id(payload["id_token"].as_str()).as_deref()
+            != Some(PERSONAL_OAUTH_CLIENT_ID)
+    {
+        return true;
+    }
+    false
 }
 
 fn decode_verified_id_token_email_claim(id_token: &str) -> Result<Option<String>, ()> {
@@ -444,11 +477,7 @@ fn switch_unified(
         diag::event(format_args!("stage=read store=unified status=invalid_json"));
         invalid
     })?;
-    if uses_cloud_client(payload["id_token"].as_str())
-        || payload["token"]["scope"].as_str().is_some_and(|scope| {
-            scope.split_whitespace().any(|s| s == "https://www.googleapis.com/auth/flexible-api")
-        })
-    {
+    if has_unified_oauth_client_conflict(&payload) {
         diag::event(format_args!("stage=read store=unified status=oauth_client_conflict"));
         return Err(invalid.into());
     }
@@ -1252,9 +1281,29 @@ mod instance_credential_tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("antigravity-unified-session"), "").unwrap();
         let claims = URL_SAFE_NO_PAD.encode(br#"{"aud":"884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com"}"#);
+        let unknown_claims = URL_SAFE_NO_PAD.encode(br#"{"aud":"other-client.apps.googleusercontent.com"}"#);
+        let cloud_azp_claims = URL_SAFE_NO_PAD.encode(serde_json::json!({
+            "azp": CLOUD_OAUTH_CLIENT_ID,
+            "aud": PERSONAL_OAUTH_CLIENT_ID,
+        }).to_string());
         for original in [
             serde_json::json!({"token": {}, "id_token": format!("a.{claims}.c")}),
             serde_json::json!({"token":{"scope":"https://www.googleapis.com/auth/flexible-api"}}),
+            serde_json::json!({
+                "token": {
+                    "access_token": "old-access",
+                    "token_type": "Bearer",
+                    "refresh_token": "old-refresh",
+                    "expiry": "2026-12-20T00:00:00Z"
+                },
+                "auth_method": "consumer",
+                "unified": true,
+                "id_token_email": "alice@example.test",
+                "tier_display_name": "Pro"
+            }),
+            serde_json::json!({"token": {}, "unified": true, "id_token": format!("a.{unknown_claims}.c")}),
+            serde_json::json!({"token": {}, "unified": true, "id_token": "not-a-jwt"}),
+            serde_json::json!({"token": {}, "unified": true, "id_token": format!("a.{cloud_azp_claims}.c")}),
         ] {
             let result = switch_shared_desktop(
                 dir.path(),
@@ -1264,6 +1313,58 @@ mod instance_credential_tests {
                 || panic!("unexpected file sync"),
             );
             assert_eq!(result.unwrap_err(), "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE");
+        }
+    }
+
+    #[test]
+    fn personal_switch_allows_personal_client_unified_and_non_unified_slots() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("antigravity-unified-session"), "").unwrap();
+        let personal_azp = jwt_with_claims(&serde_json::json!({
+            "azp": PERSONAL_OAUTH_CLIENT_ID,
+        }));
+        let personal_aud = jwt_with_claims(&serde_json::json!({
+            "aud": PERSONAL_OAUTH_CLIENT_ID,
+        }));
+        for original in [
+            serde_json::json!({
+                "token": {"refresh_token": "old-refresh"},
+                "auth_method": "consumer",
+                "unified": true,
+                "id_token": personal_azp,
+            }),
+            serde_json::json!({
+                "token": {"refresh_token": "old-refresh"},
+                "auth_method": "consumer",
+                "unified": true,
+                "id_token": personal_aud,
+            }),
+            serde_json::json!({
+                "token": {"refresh_token": "old-refresh"},
+                "auth_method": "consumer",
+                "unified": false,
+            }),
+        ] {
+            let slot = std::cell::RefCell::new(original.to_string());
+            let synced = std::cell::Cell::new(false);
+            switch_shared_desktop(
+                dir.path(),
+                &account_with_id_token(None),
+                || Ok(Some(slot.borrow().clone())),
+                |value| {
+                    slot.replace(value.to_string());
+                    Ok(())
+                },
+                || {
+                    synced.set(true);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert!(synced.get());
+            let updated: serde_json::Value = serde_json::from_str(&slot.borrow()).unwrap();
+            assert_eq!(updated["token"]["refresh_token"], "fixture-refresh");
+            assert_eq!(updated["id_token_email"], "fixture@example.com");
         }
     }
 

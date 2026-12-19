@@ -491,4 +491,40 @@ mod tests {
         assert_eq!(read(Ok(None)).unwrap().unwrap().refresh_token, "before");
         assert!(read(Err("denied".into())).is_err());
     }
+
+    #[test]
+    fn file_backed_unified_switch_rejects_agy_unified_token_without_id_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UNIFIED_FILE);
+        let original = serde_json::json!({
+            "token": {
+                "access_token": "old-access",
+                "token_type": "Bearer",
+                "refresh_token": "old-refresh",
+                "expiry": "2026-12-20T00:00:00Z"
+            },
+            "auth_method": "consumer",
+            "unified": true,
+            "id_token_email": "alice@example.test",
+            "tier_display_name": "Pro"
+        })
+        .to_string();
+        fs::write(&path, &original).unwrap();
+        let route = Route {
+            file_only: true,
+            unified: true,
+        };
+        let result = switch_selected(
+            dir.path(),
+            route,
+            &account_with_id_token(None),
+            CliSync::Always,
+            |_| panic!("unexpected keychain read"),
+            |_| panic!("unexpected unified keychain write"),
+            |_| panic!("unexpected legacy keychain write"),
+        );
+        assert_eq!(result.unwrap_err(), "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(!dir.path().join("antigravity-cli").exists());
+    }
 }
