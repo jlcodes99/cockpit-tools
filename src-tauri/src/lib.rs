@@ -1442,6 +1442,8 @@ pub fn run() {
             commands::codex::codex_local_access_get_request_detail,
             commands::codex::codex_local_access_clear_request_affinity,
             commands::codex::codex_local_access_get_request_payload_logging,
+            modules::codex_native_api::large_upload::codex_large_upload_status,
+            modules::codex_native_api::large_upload::codex_large_upload_update,
             commands::codex::codex_local_access_get_request_payload_logging_status,
             commands::codex::codex_local_access_update_request_payload_logging,
             commands::codex::codex_local_access_clear_request_payloads,

@@ -39,7 +39,7 @@ async fn handle(
     request: Request,
     compact: bool,
 ) -> Result<Response, ServiceError> {
-    let mut input = read_request(&state, request).await?;
+    let mut input = read_request_impl(&state, request, true).await?;
     if !compact {
         input.tracker.start_response_clock();
     }
@@ -57,6 +57,14 @@ pub(super) struct Input {
 pub(super) async fn read_request(
     state: &AppState,
     request: Request,
+) -> Result<Input, ServiceError> {
+    read_request_impl(state, request, false).await
+}
+
+async fn read_request_impl(
+    state: &AppState,
+    request: Request,
+    responses_ingress: bool,
 ) -> Result<Input, ServiceError> {
     let mut tracker = state.begin_with_peer(super::server::request_peer(request.extensions()))?;
     let (mut parts, body) = request.into_parts();
@@ -91,6 +99,11 @@ pub(super) async fn read_request(
             total_bytes: bytes.len() as u64,
             ..Default::default()
         });
+        // Limit expansion of decoded request bodies before JSON parsing or
+        // provider selection. Keep the caller's normal key permit in force.
+        if responses_ingress {
+            super::large_upload::Upload::begin(state, &mut tracker, bytes.len() as u64).await?;
+        }
         let small = bytes.len() <= 64 * 1024;
         let identity = (super::opencode_session::conversation_path(parts.uri.path())
             && parts.headers.contains_key("x-opencode-session"))
@@ -221,6 +234,8 @@ async fn dispatch_inner(
             // A forced image request uses the normal Images execution policy below.
         }
         Ok(Some(selection)) => {
+            // This delegate owns a separate transport and a potentially long-lived actor.
+            input.tracker.large_upload = None;
             return Box::pin(super::workbuddy_delegate::dispatch(state, input, selection, compact, local, choice.is_some())).await;
         }
         Err(error) => {
@@ -241,7 +256,11 @@ async fn dispatch_inner(
             }
         }
     }
-    let mut policy = match super::retry::execution_policy(&state).await {
+    let policy = match input.tracker.large_upload.as_mut().and_then(|upload| upload.take_policy()) {
+        Some(policy) => Ok(policy),
+        None => super::retry::execution_policy(&state).await,
+    };
+    let mut policy = match policy {
         Ok(policy) => policy,
         Err(error) => {
             input.tracker.fail(&error).await;

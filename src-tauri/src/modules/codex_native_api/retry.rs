@@ -543,7 +543,28 @@ async fn send_inner(
         let mut connect_failure = None;
         let mut request_bytes = request.body().and_then(reqwest::Body::as_bytes).map_or(0, <[u8]>::len);
         tracker.network_recovery.check()?;
-        let open_deadline = deadline.cap(attempt_execution.prepare_deadline());
+        let mut open_deadline = deadline.cap(attempt_execution.prepare_deadline());
+        // Account selection is complete. Only an attempt already authorized by
+        // the existing replay policy may enter the ready-to-send FIFO here.
+        if let Some(upload) = tracker.large_upload.as_mut() {
+            if tokio::time::Instant::now() < open_deadline {
+                let waited = match upload.open(&state.large_uploads, state.stop.clone(), deadline).await {
+                    Ok(waited) => waited,
+                    Err(error) if matches!(error.code, "large_upload_retry_busy" | "upstream_total_timeout") =>
+                        return Err(last_upstream_failure.unwrap_or(error)),
+                    Err(error) => return Err(error),
+                };
+                // Only pause the opening clock for this local wait. The total,
+                // overload and transport recovery deadlines are never renewed.
+                if !waited.is_zero() {
+                    open_deadline = deadline.cap(open_deadline + waited);
+                    tracker.network_recovery.check()?;
+                    if let Err(error) = tracker.check_quota_before_send() {
+                        return Err(last_upstream_failure.unwrap_or(error));
+                    }
+                }
+            }
+        }
         if tokio::time::Instant::now() >= open_deadline {
             return Err(if tokio::time::Instant::now() >= deadline {
                 total_timeout()
@@ -630,6 +651,9 @@ async fn send_inner(
             Ok(Ok(value)) => value,
             Ok(Err(error)) => return Err(error),
             Err(error) => {
+                if let Some(upload) = tracker.large_upload.as_mut() {
+                    upload.finish(false, error.transport_failure_kind().is_some());
+                }
                 let mut discarded = false;
                 if connect_failed {
                     // This candidate has no upstream outcome to retain, but its
@@ -764,6 +788,11 @@ async fn send_inner(
         };
         tracker.network_recovery.recovered();
         tracker.finish_connection_recovery(super::diagnostics::ConnectionRecoveryStopReason::Recovered);
+        // Header arrival ends this upload. A rejected status is neutral for
+        // bandwidth feedback, and any permitted next attempt rejoins FIFO.
+        if let Some(upload) = tracker.large_upload.as_mut() {
+            upload.finish(response.status().is_success(), false);
+        }
         if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
             tracker.upstream_http_version(response.version());
             tracker.upstream_response_headers(response.headers());
