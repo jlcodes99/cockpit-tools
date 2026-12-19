@@ -57,6 +57,8 @@ include!("codex_local_access_remote_catalog.rs");
 include!("codex_local_access_remote_analytics.rs");
 include!("codex_local_access_remote_analytics_query.rs");
 include!("codex_local_access_remote_session.rs");
+#[path = "codex_local_access_mixed_catalog.rs"]
+mod mixed_catalog;
 include!("codex_local_access_native_profiles.rs");
 include!("codex_local_access_service_tier_control.rs");
 include!("codex_local_access_provider_gateway.rs");

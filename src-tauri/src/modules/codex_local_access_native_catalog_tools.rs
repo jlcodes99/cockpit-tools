@@ -313,7 +313,10 @@ fn native_apply_profile_catalog_capabilities(
     if !collection.antigravity_account_models.is_empty() || !collection.workbuddy_account_models.is_empty() {
         acp_windows::restore();
     }
-    append_acp_pool_catalog(catalog, collection, key);
+    // A mixed gateway owns its namespaces, including names shared with ACP.
+    if key.is_none_or(|key| key.model_routing.is_none()) {
+        append_acp_pool_catalog(catalog, collection, key);
+    }
 }
 
 fn profile_catalog_account_ids(
@@ -458,6 +461,21 @@ pub(crate) fn apply_attached_catalog_route_capabilities(
     Ok(())
 }
 
+async fn native_profile_catalog_accounts(
+    collection: &CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    known_accounts: &[CodexAccount],
+) -> Result<Vec<CodexAccount>, String> {
+    let mut ids = profile_catalog_account_ids(collection, key);
+    ids.retain(|id| !known_accounts.iter().any(|account| &account.id == id));
+    let mut accounts = timeout(Duration::from_secs(30), native_load_accounts(ids))
+        .await
+        .map_err(|_| "NATIVE_CATALOG_ACCOUNTS_TIMEOUT".to_string())?
+        .map_err(|error| error.message)?;
+    accounts.extend_from_slice(known_accounts);
+    Ok(accounts)
+}
+
 /// Runs after existing catalog/experimental writers. Reading credentials uses
 /// the established bounded worker pool; this path does not start a listener or
 /// call any upstream service. The actual file update stays on a blocking worker.
@@ -474,13 +492,7 @@ async fn native_sync_profile_catalog_tool_capabilities(
         .api_keys
         .iter()
         .find(|key| key.enabled && key.key.trim() == api_key.trim());
-    let mut ids = profile_catalog_account_ids(collection, key);
-    ids.retain(|id| !known_accounts.iter().any(|account| &account.id == id));
-    let mut accounts = timeout(Duration::from_secs(30), native_load_accounts(ids))
-        .await
-        .map_err(|_| "NATIVE_CATALOG_ACCOUNTS_TIMEOUT".to_string())?
-        .map_err(|error| error.message)?;
-    accounts.extend_from_slice(known_accounts);
+    let accounts = native_profile_catalog_accounts(collection, key, known_accounts).await?;
     let collection = collection.clone();
     let key = key.cloned();
     let path = profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE);

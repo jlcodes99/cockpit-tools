@@ -499,8 +499,8 @@ fn mixed_route_upstream_models(
 /// 该清单只在实例运行时临时写入 profile 的模型目录，与用户是否开启「模型管理」无关，
 /// 因此不会持久改变用户的模型目录设置。
 fn mixed_model_catalog_definitions(
-    routing: &CodexInstanceModelRouting,
-) -> Result<Vec<(String, String)>, String> {
+    routing: &CodexLocalAccessModelRouting,
+) -> Vec<(String, String)> {
     let mut definitions: Vec<(String, String)> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
 
@@ -538,21 +538,11 @@ fn mixed_model_catalog_definitions(
         }
     }
 
-    for route in routing.routes.iter().filter(|route| route.enabled) {
-        let namespace = route.namespace.trim();
-        if namespace.is_empty() {
-            continue;
-        }
-        let Some(account) = codex_account::load_account(route.provider_account_id.trim()) else {
-            continue;
-        };
-        let provider_gateway = provider_gateway_for_account(&account)?;
-        let upstream_models = mixed_route_upstream_models(
-            &provider_gateway.upstream_models,
-            route.selected_models.as_deref(),
-            route.extra_models.as_deref(),
-        );
-        for upstream in upstream_models {
+    // Use the same selected models as the running gateway. A second account
+    // discovery here could race a refresh or reintroduce a deselected model.
+    for route in &routing.routes {
+        let namespace = &route.namespace;
+        for upstream in &route.provider_gateway.upstream_models {
             let upstream = upstream.trim();
             if upstream.is_empty() {
                 continue;
@@ -564,7 +554,7 @@ fn mixed_model_catalog_definitions(
         }
     }
 
-    Ok(definitions)
+    definitions
 }
 
 fn provider_gateway_models_for_account(account: &CodexAccount) -> Vec<String> {
@@ -1816,10 +1806,17 @@ pub fn validate_mixed_model_routing_config(
     if enabled_count == 0 {
         return Err("混合模型路由至少需要一个已启用的 API 路由".to_string());
     }
+    let mut catalog = routing.catalog.clone();
+    if let Some(edits) = &mut catalog {
+        edits.models = codex_account::normalize_experimental_model_definitions(std::mem::take(
+            &mut edits.models,
+        ))?;
+    }
     Ok(CodexInstanceModelRouting {
         enabled: true,
         version: 1,
         routes: normalized_routes,
+        catalog,
     })
 }
 

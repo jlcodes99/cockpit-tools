@@ -1,4 +1,4 @@
-import type { CodexAppSpeed } from "./codex.ts";
+import type { CodexAppSpeed, CodexExperimentalModelDefinition } from "./codex.ts";
 
 export type InstanceLaunchMode = "app" | "cli";
 
@@ -26,7 +26,14 @@ export interface CodexInstanceApiRoute {
   extraModels?: string[];
 }
 
+export interface CodexRoutingCatalog {
+  models: CodexExperimentalModelDefinition[];
+  defaultModelId: string | null;
+}
+
 export interface CodexInstanceModelRouting {
+  /** Explicit edits to the mixed picker, never the API Service catalog. */
+  catalog?: CodexRoutingCatalog;
   enabled: boolean;
   version: number;
   routes: CodexInstanceApiRoute[];

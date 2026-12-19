@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { isStandardCodexOAuthAccount } from '../../types/codex';
 import * as binding from '../../utils/codexLaunchPreviewRoutingBinding';
 import * as routing from '../../utils/codexModelRoutingValue';
+import type { saveCodexInstanceConfiguration, updateInstance } from '../../services/codexInstanceService';
 
 // Evaluate the actual preview's routing decisions and event handlers together.
 // Mock the React state and IPC boundaries without opening a desktop window.
@@ -17,7 +18,8 @@ ts.forEachChild(file, function visit(node) {
   if (ts.isVariableStatement(node)) {
     const name = node.declarationList.declarations[0].name.getText(file);
     if (name === 'normalizedRoutingRoutes') inRouting = true;
-    if (inRouting || name === 'handleExecute' || name === 'handleInstanceChange') {
+    if (inRouting || ['effectiveLaunchAccount', 'routingEnabledForSave',
+      'handleExecute', 'handleInstanceChange'].includes(name)) {
       declarations.push(node.getText(file));
       if (name === 'persistDraft') inRouting = false;
       return;
@@ -30,7 +32,8 @@ const run = new vm.Script(ts.transpileModule(
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
 ).outputText);
 
-function preview(target: 'oauth' | 'apikey' | 'apiService', edited = false, instanceId = 'managed') {
+function preview(target: 'oauth' | 'apikey' | 'apiService', edited = false, instanceId = 'managed',
+  overrides: Record<string, unknown> = {}) {
   const noop = () => {};
   const events: unknown[] = [];
   const oauth = (id: string) => ({ id, tokens: { access_token: 'access', id_token: 'id', refresh_token: 'refresh' } });
@@ -53,7 +56,12 @@ function preview(target: 'oauth' | 'apikey' | 'apiService', edited = false, inst
     models: [], defaultModelId: null, modelsError: null, isDeepSeekAccount: () => false,
     isCodexApiKeyAccount: (a: { auth_mode: string }) => a.auth_mode === 'apikey',
     platformLaunch: null, providerAccessMode: null, eligibleCodexModelRoutingAccounts: () => [accounts[2]],
-    syncExperimentalModelsWithRouting: (m: unknown) => m, t: (key: string) => key, busy: false, checkingConfig: false,
+    mixedCatalog: undefined, usesServiceCatalog: target === 'apiService',
+    t: (key: string) => key, busy: false, checkingConfig: false,
+    updateCodexInstance: async (body: { bindAccountId: string; modelRouting: typeof selectedInstance.modelRouting }) => {
+      events.push(['routeOnly', body.bindAccountId, body.modelRouting.routes[0].namespace]);
+      return selectedInstance;
+    },
     saveCodexInstanceConfiguration: async (body: { bindAccountId: string; modelRouting: typeof selectedInstance.modelRouting }) => {
       events.push(['save', body.bindAccountId, body.modelRouting.routes[0].namespace]);
       return { quickConfig: current, instance: selectedInstance };
@@ -79,7 +87,7 @@ function preview(target: 'oauth' | 'apikey' | 'apiService', edited = false, inst
     'setChangingInstance', 'loadedTarget', 'previewTargetKey', 'onClose', 'imageGenAccountIds',
     'imageGenAccountModels', 'imageModelConfig', 'imageGenEnabled', 'setImageGenPickerOpen',
   ]) ctx[name] = noop;
-  return { events, ...run.runInNewContext(ctx) };
+  return { events, ...run.runInNewContext({ ...ctx, ...overrides }) };
 }
 
 test('preview never writes implicit account or route changes on failed preflight or instance selection', async () => {
@@ -97,7 +105,7 @@ test('preview never writes implicit account or route changes on failed preflight
 test('saving a deliberate route edit keeps the selected OAuth account and new route', async () => {
   const dialog = preview('oauth', true);
   assert.equal(await dialog.persistDraft(), true);
-  assert.deepEqual(dialog.events, [['save', 'B', 'changed']]);
+  assert.deepEqual(dialog.events, [['routeOnly', 'B', 'changed']]);
 });
 
 test('edited routes follow the switch, while failed preflight and changing the selected instance leave A intact', async () => {
@@ -109,4 +117,78 @@ test('edited routes follow the switch, while failed preflight and changing the s
       assert.deepEqual(dialog.events, [['draft', 'changed'], 'preflight', 'failed', 'other']);
     }
   }
+});
+
+test('save for later and context edits never send the mixed picker as a profile catalog', async () => {
+  const models = [
+    { model_id: 'vendor/nested/name', display_name: 'First', context_window: 45000 },
+    { model_id: 'antigravity/model', display_name: 'AG' },
+  ];
+  const mixedCatalog = { models: [{ model_id: 'changed/model', display_name: 'Route' }], defaultModelId: 'changed/model' };
+  const current = {
+    experimental_model_catalog_enabled: true,
+    experimental_model_catalog_models: models,
+    experimental_model_catalog_default_model_id: 'vendor/nested/name',
+  };
+  const writes: Parameters<typeof saveCodexInstanceConfiguration>[0][] = [];
+  const dialog = preview('oauth', true, '__default__', {
+    catalogEnabled: true, models, defaultModelId: 'vendor/nested/name', mixedCatalog,
+    loadedConfig: current, loadCodexLaunchPreviewConfig: async () => current,
+    contextOverrideEnabled: true, contextWindowInput: '500000', compactLimitInput: '450000',
+    saveCodexInstanceConfiguration: async (payload: Parameters<typeof saveCodexInstanceConfiguration>[0]) => {
+      writes.push(payload);
+      return { instance: { id: '__default__' }, quickConfig: current };
+    },
+  });
+  assert.equal(await dialog.persistDraft(), true);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].deferBindAccountApplication, true);
+  assert.deepEqual(writes[0].experimentalModelCatalogModels, models);
+  assert.equal(writes[0].experimentalModelCatalogDefaultModelId, 'vendor/nested/name');
+  assert.deepEqual(writes[0].modelRouting?.catalog, mixedCatalog);
+});
+
+test('turning off a mixed route writes no model catalog, including for a pool-only default', async () => {
+  const models = [{ model_id: 'workbuddy/deepseek', display_name: 'My default' }];
+  const current = {
+    experimental_model_catalog_enabled: true,
+    experimental_model_catalog_models: models,
+    experimental_model_catalog_default_model_id: models[0].model_id,
+  };
+  const writes: Parameters<typeof updateInstance>[0][] = [];
+  const dialog = preview('oauth', false, 'managed', {
+    routingEnabled: false, catalogEnabled: true, models, defaultModelId: models[0].model_id,
+    loadedConfig: current, loadCodexLaunchPreviewConfig: async () => current,
+    updateCodexInstance: async (payload: Parameters<typeof updateInstance>[0]) => {
+      writes.push(payload);
+      return { id: 'managed', modelRouting: payload.modelRouting };
+    },
+  });
+  assert.equal(await dialog.persistDraft(), true);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].modelRouting?.enabled, false);
+  assert.equal(writes[0].deferBindAccountApplication, true);
+  assert.equal('experimentalModelCatalogModels' in writes[0], false);
+  assert.deepEqual(dialog.events, []);
+});
+
+test('removing the last prefixed model in API Service is a real edit, not a route toggle', async () => {
+  const models = [{ model_id: 'gpt-6.3-astra', display_name: 'GPT' }];
+  const current = {
+    experimental_model_catalog_enabled: true,
+    experimental_model_catalog_models: [...models, { model_id: 'custom/model', display_name: 'Custom' }],
+    experimental_model_catalog_default_model_id: models[0].model_id,
+  };
+  const writes: unknown[] = [];
+  const dialog = preview('apiService', false, 'managed', {
+    catalogEnabled: true, models, defaultModelId: models[0].model_id,
+    loadedConfig: current, loadCodexLaunchPreviewConfig: async () => current,
+    saveCodexInstanceModelCatalog: async (_id: string, _enabled: boolean, rows: unknown) => {
+      writes.push(rows);
+      return { ...current, experimental_model_catalog_models: rows };
+    },
+  });
+  assert.equal(await dialog.persistDraft('save', { enabled: true, reportError: () => {} }), true);
+  assert.deepEqual(writes, [models]);
+  assert.deepEqual(dialog.events, []);
 });
