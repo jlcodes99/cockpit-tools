@@ -880,6 +880,65 @@ pub async fn get_codex_account(account_id: String) -> Result<Option<CodexAccount
 }
 
 /// 获取当前激活的 Codex 账号
+fn unique_local_codex_account_id<'a>(
+    email: &str,
+    accounts: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Option<String> {
+    let mut matches = accounts
+        .into_iter()
+        .filter(|(_, address)| address.eq_ignore_ascii_case(email));
+    let (id, _) = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(id.to_owned())
+}
+
+// Display-only lookup. The UI receives an already managed account ID, never credentials.
+#[tauri::command]
+pub fn get_local_codex_display_account_id() -> Option<String> {
+    let home = codex_account::get_codex_home();
+    let auth = codex_account::read_configured_codex_auth_value(&home).ok()??;
+    let tokens = auth.get("tokens")?;
+    let id_token = tokens.get("id_token")?.as_str()?;
+    let claims = codex_account::decode_jwt_payload(id_token).ok()?;
+    let email = claims
+        .email
+        .or_else(|| claims.profile_data.and_then(|profile| profile.email))?;
+    if email.trim().is_empty() {
+        return None;
+    }
+    let accounts = codex_account::list_accounts();
+    unique_local_codex_account_id(
+        email.trim(),
+        accounts
+            .iter()
+            .filter(|account| {
+                !account.is_api_key_auth() && !codex_account::is_chatgpt_plan_account(account)
+            })
+            .map(|account| (account.id.as_str(), account.email.as_str())),
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn local_display_account_requires_exact_unique_identity() {
+    let a = ("one", "test1@example.com");
+    let b = ("two", "test2@example.com");
+    assert_eq!(
+        unique_local_codex_account_id("TEST2@example.com", [a, b]).as_deref(),
+        Some("two")
+    );
+    assert_eq!(
+        unique_local_codex_account_id("test@example.com", [a, b]),
+        None
+    );
+    assert_eq!(
+        unique_local_codex_account_id("test1@example.com", [a, ("alt", a.1)]),
+        None
+    );
+}
+
 #[tauri::command]
 pub fn get_current_codex_account() -> Result<Option<CodexAccount>, String> {
     Ok(codex_account::get_current_account())
