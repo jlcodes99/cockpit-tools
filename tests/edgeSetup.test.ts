@@ -1,0 +1,253 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { createHash } from "node:crypto";
+import vm from "node:vm";
+
+const file = (name: string) => readFileSync(new URL("../extensions/edge/" + name, import.meta.url), "utf8");
+
+test("only the top-level OpenAI sign-in page receives the isolated helper", () => {
+  const manifest = JSON.parse(file("manifest.json"));
+  assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.minimum_chrome_version, "106");
+  assert.equal(manifest.incognito, "spanning");
+  assert.deepEqual(manifest.host_permissions, ["https://chatgpt.com/*", "https://auth.openai.com/*"]);
+  assert.deepEqual(manifest.permissions, ["nativeMessaging", "webRequest"]);
+  assert.deepEqual(manifest.content_scripts, [{
+    matches: ["https://auth.openai.com/*"],
+    js: ["login-fields.js", "content.js"],
+    run_at: "document_idle",
+    all_frames: false,
+    world: "ISOLATED",
+  }]);
+  assert.equal(manifest.externally_connectable, undefined);
+  assert.equal(manifest.web_accessible_resources, undefined);
+  assert.equal(manifest.optional_host_permissions, undefined);
+  assert.equal(manifest.optional_permissions, undefined);
+  const id = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex")
+    .slice(0, 32).replace(/./g, n => String.fromCharCode(97 + parseInt(n, 16)));
+  const host = readFileSync(new URL("../src-tauri/src/modules/edge_host.rs", import.meta.url), "utf8");
+  assert.ok(host.includes('"chrome-extension://' + id + '/"'));
+  assert.match(host, /"allowed_origins": \[ORIGIN\]/);
+});
+
+function launchPage(language = "en") {
+  const source = readFileSync(new URL("../src-tauri/src/modules/codex_edge_launch.rs", import.meta.url), "utf8");
+  const script = source.match(/const PAGE: &str = r#"[\s\S]*?<script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);
+  let now = 0;
+  let focused = true;
+  const redirects: string[] = [];
+  const message = { textContent: "" };
+  const document = {
+    hidden: false, documentElement: { lang: "" }, title: "",
+    hasFocus: () => focused,
+    querySelector: (selector: string) => selector === "main" ? message : { textContent: "" },
+  };
+  const timers: Array<{ at: number; fn: () => void }> = [];
+  vm.runInNewContext(script, {
+    document, navigator: { language }, performance: { now: () => now },
+    location: { replace: (path: string) => redirects.push(path) },
+    setTimeout: (fn: () => void, ms: number) => timers.push({ at: now + ms, fn }),
+  });
+  return {
+    redirects, message, document,
+    focus: (value: boolean) => { focused = value; },
+    advance(until: number) {
+      while (timers.length && timers[0].at <= until) {
+        const timer = timers.shift()!;
+        assert.ok(timer.at > now);
+        now = timer.at;
+        timer.fn();
+      }
+      now = until;
+    },
+  };
+}
+
+test("a cold Edge launch allows a three-second worker startup and redirects once in the foreground", () => {
+  const page = launchPage();
+  page.advance(3000);
+  assert.deepEqual(page.redirects, []);
+  page.document.hidden = true;
+  page.advance(5500);
+  assert.deepEqual(page.redirects, []);
+  page.document.hidden = false;
+  page.focus(false);
+  page.advance(7000);
+  assert.deepEqual(page.redirects, []);
+  page.focus(true);
+  page.advance(7250);
+  page.advance(30000);
+  assert.deepEqual(page.redirects, ["continue"]);
+});
+
+test("an expired background launch cannot redirect when the user returns", () => {
+  for (const language of ["en", "zh-CN"]) {
+    const page = launchPage(language);
+    page.focus(false);
+    page.advance(26000);
+    page.focus(true);
+    page.advance(30000);
+    assert.deepEqual(page.redirects, []);
+    assert.match(page.message.textContent, language === "en" ? /timed out/ : /超时/);
+  }
+});
+
+test("the sign-in worker loads at startup and onboarding opens only on installation", () => {
+  const manifest = JSON.parse(file("manifest.json"));
+  let calls = 0;
+  let installed!: (event: { reason: string }) => void;
+  assert.equal(manifest.background.type, "module");
+  const worker = file(manifest.background.service_worker);
+  assert.match(worker, /^import "\.\/auth-worker\.mjs";$/m);
+  vm.runInNewContext(worker.replace(/^import .*;$/m, ""), {
+    chrome: { runtime: {
+      openOptionsPage: () => calls++,
+      onInstalled: { addListener: (fn: typeof installed) => { installed = fn; } },
+    } },
+  });
+  installed({ reason: "update" });
+  assert.equal(calls, 0);
+  installed({ reason: "install" });
+  assert.equal(calls, 1);
+});
+
+test("InPrivate setup distinguishes denial from failure, handles a blocked link and rechecks on return", async () => {
+  const callbacks: Record<string, () => Promise<void>> = {};
+  const addEventListener = (event: string, fn: () => Promise<void>) => { callbacks[event] = fn; };
+  const fields: Record<string, { dataset: Record<string, string>; hidden: boolean; disabled?: boolean; addEventListener: typeof addEventListener }> = {};
+  for (const match of file("setup.html").matchAll(/id="([^"]+)"/g)) {
+    fields[match[1]] = { dataset: {}, hidden: true, addEventListener: (type, fn) => {
+      callbacks[match[1] + type] = fn;
+    } };
+  }
+  let protocol = 0;
+  const root = "chrome-extension://fixture/";
+  const manifest = JSON.parse(file("manifest.json"));
+  const ready = { script: root + "install.js", version: manifest.version, nativeHost: "tools.cockpit.edge" };
+  let worker: unknown = ready;
+  let reloads = 0;
+  let permission: boolean | undefined | Promise<boolean>;
+  const links: string[] = [];
+  vm.runInNewContext(file("setup.js"), {
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, protocol === -1 || permission instanceof Promise ? 1 : ms), clearTimeout,
+    document: { documentElement: {}, getElementById: (id: string) => fields[id], addEventListener },
+    window: { addEventListener },
+    chrome: {
+      runtime: { id: "fixture", getManifest: () => manifest, getURL: (path: string) => root + path,
+        reload: () => { reloads++; },
+        sendMessage: async (request: unknown) => {
+          assert.equal(JSON.stringify(request), '{"action":"autofill_status"}');
+          if (worker === undefined) throw new Error("no service worker");
+          return worker;
+        },
+        sendNativeMessage: async (host: string, request: unknown) => {
+        assert.equal(host, "tools.cockpit.edge");
+        assert.equal(JSON.stringify(request), '{"action":"status"}');
+        if (protocol === -1) return new Promise(() => {});
+        if (protocol === -2) return { ok: false };
+        if (protocol === -3) return null;
+        if (!protocol) throw new Error("unavailable");
+        return { ok: true, protocol, version: "1.0" };
+      } }, i18n: { getUILanguage: () => "zh-CN" },
+      extension: { isAllowedIncognitoAccess: async () => {
+        if (permission === undefined) throw new Error("unavailable");
+        return permission;
+      } },
+      tabs: { create: async ({ url }: { url: string }) => { links.push(url); throw new Error("restricted"); } },
+    },
+  });
+  await callbacks.focus();
+  assert.equal(fields.state.dataset.state, "error");
+  assert.equal(fields.connection.dataset.state, "error");
+  protocol = -1;
+  await callbacks.focus();
+  assert.equal(fields.connection.dataset.state, "timeout");
+  protocol = -2;
+  await callbacks.focus();
+  assert.equal(fields.connection.dataset.state, "error");
+  assert.equal(fields.repair.hidden, false);
+  protocol = -3;
+  permission = false;
+  await callbacks.focus();
+  assert.equal(fields.connection.dataset.state, "error");
+  assert.equal(fields.retry.hidden, false);
+  permission = new Promise(() => {});
+  await callbacks.retryclick();
+  assert.equal(fields.state.dataset.state, "timeout");
+  assert.equal(fields.configure.disabled, false);
+  assert.deepEqual(links, []);
+  let resolveOld!: (value: boolean) => void;
+  permission = new Promise<boolean>(resolve => { resolveOld = resolve; });
+  const old = callbacks.focus();
+  assert.equal(fields.configure.disabled, true);
+  assert.equal(fields.state.dataset.state, "pending");
+  permission = true;
+  protocol = 1;
+  await callbacks.focus();
+  resolveOld(false);
+  await old;
+  assert.equal(fields.state.dataset.state, "on");
+  assert.equal(fields.connection.dataset.state, "incompatible");
+  protocol = 2;
+  await callbacks.focus();
+  assert.equal(fields.connection.dataset.state, "on");
+  assert.equal(fields.repair.hidden, true);
+  assert.equal(fields.done.dataset.state, "on");
+  assert.equal(fields.reload.hidden, true);
+  for (const stale of [
+    undefined, null, { ...ready, version: "0.0.1" }, { ...ready, script: root + "old.js" },
+    { script: ready.script, version: ready.version }, { ...ready, nativeHost: "tools.cockpit.other" },
+  ]) {
+    worker = stale;
+    await callbacks.focus();
+    assert.equal(fields.connection.dataset.state, "on");
+    assert.equal(fields.done.dataset.state, "error");
+    assert.equal(fields.reload.hidden, false);
+    assert.equal(fields.workerHint.hidden, false);
+    assert.equal(reloads, 0);
+  }
+  await callbacks.reloadclick();
+  await callbacks.reloadclick();
+  assert.equal(reloads, 1);
+  worker = ready;
+  await callbacks.focus();
+  assert.equal(fields.done.dataset.state, "on");
+  assert.equal(fields.workerHint.hidden, true);
+  assert.equal(fields.reload.hidden, true);
+  await callbacks.reloadclick();
+  assert.equal(reloads, 1);
+  permission = false;
+  await callbacks.configureclick();
+  assert.equal(fields.state.dataset.state, "off");
+  assert.equal(fields.retry.hidden, true);
+  await Promise.all([callbacks.configureclick(), callbacks.configureclick()]);
+  assert.deepEqual(links, ["edge://extensions/?id=fixture"]);
+  assert.equal(fields.fallback.hidden, false);
+  permission = true;
+  await callbacks.focus();
+  assert.equal(fields.state.dataset.state, "on");
+  assert.equal(fields.fallback.hidden, true);
+  permission = false;
+  await callbacks.focus();
+  assert.equal(fields.state.dataset.state, "off");
+});
+
+test("the desktop bundle includes the complete unpacked extension with a directory-only opener grant", () => {
+  const config = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+  const capability = JSON.parse(readFileSync(new URL("../src-tauri/capabilities/default.json", import.meta.url), "utf8"));
+  const grants = capability.permissions.find((p: { identifier?: string }) =>
+    p.identifier === "opener:allow-open-path").allow;
+  assert.deepEqual(grants.filter((g: { path: string }) => g.path.includes("cockpit-edge")),
+    [{ path: "$RESOURCE/resources/cockpit-edge" }]);
+  const manifest = JSON.parse(file("manifest.json"));
+  const html = file(manifest.options_page);
+  const assets = Array.from(html.matchAll(/(?:src|href)="([^"]+)"/g), m => m[1]);
+  const scripts = manifest.content_scripts.flatMap((entry: { js: string[] }) => entry.js);
+  for (const name of new Set(["manifest.json", "selection.mjs", "auth-worker.mjs", ...scripts,
+    manifest.options_page, manifest.action.default_popup, manifest.background.service_worker, ...assets])) {
+    assert.ok(file(name).length > 0);
+    assert.equal(config.bundle.resources["../extensions/edge/" + name], "resources/cockpit-edge/" + name);
+  }
+});

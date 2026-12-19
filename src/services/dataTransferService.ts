@@ -19,6 +19,7 @@ import {
   buildAccountTransferBundle,
   importAllAccountsFromTransferJson,
   importAccountTransferPlatform,
+  isUnrecoverablePendingCodexAccount,
 } from './accountTransferService';
 import { ALL_PLATFORM_IDS, isAccountPlatform, isPlatformAvailable, PlatformId } from '../types/platform';
 import * as claudeService from './claudeService';
@@ -447,6 +448,7 @@ async function loadAccountRegistry(): Promise<AccountRegistry> {
 }
 
 function buildAccountRef(platform: PlatformId, account: TransferAccountRecord): DataTransferAccountRef | null {
+  if (platform === 'codex' && isUnrecoverablePendingCodexAccount(account)) return null;
   const ref: DataTransferAccountRef = { platform };
 
   switch (platform) {
@@ -560,6 +562,7 @@ function scoreAccountRef(ref: DataTransferAccountRef, account: TransferAccountRe
       addStringScore(ref.email, account.email, 10);
       break;
     case 'codex':
+      if (isUnrecoverablePendingCodexAccount(account)) return 0;
       addStringScore(ref.accountId, account.account_id, 24);
       addStringScore(ref.userId, account.user_id, 20);
       addStringScore(ref.organizationId, account.organization_id, 12);
@@ -981,9 +984,9 @@ function exportCodexWakeupState(
     enabled: state.enabled,
     model_presets: state.model_presets,
     runtime,
-    tasks: state.tasks.map((task) => ({
+    tasks: state.tasks.map(({ account_ids, ...task }) => ({
       ...task,
-      account_refs: mapAccountIdsToRefs('codex', task.account_ids, registry),
+      account_refs: mapAccountIdsToRefs('codex', account_ids, registry),
     })),
   };
 }
@@ -1476,6 +1479,11 @@ export async function exportDataTransferBundle(
 
   if (selection.includeAccounts) {
     bundle.accounts = await buildAccountTransferBundle(purpose);
+    // An accounts-only export with no recoverable rows is usually a collection
+    // of pending OAuth placeholders. Do not write a misleading empty backup.
+    if (!selection.includeConfig && bundle.accounts.summary.account_count === 0) {
+      throw new Error('backup_accounts_missing');
+    }
   }
 
   if (selection.includeConfig) {

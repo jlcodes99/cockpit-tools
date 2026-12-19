@@ -1,6 +1,7 @@
 //! Shared desktop and CLI account summaries. Credential files keep their own storage.
 use super::legacy_json_input::{Input, ReadError};
 use crate::models::account::{AccountIndex, AccountSummary};
+use crate::models::codex::{CodexAccountIndex, CodexAccountSummary};
 use fs2::FileExt;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -243,6 +244,156 @@ impl IndexStore<AccountIndex> {
             state.current_id = None;
             write_state(&tx, &state)?;
         }
+        tx.commit().map_err(error)
+    }
+}
+
+pub(crate) struct PendingLoginLookup {
+    pub(crate) id: String,
+    pub(crate) indexed: bool,
+    email: String,
+    source: u8,
+    revision: u64,
+    version: String,
+    detail_schema: u32,
+}
+
+const PENDING_EMAIL_LOOKUP: &str =
+    "SELECT account_id FROM summaries WHERE source=?1 AND lower(trim(email))=?2 LIMIT 2";
+
+impl IndexStore<CodexAccountIndex> {
+    // Check both directions in one snapshot, including possible ID collisions.
+    fn pending_login_id(
+        conn: &Connection,
+        source: u8,
+        email: &str,
+        candidate_id: &str,
+    ) -> Result<Option<String>, String> {
+        let mut query = conn.prepare(PENDING_EMAIL_LOOKUP).map_err(error)?;
+        let mut rows = query.query(params![source, email]).map_err(error)?;
+        let existing: Option<String> = rows
+            .next()
+            .map_err(error)?
+            .map(|row| row.get(0))
+            .transpose()
+            .map_err(error)?;
+        if rows.next().map_err(error)?.is_some() {
+            return Err("CODEX_PASTE_CONFLICT".into());
+        }
+        let matches: usize = conn
+            .query_row(
+                "SELECT count(*) FROM (
+                    SELECT 1 FROM summaries WHERE source=?1 AND account_id=?2 LIMIT 2
+                 )",
+                params![source, existing.as_deref().unwrap_or(candidate_id)],
+                |row| row.get(0),
+            )
+            .map_err(error)?;
+        if matches != usize::from(existing.is_some()) {
+            return Err("CODEX_PASTE_CONFLICT".into());
+        }
+        Ok(existing)
+    }
+
+    /// Return None until initialization and any detail migration have finished.
+    /// Release the transaction before the caller accesses the detail file.
+    pub(crate) fn lookup_pending_login(
+        &self,
+        email: &str,
+        candidate_id: &str,
+    ) -> Result<Option<PendingLoginLookup>, String> {
+        if !self.database_path().try_exists().map_err(error)? {
+            return Ok(None);
+        }
+        let mut conn = self.open()?;
+        let tx = conn.transaction().map_err(error)?;
+        let state = read_state(&tx)?;
+        let (Some(revision), Some(version), Some(detail_schema)) =
+            (state.revision, state.version, state.detail_schema)
+        else {
+            return Ok(None);
+        };
+        if !state.complete || detail_schema < CodexAccountIndex::MIN_DETAIL_SCHEMA {
+            return Ok(None);
+        }
+        // Older databases may predate this index. The paste command already
+        // runs off the UI thread. CREATE IF NOT EXISTS is a no-op on new stores.
+        tx.execute_batch(NORMALIZED_EMAIL_INDEX).map_err(error)?;
+        let email = email.trim().to_ascii_lowercase();
+        let existing = Self::pending_login_id(&tx, state.source, &email, candidate_id)?;
+        tx.commit().map_err(error)?;
+        Ok(Some(PendingLoginLookup {
+            indexed: existing.is_some(),
+            id: existing.unwrap_or_else(|| candidate_id.to_owned()),
+            email,
+            source: state.source,
+            revision,
+            version,
+            detail_schema,
+        }))
+    }
+
+    pub(crate) fn append_pending_login(
+        &self,
+        lookup: &PendingLoginLookup,
+        summary: &CodexAccountSummary,
+    ) -> Result<(), String> {
+        if lookup.indexed
+            || summary.id != lookup.id
+            || !summary.email.trim().eq_ignore_ascii_case(&lookup.email)
+        {
+            return Err("CODEX_PASTE_CONFLICT".into());
+        }
+        if !self.database_path().try_exists().map_err(error)? {
+            return Err("CODEX_PASTE_INDEX_CHANGED".into());
+        }
+        let mut conn = self.open()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(error)?;
+        // Current-account changes do not bump the revision. Preserve them and
+        // all migration metadata by updating the latest state in place.
+        let mut state = read_state(&tx)?;
+        if !state.complete
+            || state.source != lookup.source
+            || state.revision != Some(lookup.revision)
+            || state.version.as_ref() != Some(&lookup.version)
+            || state.detail_schema != Some(lookup.detail_schema)
+        {
+            return Err("CODEX_PASTE_INDEX_CHANGED".into());
+        }
+        if Self::pending_login_id(&tx, state.source, &lookup.email, &lookup.id)?.is_some() {
+            return Err("CODEX_PASTE_CONFLICT".into());
+        }
+        // State.position is a migration checkpoint. Deletions can leave gaps.
+        let position: usize = tx
+            .query_row(
+                "SELECT coalesce(max(position) + 1, 0) FROM summaries WHERE source=?1",
+                [state.source],
+                |row| row.get(0),
+            )
+            .map_err(error)?;
+        put_summary(
+            &tx,
+            state.source,
+            position,
+            &StoredSummary {
+                id: summary.id.clone(),
+                email: summary.email.clone(),
+                plan_type: summary.plan_type.clone(),
+                subscription_active_until: summary.subscription_active_until.clone(),
+                created_at: summary.created_at,
+                last_used: summary.last_used,
+                ..StoredSummary::default()
+            },
+        )?;
+        state.revision = Some(
+            lookup
+                .revision
+                .checked_add(1)
+                .ok_or("账号索引版本超出范围")?,
+        );
+        write_state(&tx, &state)?;
         tx.commit().map_err(error)
     }
 }
@@ -1256,5 +1407,216 @@ mod account_summary_lookup_tests {
         );
         let version: u32 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(version, 4);
+    }
+}
+
+#[cfg(test)]
+mod pending_login_index_tests {
+    use super::*;
+
+    type Store = IndexStore<CodexAccountIndex>;
+
+    fn summary(id: &str, email: &str) -> CodexAccountSummary {
+        CodexAccountSummary {
+            id: id.into(),
+            email: email.into(),
+            plan_type: Some("test".into()),
+            subscription_active_until: Some("2030-01-01".into()),
+            created_at: 1,
+            last_used: 2,
+        }
+    }
+
+    fn fixture(accounts: Vec<CodexAccountSummary>) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_owned());
+        let mut index = CodexAccountIndex::new();
+        index.accounts = accounts;
+        store.replace(&index).unwrap();
+        (dir, store)
+    }
+
+    fn lookup(store: &Store, row: &CodexAccountSummary) -> PendingLoginLookup {
+        store
+            .lookup_pending_login(&row.email, &row.id)
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn defers_to_initialization_without_creating_or_cutting_over_a_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_owned());
+        let check = || {
+            assert!(store
+                .lookup_pending_login("a@example.invalid", "a")
+                .unwrap()
+                .is_none())
+        };
+        check();
+        assert!(!store.database_path().exists());
+        let conn = store.open().unwrap();
+        let mut state = State::for_document("1.0".into(), None, 2, Some(0));
+        write_state(&conn, &state).unwrap();
+        check();
+        state.complete = true;
+        state.detail_schema = Some(1);
+        write_state(&conn, &state).unwrap();
+        check();
+        state.detail_schema = Some(2);
+        state.revision = None;
+        write_state(&conn, &state).unwrap();
+        check();
+        assert_eq!(read_state(&conn).unwrap(), state);
+    }
+
+    #[test]
+    fn rejects_ambiguous_emails_duplicate_ids_and_occupied_candidates_even_before_upgrade() {
+        let (_dir, store) = fixture(vec![
+            summary("a", "one@example.invalid"),
+            summary("b", " ONE@example.invalid "),
+            summary("c", "two@example.invalid"),
+            summary("c", "three@example.invalid"),
+            summary("old", "Four@example.invalid"),
+        ]);
+        let conn = store.open().unwrap();
+        let plan: String = conn
+            .query_row(
+                &format!("EXPLAIN QUERY PLAN {PENDING_EMAIL_LOOKUP}"),
+                params![0, "one@example.invalid"],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(plan.contains("summary_by_normalized_email"), "{plan}");
+        for _ in 0..2 {
+            for (email, candidate) in [
+                ("one@example.invalid", "new"),
+                ("two@example.invalid", "new"),
+                ("other@example.invalid", "a"),
+            ] {
+                assert_eq!(
+                    store
+                        .lookup_pending_login(email, candidate)
+                        .err()
+                        .as_deref(),
+                    Some("CODEX_PASTE_CONFLICT")
+                );
+            }
+            let row = summary("new", " FOUR@example.invalid ");
+            let found = lookup(&store, &row);
+            assert!(found.indexed);
+            assert_eq!(found.id, "old");
+            assert!(conn
+                .prepare("SELECT 1 FROM summaries INDEXED BY summary_by_normalized_email")
+                .is_ok());
+            assert_eq!(
+                store
+                    .append_pending_login(&found, &summary("old", &row.email))
+                    .err()
+                    .as_deref(),
+                Some("CODEX_PASTE_CONFLICT")
+            );
+            conn.execute_batch("DROP INDEX IF EXISTS summary_by_normalized_email")
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn appends_after_gaps_preserving_active_source_selection_and_migration_state() {
+        let (_dir, store) = fixture(vec![summary("a", "a@example.invalid")]);
+        let conn = store.open().unwrap();
+        let mut state = read_state(&conn).unwrap();
+        state.source = 2;
+        state.position = 3;
+        state.revision = Some(0);
+        write_state(&conn, &state).unwrap();
+        conn.execute_batch(
+            "UPDATE summaries SET source=2,position=8;
+             INSERT INTO summaries(source,position,account_id,email,created_at,last_used)
+                 VALUES(0,0,'b','b@example.invalid',0,0);
+             CREATE TRIGGER no_updates BEFORE UPDATE ON summaries
+                 BEGIN SELECT RAISE(ABORT,'unexpected update'); END;
+             CREATE TRIGGER no_deletes BEFORE DELETE ON summaries
+                 BEGIN SELECT RAISE(ABORT,'unexpected delete'); END;",
+        )
+        .unwrap();
+        let row = summary("b", "B@example.invalid");
+        let pending = lookup(&store, &row);
+        assert!(!pending.indexed);
+        assert!(store.set_active_current("a").unwrap());
+        store.append_pending_login(&pending, &row).unwrap();
+        state.current_id = Some("a".into());
+        state.revision = Some(1);
+        assert_eq!(read_state(&conn).unwrap(), state);
+        let position: usize = conn
+            .query_row(
+                "SELECT position FROM summaries WHERE source=2 AND account_id='b'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(position, 9);
+        let IndexRead::Active(index) = store.load().unwrap() else {
+            panic!()
+        };
+        assert_eq!(index.accounts.len(), 2);
+        assert_eq!(index.accounts[0].id, "a");
+        assert_eq!(
+            serde_json::to_value(&index.accounts[1]).unwrap(),
+            serde_json::to_value(row).unwrap()
+        );
+    }
+
+    #[test]
+    fn stale_lookups_require_retry_and_mismatched_rows_cannot_commit() {
+        let (_dir, store) = fixture(vec![]);
+        let a = summary("a", "a@example.invalid");
+        let b = summary("b", "b@example.invalid");
+        let first = lookup(&store, &a);
+        let stale = lookup(&store, &b);
+        for wrong in [summary("b", &a.email), summary("a", &b.email)] {
+            assert_eq!(
+                store.append_pending_login(&first, &wrong).err().as_deref(),
+                Some("CODEX_PASTE_CONFLICT")
+            );
+        }
+        store.append_pending_login(&first, &a).unwrap();
+        assert_eq!(
+            store.append_pending_login(&stale, &b).err().as_deref(),
+            Some("CODEX_PASTE_INDEX_CHANGED")
+        );
+        store.append_pending_login(&lookup(&store, &b), &b).unwrap();
+        assert!(lookup(&store, &a).indexed);
+        assert!(lookup(&store, &b).indexed);
+    }
+
+    #[test]
+    fn rechecks_uniqueness_and_rolls_back_if_state_write_fails() {
+        let (_dir, store) = fixture(vec![]);
+        let conn = store.open().unwrap();
+        let before = read_state(&conn).unwrap();
+        let row = summary("a", "a@example.invalid");
+        let pending = lookup(&store, &row);
+        for (id, email) in [("a", "other@example.invalid"), ("b", "A@example.invalid")] {
+            conn.execute(
+                "INSERT INTO summaries(source,position,account_id,email,created_at,last_used)
+                    VALUES(0,0,?1,?2,0,0)",
+                params![id, email],
+            )
+            .unwrap();
+            assert_eq!(
+                store.append_pending_login(&pending, &row).err().as_deref(),
+                Some("CODEX_PASTE_CONFLICT")
+            );
+            conn.execute("DELETE FROM summaries", []).unwrap();
+        }
+        conn.execute_batch(
+            "CREATE TRIGGER reject_state BEFORE UPDATE ON account_index_state
+                BEGIN SELECT RAISE(ABORT,'state write failed'); END;",
+        )
+        .unwrap();
+        assert!(store.append_pending_login(&pending, &row).is_err());
+        assert!(!lookup(&store, &row).indexed);
+        assert_eq!(read_state(&conn).unwrap(), before);
     }
 }

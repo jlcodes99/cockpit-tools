@@ -279,8 +279,17 @@ pub fn update_account_note(
     update: CodexAccountNoteUpdate,
     chatgpt_account_id: Option<String>,
 ) -> Result<CodexAccount, String> {
+    validate_recycle_account_id(account_id)?;
+    // Serialize the entire read-modify-write so concurrent partial edits
+    // cannot replace unrelated fields with an earlier account snapshot.
+    let guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
+    if account.id != account_id {
+        return Err("账号详情与所选账号不一致，已停止保存".into());
+    }
 
     apply_account_note_update(&mut account, update);
     let previous_chatgpt_account_id = account.account_id.clone();
@@ -301,7 +310,8 @@ pub fn update_account_note(
         }
         account.account_id = normalized_chatgpt_account_id;
     }
-    save_account(&account)?;
+    save_account_with_tombstone_guard(&account)?;
+    drop(guard);
 
     if account.account_id != previous_chatgpt_account_id {
         if let Err(error) =
@@ -317,52 +327,286 @@ pub fn update_account_note(
     Ok(account)
 }
 
+fn pending_import_id<'a>(
+    email: &str,
+    entries: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Result<Option<&'a str>, String> {
+    let mut matches = entries.filter(|(_, address)| address.trim().eq_ignore_ascii_case(email));
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err("存在多个同邮箱账号，无法确定更新目标".into());
+    }
+    Ok(first.map(|(id, _)| id))
+}
+
+#[cfg(test)]
+#[test]
+fn pending_import_selects_only_an_unambiguous_address() {
+    let accounts = [("a", "first@example.invalid"), ("b", "first+tag@example.invalid")];
+    let lookup = |email: &str| pending_import_id(email, accounts.iter().copied()).unwrap();
+    assert_eq!(lookup("FIRST@example.invalid"), Some("a"));
+    assert_eq!(lookup("first+tag@example.invalid"), Some("b"));
+    assert_eq!(lookup("other@example.invalid"), None);
+    let ambiguous = accounts.iter().copied().chain([("c", "FIRST@example.invalid")]);
+    assert!(pending_import_id("first@example.invalid", ambiguous).is_err());
+}
+
 pub fn create_pending_oauth_account(
     email: String,
     update: CodexAccountNoteUpdate,
 ) -> Result<CodexAccount, String> {
+    save_pending_oauth_account(email, update, false).map(|(account, _)| account)
+}
+
+/// The paste panel only needs an identity and a disposition. Never send the
+/// saved password, MFA key or unrelated account fields back with this result.
+#[derive(serde::Serialize)]
+pub struct PastedLoginResult {
+    pub id: String,
+    pub email: String,
+    pub existing: bool,
+    pub pending: bool,
+}
+
+pub fn import_pasted_login(
+    email: String,
+    password: String,
+    secret: String,
+) -> Result<PastedLoginResult, String> {
+    let email = email.trim();
+    let valid_email = email.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty()
+            && !domain.contains('@')
+            && domain.contains('.')
+            && domain.split('.').all(|part| !part.is_empty())
+    });
+    if !valid_email
+        || email.contains("----")
+        || email.starts_with(['{', '['])
+        || email.chars().any(|c| c.is_whitespace() || c.is_control())
+        || password.is_empty()
+        || password.trim() != password
+        || password.contains("----")
+        || password.chars().any(char::is_control)
+    {
+        return Err("CODEX_PASTE_INVALID".into());
+    }
+    let Some(secret) = pasted_login_key(&secret) else {
+        return Err("CODEX_PASTE_INVALID".into());
+    };
+    let update = CodexAccountNoteUpdate {
+        account_password: Some(password),
+        two_factor_secret: Some(secret),
+        ..Default::default()
+    };
+    let (account, existing) = save_pending_oauth_account(email.to_owned(), update, true)?;
+    Ok(PastedLoginResult {
+        pending: is_pending_oauth_account(&account),
+        id: account.id,
+        email: account.email,
+        existing,
+    })
+}
+
+// Compare equivalent Base32 spellings without changing stored notes or
+// silently discarding a non-default algorithm/period in an otpauth URI.
+fn pasted_login_key(raw: &str) -> Option<String> {
+    let encoded: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let key = encoded.trim_end_matches('=');
+    let padding = encoded.len() - key.len();
+    if key.len() < 16 || (padding > 0 && (padding > 6 || encoded.len() % 8 != 0)) {
+        return None;
+    }
+    data_encoding::BASE32_NOPAD.decode(key.as_bytes()).ok()?;
+    Some(key.to_owned())
+}
+
+// Duplicate detection must not restore an old backup, trigger a migration or
+// rotate keys. Only a readable current encrypted detail can count as a match.
+fn read_pasted_login_target(account_id: &str) -> Result<Option<CodexAccount>, String> {
+    let root = account::get_data_dir()?;
+    let path = root
+        .join("codex_accounts")
+        .join(format!("{account_id}.json"));
+    match account_storage_status_in_dir(&root, account_id)? {
+        CodexAccountStorageStatus::Missing => return Ok(None),
+        CodexAccountStorageStatus::Deleted if !path.try_exists().map_err(|e| e.to_string())? => {
+            return Ok(None);
+        }
+        CodexAccountStorageStatus::Deleted => return Err("CODEX_PASTE_CONFLICT".into()),
+        CodexAccountStorageStatus::Present => {}
+    }
+    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let account: CodexAccount =
+        crate::modules::secure_account_storage::deserialize_encrypted_snapshot(&content)?;
+    if account.id != account_id
+        || !validate_loaded_account_tombstone(&account, &root.join(CODEX_ACCOUNT_TOMBSTONES_DIR))?
+    {
+        return Err("CODEX_PASTE_CONFLICT".into());
+    }
+    Ok(Some(account))
+}
+
+fn save_pending_oauth_account(
+    email: String,
+    update: CodexAccountNoteUpdate,
+    paste: bool,
+) -> Result<(CodexAccount, bool), String> {
     let email =
         normalize_optional_value(Some(email)).ok_or_else(|| "账号邮箱不能为空".to_string())?;
-    let mut index = load_account_index();
-
-    if let Some(summary) = index
-        .accounts
-        .iter()
-        .find(|item| item.email.eq_ignore_ascii_case(&email))
-        .cloned()
-    {
-        if let Some(mut account) = load_account(&summary.id) {
-            if !is_pending_oauth_account(&account) {
-                return Err(format!("Codex 账号已存在: {}", email));
-            }
-            apply_account_note_update(&mut account, update);
-            account.email = email.clone();
-            account.last_used = chrono::Utc::now().timestamp();
-            save_account_from_user_action(&mut account)?;
-            if let Some(item) = index.accounts.iter_mut().find(|item| item.id == account.id) {
-                item.email = account.email.clone();
-                item.plan_type = account.plan_type.clone();
-                item.subscription_active_until = account.subscription_active_until.clone();
-                item.last_used = account.last_used;
-            }
-            save_account_index(&index)?;
-            return Ok(account);
+    // Keep the original spelling for display. The deterministic ID also lets
+    // a retry recover an encrypted file committed just before an interruption.
+    let candidate = if paste {
+        build_account_storage_id(&email.to_ascii_lowercase(), Some("pending_oauth"), None)
+    } else {
+        build_account_storage_id(&email, Some("pending_oauth"), None)
+    };
+    let paste_store = if paste {
+        let store = codex_index_store()?;
+        // Serialize paste writers across processes, including first-use
+        // migration, until both the encrypted detail and its summary commit.
+        let writer = store.lock_writes()?;
+        let _legacy_path = get_accounts_storage_path();
+        Some((store, writer))
+    } else {
+        None
+    };
+    if let Some((store, _writer)) = paste_store.as_ref() {
+        let _guard = CODEX_ACCOUNT_MUTATION_LOCK
+            .lock()
+            .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
+        if let Some(lookup) = store.lookup_pending_login(&email, &candidate)? {
+            return save_pending_login_detail(
+                &email,
+                &lookup.id,
+                lookup.indexed,
+                update,
+                true,
+                |summary| store.append_pending_login(&lookup, &summary),
+            );
         }
     }
+    // Legacy initialization can itself mutate the store. As in API key import,
+    // then reload under the shared lock and keep it through both writes.
+    let initial_index = load_account_index_inner(false)?;
+    let _guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
+    let mut index = read_saved_account_index()?.unwrap_or(initial_index);
+    let indexed_id = pending_import_id(
+        &email,
+        index
+            .accounts
+            .iter()
+            .map(|item| (item.id.as_str(), item.email.as_str())),
+    )
+    .map_err(|err| {
+        if paste {
+            "CODEX_PASTE_CONFLICT".to_owned()
+        } else {
+            err
+        }
+    })?;
+    let account_id = indexed_id.unwrap_or(&candidate).to_owned();
+    let id_count = index
+        .accounts
+        .iter()
+        .filter(|item| item.id == account_id)
+        .count();
+    if paste && id_count != usize::from(indexed_id.is_some()) {
+        return Err("CODEX_PASTE_CONFLICT".into());
+    }
+    save_pending_login_detail(
+        &email,
+        &account_id,
+        id_count > 0,
+        update,
+        paste,
+        |summary| {
+            if let Some(item) = index.accounts.iter_mut().find(|item| item.id == account_id) {
+                *item = summary;
+            } else {
+                index.accounts.push(summary);
+            }
+            save_account_index(&index)
+        },
+    )
+}
 
-    let account_id = build_account_storage_id(&email, Some("pending_oauth"), None);
+fn create_pasted_login_detail(account: &mut CodexAccount) -> Result<(), String> {
+    // A different process can win between lookup and creation. Check again
+    // while holding the same file lock as the actual encrypted write.
+    save_account_from_user_action_checked(account, |current| {
+        if current.is_some() {
+            return Err("CODEX_PASTE_CONFLICT".into());
+        }
+        Ok(())
+    })
+}
+
+fn save_pending_login_detail(
+    email: &str,
+    account_id: &str,
+    indexed: bool,
+    update: CodexAccountNoteUpdate,
+    paste: bool,
+    commit_summary: impl FnOnce(CodexAccountSummary) -> Result<(), String>,
+) -> Result<(CodexAccount, bool), String> {
+    if paste {
+        validate_recycle_account_id(account_id)?;
+    }
     let now = chrono::Utc::now().timestamp();
-    let mut account = if let Some(mut account) = load_account(&account_id) {
-        if !is_pending_oauth_account(&account) {
+    let existing = if paste {
+        read_pasted_login_target(account_id)?
+    } else {
+        load_account_checked(account_id)?
+    };
+    let mut account = if let Some(mut account) = existing {
+        if account.id != account_id || !account.email.eq_ignore_ascii_case(email) {
+            return Err("待授权账号与索引不一致，已停止导入".into());
+        }
+        let pending = is_pending_oauth_account(&account);
+        if !pending && !paste {
             return Err(format!("Codex 账号已存在: {}", email));
         }
-        account.email = email.clone();
+        if paste {
+            // A saved draft keeps its ID after OAuth. A connected account
+            // must have a unique index match to count as a read-only duplicate.
+            // Never restore an unindexed authorized record through paste.
+            if (!pending
+                && (!indexed
+                    || !is_standard_oauth_account(&account)
+                    || !is_oauth_identity_candidate(&account)
+                    || is_chatgpt_plan_account(&account)))
+                || account.account_password != update.account_password
+                || account
+                    .two_factor_secret
+                    .as_deref()
+                    .and_then(pasted_login_key)
+                    != update.two_factor_secret
+            {
+                return Err("CODEX_PASTE_CONFLICT".into());
+            }
+            // Retrying an interrupted first save may find its encrypted file
+            // before the corresponding index entry was committed.
+            if !indexed {
+                commit_summary(account_summary_from_account(&account))?;
+            }
+            return Ok((account, true));
+        }
+        account.email = email.to_owned();
         account.last_used = now;
         account
+    } else if indexed {
+        return Err("待授权账号详情缺失或索引冲突，已停止导入".into());
     } else {
         let mut account = CodexAccount::new(
-            account_id.clone(),
-            email.clone(),
+            account_id.to_owned(),
+            email.to_owned(),
             CodexTokens {
                 id_token: String::new(),
                 access_token: String::new(),
@@ -383,17 +627,15 @@ pub fn create_pending_oauth_account(
     };
     apply_account_note_update(&mut account, update);
 
-    index.accounts.retain(|item| item.id != account_id);
-    index.accounts.push(account_summary_from_account(&account));
+    if paste {
+        create_pasted_login_detail(&mut account)?;
+    } else {
+        save_account_from_user_action_unlocked(&mut account)?;
+    }
+    commit_summary(account_summary_from_account(&account))?;
+    logger::log_info("Codex 待授权 OAuth 账号已保存");
 
-    save_account_from_user_action(&mut account)?;
-    save_account_index(&index)?;
-    logger::log_info(&format!(
-        "Codex 待授权 OAuth 账号已保存: account_id={}, email={}",
-        account.id, account.email
-    ));
-
-    Ok(account)
+    Ok((account, false))
 }
 
 pub fn update_account_app_speed(

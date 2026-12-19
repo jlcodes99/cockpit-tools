@@ -75,6 +75,15 @@
       "icons/icon.ico"
     ],
     "resources": {
+      "../extensions/edge/manifest.json": "resources/cockpit-edge/manifest.json",
+      "../extensions/edge/selection.mjs": "resources/cockpit-edge/selection.mjs",
+      "../extensions/edge/auth-worker.mjs": "resources/cockpit-edge/auth-worker.mjs",
+      "../extensions/edge/login-fields.js": "resources/cockpit-edge/login-fields.js",
+      "../extensions/edge/content.js": "resources/cockpit-edge/content.js",
+      "../extensions/edge/install.js": "resources/cockpit-edge/install.js",
+      "../extensions/edge/setup.js": "resources/cockpit-edge/setup.js",
+      "../extensions/edge/setup.html": "resources/cockpit-edge/setup.html",
+      "../extensions/edge/setup.css": "resources/cockpit-edge/setup.css",
       "../scripts/claude-desktop-auth-helper.cjs": "scripts/claude-desktop-auth-helper.cjs",
       "../src/assets/icons/antigravity-menu.png": "native-menu-icons/antigravity-menu.png",
       "../src/assets/icons/claude.png": "native-menu-icons/claude.png",

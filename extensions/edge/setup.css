@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; --accent: light-dark(#116554,#7ce4c3); --line:light-dark(#e1e7e5,#394343); }
+* { box-sizing:border-box }
+body { margin:0; min-width:340px; background:light-dark(#f2f6f5,#161c1d); color:light-dark(#152d29,#ecf3f1); font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif }
+main { max-width:470px; margin:auto; padding:24px; background:light-dark(white,#202829) }
+header,.item { display:flex; gap:10px; align-items:center }
+header { font-size:17px; font-weight:650 }
+header b { display:grid; place-items:center; width:30px;height:30px;border-radius:9px;background:#116554;color:white }
+header span { margin-left:auto; font-size:12px; font-weight:400; opacity:.75 }
+h1 { font-size:22px; line-height:1.35; margin:24px 0 14px }
+.item { justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--line) }
+strong { color:var(--accent) }
+strong[data-state]:not([data-state="on"]) { color:light-dark(#925000,#ffce83) }
+p { margin:16px 0; overflow-wrap:anywhere }
+.actions { display:flex; flex-wrap:wrap; gap:8px }
+button { border:0; flex:1 1 auto; padding:12px; color:white; background:#116554; font:inherit; font-weight:600; border-radius:9px; cursor:pointer }
+#retry { color:var(--accent); background:transparent; border:1px solid var(--line) }
+button:hover { background:#0a5043 }
+button:disabled { opacity:.65; cursor:wait }
+footer { margin-top:16px; opacity:.75; font-size:12px }
+@media (min-width:500px) { main { margin:10vh auto; border-radius:18px; border:1px solid var(--line); padding:32px } }

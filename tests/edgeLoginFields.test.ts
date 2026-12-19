@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+
+const source = readFileSync(new URL("../extensions/edge/login-fields.js", import.meta.url), "utf8");
+const origin = "https://auth.openai.com";
+const email = "fixture+local@example.invalid";
+const other = "another@example.invalid";
+const digits = "001234";
+
+// Exercise the shared script without a browser, network, clipboard or account store.
+// A write has to go through the input prototype and every dispatched event is recorded.
+function page(path: string, text = "") {
+  const forbidden = () => assert.fail("A fill must never click or submit");
+  const form = {
+    action: origin + path, hasAttribute: (name: string) => name === "action",
+    submit: forbidden, requestSubmit: forbidden, click: forbidden,
+  };
+  const inputs: Input[] = [];
+  class Input {
+    private content = "";
+    get value() { return this.content; }
+    set value(value: string) { this.content = value; }
+    events: string[] = [];
+    type = "text";
+    id = "";
+    name = "";
+    autocomplete = "";
+    inputMode = "";
+    maxLength = -1;
+    label = "";
+    form = form;
+    isConnected = true;
+    hidden = false;
+    disabled = false;
+    covered = false;
+    style = { opacity: "1", visibility: "visible", pointerEvents: "auto" };
+    left = inputs.length * 50;
+    constructor(attrs: Partial<Input>) { Object.assign(this, attrs); inputs.push(this); }
+    closest() { return this.hidden ? this : null; }
+    matches() { return this.disabled; }
+    getAttribute(name: string) { return name === "aria-label" ? this.label : null; }
+    getBoundingClientRect() {
+      return { left: this.left, top: 10, bottom: 40, right: this.left + 40, width: 40, height: 30 };
+    }
+    click = forbidden;
+    onInput = () => {};
+    dispatchEvent(event: Event) {
+      assert.equal(event.bubbles, true);
+      assert.ok(["input", "change"].includes(event.type));
+      this.events.push(event.type);
+      if (event.type === "input") this.onInput();
+      return true;
+    }
+  }
+  const state = { now: 60_000, focused: true, framed: false };
+  const window = { get top(): object { return state.framed ? {} : this; } };
+  const document = {
+    body: { innerText: text }, visibilityState: "visible", hasFocus: () => state.focused,
+    querySelectorAll: (selector: string) => selector === "input" ? inputs : [],
+    elementFromPoint: (x: number) => inputs.find(i => !i.covered && x >= i.left && x < i.left + 40),
+  };
+  const location = new URL(path, origin);
+  const api = vm.runInNewContext(`(${source})()`, {
+    URL, window, location, document, Event, HTMLInputElement: Input,
+    innerHeight: 600, innerWidth: 800, getComputedStyle: (input: Input) => input.style,
+    Date: { now: () => state.now },
+  });
+  const splitCode = () => Array.from({ length: 6 }, () => new Input({ maxLength: 1, inputMode: "numeric" }));
+  return { api, state, location, document, form, inputs, Input, splitCode };
+}
+
+test("a designated email is filled once, without overwriting user input or submitting", () => {
+  const { api, Input } = page("/log-in");
+  const field = new Input({ autocomplete: "username" });
+  assert.equal(api.inspect().step, "email");
+  assert.equal(api.fill("email", other, email), false);
+  assert.equal(api.fill("password", "fixture", email), false);
+  assert.equal(api.fill("email", email, email), true);
+  assert.equal(field.value, email);
+  assert.equal(api.fill("email", email, email), true);
+  assert.deepEqual(field.events, ["input", "change"]);
+  field.value = other;
+  assert.equal(api.fill("email", email, email), false);
+  assert.equal(field.value, other);
+});
+
+test("a password stays out of inspection results and cannot overwrite a populated field", () => {
+  const { api, Input } = page("/log-in/password", email.toUpperCase());
+  const field = new Input({ type: "password" });
+  assert.deepEqual({ ...api.inspect() }, { step: "password", email: email.toUpperCase() });
+  for (const value of ["", "line\nbreak", "null\0byte", "return\r"]) {
+    assert.equal(api.fill("password", value, email), false);
+  }
+  assert.equal(api.fill("password", "fixture", email), true);
+  assert.equal(api.inspect(), null);
+  assert.equal(api.fill("password", "replacement", email), false);
+  assert.equal(field.value, "fixture");
+  assert.deepEqual(field.events, ["input", "change"]);
+});
+
+test("an origin, document, focus or account change between inspection and fill blocks a write", () => {
+  type Fixture = ReturnType<typeof page>;
+  const changes: ((p: Fixture) => void)[] = [
+    p => { p.state.framed = true; }, p => { p.state.focused = false; },
+    p => { p.document.visibilityState = "hidden"; },
+    p => { p.document.body.innerText = other; },
+    p => { p.document.body.innerText = email + " " + other; },
+    p => { p.form.action = "https://example.invalid/submit"; },
+    ...["http://auth.openai.com/log-in", "https://auth.openai.com:8443/log-in",
+      "https://auth.openai.com.example.invalid/log-in", "https://user@auth.openai.com/log-in",
+      origin + "/create-account", origin + "/reset-password", origin + "/log-in/new-password"]
+      .map(href => (p: Fixture) => { p.location.href = href; }),
+  ];
+  for (const change of changes) {
+    const p = page("/log-in/password", email);
+    const field = new p.Input({ type: "password" });
+    assert.equal(p.api.inspect().step, "password");
+    change(p);
+    assert.equal(p.api.fill("password", "fixture", email), false);
+    assert.equal(field.value, "");
+    assert.deepEqual(field.events, []);
+  }
+});
+
+test("hidden, covered, disabled, new, ambiguous and offscreen password fields are excluded", () => {
+  for (const attrs of [
+    { hidden: true }, { covered: true }, { disabled: true }, { isConnected: false }, { left: 900 },
+    { autocomplete: "new-password" }, { name: "confirmPassword" }, { id: "reset-password" },
+    { style: { opacity: "0", visibility: "visible", pointerEvents: "auto" } },
+  ]) {
+    const { api, Input } = page("/log-in", email);
+    const field = new Input({ type: "password", ...attrs });
+    assert.equal(api.inspect(), null);
+    assert.equal(api.fill("password", "fixture", email), false);
+    assert.equal(field.value, "");
+  }
+  for (const type of ["password", "email"]) {
+    const { api, Input } = page("/log-in", email);
+    new Input({ type });
+    new Input({ type });
+    assert.equal(api.inspect(), null);
+  }
+});
+
+test("a one-time-code hint alone cannot authorize email, SMS or recovery challenges", () => {
+  for (const text of [
+    "Enter a verification code", "Check your email", "Enter your backup code",
+    "我们已发送短信，请输入验证码", "查看收件箱", "输入恢复码",
+    "SMS code. Use an authenticator instead", "Email code. Use an authenticator instead",
+    "Code sent to your email. Switch to authenticator",
+  ]) {
+    const { api, Input } = page("/mfa-challenge", text);
+    const field = new Input({ autocomplete: "one-time-code" });
+    assert.equal(api.inspect(), null, text);
+    assert.equal(api.fill("totp", digits, email), false, text);
+    assert.equal(field.value, "");
+  }
+});
+
+test("a single authenticator field rejects mismatches, malformed values and the last three seconds", () => {
+  const { api, Input, state } = page("/mfa-challenge", email);
+  const field = new Input({ autocomplete: "one-time-code", label: "身份验证器" });
+  assert.equal(api.inspect().step, "totp");
+  assert.equal(api.fill("totp", digits, other), false);
+  for (const value of ["12345", "1234567", "123 45", "nototp"]) {
+    assert.equal(api.fill("totp", value, email), false);
+  }
+  for (state.now of [87_000, 89_999]) assert.equal(api.fill("totp", digits, email), false);
+  assert.equal(field.value, "");
+  state.now = 90_000;
+  assert.equal(api.fill("totp", digits, email), true);
+  assert.equal(field.value, digits);
+  assert.deepEqual(field.events, ["input", "change"]);
+});
+
+test("six boxes must be empty, visible and share one form, with leading zeros preserved", () => {
+  for (const kind of ["partial", "separate", "covered", "short", "valid"]) {
+    const { api, splitCode, inputs } = page("/mfa-challenge", "Authenticator app");
+    const boxes = splitCode();
+    if (kind === "partial") boxes[3].value = "7";
+    if (kind === "separate") boxes[3].form = { ...boxes[3].form };
+    if (kind === "covered") boxes[3].covered = true;
+    if (kind === "short") inputs.pop();
+    assert.equal(api.fill("totp", digits, email), kind === "valid");
+    if (kind === "valid") {
+      assert.equal(boxes.map(box => box.value).join(""), digits);
+      for (const box of boxes) assert.deepEqual(box.events, ["input", "change"]);
+    } else {
+      for (const box of boxes) assert.deepEqual(box.events, []);
+    }
+  }
+});
+
+test("focus, account, navigation and expiry changes inside input events stop subsequent boxes", () => {
+  const interrupt: ((p: ReturnType<typeof page>) => void)[] = [
+    p => { p.state.focused = false; },
+    p => { p.document.visibilityState = "hidden"; },
+    p => { p.document.body.innerText = other; },
+    p => { p.location.pathname = "/log-in"; },
+    p => { p.state.now = 87_000; },
+  ];
+  for (const change of interrupt) {
+    const p = page("/mfa-challenge", "Authenticator app");
+    const boxes = p.splitCode();
+    boxes[0].onInput = () => change(p);
+    assert.equal(p.api.fill("totp", digits, email), false);
+    for (const box of boxes.slice(1)) assert.equal(box.value, "");
+  }
+});

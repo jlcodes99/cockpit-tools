@@ -1,0 +1,101 @@
+// Shared by Edge's isolated content world and the selected Windows WebView.
+// This file is also embedded as a function expression. No state or secrets
+// are put on the page, and no button, link or form is ever activated here.
+function cockpitLoginFields() {
+  "use strict";
+  const key = value => value.trim().replace(/[A-Z]/g, c => c.toLowerCase());
+  const same = (a, b) => typeof a === "string" && typeof b === "string" && key(a) === key(b);
+  const visible = field => {
+    if (!field.isConnected || field.closest('[inert],[hidden],[aria-hidden="true"]')) return false;
+    const rect = field.getBoundingClientRect();
+    if (rect.width < 3 || rect.height < 3 || rect.bottom <= 0 || rect.right <= 0 ||
+        rect.top >= innerHeight || rect.left >= innerWidth) return false;
+    if (field.checkVisibility && !field.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const style = getComputedStyle(field);
+    if (style.visibility !== "visible" || style.pointerEvents === "none" || style.opacity === "0") return false;
+    const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+    const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+    return document.elementFromPoint(x, y) === field;
+  };
+  const address = (input) => ["email", "text"].includes(input.type) &&
+    (input.type === "email" || /^(username|email)$/i.test(input.autocomplete) ||
+      /^(email|username|email-address|identifier)$/i.test(input.name));
+  const writable = field => !field.matches(":disabled, [readonly], [aria-disabled=true]") &&
+    (!field.form || (!field.form.hasAttribute("action") || new URL(field.form.action).origin === location.origin));
+
+  function target() {
+    const current = new URL(location.href);
+    if (window.top !== window || current.origin !== "https://auth.openai.com" ||
+        current.protocol !== "https:" || current.username || current.password || document.visibilityState !== "visible" ||
+        !document.hasFocus() || !document.body) return null;
+    const path = location.pathname.toLowerCase();
+    const login = /^\/(?:log-in|login|u\/login)(?:\/(?:identifier|password))?\/?$/.test(path);
+    const mfa = /^\/(?:mfa-challenge|mfa|u\/mfa|log-in\/mfa)(?:\/(?:totp|authenticator|otp|challenge))?\/?$/.test(path);
+    if (!login && !mfa) return null;
+    const inputs = Array.from(document.querySelectorAll("input")).filter(visible);
+    if (inputs.some(i => i.autocomplete === "new-password")) return null;
+    const addresses = inputs.filter(address);
+    const passwords = inputs.filter(i => i.type === "password");
+    const text = document.body.innerText.slice(0, 12000);
+    const emails = [...(text.match(/[^\s@<>()\[\],;:"，。；：]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []),
+      ...addresses.map(i => i.value.trim()).filter(Boolean)];
+    const email = emails[0] || null;
+    if (emails.some(item => !same(item, email))) return null;
+    if (login && passwords.length === 1) {
+      const input = passwords[0];
+      if (input.value || !writable(input) || addresses.some(i => !i.value && writable(i)) ||
+          /(?:confirm|create|new|reset|repeat)/i.test(input.name + " " + input.id)) return null;
+      return { step: "password", email, fields: [input] };
+    }
+    if (login && !passwords.length && addresses.length === 1 && writable(addresses[0])) {
+      return { step: "email", email, fields: addresses };
+    }
+    if (!mfa || passwords.length) return null;
+    const fields = inputs.filter(i => ["text", "tel", "number"].includes(i.type) &&
+      (i.autocomplete === "one-time-code" || /^(code|otp|totp|mfa[_-]?code|otp[_-]?code|verification[_-]?code)$/i.test(i.name) ||
+        (i.maxLength === 1 && i.inputMode === "numeric")));
+    if (!fields.length || fields.some(i => i.value || !writable(i))) return null;
+    if (fields.length !== 1 && (fields.length !== 6 || fields.some(i => i.maxLength !== 1 || i.form !== fields[0].form))) return null;
+    if (fields.length === 1 && fields[0].maxLength > 0 && fields[0].maxLength < 6) return null;
+    // An emailed, SMS or recovery code can also have autocomplete=one-time-code.
+    const prompt = [text, ...fields.map(i => i.getAttribute("aria-label") || "")].join(" ");
+    if (/recovery code|backup code|sent (?:a |the )?code|code (?:was )?sent|check your (?:email|phone)|text message|\bsms\b|e-?mail (?:verification )?code|短信|备用码|备份码|恢复码|收件箱|发送至|已发送/i.test(prompt)) return null;
+    if (!/authenticator|authentication app|totp|身份验证器|验证器应用|身分驗證|驗證器|認証アプリ|인증 앱|应用中.*验证码/i.test(prompt) &&
+        !/\/(?:totp|authenticator)\/?$/.test(path) && fields[0].name !== "totp") return null;
+    return { step: "totp", email, fields };
+  }
+
+  function inspect() {
+    const found = target();
+    return found && { step: found.step, email: found.email };
+  }
+  function fill(step, value, expectedEmail, requireEmail = false) {
+    const found = target();
+    if (!found || found.step !== step || typeof value !== "string" || !value ||
+        typeof expectedEmail !== "string" || !expectedEmail || /[\r\n\0]/.test(value) ||
+        (requireEmail && !found.email) || (found.email && !same(found.email, expectedEmail))) return false;
+    if (step === "email") {
+      if (!same(value, expectedEmail)) return false;
+      if (found.fields[0].value) return same(found.fields[0].value, value);
+    }
+    if (step === "totp" && (!/^\d{6}$/.test(value) || Date.now() % 30000 >= 27000)) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    if (!setter) return false;
+    const url = location.href;
+    for (const [index, input] of found.fields.entries()) {
+      if (index > 0 && (location.href !== url || !document.hasFocus() ||
+          document.visibilityState !== "visible" || Date.now() % 30000 >= 27000 ||
+          (document.body.innerText.match(/[^\s@<>()\[\],;:"，。；：]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || [])
+            .some(item => !same(item, expectedEmail)))) return false;
+      if (!visible(input) || !writable(input) || input.value) return false;
+      const part = found.fields.length === 1 ? value : value[index];
+      if (input.maxLength > 0 && input.maxLength < part.length) return false;
+      setter.call(input, part);
+      input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      if (input.value !== part) return false;
+    }
+    return true;
+  }
+  return { inspect, fill };
+}

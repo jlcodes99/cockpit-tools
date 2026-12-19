@@ -3,6 +3,10 @@
 
 fn main() {
     #[cfg(windows)]
+    if let Some(code) = antigravity_cockpit_tools_lib::try_run_edge_host() {
+        std::process::exit(code);
+    }
+    #[cfg(windows)]
     if let Some(code) = antigravity_cockpit_tools_lib::try_run_antigravity_background_worker() {
         std::process::exit(code);
     }

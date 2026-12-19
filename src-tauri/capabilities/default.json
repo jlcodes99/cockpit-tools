@@ -12,6 +12,9 @@
       "identifier": "opener:allow-open-path",
       "allow": [
         {
+          "path": "$RESOURCE/resources/cockpit-edge"
+        },
+        {
           "path": "$DOWNLOAD"
         },
         {
