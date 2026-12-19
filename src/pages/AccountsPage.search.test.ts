@@ -55,6 +55,7 @@ function renderOverview() {
     '../hooks/useExportJsonModal': { useExportJsonModal: () => ({}) },
     '../components/ModalErrorMessage': { useModalErrorState: () => ({ set: noop }) },
     '../hooks/useMfaCountdown': { useMfaCountdown: noop },
+    '../hooks/useStaticCountdownNow': { useStaticCountdownNow: () => Date.now() },
     '../hooks/useRememberMfaQuery': { useRememberMfaQuery: () => noop },
     '../hooks/useAccountFormLoad': { useAccountFormLoad: () => ({}) },
     '../hooks/useAccountNoteMailPreview': { useAccountNoteMailPreview: () => ({}) },

@@ -97,13 +97,12 @@ export function getQuotaClass(percentage: number): string {
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
-export function formatResetTime(resetTime: string, t: Translate): string {
+export function formatResetTime(resetTime: string, t: Translate, nowMs: number = Date.now()): string {
   if (!resetTime) return '';
   try {
     const reset = new Date(resetTime);
     if (Number.isNaN(reset.getTime())) return '';
-    const now = new Date();
-    const diffMs = reset.getTime() - now.getTime();
+    const diffMs = reset.getTime() - nowMs;
     if (diffMs <= 0) return t('common.shared.quota.resetDone');
 
     const totalMinutes = Math.floor(diffMs / (1000 * 60));
@@ -137,9 +136,9 @@ export function formatResetTimeAbsolute(resetTime: string): string {
   return `${month}/${day} ${hours}:${minutes}`;
 }
 
-export function formatResetTimeDisplay(resetTime: string, t: Translate): string {
+export function formatResetTimeDisplay(resetTime: string, t: Translate, nowMs: number = Date.now()): string {
   const resetDone = t('common.shared.quota.resetDone');
-  const relative = formatResetTime(resetTime, t);
+  const relative = formatResetTime(resetTime, t, nowMs);
   const absolute = formatResetTimeAbsolute(resetTime);
   if (!relative && !absolute) return '';
   if (relative === resetDone) return relative;

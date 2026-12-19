@@ -18,6 +18,11 @@ import { useCodexQuotaSync } from '../hooks/useCodexQuotaSync';
 import { isCodexLaunchCancelled } from '../utils/codexLaunchCancellation';
 import { formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
 import { scheduleNextAntigravityQuotaReset } from '../utils/antigravityQuotaReset';
+import { useStaticCountdownNow } from '../hooks/useStaticCountdownNow';
+import {
+  collectAntigravityResetTargetMs,
+  collectCodexResetTargetMs,
+} from '../utils/staticCountdownClock';
 import { formatQoderError } from '../utils/qoderErrors';
 import { ClientInitializationStatus } from '../components/ClientInitializationStatus';
 import {
@@ -1241,14 +1246,22 @@ export function FloatingCardWindow() {
   const viewedGeminiAccount = selectedPlatform === 'gemini_desktop'
     ? geminiAccounts.find(({ id }) => id === viewedAccount?.id)
     : undefined;
+  const countdownTargets = !viewedAccount
+    ? []
+    : selectedPlatform === 'antigravity' || selectedPlatform === 'antigravity_ide'
+      ? collectAntigravityResetTargetMs([viewedAccount as typeof agAccounts[number]])
+      : selectedPlatform === 'codex'
+        ? collectCodexResetTargetMs([viewedAccount as typeof codexAccounts[number]])
+        : [];
+  const countdownNowMs = useStaticCountdownNow(countdownTargets);
   const presentation = useMemo<UnifiedAccountPresentation | null>(() => {
     if (!viewedAccount) return null;
     switch (selectedPlatform) {
       case 'antigravity':
       case 'antigravity_ide':
-        return buildAntigravityAccountPresentation(viewedAccount as typeof agAccounts[number], displayGroups, t);
+        return buildAntigravityAccountPresentation(viewedAccount as typeof agAccounts[number], displayGroups, t, countdownNowMs);
       case 'codex':
-        return buildCodexAccountPresentation(viewedAccount as typeof codexAccounts[number], t);
+        return buildCodexAccountPresentation(viewedAccount as typeof codexAccounts[number], t, countdownNowMs);
       case 'codex_api_service':
         return null;
       case 'gemini_desktop':
@@ -1322,6 +1335,7 @@ export function FloatingCardWindow() {
     zcodeAccounts,
     t3codeAccounts,
     agQuotaResetTick,
+    countdownNowMs,
   ]);
 
   const codexSwitchUnavailable = selectedPlatform === 'codex' && viewedAccount != null
