@@ -17,13 +17,12 @@ function cockpitLoginFields() {
     const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
     return document.elementFromPoint(x, y) === field;
   };
-  const address = (input) => ["email", "text"].includes(input.type) &&
-    (input.type === "email" || /^(username|email)$/i.test(input.autocomplete) ||
-      /^(email|username|email-address|identifier)$/i.test(input.name));
+  const isAddress = input => input.type === "email" || /^(username|email)$/i.test(input.autocomplete) ||
+    /^(email|username|email-address|identifier)$/i.test(input.name);
   const writable = field => !field.matches(":disabled, [readonly], [aria-disabled=true]") &&
     (!field.form || (!field.form.hasAttribute("action") || new URL(field.form.action).origin === location.origin));
 
-  function target() {
+  function target(written = 0) {
     const current = new URL(location.href);
     if (window.top !== window || current.origin !== "https://auth.openai.com" ||
         current.protocol !== "https:" || current.username || current.password || document.visibilityState !== "visible" ||
@@ -34,9 +33,9 @@ function cockpitLoginFields() {
     if (!login && !mfa) return null;
     const inputs = Array.from(document.querySelectorAll("input")).filter(visible);
     if (inputs.some(i => i.autocomplete === "new-password")) return null;
-    const addresses = inputs.filter(address);
+    const addresses = inputs.filter(i => ["email", "text"].includes(i.type) && isAddress(i));
     const passwords = inputs.filter(i => i.type === "password");
-    const text = document.body.innerText.slice(0, 12000);
+    const text = document.body.innerText;
     const emails = [...(text.match(/[^\s@<>()\[\],;:"，。；：]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []),
       ...addresses.map(i => i.value.trim()).filter(Boolean)];
     const email = emails[0] || null;
@@ -54,7 +53,7 @@ function cockpitLoginFields() {
     const fields = inputs.filter(i => ["text", "tel", "number"].includes(i.type) &&
       (i.autocomplete === "one-time-code" || /^(code|otp|totp|mfa[_-]?code|otp[_-]?code|verification[_-]?code)$/i.test(i.name) ||
         (i.maxLength === 1 && i.inputMode === "numeric")));
-    if (!fields.length || fields.some(i => i.value || !writable(i))) return null;
+    if (!fields.length || fields.some((i, index) => (index >= written && i.value) || !writable(i))) return null;
     if (fields.length !== 1 && (fields.length !== 6 || fields.some(i => i.maxLength !== 1 || i.form !== fields[0].form))) return null;
     if (fields.length === 1 && fields[0].maxLength > 0 && fields[0].maxLength < 6) return null;
     // An emailed, SMS or recovery code can also have autocomplete=one-time-code.
@@ -70,6 +69,7 @@ function cockpitLoginFields() {
     return found && { step: found.step, email: found.email };
   }
   function fill(step, value, expectedEmail, requireEmail = false) {
+    const started = Date.now();
     const found = target();
     if (!found || found.step !== step || typeof value !== "string" || !value ||
         typeof expectedEmail !== "string" || !expectedEmail || /[\r\n\0]/.test(value) ||
@@ -78,18 +78,29 @@ function cockpitLoginFields() {
       if (!same(value, expectedEmail)) return false;
       if (found.fields[0].value) return same(found.fields[0].value, value);
     }
-    if (step === "totp" && (!/^\d{6}$/.test(value) || Date.now() % 30000 >= 27000)) return false;
+    if (step === "totp" && (!/^\d{6}$/.test(value) || started % 30000 >= 27000)) return false;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     if (!setter) return false;
     const url = location.href;
     for (const [index, input] of found.fields.entries()) {
-      if (index > 0 && (location.href !== url || !document.hasFocus() ||
-          document.visibilityState !== "visible" || Date.now() % 30000 >= 27000 ||
-          (document.body.innerText.match(/[^\s@<>()\[\],;:"，。；：]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || [])
-            .some(item => !same(item, expectedEmail)))) return false;
+      // Input handlers can replace the form, change the account, or switch
+      // to another challenge between digits. Never continue on a stale snapshot.
+      if (index > 0) {
+        const current = target(index);
+        if (location.href !== url || current?.step !== step ||
+            (found.email && !current.email) || (current.email && !same(current.email, expectedEmail)) ||
+            current.fields.length !== found.fields.length ||
+            current.fields.some((field, n) => field !== found.fields[n] || (n < index && field.value !== value[n]))) {
+          return false;
+        }
+      }
       if (!visible(input) || !writable(input) || input.value) return false;
       const part = found.fields.length === 1 ? value : value[index];
       if (input.maxLength > 0 && input.maxLength < part.length) return false;
+      if (step === "totp") {
+        const now = Date.now();
+        if (Math.floor(now / 30000) !== Math.floor(started / 30000) || now % 30000 >= 27000) return false;
+      }
       setter.call(input, part);
       input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -97,5 +108,5 @@ function cockpitLoginFields() {
     }
     return true;
   }
-  return { inspect, fill };
+  return { inspect, fill, isAddress };
 }

@@ -8,6 +8,7 @@
   let stopped = false;
   let last = null;
   let watching = false;
+  let identityEdited = false;
   let busy = false;
   let timer;
   function end(revoke) {
@@ -28,6 +29,7 @@
       if (!watching) {
         const reply = await send({ action: "watch" });
         if (stopped || !reply?.watch) return end(false);
+        if (identityEdited) return end(true);
         watching = true;
         last = reply.last;
       }
@@ -45,11 +47,13 @@
     } catch { end(true); }
     finally { busy = false; schedule(); }
   }
-  // A user editing the identity after autofill must start a fresh selection.
+  // Editing the identity requires a fresh selection.
   document.addEventListener("input", event => {
-    if (watching && event.isTrusted && event.target instanceof HTMLInputElement &&
-        (event.target.type === "email" || /^(email|username|identifier)$/i.test(event.target.name) ||
-         /^(username|email)$/i.test(event.target.autocomplete))) end(true);
+    if (!event.isTrusted || !(event.target instanceof HTMLInputElement) || !fields.isAddress(event.target)) return;
+    // The worker binds the document only after "watch" succeeds. An earlier
+    // stop would be ignored, so remember edits made while it is connecting.
+    identityEdited = true;
+    if (watching) end(true);
   }, true);
   window.addEventListener("pagehide", () => end(false), { once: true });
   void tick();

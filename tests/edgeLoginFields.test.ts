@@ -209,3 +209,55 @@ test("focus, account, navigation and expiry changes inside input events stop sub
     for (const box of boxes.slice(1)) assert.equal(box.value, "");
   }
 });
+
+test("a split code stops on a changed account, challenge, field set or time period", () => {
+  for (const change of ["identity", "removed", "channel", "next-period", "replaced", "erased"]) {
+    const p = page("/mfa-challenge", "Authenticator app");
+    const identity = new p.Input({ name: "email-address", value: email });
+    const boxes = p.splitCode();
+    boxes[0].onInput = () => {
+      if (change === "identity") identity.value = other;
+      if (change === "removed") identity.hidden = true;
+      if (change === "channel") p.document.body.innerText = "SMS code";
+      if (change === "next-period") p.state.now += 30_000;
+      if (change === "replaced") p.inputs.splice(2, 1);
+      if (change === "erased") boxes[0].value = "";
+    };
+    assert.equal(p.api.fill("totp", digits, email, true), false, change);
+    for (const box of boxes.slice(1)) assert.deepEqual(box.events, [], change);
+  }
+});
+
+test("an account edit revokes the selection even while the initial check is pending", async () => {
+  const content = readFileSync(new URL("../extensions/edge/content.js", import.meta.url), "utf8");
+  for (const pending of [true, false]) {
+    const p = page("/log-in");
+    const identity = new p.Input({ name: "email-address" });
+    const calls: string[] = [];
+    let edit!: (event: { target: object; isTrusted: boolean }) => void;
+    let ready!: (value: { watch: boolean }) => void;
+    const watch = new Promise(resolve => { ready = resolve; });
+    const document = { ...p.document, addEventListener: (name: string, listener: typeof edit) => {
+      if (name === "input") edit = listener;
+    } };
+    vm.runInNewContext(content, {
+      cockpitLoginFields: () => p.api, document, HTMLInputElement: p.Input, location: p.location,
+      window: { addEventListener() {} }, setTimeout: () => 1, clearTimeout() {},
+      chrome: { runtime: { sendMessage: async ({ action }: { action: string }) => {
+        calls.push(action);
+        if (action === "watch") return watch;
+        if (action === "field") return { wait: true };
+        return null;
+      } } },
+    });
+    edit({ target: identity, isTrusted: false });
+    if (!pending) {
+      ready({ watch: true });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    edit({ target: identity, isTrusted: true });
+    if (pending) ready({ watch: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, pending ? ["watch", "stop"] : ["watch", "field", "stop"]);
+  }
+});

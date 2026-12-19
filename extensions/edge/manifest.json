@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cockpit · Edge",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "minimum_chrome_version": "106",
   "description": "Fill the account you select in Cockpit on the official OpenAI sign-in page. Review and confirm each step yourself.",
   "incognito": "spanning",
