@@ -24,6 +24,101 @@ static WORKBUDDY_AI_TRANSFER_LOCK: Mutex<()> = Mutex::new(());
 const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const SQLITE_SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// 用户显式指定的额外迁移来源清单，位于 WorkBuddy config root（`~/.workbuddy`）。
+/// 被踢号身份可能已从主认证、`.bak`、登出标记中全部消失，此时只有显式 uid 能
+/// 作为迁移来源。文件内容为 JSON 字符串数组或 `{ "source_uids": [...] }`。
+const EXTRA_SESSION_SOURCES_FILE: &str = "cockpit-session-merge-sources.json";
+
+/// 读取显式迁移来源 uid 清单。文件不存在或格式错误时返回空列表，不影响常规切号。
+fn read_extra_session_sources(config_dir: &Path) -> Vec<String> {
+    let path = config_dir.join(EXTRA_SESSION_SOURCES_FILE);
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let value: Value = match serde_json::from_str(&raw) {
+        Ok(value) => value,
+        Err(error) => {
+            logger::log_warn(&format!(
+                "[WorkBuddy Session Transfer] 解析显式迁移来源清单失败: {}",
+                error
+            ));
+            return Vec::new();
+        }
+    };
+    let ids = value
+        .get("source_uids")
+        .and_then(Value::as_array)
+        .or_else(|| value.as_array());
+    let Some(ids) = ids else {
+        return Vec::new();
+    };
+    ids.iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|uid| !uid.is_empty())
+        .filter(|uid| match validate_uid(uid) {
+            Ok(()) => true,
+            Err(error) => {
+                logger::log_warn(&format!(
+                    "[WorkBuddy Session Transfer] 跳过非法显式迁移来源 uid({}): {}",
+                    uid, error
+                ));
+                false
+            }
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// 显式把指定来源账号的本地会话合并进目标账号（不写认证、不改登录态）。
+/// 供主动合并入口调用；`source_uids` 中与 `target_uid` 相同者会被跳过。
+pub fn merge_sessions_into_target(
+    runtime_dir: &Path,
+    source_uids: &[&str],
+    target_uid: &str,
+) -> Result<WorkbuddySessionTransferReport, String> {
+    let mut report = WorkbuddySessionTransferReport::default();
+    let target_uid = target_uid.trim();
+    validate_uid(target_uid)?;
+    let mut seen: Vec<String> = Vec::new();
+    for source_uid in source_uids {
+        let source_uid = source_uid.trim();
+        if source_uid.is_empty() || source_uid == target_uid {
+            continue;
+        }
+        if let Err(error) = validate_uid(source_uid) {
+            logger::log_warn(&format!(
+                "[WorkBuddy Session Transfer] 跳过非法显式合并来源 uid({}): {}",
+                source_uid, error
+            ));
+            continue;
+        }
+        if seen.iter().any(|uid| uid == source_uid) {
+            continue;
+        }
+        seen.push(source_uid.to_string());
+        logger::log_info(&format!(
+            "[WorkBuddy Session Transfer] 显式合并来源: source_uid={}, target_uid={}",
+            source_uid, target_uid
+        ));
+        let transfer_report = transfer_local_sessions_with_namespace(
+            runtime_dir,
+            WorkbuddyAccountScope { uid: source_uid, enterprise_id: None },
+            WorkbuddyAccountScope { uid: target_uid, enterprise_id: None },
+            "workbuddy",
+        )?;
+        report.added_conversations += transfer_report.added_conversations;
+        report.replaced_conversations += transfer_report.replaced_conversations;
+        report.scanned_workspaces += transfer_report.scanned_workspaces;
+        report.updated_session_rows += transfer_report.updated_session_rows;
+        report.added_pins += transfer_report.added_pins;
+        if transfer_report.backup_dir.is_some() {
+            report.backup_dir = transfer_report.backup_dir;
+        }
+    }
+    Ok(report)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkbuddySessionTransferReport {
     pub added_conversations: usize,
@@ -52,6 +147,16 @@ pub fn get_default_workbuddy_ai_config_dir() -> Result<PathBuf, String> {
 pub fn prepare_account_switch(
     runtime_dir: &Path,
     target: &WorkbuddyAccount,
+) -> Result<WorkbuddySessionTransferReport, String> {
+    prepare_account_switch_with_explicit_sources(runtime_dir, target, &[])
+}
+
+/// 与 [`prepare_account_switch`] 相同，但额外合并显式指定的来源 uid。
+/// 显式来源来自用户维护的清单文件；调用方也可通过 `extra_source_uids` 注入。
+pub fn prepare_account_switch_with_explicit_sources(
+    runtime_dir: &Path,
+    target: &WorkbuddyAccount,
+    extra_source_uids: &[&str],
 ) -> Result<WorkbuddySessionTransferReport, String> {
     let mut report = WorkbuddySessionTransferReport::default();
     let (config_dir, _) =
@@ -142,6 +247,26 @@ pub fn prepare_account_switch(
                 "[WorkBuddy Session Transfer] 读取切号前备份身份失败: {}",
                 error
             )),
+        }
+
+        // 显式来源：被踢号身份可能已从认证链（主文件/.bak/登出标记）中全部消失，
+        // 此时只有用户显式维护的 uid 能让其数据随切号迁移。清单文件与调用方注入
+        // 的 uid 都加入候选，优先级置于认证链候选之后。
+        for uid in read_extra_session_sources(&config_dir) {
+            candidates.push((uid, None, "显式来源清单"));
+        }
+        for uid in extra_source_uids {
+            let uid = uid.trim();
+            if uid.is_empty() {
+                continue;
+            }
+            match validate_uid(uid) {
+                Ok(()) => candidates.push((uid.to_string(), None, "显式注入")),
+                Err(error) => logger::log_warn(&format!(
+                    "[WorkBuddy Session Transfer] 跳过非法注入迁移来源 uid({}): {}",
+                    uid, error
+                )),
+            }
         }
 
         // 去重：同一 uid 可能被多个来源命中（例如备份与当前身份相同），只迁移一次。
@@ -1029,5 +1154,81 @@ mod tests {
             |row| row.get(0),
         ).unwrap();
         assert_eq!(owner, "old");
+    }
+
+    #[test]
+    fn reads_extra_session_sources_in_both_formats() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(EXTRA_SESSION_SOURCES_FILE);
+        fs::write(&path, r#"["ab750075-uid", "  spaced-uid  ", ""]"#).unwrap();
+        assert_eq!(
+            read_extra_session_sources(temp.path()),
+            vec!["ab750075-uid".to_string(), "spaced-uid".to_string()]
+        );
+        fs::write(&path, r#"{"source_uids":["obj-uid"]}"#).unwrap();
+        assert_eq!(
+            read_extra_session_sources(temp.path()),
+            vec!["obj-uid".to_string()]
+        );
+        fs::write(&path, r#"["good-uid", "../evil", "bad\\uid", "good-uid"]"#).unwrap();
+        assert_eq!(
+            read_extra_session_sources(temp.path()),
+            vec!["good-uid".to_string()]
+        );
+        fs::remove_file(&path).unwrap();
+        assert!(read_extra_session_sources(temp.path()).is_empty());
+    }
+
+    #[test]
+    fn explicit_source_migrates_local_sessions_and_spaces() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("workbuddy.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (id TEXT, user_id TEXT, deleted_at INTEGER, transport TEXT);
+             CREATE TABLE spaces (id TEXT, user_id TEXT, deleted_at INTEGER);
+             INSERT INTO sessions VALUES
+                ('local-active', 'ab750075', NULL, 'local'),
+                ('cloud-keep', 'ab750075', NULL, 'cloud');
+             INSERT INTO spaces VALUES ('space-active', 'ab750075', -1);",
+        ).unwrap();
+        let backup = temp.path().join("backup");
+        let changed = remap_workbuddy_database_user_id(
+            &db, "ab750075", "target", &|| Ok(backup.clone()),
+        ).unwrap();
+        assert_eq!(changed, 1);
+        let local_owner: String = conn.query_row(
+            "SELECT user_id FROM sessions WHERE id='local-active'", [], |r| r.get(0),
+        ).unwrap();
+        let cloud_owner: String = conn.query_row(
+            "SELECT user_id FROM sessions WHERE id='cloud-keep'", [], |r| r.get(0),
+        ).unwrap();
+        let space_owner: String = conn.query_row(
+            "SELECT user_id FROM spaces WHERE id='space-active'", [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(local_owner, "target");
+        assert_eq!(cloud_owner, "ab750075");
+        assert_eq!(space_owner, "target");
+    }
+
+    #[test]
+    fn explicit_merge_skips_target_and_duplicates() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("workbuddy.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (id TEXT, user_id TEXT, deleted_at INTEGER, transport TEXT);
+             INSERT INTO sessions VALUES ('local-active', 'kicked', NULL, 'local');",
+        ).unwrap();
+        let report = merge_sessions_into_target(
+            temp.path(),
+            &["target", "kicked", "kicked"],
+            "target",
+        ).unwrap();
+        assert_eq!(report.updated_session_rows, 1);
+        let owner: String = conn.query_row(
+            "SELECT user_id FROM sessions WHERE id='local-active'", [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(owner, "target");
     }
 }
