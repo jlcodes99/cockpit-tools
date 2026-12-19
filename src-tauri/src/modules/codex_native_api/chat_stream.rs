@@ -32,6 +32,9 @@ pub struct ChatStreamAdapter {
     last_tool: Option<usize>,
     text_offsets: BTreeMap<(usize, usize), i64>,
     text_chars: i64,
+    commentary: BTreeSet<usize>,
+    last_message: Option<usize>,
+    last_reasoning: Option<usize>,
     citations: BTreeSet<String>,
     images: BTreeMap<String, [u8; 32]>,
 }
@@ -53,6 +56,9 @@ impl ChatStreamAdapter {
             last_tool: None,
             text_offsets: BTreeMap::new(),
             text_chars: 0,
+            commentary: BTreeSet::new(),
+            last_message: None,
+            last_reasoning: None,
             citations: BTreeSet::new(),
             images: BTreeMap::new(),
         }
@@ -104,7 +110,7 @@ impl ChatStreamAdapter {
             .text
             .entry((output, part, key.to_string()))
             .or_default();
-        let suffix = if full {
+        let mut suffix = if full {
             value
                 .strip_prefix(entry.as_str())
                 .ok_or_else(|| upstream_error("Final response text disagrees with streamed text"))?
@@ -113,23 +119,31 @@ impl ChatStreamAdapter {
             value.to_string()
         };
         entry.push_str(&suffix);
+        if suffix.is_empty() { return Ok(None); }
+        // Track the original wire text for deduplication. Separators are only
+        // part of the downstream rendering, including its citation offsets.
+        let key = if key == "content" && self.commentary.contains(&output) {
+            "reasoning_content"
+        } else { key };
         if key == "content" {
+            let length = suffix.chars().count() as i64;
+            if self.last_message.replace(output).is_some_and(|last| last != output) {
+                suffix.insert_str(0, "\n\n");
+                self.text_chars += 2;
+            }
             self.text_offsets
                 .entry((output, part))
                 .or_insert(self.text_chars);
-            self.text_chars += suffix.chars().count() as i64;
+            self.text_chars += length;
+        } else if matches!(key, "reasoning_content" | "reasoning_text") {
+            if self.last_reasoning.replace(output).is_some_and(|last| last != output
+                && (self.commentary.contains(&last) || self.commentary.contains(&output))) {
+                suffix.insert_str(0, "\n\n");
+            }
         }
-        if suffix.is_empty() {
-            Ok(None)
-        } else {
-            let mut delta = json!({});
-            delta[if key == "reasoning_text" {
-                "reasoning_content"
-            } else {
-                key
-            }] = json!(suffix);
-            Ok(Some(self.chunk(delta, None)))
-        }
+        let mut delta = json!({});
+        delta[if key == "reasoning_text" { "reasoning_content" } else { key }] = json!(suffix);
+        Ok(Some(self.chunk(delta, None)))
     }
     fn tool(
         &mut self,
@@ -167,7 +181,7 @@ impl ChatStreamAdapter {
             .get(if tool.custom { "input" } else { "arguments" })
             .and_then(Value::as_str)
             .unwrap_or(if full { &tool.arguments } else { "" });
-        let suffix = if full {
+        let mut suffix = if full {
             value.strip_prefix(&tool.arguments).ok_or_else(|| {
                 upstream_error("Final tool arguments disagree with streamed arguments")
             })?
@@ -218,6 +232,7 @@ impl ChatStreamAdapter {
                 result.extend(self.tool(output, item, full)?)
             }
             Some("message") => {
+                if item["phase"] == "commentary" { self.commentary.insert(output); }
                 for (part, content) in item
                     .get("content")
                     .and_then(Value::as_array)
@@ -226,7 +241,7 @@ impl ChatStreamAdapter {
                     .enumerate()
                 {
                     let (key, value) = match content.get("type").and_then(Value::as_str) {
-                        Some("output_text") => ("content", content.get("text")),
+                        Some("output_text" | "text") => ("content", content.get("text")),
                         Some("refusal") => ("refusal", content.get("refusal")),
                         _ => continue,
                     };
@@ -306,6 +321,7 @@ impl ChatStreamAdapter {
         index: usize,
         part: usize,
     ) -> Result<Option<Value>, ServiceError> {
+        if self.commentary.contains(&index) { return Ok(None); }
         let mut offset = self.text_offsets.get(&(index, part)).copied().unwrap_or(0);
         let mut annotations = Vec::new();
         for value in [

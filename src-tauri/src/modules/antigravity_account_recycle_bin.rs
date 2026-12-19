@@ -148,6 +148,7 @@ pub(super) fn move_account(id: &str, require_present: bool) -> Result<(), String
             .map_err(|rollback| format!("{error}; {rollback}"))?;
         return Err(error);
     }
+    super::active_sync::notify_account_catalog_updated(id);
     invalidate_list_accounts_cache();
     drop(file_lock);
 
@@ -262,6 +263,7 @@ pub fn restore(id: &str) -> Result<(), String> {
         }
         return Err(error);
     }
+    super::active_sync::notify_account_catalog_updated(&account.id);
     if let Err(error) = remove_file_locked(&archive) {
         crate::modules::logger::log_warn(&format!(
             "[Antigravity Recycle Bin] Account restored; snapshot cleanup failed: entry={id}, error={error}"

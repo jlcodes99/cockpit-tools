@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { subscribeCodexLocalAccessStateUpdates } from "../utils/codexLocalAccessStateUpdates";
+import { subscribeVisibleInterval } from "../utils/mainWindowContentVisibility";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { useTranslation } from "react-i18next";
 import { CodexIcon } from "../components/icons/CodexIcon";
@@ -1359,14 +1360,13 @@ export function useCodexApiServicePageController() {
     ) {
       return undefined;
     }
-    const timer = window.setInterval(() => {
+    return subscribeVisibleInterval(() => {
       // A newer poll would discard the response from the read it overlaps.
       if (stateReadsInFlightRef.current > 0) return;
       void reloadState().catch((error) => {
         console.error("Failed to poll Codex API service status:", error);
       });
     }, 750);
-    return () => window.clearInterval(timer);
   }, [
     collection?.enabled,
     reloadState,

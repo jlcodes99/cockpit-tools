@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 #[cfg(target_os = "windows")]
 use std::net::IpAddr;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, oneshot, Mutex, RwLock};
@@ -455,48 +455,45 @@ pub async fn request_plugin_switch_account(
     }
 }
 
+/// 插件服务的首选端口和所有备用端口都只监听本机回环地址。
+async fn bind_plugin_listener(preferred_port: u16) -> std::io::Result<(TcpListener, u16)> {
+    let last_port = preferred_port.saturating_add(PORT_RANGE - 1);
+    let mut port = preferred_port;
+    loop {
+        match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+            Ok(listener) => {
+                let actual_port = listener.local_addr()?.port();
+                return Ok((listener, actual_port));
+            }
+            Err(e) if port == last_port => return Err(e),
+            Err(_) => port += 1,
+        }
+    }
+}
+
 /// 启动 WebSocket 服务（支持动态端口尝试）
 pub async fn start_server() {
     // 从用户配置获取首选端口
     let preferred_port = get_preferred_port();
 
-    // 尝试绑定端口，如果失败则尝试下一个
-    let mut port = preferred_port;
-    let mut listener = None;
-
-    for attempt in 0..PORT_RANGE {
-        let addr = format!("0.0.0.0:{}", port);
-        match TcpListener::bind(&addr).await {
-            Ok(l) => {
-                listener = Some(l);
-                if attempt > 0 {
-                    crate::modules::logger::log_info(&format!(
-                        "[WS] 配置端口 {} 被占用，使用端口: {}",
-                        preferred_port, port
-                    ));
-                }
-                break;
-            }
-            Err(e) => {
-                if attempt < PORT_RANGE - 1 {
-                    port += 1;
-                } else {
-                    crate::modules::logger::log_error(&format!(
-                        "[WS] 无法绑定端口 ({}-{})，最后错误: {}",
-                        preferred_port,
-                        preferred_port + PORT_RANGE - 1,
-                        e
-                    ));
-                    return;
-                }
-            }
+    let (listener, port) = match bind_plugin_listener(preferred_port).await {
+        Ok(bound) => bound,
+        Err(e) => {
+            crate::modules::logger::log_error(&format!(
+                "[WS] 无法绑定端口 ({}-{})，最后错误: {}",
+                preferred_port,
+                preferred_port.saturating_add(PORT_RANGE - 1),
+                e
+            ));
+            return;
         }
-    }
-
-    let listener = match listener {
-        Some(l) => l,
-        None => return,
     };
+    if preferred_port != 0 && port != preferred_port {
+        crate::modules::logger::log_info(&format!(
+            "[WS] 配置端口 {} 被占用，使用端口: {}",
+            preferred_port, port
+        ));
+    }
 
     // 保存服务状态到共享文件（供 VS Code 扩展读取）
     if let Err(e) = init_server_status(port) {
@@ -517,6 +514,43 @@ pub async fn start_server() {
         }
         let server_clone = Arc::clone(server);
         tokio::spawn(handle_connection(server_clone, stream, addr));
+    }
+}
+
+#[cfg(test)]
+mod websocket_tests {
+    use super::{bind_plugin_listener, PORT_RANGE};
+    use std::net::Ipv4Addr;
+    use tokio::net::{TcpListener, TcpStream};
+
+    #[tokio::test]
+    async fn plugin_listener_accepts_loopback_connections() {
+        let (listener, port) = bind_plugin_listener(0).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        assert_eq!(addr.ip(), Ipv4Addr::LOCALHOST);
+        assert_eq!(addr.port(), port);
+        let _client = TcpStream::connect(addr).await.unwrap();
+        let (_, peer) = listener.accept().await.unwrap();
+        assert!(peer.ip().is_loopback());
+    }
+
+    #[tokio::test]
+    async fn fallback_port_stays_on_loopback() {
+        let mut occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        // Leave room for the configured fallback range even near the top of the port space.
+        for _ in 0..16 {
+            if occupied.local_addr().unwrap().port() <= u16::MAX - PORT_RANGE {
+                break;
+            }
+            occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        }
+        let preferred = occupied.local_addr().unwrap().port();
+        let (listener, port) = bind_plugin_listener(preferred).await.unwrap();
+        assert!(port > preferred && port - preferred < PORT_RANGE);
+        assert_eq!(
+            listener.local_addr().unwrap(),
+            (Ipv4Addr::LOCALHOST, port).into()
+        );
     }
 }
 

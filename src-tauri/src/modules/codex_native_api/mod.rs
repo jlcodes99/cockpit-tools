@@ -85,6 +85,7 @@ mod request_metrics;
 mod reasoning_diagnostics;
 mod request_upload;
 mod response_wire;
+mod response_product;
 mod replay_wire;
 mod responses_custom_results;
 mod responses_host_results;

@@ -1,3 +1,4 @@
+use crate::modules::antigravity_switch_diagnostics as ag_diag;
 use crate::modules::antigravity_account_index_store::{
     AccountIndexStore, IndexDocument, IndexRead, IndexStore, LEGACY_FILE,
 };
@@ -27,6 +28,8 @@ mod antigravity_auto_switch_notify;
 pub(crate) mod isolated_cli;
 #[path = "antigravity_account_recycle_bin.rs"]
 pub(crate) mod recycle_bin;
+#[path = "antigravity_active_sync.rs"]
+pub(crate) mod active_sync;
 
 // The desktop and IDE entry points share the current-account index and may
 // target the same legacy client database.
@@ -989,6 +992,7 @@ pub fn upsert_account(
         index.current_account_id = Some(account.id.clone());
     }
     save_account_index_locked(&index)?;
+    active_sync::notify_account_catalog_updated(&account.id);
     Ok(account)
 }
 
@@ -2638,66 +2642,41 @@ fn merge_quota_refresh_state_blocking(
 #[path = "account_legacy_quota.rs"]
 mod legacy_quota;
 
-/// 优先使用 agy 刷新额度，CLI 失败时保留诊断并走旧版接口。
+#[path = "account_quota_policy.rs"]
+mod quota_policy;
+
+/// 所有桌面端配额刷新入口共用同一查询策略。
 pub async fn fetch_quota_with_fresh_token(
     account: &mut Account,
     skip_cache: bool,
 ) -> crate::error::AppResult<QuotaData> {
     let started_at = chrono::Utc::now().timestamp_micros();
+    let agy_only = modules::config::antigravity_quota_agy_only();
     let launch_proxy = modules::antigravity_proxy::launch_proxy(&account.id)
         .await
         .map_err(crate::error::AppError::Account)?;
-    let snapshot = match modules::antigravity_cli_quota::fetch(account, &launch_proxy).await {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            modules::logger::log_warn(&format!(
-                "Antigravity CLI quota refresh failed: account_id={}, reason={}",
-                account.id, error.reason
-            ));
-            let check = AgyQuotaCheck {
-                started_at,
-                error: Some(error),
-                fallback_succeeded: false,
-            };
-            return legacy_quota::fetch(account, skip_cache, check).await;
-        }
-    };
-
-    let expected_token = account.token.clone();
-    if let Some(token) = snapshot.renewed_token {
-        account.token = token;
-    }
-    if account.is_invalid_grant_disabled()
-        || matches!(
-            account.disabled_reason.as_deref(),
-            Some("verification_required" | "subscription_required")
-        )
-    {
-        account.clear_disabled();
-    }
-    account.quota_error = None;
-    let check = AgyQuotaCheck {
+    let result = modules::antigravity_cli_quota::fetch(account, &launch_proxy).await;
+    // Respect an opt-in made while the CLI was running, too.
+    quota_policy::finish(
+        account,
         started_at,
-        error: None,
-        fallback_succeeded: false,
-    };
-    merge_quota_refresh_state(account, &expected_token, Some(check)).await?;
-    let mut quota = snapshot.quota;
-    let credits = std::mem::take(&mut quota.credits);
-    merge_preserved_quota_metadata(&mut quota, account.quota.as_ref());
-    quota.credits = credits;
-    quota.project_id = account.token.project_id.clone().or(quota.project_id);
-    quota.is_gcp_tos = account.token.is_gcp_tos.or(quota.is_gcp_tos);
-    let tier_result = modules::antigravity_cli_quota::fill_missing_subscription_tier(&mut quota, async {
-        let client = modules::antigravity_proxy::http_client_for_launch_proxy(&launch_proxy, 5)?;
-        modules::quota::read_subscription_tier(&client, &account.token).await
-    }).await;
-    if let Err(error) = tier_result {
-        modules::logger::log_warn(&format!(
-            "Antigravity subscription lookup failed: account_id={}, reason={error}", account.id
-        ));
+        result,
+        agy_only || modules::config::antigravity_quota_agy_only(),
+        merge_quota_refresh_state,
+        async |account, check| legacy_quota::fetch(account, skip_cache, check).await,
+        async |token| {
+            let client = modules::antigravity_proxy::http_client_for_launch_proxy(&launch_proxy, 5)?;
+            modules::quota::read_subscription_tier(&client, token).await
+        },
+    )
+    .await
+}
+
+fn shared_ide_launch_error(error: String) -> String {
+    if error == modules::antigravity_shared_switch::RELOAD_UNCONFIRMED {
+        return modules::antigravity_shared_switch::reload_notice();
     }
-    Ok(quota)
+    format!("账号已切换，但启动 Antigravity IDE 失败: {error}")
 }
 
 /// 内部切换账号函数（供 WebSocket 调用）
@@ -2722,7 +2701,7 @@ pub async fn switch_account_internal(account_id: &str) -> Result<Account, String
     if let Some(error) = launch_error {
         if shared {
             modules::websocket::broadcast_account_switched(&account.id, &account.email);
-            return Err(format!("账号已切换，但启动 Antigravity IDE 失败: {error}"));
+            return Err(shared_ide_launch_error(error));
         }
         modules::logger::log_warn(&format!("[Switch] Antigravity IDE 启动失败: {error}"));
     }
@@ -2812,7 +2791,7 @@ pub async fn switch_account_dual_no_restart(
         }) => {
             modules::websocket::broadcast_account_switched(&account.id, &account.email);
             if let Some(error) = launch_error {
-                return Err(format!("账号已切换，但启动 Antigravity IDE 失败: {error}"));
+                return Err(shared_ide_launch_error(error));
             }
             return Ok(account);
         }
@@ -3013,24 +2992,35 @@ fn antigravity_proxy_restart_required(
     current_id != Some(target_id) && (current_managed || target_managed)
 }
 
-pub(crate) async fn ensure_antigravity_proxy_no_restart_switch(
+async fn switch_requires_proxy_restart(
     target_id: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let current_id = tokio::task::spawn_blocking(get_current_account_id)
         .await
         .map_err(|error| error.to_string())??;
     if current_id.as_deref() == Some(target_id) {
-        return Ok(());
+        return Ok(false);
     }
     let target_managed = modules::antigravity_proxy::has_managed_binding(target_id).await?;
     let current_managed = match current_id.as_deref() {
         Some(id) => modules::antigravity_proxy::has_managed_binding(id).await?,
         None => false,
     };
-    if antigravity_proxy_restart_required(current_id.as_deref(), target_id, current_managed, target_managed) {
+    Ok(antigravity_proxy_restart_required(current_id.as_deref(), target_id, current_managed, target_managed))
+}
+
+pub(crate) async fn ensure_antigravity_proxy_no_restart_switch(target_id: &str) -> Result<(), String> {
+    if switch_requires_proxy_restart(target_id).await? {
         return Err("ANTIGRAVITY_PROXY_RESTART_REQUIRED".into());
     }
     Ok(())
+}
+
+// The running client cannot inherit a different launch proxy. An explicit
+// switch-and-launch keeps its normal restart path when the exit changes.
+pub(crate) async fn prefer_service_reload(target_id: &str) -> Result<bool, String> {
+    Ok(modules::config::get_user_config().antigravity_dual_switch_no_restart_enabled
+        && !switch_requires_proxy_restart(target_id).await?)
 }
 
 /// 本地切号（不关闭/不重启 Antigravity IDE）
@@ -3052,7 +3042,16 @@ pub(crate) async fn perform_ide_switch(
     launch: bool,
     dual_no_restart: bool,
 ) -> Result<IdeSwitchResult, String> {
+    ag_diag::run("ide", launch, perform_ide_switch_inner(account_id, launch, dual_no_restart)).await
+}
+
+async fn perform_ide_switch_inner(
+    account_id: &str,
+    launch: bool,
+    dual_no_restart: bool,
+) -> Result<IdeSwitchResult, String> {
     let permit = try_begin_antigravity_switch(&ANTIGRAVITY_SWITCH_GATE)?;
+    ag_diag::acquired();
     if !launch {
         ensure_antigravity_proxy_no_restart_switch(account_id).await?;
     }
@@ -3088,15 +3087,18 @@ pub(crate) async fn perform_ide_switch(
     })
     .await
     .map_err(|error| error.to_string())??;
+    ag_diag::event(format_args!("stage=route independent_ide_db={} dual_no_restart={dual_no_restart}", local_profile.is_some()));
+    let reload = dual_no_restart || (local_profile.is_none() && launch && prefer_service_reload(account_id).await?);
     let account = prepare_antigravity_switch(account_id, true).await?;
 
-    tokio::task::spawn_blocking(move || {
+    ag_diag::blocking(move || {
         let _initialization = initialization;
         let Some(default_dir) = local_profile else {
             let (account, launch_error) = modules::antigravity_shared_switch::switch(
                 &account,
                 modules::antigravity_shared_switch::SwitchTarget::Ide,
                 launch || dual_no_restart,
+                reload,
                 true,
                 &launch_proxy,
             )?;
@@ -3114,6 +3116,7 @@ pub(crate) async fn perform_ide_switch(
                 modules::process::AntigravityRestartClient::Ide,
                 &default_dir_str,
             );
+            ag_diag::event(format_args!("stage=close ide=independent"));
             modules::process::close_antigravity_instances(
                 &[default_dir_str],
                 20,
@@ -3124,20 +3127,17 @@ pub(crate) async fn perform_ide_switch(
         } else {
             Vec::new()
         };
+        ag_diag::event(format_args!("stage=write store=ide_db"));
         modules::instance::inject_account_to_profile_with_account(&default_dir, &account)?;
         for target_dir in modules::instance::get_all_antigravity_user_data_dirs() {
             if target_dir != default_dir {
-                if let Err(error) =
-                    modules::instance::inject_account_to_profile_with_account(&target_dir, &account)
-                {
-                    modules::logger::log_warn(&format!(
-                        "[Switch] 注入目录 {} 失败: {error}",
-                        target_dir.display()
-                    ));
+                if modules::instance::inject_account_to_profile_with_account(&target_dir, &account).is_err() {
+                    ag_diag::event(format_args!("stage=write store=additional_ide_db status=failed"));
                 }
             }
         }
 
+        ag_diag::event(format_args!("stage=commit ide_db=written"));
         let account = commit_switched_account(&account.id)
             .map_err(|error| format!("ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED: {error}"))?;
         if let Err(error) = modules::instance::update_default_settings(
@@ -3168,6 +3168,10 @@ pub(crate) async fn perform_ide_switch(
         } else {
             None
         };
+        ag_diag::event(format_args!("stage=ide_db launch_requested={launch} launch_failed={}", launch_error.is_some()));
+        if launch && launch_error.is_none() {
+            ag_diag::launched(&account);
+        }
         Ok(IdeSwitchResult {
             account,
             launch_error,
@@ -3239,6 +3243,9 @@ async fn prepare_with_project_policy(account_id: &str, writes_state_db: Option<b
             .map_err(|error| error.to_string())??
     };
     let original_token = account.token.clone();
+    ag_diag::event(format_args!("stage=token expired={} refresh_present={}",
+        original_token.expiry_timestamp <= chrono::Utc::now().timestamp(),
+        !original_token.refresh_token.is_empty()));
     // Token refresh and metadata probes are host-side requests: they follow the account exit
     // and fail closed on a stale binding, like the launch that follows.
     let client = modules::antigravity_proxy::http_client(&account.id, 15).await?;
@@ -3248,11 +3255,13 @@ async fn prepare_with_project_policy(account_id: &str, writes_state_db: Option<b
     let refreshed = !same_oauth_credentials(&fresh_token, &original_token)
         || fresh_token.granted_scopes != original_token.granted_scopes;
     account.token = fresh_token;
+    let scope = match account.token.granted_scopes.as_deref() {
+        Some(s) if !s.trim().is_empty() => if account.token.lacks_aicode_scope() { "missing" } else { "present" },
+        _ => "unknown",
+    };
+    ag_diag::event(format_args!("stage=token checked=true credentials_changed={refreshed} aicode={scope}"));
     if account.token.lacks_aicode_scope() {
-        modules::logger::log_warn(&format!(
-            "[Account] 账号 {} 的 refresh_token 缺少 https://www.googleapis.com/auth/aicode 权限，Antigravity 2.35+ 桌面端启动后可能会自动登出，请使用 OAuth 重新授权该账号",
-            account.email
-        ));
+        modules::logger::log_warn("[Account] 缺少 aicode 权限，Antigravity 2.35+ 桌面端启动后可能会自动登出，请使用 OAuth 重新授权该账号");
     }
     let mut token_changed = refreshed;
 

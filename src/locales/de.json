@@ -50,6 +50,7 @@
     "auth": "Die Autorisierung des aktuellen {{to}}-Kontos ist fehlgeschlagen. Das Konto wird gewechselt."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Konto gewechselt. Das Neuladen des Dienstes konnte nicht bestätigt werden. Starten Sie den ausgewählten Client neu.",
     "desktopRestartRequired": "Das Konto wurde gewechselt. Schließen und öffnen Sie die Antigravity-Desktop-App, damit der Wechsel wirksam wird.",
     "standaloneAcp": "Eigenständiges ACP / IDE-Plugin synchronisieren",
     "standaloneAcpReconnect": "Verbinde das eigenständige ACP erneut, um dieses Konto in neuen Sitzungen zu verwenden.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Standard",
     "desktopPermissionAuto": "Automatisch",
     "desktopPermissionTurbo": "Vollautomatisch",
+    "quotaAgyOnly": "Kontingent nur über agy abrufen",
+    "quotaSourceTooltip": "Mit „Nur agy“ fragt Cockpit Kontingent und Abo nicht direkt ab. Bei einem Fehler bleibt das letzte Kontingent erhalten. Die Aktualisierungszeiten ändern sich nicht.",
     "desktopQuotaCapsule": "Kontingentanzeige",
     "desktopQuotaCapsuleRecommended": "Empfohlen",
     "desktopQuotaCapsuleTooltip": "Aktualisiert das Kontingent in Cockpit automatisch durch Auslesen des Status aus der aktiven Antigravity-App, ohne auf die automatische Aktualisierung von Cockpit angewiesen zu sein. Funktioniert auch, wenn „Automatische Kontingent-Aktualisierung“ deaktiviert ist.",
@@ -780,6 +783,9 @@
         "retry": "Autorisierungsinfos neu generieren",
         "timeoutRetry": "Autorisierungslink aktualisieren",
         "waiting": "Warte auf Autorisierung...",
+        "accountSaved": "Konto gespeichert",
+        "accountSaveFailed": "Konto konnte nicht gespeichert werden",
+        "checkInApp": "Ergebnis in der App prüfen",
         "manualCallbackLabel": "Callback-URL manuell eingeben",
         "manualCallbackPlaceholder": "Vollständige Callback-URL einfügen, z. B. http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Anmelden mit WeChat DevTools",
@@ -1799,8 +1805,8 @@
       "sideNavLayoutDesc": "Wechseln Sie zwischen dem ursprünglichen und dem klassischen Layout der Seitenleiste",
       "sideNavLayoutOriginal": "Ursprüngliches Layout",
       "sideNavLayoutClassic": "Klassisches Layout",
-      "antigravityDualSwitchNoRestart": "Nahtloser Doppelwechsel (ohne Neustart)",
-      "antigravityDualSwitchNoRestartDesc": "Beim Kontowechsel werden lokale Kontodaten geschrieben und der nahtlose Erweiterungswechsel in einem Ablauf ausgeführt, ohne Antigravity IDE neu zu starten.",
+      "antigravityDualSwitchNoRestart": "Fenster offen lassen",
+      "antigravityDualSwitchNoRestartDesc": "Bei gemeinsamer Anmeldung wird der Hintergrunddienst des ausgewählten Clients neu geladen. Separate IDEs nutzen die Erweiterung. Ein Proxywechsel kann einen Neustart erfordern.",
       "appAutoLaunch": "Cockpit Tools beim Anmelden starten",
       "appAutoLaunchDesc": "App nach Anmeldung starten. Bei PowerShell-Fehlern unter Windows bitte deaktivieren.",
       "startupWakeupDisabled": "Deaktiviert",
@@ -3507,6 +3513,7 @@
         "weekly": "Wöchentlich"
       },
       "sessionResume": {
+        "waitSeconds": "Maximale Wartezeit, bis die jeweilige Sitzung bereit ist (Sekunden)",
         "allRunning": "Alle vor dem Beenden laufenden Sitzungen",
         "allRunningHint": "Nur für Desktopinstanzen. Cockpit wartet auf die automatische Wiederaufnahme durch Codex und sendet den folgenden Prompt einmal an jede dadurch noch unterbrochene Sitzung.",
         "title": "Sitzung fortsetzen",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "Die aktuelle Netzwerkregion unterstützt das Erneuern der Codex-Autorisierung nicht. Der OpenAI-Autorisierungsdienst hat diesen Netzwerkausgang abgelehnt. Wechseln Sie in eine unterstützte Region und versuchen Sie es erneut."
     },
     "switchAuth": {
+      "profileBusy": "Dieses Codex-Profil wird gerade verwendet. Versuche es nach Abschluss des Vorgangs erneut.",
       "reauthorizeTitle": "Codex-Autorisierung abgelaufen",
       "observationInstance": "Beobachtete Instanz: {{instance}}",
       "reauthorizeDescription": "Die Anmeldedaten konnten nicht erneuert werden und der access_token ist für den API-Dienst nicht mehr verfügbar. Autorisieren Sie das Konto erneut.",

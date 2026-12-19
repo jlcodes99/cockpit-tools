@@ -25,7 +25,7 @@ async fn save_oauth_account(
     mut token_res: modules::oauth::TokenResponse,
     note_update: modules::account::AccountNoteUpdate,
 ) -> Result<models::Account, String> {
-    modules::logger::log_info("OAuth 授权成功，检查 refresh_token...");
+    modules::logger::log_info("已收到令牌响应，检查 refresh_token...");
 
     let refresh_token = token_res.refresh_token.take().ok_or_else(|| {
         let msg = "未获取到 Refresh Token。\n\n\
@@ -90,26 +90,30 @@ pub async fn start_oauth_login(
 ) -> Result<models::Account, String> {
     modules::logger::log_info("开始 OAuth 授权流程...");
 
-    let token_res = modules::oauth_server::start_oauth_flow(app_handle.clone(), browser_id)
-        .await
-        .map_err(|e| {
-            modules::logger::log_error(&format!("OAuth 流程失败: {}", e));
-            e
-        })?;
+    let (callback, redirect_uri) =
+        modules::oauth_server::start_oauth_flow(app_handle.clone(), browser_id)
+            .await
+            .map_err(|e| {
+                modules::logger::log_error(&format!("OAuth 流程失败: {}", e));
+                e
+            })?;
 
-    save_oauth_account(
-        &app_handle,
-        token_res,
-        modules::account::AccountNoteUpdate {
-            note,
-            two_factor_secret,
-            account_password,
-            phone_number,
-            mail_url,
-            aux_email,
-        },
-    )
-    .await
+    callback
+        .exchange_and_save(&redirect_uri, |token_res| {
+            save_oauth_account(
+                &app_handle,
+                token_res,
+                modules::account::AccountNoteUpdate {
+                    note,
+                    two_factor_secret,
+                    account_password,
+                    phone_number,
+                    mail_url,
+                    aux_email,
+                },
+            )
+        })
+        .await
 }
 
 #[tauri::command]
@@ -124,26 +128,29 @@ pub async fn complete_oauth_login(
 ) -> Result<models::Account, String> {
     modules::logger::log_info("完成 OAuth 授权流程...");
 
-    let token_res = modules::oauth_server::complete_oauth_flow(app_handle.clone())
+    let (callback, redirect_uri) = modules::oauth_server::complete_oauth_flow(app_handle.clone())
         .await
         .map_err(|e| {
             modules::logger::log_error(&format!("OAuth 流程失败: {}", e));
             e
         })?;
 
-    save_oauth_account(
-        &app_handle,
-        token_res,
-        modules::account::AccountNoteUpdate {
-            note,
-            two_factor_secret,
-            account_password,
-            phone_number,
-            mail_url,
-            aux_email,
-        },
-    )
-    .await
+    callback
+        .exchange_and_save(&redirect_uri, |token_res| {
+            save_oauth_account(
+                &app_handle,
+                token_res,
+                modules::account::AccountNoteUpdate {
+                    note,
+                    two_factor_secret,
+                    account_password,
+                    phone_number,
+                    mail_url,
+                    aux_email,
+                },
+            )
+        })
+        .await
 }
 
 #[tauri::command]
@@ -173,7 +180,8 @@ mod antigravity_oauth_tests {
     fn authorization_keeps_actual_scopes_and_unknown_is_not_denied() {
         let user = serde_json::from_value(serde_json::json!({
             "id": "test-id", "email": "fixture@example.test"
-        })).unwrap();
+        }))
+        .unwrap();
         for (scope, missing) in [
             (None, false),
             (Some("openid"), true),
@@ -183,7 +191,8 @@ mod antigravity_oauth_tests {
             let response = serde_json::from_value(serde_json::json!({
                 "access_token": "fixture", "expires_in": 3600,
                 "scope": scope, "id_token": "test-token"
-            })).unwrap();
+            }))
+            .unwrap();
             let token = oauth_account_token(response, "refresh".into(), &user);
             assert_eq!(token.granted_scopes.as_deref(), scope);
             assert_eq!(token.lacks_aicode_scope(), missing);

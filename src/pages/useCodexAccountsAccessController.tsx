@@ -7,6 +7,7 @@ import { canChooseCodexServiceAuthorization } from "../utils/codexAccountService
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
 import { isCodexRemoteGateway } from '../utils/codexRemotePresentation';
 import { listenSafely as listen } from "../utils/tauriEventListener";
+import { subscribeVisibleInterval } from "../utils/mainWindowContentVisibility";
 import { useState, useEffect, useMemo, useCallback, useRef, type ReactElement } from "react";
 import { RefreshCw, CircleAlert, Eye, EyeOff, Link2 } from "lucide-react";
 import * as codexService from "../services/codexService";
@@ -3127,24 +3128,22 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     }, [apiKeyUsageMap]);
 
     useEffect(() => {
-      let active = true;
       let running = false;
-      const refresh = async () => {
-        if (document.hidden || running) return;
+      const refresh = async (canContinue: () => boolean) => {
+        if (running) return;
         running = true;
-        const cache = readCodexApiKeyUsageCache();
-        const remoteAccounts = accounts.filter(account => cache[account.id]?.summary?.cockpit);
-        let index = 0;
         try {
+          const cache = readCodexApiKeyUsageCache();
+          const remoteAccounts = accounts.filter(account => cache[account.id]?.summary?.cockpit);
+          let index = 0;
           await Promise.all(Array.from({ length: 2 }, async () => {
-            while (active && !document.hidden && index < remoteAccounts.length) {
+            while (canContinue() && index < remoteAccounts.length) {
               await refreshApiKeyUsage(remoteAccounts[index++]);
             }
           }));
         } finally { running = false; }
       };
-      const timer = window.setInterval(() => { void refresh().catch(() => {}); }, 30_000);
-      return () => { active = false; window.clearInterval(timer); };
+      return subscribeVisibleInterval((canContinue) => { void refresh(canContinue).catch(() => {}); }, 30_000);
     }, [accounts, refreshApiKeyUsage]);
 
     useEffect(() => {

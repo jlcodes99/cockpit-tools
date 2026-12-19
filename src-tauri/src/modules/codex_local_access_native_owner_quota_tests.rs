@@ -907,6 +907,15 @@ impl OwnerQuotaHttpHost {
 }
 
 impl native_contract::Host for OwnerQuotaHttpHost {
+    fn thread_choice_removed<'a>(
+        &'a self, caller: &'a native_contract::Caller, account: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Result<bool, native_contract::ServiceError>> {
+        Box::pin(async move {
+            let bridge = self.bridge.lock().await;
+            native_thread_choice_removed(bridge.collection_override.as_ref().unwrap(), caller, account)
+        })
+    }
+
     fn authorize<'a>(
         &'a self,
         bearer: &'a str,
@@ -1018,9 +1027,13 @@ struct OwnerQuotaHttp {
 async fn start_owner_quota_http(root: &Path, bridge: NativeHostBridge) -> OwnerQuotaHttp {
     use axum::{body::Body, routing::post, Json, Router};
 
+    // A successful turn needs a visible answer alongside the encrypted reasoning.
     let first_output = json!([{
         "type": "reasoning", "id": "rs_owner_quota_fixture", "summary": [],
         "encrypted_content": owner_quota_http_cipher()
+    }, {
+        "type": "message", "id": "msg_owner_quota_first", "role": "assistant",
+        "content": [{"type": "output_text", "text": "synthetic first answer"}]
     }]);
     let calls = Arc::new(Mutex::new(Vec::<(String, Value, bool)>::new()));
     let upstream_response = post({
@@ -1137,6 +1150,15 @@ fn owner_quota_http_request(
 }
 
 async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, compact: bool) {
+    owner_quota_http_roundtrip_with_heartbeats(known_reset, rebuild_enabled, compact, &[]).await;
+}
+
+async fn owner_quota_http_roundtrip_with_heartbeats(
+    known_reset: bool,
+    rebuild_enabled: bool,
+    compact: bool,
+    heartbeats: &[&str],
+) {
     // A past reset permits the initial response while the quota remains 0%.
     // Install the future/unknown window exactly once before the continuation.
     let (root, mut bridge, request) = fixture(Some(chrono::Utc::now().timestamp() - 1));
@@ -1195,10 +1217,24 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
     }
     let mut input = vec![user.clone()];
     input.extend(first["output"].as_array().unwrap().iter().cloned());
-    input.push(json!({"type": "message", "role": "user", "content": [
+    let mut expected = input.clone();
+    for output in heartbeats {
+        input.push(json!({
+            "type": "function_call_output", "namespace": "agent",
+            "name": "automation_run", "output": output
+        }));
+        // Public HTTP accepts host receipts as labelled text. The original
+        // envelopes are preserved in the history used to authorize replay.
+        expected.push(json!({"type":"message","role":"user","content":[{
+            "type":"input_text",
+            "text":format!("[External tool result: agent.automation_run]\n{output}")
+        }]}));
+    }
+    let continuation_message = json!({"type": "message", "role": "user", "content": [
         {"type": "input_text", "text": "synthetic continuation"}
-    ]}));
-    let original_input = Value::Array(input.clone());
+    ]});
+    input.push(continuation_message.clone());
+    expected.push(continuation_message);
     let continuation_body = if compact {
         json!({"model": model, "input": input})
     } else {
@@ -1255,8 +1291,9 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
         );
         assert!(calls[1].1.get("previous_response_id").is_none());
         assert_eq!(
-            calls[1].1["input"], original_input,
-            "the actual backup request must preserve every original input item in order"
+            calls[1].1["input"],
+            Value::Array(expected),
+            "the backup must receive every item in order in the public HTTP input schema"
         );
         assert_eq!(
             calls[1].1["input"][1]["encrypted_content"], first_output[0]["encrypted_content"],
@@ -1398,6 +1435,15 @@ async fn owner_quota_http_verified_mapping_rebuild_reaches_ready_backup() {
 }
 
 #[tokio::test]
+async fn owner_quota_http_replays_scheduled_heartbeats_on_backup() {
+    let heartbeats = [
+        "<heartbeat><instructions>first check</instructions></heartbeat>",
+        "<heartbeat><instructions>second check</instructions></heartbeat>",
+    ];
+    owner_quota_http_roundtrip_with_heartbeats(true, true, false, &heartbeats).await;
+}
+
+#[tokio::test]
 async fn owner_quota_http_compact_retains_verified_binding_recovery() {
     owner_quota_http_roundtrip(false, true, true).await;
 }
@@ -1454,6 +1500,7 @@ async fn conversation_choice_overrides_affinity_only_for_its_thread_and_rebuilds
     let continuation = json!([
         original,
         first["output"][0],
+        first["output"][1],
         message("synthetic continuation")
     ]);
     let second = send(&thread, continuation.clone()).await.unwrap();
@@ -1474,23 +1521,30 @@ async fn conversation_choice_overrides_affinity_only_for_its_thread_and_rebuilds
         .is_success());
     assert_eq!(gateway.calls.lock().unwrap()[2].0, "pool-a");
 
-    // An unavailable selection must never fall through to another pool member.
-    choose(&mut db, 1, Some("removed"));
-    let blocked = send(&thread, json!([message("no fallback")]))
-        .await
-        .unwrap();
-    let status = blocked.status();
-    let body: Value = blocked.json().await.unwrap();
-    assert_eq!(status, 409, "{body}");
+    // Pausing a member keeps the user's explicit choice. Removing it
+    // from the pool releases only that choice on the very next request.
+    {
+        let mut bridge = gateway.host.bridge.lock().await;
+        bridge.collection_override.as_mut().unwrap().paused_account_ids.push("pool-b".into());
+    }
+    let blocked = send(&thread, json!([message("no fallback")])).await.unwrap();
+    assert_eq!(blocked.status(), 409);
     assert_eq!(gateway.calls.lock().unwrap().len(), 3);
-    choose(&mut db, 2, None);
+    assert_eq!(thread_choice::read(&db, NATIVE_PRIMARY_CALLER, &thread).unwrap().revision, 1);
+    {
+        let mut bridge = gateway.host.bridge.lock().await;
+        let collection = bridge.collection_override.as_mut().unwrap();
+        remove_account_refs_from_collection(collection, &HashSet::from(["pool-b".to_owned()]));
+    }
     let restored = send(&thread, json!([message("automatic")])).await.unwrap();
-    assert!(
-        restored.status().is_success(),
-        "{}",
-        restored.text().await.unwrap()
-    );
-    assert_eq!(gateway.calls.lock().unwrap().len(), 4);
+    assert!(restored.status().is_success(), "{}", restored.text().await.unwrap());
+    let choice = thread_choice::read(&db, NATIVE_PRIMARY_CALLER, &thread).unwrap();
+    assert_eq!((choice.account, choice.revision), (None, 2));
+    {
+        let calls = gateway.calls.lock().unwrap();
+        assert_eq!(calls.len(), 4);
+        assert_eq!(calls[3].0, "pool-a");
+    }
     gateway
         .service
         .shutdown(Duration::from_secs(3))
@@ -1642,8 +1696,8 @@ fn conversation_choice_dialog_rechecks_scope_revision_and_account_metadata() {
     );
     let after = fixture_dialog(&profile, overview);
     assert_eq!(
-        after["accountChoice"]["selected"],
-        json!({"unavailable":true})
+        after["accountChoice"],
+        json!({"revision":1, "selected":null})
     );
     reset["binding"] = after["binding"].clone();
     reset["choice"]["revision"] = json!(1);
@@ -2076,4 +2130,59 @@ async fn provider_search_responses_http_preserves_only_negotiated_discovery_and_
         .shutdown(GATEWAY_SHUTDOWN_TIMEOUT)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn conversation_choice_tracks_key_membership_not_temporary_status() {
+    use native_contract::Host;
+    let mut collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled":true, "apiKey":"legacy", "port":1024, "createdAt":1, "updatedAt":1,
+        "accountIds":["antigravity-oauth:a","antigravity-oauth:b","workbuddy-oauth:c"],
+        "pausedAccountIds":["antigravity-oauth:b"],
+        "apiKeys":[
+            {"id":"limited","key":"token1","label":"key","inheritAccountPool":false,"accountIds":["antigravity-oauth:b"]},
+            {"id":"all","key":"token2","label":"all","inheritAccountPool":true},
+            {"id":"blank","key":"token3","label":"blank","inheritAccountPool":false,"accountIds":[]}
+        ]
+    })).unwrap();
+    let caller = |id:&str| native_contract::Caller { id:id.into(), label:"test".into() };
+    let a = "antigravity-oauth:a";
+    let b = "antigravity-oauth:b";
+    let host = NativeHostBridge::for_collection(collection.clone());
+    assert!(host.thread_choice_removed(&caller("limited"), a).await.unwrap());
+    assert!(!host.thread_choice_removed(&caller("limited"), b).await.unwrap());
+    assert!(!host.thread_choice_removed(&caller("all"), a).await.unwrap());
+    assert!(host.thread_choice_removed(&caller("blank"), a).await.unwrap());
+    assert!(host.thread_choice_removed(&caller("missing"), a).await.is_err());
+    assert!(acp_pool_models(&collection, Some(&collection.api_keys[2])).is_empty());
+    remove_account_refs_from_collection(&mut collection, &HashSet::from([a.to_string()]));
+    let mut changed = NativeHostBridge::for_collection(collection);
+    assert!(changed.thread_choice_removed(&caller("all"), a).await.unwrap());
+    changed.profile_dir = Some(PathBuf::from("dedicated"));
+    assert!(!changed.thread_choice_removed(&caller("all"), a).await.unwrap());
+}
+
+#[tokio::test]
+async fn regression_image_input_skips_text_only_relay_but_text_keeps_it() {
+    for (image_input, pinned, expected) in [
+        (false, false, "pool-b"),
+        (true, false, "pool-a"),
+        (true, true, "pool-b"),
+    ] {
+        let (_root, mut host, mut request) = fixture(None);
+        set_owner_usable(&mut host);
+        request.model = "gpt-6.3-astra".into();
+        request.image_input = image_input;
+        request.preferred_account_id = pinned.then(|| "pool-b".into());
+        host.collection_override.as_mut().unwrap().custom_routing_rules = vec![
+            serde_json::from_value(json!({"accountId":"pool-b","isPreferred":true})).unwrap(),
+        ];
+        let relay = host.account_overrides.get_mut("pool-b").unwrap();
+        relay.api_model_catalog = vec![request.model.clone()];
+        relay.api_model_vision_support.insert(request.model.clone(), false);
+        let selected = native_contract::Host::route(&host, &caller(), request)
+            .await
+            .unwrap();
+        assert_eq!(selected.account_id, expected);
+    }
 }

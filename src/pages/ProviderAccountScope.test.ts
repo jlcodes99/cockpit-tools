@@ -131,7 +131,7 @@ async function probeTargets(props: Record<string, unknown>) {
   return ids;
 }
 
-test('CodeBuddy CN probe uses only the clicked account, ignoring current and selected accounts', async () => {
+test('CodeBuddy CN probe locks card actions and respects selected, current and all scopes in the toolbar', async () => {
   const selected = new Set(['a']);
   const page = renderPage('CodebuddyCnAccountsPage', {
     '../stores/useCodebuddyCnAccountStore': { useCodebuddyCnAccountStore: () => ({ accounts, currentAccountId: 'a' }) },
@@ -146,5 +146,13 @@ test('CodeBuddy CN probe uses only the clicked account, ignoring current and sel
   assert.deepEqual(await probeTargets(single), ['b']);
   single.onClose();
   assert.equal(findProps(page.flush(), 'lockedAccountId'), undefined);
+  selected.clear();
+  selected.add('b');
+  overview.platformConfig.onBatchProbe();
+  const batch = findProps(page.flush(), 'lockedAccountId')!;
+  assert.deepEqual(await probeTargets(batch), ['b']);
+  assert.deepEqual(await probeTargets({ ...batch, initialScope: 'current' }), ['a']);
+  assert.deepEqual(await probeTargets({ ...batch, initialScope: 'all' }), ['a', 'b']);
+  assert.deepEqual(await probeTargets({ ...batch, selectedAccountIds: [] }), ['a', 'b']);
   page.unmount();
 });

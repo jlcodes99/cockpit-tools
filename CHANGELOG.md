@@ -10,6 +10,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-19
+
+### Added
+
+- **Antigravity** can keep the default desktop or IDE window open during a shared account switch. With “Keep windows open” enabled, Cockpit tries to reload only the selected client’s background service and prompts for a manual restart if it cannot confirm the reload.
+- **Codex API Service** accepts reference images and masks at `/v1/images/generations`, plus `markup` on native image providers that support it.
+- **Antigravity** adds redacted account switch logs on macOS and Windows. Each switch has a reference number for tracing token refreshes, credential writes and client launches. Permission preset warnings distinguish policy restrictions from sandbox availability.
+- **Antigravity** can use agy alone for quota checks. This opt-in switch in General and Quick Settings disables legacy fallback, keeps the previous quota on failure, and retains the last known plan when agy omits it.
+- **Codex** lets each instance wait up to 25 seconds (default), 60 seconds, or 120 seconds for each session to become ready after an account switch.
+- **Codex API Service** now favors earlier expirations when paid accounts tie on priority, plan, and remaining quota in automatic routing.
+- **WorkBuddy AI** now supports manual and scheduled daily check-ins with a history view. Overlapping manual and scheduled check-ins for the same account share one request.
+
+### Fixed
+
+- **Codex on Windows** can start the default profile and additional instances when the Microsoft Store package registers ChatGPT and Skydive with the same executable.
+- **Antigravity** updates the active unified login when switching the default CLI or signing in through Orca’s native CLI integration. Isolated CLI sessions keep their own accounts.
+- **Codex API Service** separates Chat progress from final answers and preserves spacing between messages. Tool results containing JSON text no longer trigger false image detection, and image attachments work with Chat providers that require text-only tool messages.
+- **Codex API Service** reports reasoning-only completions as empty answers while preserving usage. Conditional requests for the model list reduce unnecessary downloads when accounts rotate.
+- **Codex API Service** preserves image input when an eligible subscription supports the same model as a text-only relay. Disabling image generation removes reserved image functions from text requests while preserving other tools and attachments.
+- **Gemini and WorkBuddy** accept longer tool descriptions when continuing Codex conversations.
+- **Codex** recovers stale Windows profile locks when a process ID has been reused. Busy messages no longer show local paths or assume a second installation.
+- **Antigravity on macOS and Windows** now follows the client’s active login file when switching or importing accounts after a credential store timeout or in forced file mode. Windows instances read and update their own unified login files without changing the main account.
+- **Antigravity** uses the detected desktop version for personal OAuth token requests and refreshes. Account switches verify system credentials, roll back desktop and CLI files on write failures, and preserve recognized Google Cloud and unified login credentials.
+- The classic sidebar and main content now move together when expanding or collapsing, with support for reduced motion.
+- **Codex** respects SSH auto-connect preferences when switching accounts after sign-out. Matching SSH project groups and missing local pin order can be restored while explicitly cleared pin lists stay empty.
+- **Codex API Service** can switch to a backup account after quota exhaustion even when the conversation includes scheduled runs.
+- **WorkBuddy and CodeBuddy China** restore batch model testing from the toolbar for selected accounts, the current account, or all accounts.
+- The plugin WebSocket now listens on loopback for both preferred and fallback ports. WSL plugins need access to Windows loopback.
+- Google authorization reports success only after the account is saved. Failed manual callbacks can be retried.
+- Opening the app again during Windows startup no longer creates a second main window. Account switching finds the correct key reader in recent WorkBuddy AI installations.
+- On Linux, closing another Tauri app no longer removes the tray icon. AppImage builds exclude bundled library paths when launching system terminals.
+- WorkBuddy hides internal compaction summaries. Interrupted Gemini subagents can resume on a same-turn message when the conversation history matches. Interrupted ACP requests retain measured usage.
+- Fixed MiniMax Code check-in signatures and avoided resubmitting claims after an uncertain result.
+- Stale Codex refreshes no longer overwrite reset credits. Antigravity quick and general settings agree on refresh intervals when quota reset wakeups are active.
+- **Codex** keeps the original GPT-6.3 Astra ID and repairs stale provider aliases so direct requests use the selected model after account edits, provider syncs or OAuth changes.
+- **Antigravity** handles unified sign-in credentials more reliably during account switches. The account list and floating window reflect external changes to the shared account. Orca follows the latest selection when switching in quick succession.
+- **Codex** restores the Fast menu on affected desktop versions, preserves login metadata when rewriting unchanged credentials, and prevents repeated reads from restoring rejected credentials.
+- **Codex API Service** handles null function calls in streaming responses and reduces memory copying for long conversations and image edit retries. Overload logs distinguish upstream status codes from retry hints.
+- Hiding the main window pauses periodic Codex API status and account usage display updates while the background service continues running.
+- **Codex API Service** now returns a conversation to automatic selection when its chosen account leaves the API key’s pool. The next message or scheduled task can use another authorized account that supports the model.
+
 ## [1.6.2] - 2026-12-15
 
 ### Added

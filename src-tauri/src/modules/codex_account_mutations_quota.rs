@@ -451,6 +451,7 @@ pub async fn update_api_key_bound_oauth_account(
         let codex_home = get_codex_home();
         crate::modules::codex_local_access::stop_provider_gateways_for_profile(&codex_home).await;
         write_prepared_account_bundle_to_dir(&codex_home, &account)?;
+        activate_provider_gateway_after_switch_if_needed(&codex_home, &account, None).await?;
     }
 
     Ok(account)
@@ -510,6 +511,23 @@ async fn update_api_key_bound_oauth_account_with_bound(
     }
 
     Ok(account)
+}
+
+// Both callers run on the blocking pool. Finish the same profile projection as a
+// switch, without starting a sidecar or touching the global API service.
+fn project_edited_provider(home: &Path, account: &CodexAccount) -> Result<(), String> {
+    let oauth = load_optional_bound_oauth_account_for_api_key(account)?;
+    if let Some(bound) = oauth.as_ref() {
+        write_api_key_account_bundle_with_oauth_to_dir(home, account, bound)?;
+    } else {
+        write_prepared_account_bundle_to_dir(home, account)?;
+    }
+    if crate::modules::codex_local_access::account_requires_provider_gateway(account) {
+        tauri::async_runtime::block_on(activate_provider_gateway_after_switch_if_needed(
+            home, account, oauth.as_ref(),
+        ))?;
+    }
+    Ok(())
 }
 
 pub fn update_api_key_credentials(
@@ -602,7 +620,7 @@ pub fn update_api_key_credentials(
     }
     if was_current {
         let codex_home = get_codex_home();
-        write_account_bundle_to_dir(&codex_home, &account)?;
+        project_edited_provider(&codex_home, &account)?;
     }
     commit_api_key_credential_index(&old_id, &account)?;
 
@@ -676,7 +694,7 @@ pub fn sync_api_key_provider_accounts(
         .iter()
         .find(|account| current_account_id.as_deref() == Some(account.id.as_str()))
     {
-        write_account_bundle_to_dir(&get_codex_home(), current_account)?;
+        project_edited_provider(&get_codex_home(), current_account)?;
     }
 
     Ok(updated_accounts.len())

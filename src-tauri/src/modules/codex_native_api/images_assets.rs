@@ -293,7 +293,7 @@ impl ImageRequest {
         let execution = super::super::execution::current_or_new(state).await?;
         let budget = AssetBudget::input(&execution);
         let mut replacements = Vec::new();
-        for reference in self.input_images.iter().chain(self.mask.iter()) {
+        for reference in self.input_images.iter().chain(self.mask.iter()).chain(self.markup.iter()) {
             let Some(raw) = reference.get("image_url").and_then(Value::as_str) else {
                 continue;
             };
@@ -313,19 +313,19 @@ impl ImageRequest {
         }
         for (raw, bytes, mime) in replacements {
             let inline = format!("data:{mime};base64,{}", STANDARD.encode(&bytes));
-            for key in ["image", "images", "mask"] {
+            for key in ["image", "images", "mask", "markup"] {
                 if let Some(value) = self.original.get_mut(key) {
                     replace_reference(value, &raw, &inline);
                 }
             }
-            for value in self.input_images.iter_mut().chain(self.mask.iter_mut()) {
+            for value in self.input_images.iter_mut().chain(self.mask.iter_mut()).chain(self.markup.iter_mut()) {
                 replace_reference(value, &raw, &inline);
             }
             if let Some(parts) = &mut self.parts {
                 for part in parts.iter_mut().filter(|part| {
                     matches!(
                         part.name.as_str(),
-                        "image" | "image[]" | "images" | "images[]" | "mask"
+                        "image" | "image[]" | "images" | "images[]" | "mask" | "markup"
                     )
                 }) {
                     if part.filename.is_none() && part.bytes == raw.as_bytes() {

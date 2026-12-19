@@ -50,6 +50,7 @@
     "auth": "Otorisasi akun {{to}} saat ini gagal. Beralih akun untuk melanjutkan."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Akun diganti. Pemuatan ulang layanan belum dapat dipastikan. Mulai ulang klien yang dipilih.",
     "desktopRestartRequired": "Akun telah diganti. Tutup lalu buka kembali aplikasi desktop Antigravity untuk menerapkan perubahan.",
     "standaloneAcp": "Sinkronkan ACP mandiri / plugin IDE",
     "standaloneAcpReconnect": "Sambungkan kembali ACP mandiri untuk memakai akun ini pada sesi baru.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Bawaan",
     "desktopPermissionAuto": "Otomatis",
     "desktopPermissionTurbo": "Otomatis penuh",
+    "quotaAgyOnly": "Periksa kuota hanya lewat agy",
+    "quotaSourceTooltip": "Jika hanya menggunakan agy, Cockpit tidak memeriksa kuota atau langganan secara langsung. Jika agy gagal, kuota sebelumnya tetap ditampilkan. Jadwal penyegaran tidak berubah.",
     "desktopQuotaCapsule": "Indikator kuota",
     "desktopQuotaCapsuleRecommended": "Disarankan",
     "desktopQuotaCapsuleTooltip": "Menyegarkan kuota di dalam Cockpit secara otomatis dengan membaca status dari aplikasi Antigravity yang aktif tanpa bergantung pada penyegaran otomatis Cockpit. Tetap berfungsi saat \"Penyegaran Kuota Otomatis\" dinonaktifkan.",
@@ -787,6 +790,9 @@
         "retry": "Buat ulang informasi otorisasi",
         "timeoutRetry": "Segarkan tautan otorisasi",
         "waiting": "Menunggu otorisasi...",
+        "accountSaved": "Akun tersimpan",
+        "accountSaveFailed": "Gagal menyimpan akun",
+        "checkInApp": "Periksa hasilnya di aplikasi",
         "manualCallbackLabel": "URL callback manual",
         "manualCallbackPlaceholder": "Tempel URL callback lengkap, contoh: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Masuk dengan alat pengembang WeChat",
@@ -1865,8 +1871,8 @@
       "grokOpencodeRestartDesc": "Setelah menimpa info login OpenCode, mulai ulang OpenCode agar langsung berlaku",
       "grokOpencodeRestartRequiresOverwrite": "Aktifkan dulu \"Timpa login OpenCode saat mengganti Grok\"",
       "ghcpLaunchOnSwitch": "Luncurkan Aplikasi GitHub Copilot saat mengganti GitHub Copilot",
-      "antigravityDualSwitchNoRestart": "Penggantian ganda tanpa mulai ulang",
-      "antigravityDualSwitchNoRestartDesc": "Saat mengganti, tulis data akun lokal dan panggil penggantian mulus ekstensi dalam satu alur, tanpa memulai ulang Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "Biarkan jendela terbuka",
+      "antigravityDualSwitchNoRestartDesc": "Login bersama memuat ulang layanan latar belakang klien terpilih. IDE mandiri memakai ekstensi. Perubahan proksi mungkin perlu mulai ulang.",
       "defaultTerminal": "Terminal default",
       "defaultTerminalDesc": "Terminal yang digunakan saat membuka CLI.",
       "terminalSystem": "Ikuti sistem",
@@ -3554,6 +3560,7 @@
         "weekly": "Weekly​"
       },
       "sessionResume": {
+        "waitSeconds": "Waktu tunggu maksimum hingga setiap sesi siap (detik)",
         "allRunning": "Semua sesi yang berjalan sebelum dihentikan",
         "allRunningHint": "Khusus instans desktop. Setelah menunggu Codex melanjutkan tugas secara otomatis, kirim perintah di bawah sekali ke setiap sesi yang masih terputus akibat penghentian ini.",
         "title": "Lanjutkan sesi",
@@ -3678,6 +3685,7 @@
       "unsupportedCountryRegion": "Wilayah jaringan saat ini tidak mendukung penyegaran otorisasi Codex. Layanan otorisasi OpenAI menolak jalur keluar jaringan ini. Beralih ke wilayah yang didukung lalu coba lagi."
     },
     "switchAuth": {
+      "profileBusy": "Profil Codex ini sedang digunakan oleh operasi lain. Coba lagi setelah selesai.",
       "reauthorizeTitle": "Otorisasi Codex kedaluwarsa",
       "observationInstance": "Instans yang diamati: {{instance}}",
       "reauthorizeDescription": "Kredensial masuk tidak dapat diperbarui dan access_token tidak lagi tersedia untuk layanan API. Otorisasi ulang akun untuk melanjutkan.",

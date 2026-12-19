@@ -1156,7 +1156,15 @@ async fn run(
                                     super::quota_exhaustion::record(&state, &mut tracker, &prepared.route, code, 429, wait, turn_deadline).await?;
                                 }
                             }
-                            if super::overload::event(&event) { tracker.observe_overload(); }
+                            if super::overload::event(&event) {
+                                tracker.observe_overload();
+                                tracing::info!(target: "codex_api",
+                                    event_status = super::upstream_errors::explicit_error_status(&event),
+                                    retry_after_ms_hint = super::overload::diagnostics::event_hint_ms(&event),
+                                    "[NativeAPI][recovery] request_id={} downstream=websocket upstream={} category=overload",
+                                    tracker.diagnostic_request_id(),
+                                    if upstream_local { "local" } else if upstream_http { "http" } else { "websocket" });
+                            }
                             if !probe_reused { tracker.overload.recovered(); }
                             if probe_reused {
                                 if !upstream_http && first_event_rejection(&UpstreamMessage::Text(text.clone()), false).is_some_and(|(error, _)| error.status == 400) {
@@ -1313,7 +1321,9 @@ async fn run(
                                     .then(|| event.clone());
                                 let identity_restored = !upstream_local && output_items.can_restore_identity(&event);
                                 let output_changed = !upstream_local && output_items.observe(&mut event)?;
-                                let presentation_only = output_changed && !identity_restored;
+                                let empty = active && !upstream_local && !prepared.compact
+                                    && observation.check_product(&mut event, &prepared.source_body);
+                                let presentation_only = !empty && output_changed && !identity_restored;
                                 if presentation_only {
                                     // Repair the client transcript without treating a missing or
                                     // contradictory terminal as proof for cross-account replay.
@@ -1321,7 +1331,7 @@ async fn run(
                                     prepared.binding.abort_rebuild();
                                 }
                                 let usage_changed = super::output_usage::normalize_usage_details(&mut event);
-                                if output_changed || usage_changed { text = event.to_string(); }
+                                if empty || output_changed || usage_changed { text = event.to_string(); }
                                 if !upstream_local {
                                     mapping::observe_event(&state, &prepared,
                                         original.as_ref().filter(|_| presentation_only).unwrap_or(&event)).await?;

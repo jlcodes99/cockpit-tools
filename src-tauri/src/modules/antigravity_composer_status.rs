@@ -331,6 +331,13 @@ async fn wait_for_desktop_account(
         }
     })
     .await;
+    let state = match (ready.is_ok(), observed.as_deref()) {
+        (true, _) => "match",
+        (_, Some("mismatch")) => "mismatch",
+        (_, Some("unauthorized")) => "unauthorized",
+        _ => "not_ready",
+    };
+    logger::log_info(&format!("[AG Switch] stage=desktop_readiness login={state}"));
     ready.map_err(|_| {
         let reason = match observed.as_deref() {
             Some("mismatch") => "客户端登录账号与目标账号不一致",
@@ -361,7 +368,9 @@ fn start_attachment(profile: &str, port: u16) {
         profile.to_owned(),
         Attachment {
             port,
-            task: tauri::async_runtime::spawn(attach(port, initial_account_id)),
+            task: tauri::async_runtime::spawn(attach(
+                port, initial_account_id, crate::modules::antigravity_switch_diagnostics::current(),
+            )),
         },
     );
 }
@@ -474,6 +483,7 @@ impl RawComposerQuotaSnapshot {
 async fn process_cdp_quota_snapshot(
     attachment_id: u64,
     raw: RawComposerQuotaSnapshot,
+    switch_id: Option<u64>,
     attached_account_id: Option<String>,
     last_auto_switch_eval_ms: &mut i64,
 ) {
@@ -487,6 +497,11 @@ async fn process_cdp_quota_snapshot(
     let complete = parsed.complete && snapshot_age_ms < QUOTA_SYNC_ACTIVE_TTL.as_millis() as i64;
     if !complete {
         clear_live_quota_sync(attachment_id);
+    }
+    if complete {
+        if let (Some(id), Some(email)) = (switch_id, parsed.email.as_deref()) {
+            crate::modules::antigravity_switch_diagnostics::client_snapshot(id, email);
+        }
     }
     let email_for_sync = parsed.email;
     let quota_for_sync = parsed.quota;
@@ -591,7 +606,19 @@ async fn process_cdp_quota_snapshot(
     }
 }
 
-async fn attach(port: u16, attached_account_id: Option<String>) {
+// Only accept known codes from the client. Never log arbitrary CDP output.
+fn preference_restriction(value: &str) -> Option<(&str, &str)> {
+    let (state, reason) = value.split_once(':')?;
+    if matches!(state, "permission_restricted" | "restricted")
+        && matches!(reason, "preset_disabled" | "option_disallowed" | "sandbox_unsupported" | "sandbox_unknown")
+    {
+        Some((state, reason))
+    } else {
+        None
+    }
+}
+
+async fn attach(port: u16, attached_account_id: Option<String>, switch_id: Option<u64>) {
     let Ok(client) = Client::builder().no_proxy().build() else {
         return;
     };
@@ -657,6 +684,16 @@ async fn attach(port: u16, attached_account_id: Option<String>) {
                     Some("applied") => {
                         preferences_pending = false;
                         break;
+                    }
+                    Some(value) if value.contains(':') => {
+                        if let Some((state, reason)) = preference_restriction(value) {
+                            let run = switch_id.map(|id| format!(" run={id}")).unwrap_or_default();
+                            logger::log_warn(&format!(
+                                "[Antigravity Preferences]{run} status={state} reason={reason}"
+                            ));
+                            preferences_pending = false;
+                            break;
+                        }
                     }
                     Some(
                         status @ ("restricted"
@@ -737,6 +774,7 @@ async fn attach(port: u16, attached_account_id: Option<String>) {
                 process_cdp_quota_snapshot(
                     attachment_id,
                     snapshot,
+                    switch_id,
                     attached_account_id.clone(),
                     &mut last_auto_switch_eval_ms,
                 )
@@ -781,6 +819,14 @@ fn build_script(settings: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preference_status_only_accepts_known_reasons() {
+        assert!(super::preference_restriction("permission_restricted:preset_disabled").is_some());
+        assert!(super::preference_restriction("restricted:sandbox_unknown").is_some());
+        assert!(super::preference_restriction("permission_restricted:secret@example.org").is_none());
+        assert!(super::preference_restriction("restricted:option_disallowed\nsecret").is_none());
+    }
 
     #[test]
     fn chat_targets_accept_both_hub_origins_and_require_a_local_page() {

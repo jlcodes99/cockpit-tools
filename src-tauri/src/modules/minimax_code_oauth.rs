@@ -9,7 +9,11 @@ use crate::models::minimax_code::{MinimaxCodeOAuthCompletePayload, MinimaxCodeOA
 const ACCOUNT_ORIGIN_CN: &str = "https://account.minimax.cn";
 const ACCOUNT_ORIGIN_EN: &str = "https://account.minimax.io";
 const AGENT_ORIGIN_CN: &str = "https://agent.minimax.cn";
+const AGENT_ORIGIN_CN_V3: &str = "https://code.minimax.cn";
 const AGENT_ORIGIN_EN: &str = "https://agent.minimax.io";
+const AGENT_ORIGINS_CN: &[&str] = &[AGENT_ORIGIN_CN_V3, AGENT_ORIGIN_CN];
+const AGENT_ORIGINS_EN: &[&str] = &[AGENT_ORIGIN_EN];
+const MINIMAX_DESKTOP_VERSION: &str = "3.1.27";
 const DEVICE_CODE_PATH: &str = "/oauth2/device/code";
 const TOKEN_PATH: &str = "/oauth2/token";
 const USER_INFO_PATH: &str = "/v1/api/user/info";
@@ -72,6 +76,176 @@ pub fn resolve_account_origin(region: &str) -> &'static str {
 }
 pub fn resolve_agent_origin(region: &str) -> &'static str {
     if region == "en" { AGENT_ORIGIN_EN } else { AGENT_ORIGIN_CN }
+}
+
+pub(crate) fn resolve_agent_origins(region: &str) -> &'static [&'static str] {
+    if region == "en" { AGENT_ORIGINS_EN } else { AGENT_ORIGINS_CN }
+}
+
+// A missing endpoint is unambiguous. A lost response or a server error
+// may follow a successful claim, so never replay that POST on another host.
+fn try_next_checkin_origin(is_post: bool, status: Option<u16>) -> bool {
+    match status {
+        Some(404) => true,
+        None | Some(500..=599) => !is_post,
+        _ => false,
+    }
+}
+
+pub(crate) async fn request_signed_json(
+    client: &reqwest::Client,
+    access_token: &str,
+    region: &str,
+    account_id: &str,
+    real_user_id: Option<&str>,
+    path: &str,
+    extra_query: &[(&str, String)],
+    is_post: bool,
+) -> Result<Value, String> {
+    let signed = build_signed_params(path, extra_query, account_id, real_user_id, is_post);
+    let mut last_network_error = None;
+    let mut last_server_status = None;
+
+    for origin in resolve_agent_origins(region) {
+        let url = format!("{origin}{}", signed.path_with_query);
+        let request = if is_post {
+            client.post(&url).json(&serde_json::json!({}))
+        } else {
+            client.get(&url)
+        };
+        let response = request
+            .bearer_auth(access_token)
+            .header("accept", "application/json")
+            .header("x-timestamp", signed.timestamp.to_string())
+            .header("x-signature", &signed.signature)
+            .header("yy", &signed.yy)
+            .send()
+            .await;
+
+        match response {
+            Ok(response) if try_next_checkin_origin(is_post, Some(response.status().as_u16())) => {
+                last_server_status = Some(response.status().as_u16());
+            }
+            Ok(response) if !response.status().is_success() => {
+                return Err(format!("HTTP {}", response.status().as_u16()));
+            }
+            Ok(response) => {
+                return response.json::<Value>().await.map_err(|error| format!("解析签到响应失败: {}", error.without_url()));
+            }
+            Err(error) if !try_next_checkin_origin(is_post, None) => return Err(error.without_url().to_string()),
+            Err(error) => last_network_error = Some(error.without_url().to_string()),
+        }
+    }
+
+    if let Some(status) = last_server_status {
+        return Err(format!("HTTP {status}"));
+    }
+    Err(last_network_error.unwrap_or_else(|| "MiniMax 签到请求失败".to_string()))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SignedParams {
+    path_with_query: String,
+    timestamp: i64,
+    signature: String,
+    yy: String,
+}
+
+fn build_signed_params(
+    path: &str,
+    extra_query: &[(&str, String)],
+    account_id: &str,
+    real_user_id: Option<&str>,
+    is_post: bool,
+) -> SignedParams {
+    let timestamp = chrono::Utc::now().timestamp();
+    let timezone_offset = -(chrono::Local::now().offset().local_minus_utc() / 60);
+    build_signed_params_at(path, extra_query, account_id, real_user_id, is_post, timestamp, timezone_offset)
+}
+
+fn build_signed_params_at(
+    path: &str,
+    extra_query: &[(&str, String)],
+    account_id: &str,
+    real_user_id: Option<&str>,
+    is_post: bool,
+    timestamp: i64,
+    timezone_offset: i32,
+) -> SignedParams {
+    let os_name = match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    };
+    let mut params = vec![
+        ("device_platform", "web".to_string()),
+        ("biz_id", "3".to_string()),
+        ("app_id", "3001".to_string()),
+        ("version_code", "22201".to_string()),
+        ("unix", timestamp.to_string()),
+        ("timezone_offset", timezone_offset.to_string()),
+        ("is_desktop", "1".to_string()),
+        ("desktop_version", MINIMAX_DESKTOP_VERSION.to_string()),
+        ("sys_language", "zh".to_string()),
+        ("lang", "zh".to_string()),
+        ("device_id", device_id_for(account_id)),
+        ("os_name", os_name.to_string()),
+        ("browser_name", "Chrome".to_string()),
+        ("user_id", real_user_id.filter(|value| !value.is_empty()).unwrap_or("0").to_string()),
+        ("screen_width", "1920".to_string()),
+        ("screen_height", "1080".to_string()),
+    ];
+    params.extend(extra_query.iter().map(|(key, value)| (*key, value.clone())));
+    params.push(("client", "desktop".to_string()));
+
+    let query = params.iter()
+        .map(|(key, value)| format!("{}={}", encode_query_component(key), encode_query_component(value)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let path_with_query = if path.contains('?') { format!("{path}&{query}") } else { format!("{path}?{query}") };
+    let (signature, yy) = sign_payload(&path_with_query, timestamp, is_post);
+
+    SignedParams { path_with_query, timestamp, signature, yy }
+}
+
+fn sign_payload(path_with_query: &str, timestamp: i64, is_post: bool) -> (String, String) {
+    let body = if is_post { "{}" } else { "" };
+    let signature = md5_hex(&format!("{timestamp}I*7Cf%WZ#S&%1RlZJ&C2{body}"));
+    let yy = md5_hex(&format!("{}_{}{}ooui", encode_uri_component(path_with_query), "{}", md5_hex(&timestamp.to_string())));
+    (signature, yy)
+}
+
+fn md5_hex(value: &str) -> String {
+    format!("{:x}", md5::compute(value.as_bytes()))
+}
+
+fn device_id_for(account_id: &str) -> String {
+    let digest = md5::compute(account_id.as_bytes());
+    let bytes = digest.0;
+    let value = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    format!("{:08}", 10_000_000 + value % 90_000_000)
+}
+
+fn encode_uri_component(value: &str) -> String {
+    value.chars().map(|character| match character {
+        'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')' => character.to_string(),
+        _ => {
+            let mut bytes = [0; 4];
+            character.encode_utf8(&mut bytes).bytes().map(|byte| format!("%{byte:02X}")).collect()
+        }
+    }).collect()
+}
+
+fn encode_query_component(value: &str) -> String {
+    value.chars().map(|character| match character {
+        'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '*' => character.to_string(),
+        ' ' => "+".to_string(),
+        _ => {
+            let mut bytes = [0; 4];
+            character.encode_utf8(&mut bytes).bytes().map(|byte| format!("%{byte:02X}")).collect()
+        }
+    }).collect()
 }
 
 pub(crate) fn build_client() -> Result<reqwest::Client, String> {
@@ -732,5 +906,87 @@ mod platform_authorization_tests {
         }
         assert_eq!(classify_poll(StatusCode::OK, &json!({"access_token":"test"})), Ok(TokenPoll::Granted));
         assert!(classify_poll(StatusCode::UNAUTHORIZED, &json!({"access_token":"test"})).is_err());
+    }
+}
+
+#[cfg(test)]
+mod signed_request_tests {
+    use super::{
+        build_signed_params_at, device_id_for, encode_uri_component, resolve_agent_origins,
+        sign_payload,
+    };
+
+    #[test]
+    fn desktop_signature_matches_the_published_vector() {
+        let path = "/minimax-cloud/api/v1/signin/claim?device_platform=web&timezone_id=Asia%2FShanghai&client=desktop";
+        let timestamp = 1_797_475_546;
+
+        let (post_signature, yy) = sign_payload(path, timestamp, true);
+        assert_eq!(post_signature, "9f67a41b64ec0daf8e302c6b19941ace");
+        assert_eq!(yy, "75f8670810a4b9095cfb4ff18c4e7eb7");
+        assert_eq!(
+            sign_payload(path, timestamp, false).0,
+            "827d9cfed14892e03dad61a98f6d5ad4"
+        );
+        assert_eq!(
+            encode_uri_component(path),
+            "%2Fminimax-cloud%2Fapi%2Fv1%2Fsignin%2Fclaim%3Fdevice_platform%3Dweb%26timezone_id%3DAsia%252FShanghai%26client%3Ddesktop"
+        );
+    }
+
+    #[test]
+    fn signed_query_has_required_client_and_account_fields() {
+        let signed = build_signed_params_at(
+            "/minimax-cloud/api/v1/signin/status",
+            &[("timezone_id", "Asia/Shanghai".to_string())],
+            "account-a",
+            Some("real-user-123"),
+            true,
+            1_797_475_546,
+            -480,
+        );
+
+        for parameter in [
+            "device_platform=web",
+            "biz_id=3",
+            "app_id=3001",
+            "version_code=22201",
+            "timezone_offset=-480",
+            "is_desktop=1",
+            "desktop_version=3.1.27",
+            "device_id=",
+            "user_id=real-user-123",
+            "timezone_id=Asia%2FShanghai",
+            "client=desktop",
+        ] {
+            assert!(
+                signed.path_with_query.contains(parameter),
+                "missing {parameter}: {}",
+                signed.path_with_query
+            );
+        }
+        assert_eq!(signed.timestamp, 1_797_475_546);
+        assert_eq!(signed.signature, "9f67a41b64ec0daf8e302c6b19941ace");
+        assert_eq!(device_id_for("account-a"), device_id_for("account-a"));
+        assert_ne!(device_id_for("account-a"), device_id_for("account-b"));
+    }
+
+    #[test]
+    fn ambiguous_claim_is_not_replayed() {
+        for status in [None, Some(500), Some(503)] {
+            assert!(!super::try_next_checkin_origin(true, status));
+            assert!(super::try_next_checkin_origin(false, status));
+        }
+        assert!(super::try_next_checkin_origin(true, Some(404)));
+        assert!(!super::try_next_checkin_origin(false, Some(401)));
+    }
+
+    #[test]
+    fn domestic_checkin_prefers_v3_origin_and_keeps_legacy_fallback() {
+        assert_eq!(
+            resolve_agent_origins("cn"),
+            &["https://code.minimax.cn", "https://agent.minimax.cn"]
+        );
+        assert_eq!(resolve_agent_origins("en"), &["https://agent.minimax.io"]);
     }
 }

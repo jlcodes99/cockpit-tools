@@ -1,6 +1,7 @@
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
+#[cfg(not(target_os = "linux"))]
 use std::process::Command;
 use std::time::Instant;
 use tauri::AppHandle;
@@ -256,18 +257,20 @@ pub(crate) fn execute_claude_cli_command(
 
     #[cfg(target_os = "linux")]
     {
+        use crate::commands::linux_terminal::command as terminal_command;
+
         let shell_command = format!("{}; exec bash", command);
         let mut cmd = if terminal == "system" || terminal.is_empty() {
-            Command::new("x-terminal-emulator")
+            terminal_command("x-terminal-emulator")
         } else {
-            Command::new(&terminal)
+            terminal_command(&terminal)
         };
 
         cmd.args(["-e", "bash", "-lc", &shell_command])
             .spawn()
             .or_else(|_| {
                 if terminal == "system" || terminal.is_empty() {
-                    Command::new("gnome-terminal")
+                    terminal_command("gnome-terminal")
                         .args(["--", "bash", "-lc", &shell_command])
                         .spawn()
                 } else {
@@ -279,7 +282,7 @@ pub(crate) fn execute_claude_cli_command(
             })
             .or_else(|_| {
                 if terminal == "system" || terminal.is_empty() {
-                    Command::new("konsole")
+                    terminal_command("konsole")
                         .args(["-e", "bash", "-lc", &shell_command])
                         .spawn()
                 } else {
@@ -289,7 +292,7 @@ pub(crate) fn execute_claude_cli_command(
                     ))
                 }
             })
-            .or_else(|_| Command::new("sh").args(["-lc", command]).spawn())
+            .or_else(|_| terminal_command("sh").args(["-lc", command]).spawn())
             .map_err(|e| format!("执行 Claude CLI 命令失败: {}", e))?;
         return Ok("已执行 Claude CLI 命令".to_string());
     }

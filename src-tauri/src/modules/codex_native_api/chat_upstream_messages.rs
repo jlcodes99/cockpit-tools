@@ -43,6 +43,7 @@ pub(super) fn convert(
         .collect();
     let mut awaiting = HashSet::<String>::new();
     let mut deferred = Vec::new();
+    let mut attachments = Vec::new();
     let mut reasoning = String::new();
     for item in input {
         match item["type"].as_str().unwrap_or("message") {
@@ -116,11 +117,27 @@ pub(super) fn convert(
                 let output = item
                     .get("output")
                     .ok_or_else(|| invalid("input.output", "missing tool output"))?;
-                messages.push(json!({"role":"tool","tool_call_id":item["call_id"],"content":tool_content(output,item["type"]=="custom_tool_call_output",native)?}));
+                let content = if native {
+                    content_to_chat(output)?
+                } else {
+                    tool_content(
+                        output,
+                        &item["call_id"],
+                        item["type"] == "custom_tool_call_output",
+                        &mut attachments,
+                    )?
+                };
+                messages
+                    .push(json!({"role":"tool","tool_call_id":item["call_id"],"content":content}));
                 if let Some(id) = item["call_id"].as_str() {
                     awaiting.remove(id);
                 }
                 if awaiting.is_empty() {
+                    if !attachments.is_empty() {
+                        messages.push(
+                            json!({"role":"user","content":std::mem::take(&mut attachments)}),
+                        );
+                    }
                     messages.append(&mut deferred);
                 }
             }
@@ -181,32 +198,159 @@ pub(super) fn convert(
     Ok(messages)
 }
 
-fn tool_content(output: &Value, custom: bool, native: bool) -> Result<Value, ServiceError> {
-    if native {
-        return content_to_chat(output);
+// Only unwrap the legacy JSON-encoded image list when every part is valid.
+// A tool is otherwise free to return arbitrary JSON as literal text.
+fn encoded_images(raw: &str) -> Option<Value> {
+    if !raw.trim_start().starts_with('[') {
+        return None;
     }
-    let parsed = output
-        .as_str()
-        .and_then(|s| serde_json::from_str::<Value>(s).ok());
-    let structured = parsed.as_ref().unwrap_or(output);
-    if structured.as_array().is_some_and(|parts| {
-        parts
-            .iter()
-            .any(|p| matches!(p["type"].as_str(), Some("input_image" | "image_url")))
-    }) {
-        return content_to_chat(structured);
-    }
-    if custom {
-        if let Some(parts) = output.as_array() {
-            return Ok(json!(parts
-                .iter()
-                .filter_map(|p| p.as_str().or_else(|| p["text"].as_str()))
-                .collect::<Vec<_>>()
-                .join("")));
+    let value: Value = serde_json::from_str(raw).ok()?;
+    let mut image = false;
+    for part in value.as_array()? {
+        match part["type"].as_str()? {
+            "input_text" | "text" | "output_text" if part["text"].is_string() => {}
+            "input_image" | "image_url" => {
+                let url = &part["image_url"];
+                let src = url.as_str().or_else(|| url["url"].as_str())?;
+                let valid = if let Some(data) = src.strip_prefix("data:image/") {
+                    data.split_once(";base64,").is_some_and(|(mime, bytes)| {
+                        use base64::Engine;
+                        !mime.is_empty()
+                            && !bytes.is_empty()
+                            && base64::engine::general_purpose::STANDARD
+                                .decode(bytes)
+                                .is_ok()
+                    })
+                } else {
+                    url::Url::parse(src)
+                        .is_ok_and(|url| matches!(url.scheme(), "https" | "http") && url.has_host())
+                };
+                if !valid
+                    || part
+                        .get("detail")
+                        .or_else(|| url.get("detail"))
+                        .is_some_and(|v| {
+                            !matches!(v.as_str(), Some("auto" | "high" | "low" | "original"))
+                        })
+                {
+                    return None;
+                }
+                image = true;
+            }
+            _ => return None,
         }
     }
-    Ok(json!(output
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| output.to_string())))
+    image.then_some(value)
+}
+
+fn tool_content(
+    output: &Value,
+    call_id: &Value,
+    custom: bool,
+    attachments: &mut Vec<Value>,
+) -> Result<Value, ServiceError> {
+    let decoded = output.as_str().and_then(encoded_images);
+    let Some(parts) = decoded.as_ref().unwrap_or(output).as_array() else {
+        return Ok(if output.is_string() {
+            output.clone()
+        } else {
+            json!(output.to_string())
+        });
+    };
+    if !custom
+        && !parts.iter().any(|p| {
+            matches!(
+                p["type"].as_str(),
+                Some("input_image" | "image_url" | "input_file")
+            )
+        })
+    {
+        return Ok(json!(output.to_string()));
+    }
+    let mut text = String::new();
+    let start = attachments.len();
+    for part in parts {
+        match part["type"].as_str() {
+            Some("text" | "input_text" | "output_text") if part["text"].is_string() => {
+                text.push_str(part["text"].as_str().unwrap());
+            }
+            Some("input_image" | "input_file" | "image_url") => {
+                let media = if part["type"] == "image_url" {
+                    if let Some(src) = part["image_url"].as_str() {
+                        let mut image = json!({"type":"image_url","image_url":{"url":src}});
+                        if let Some(detail) = part.get("detail") {
+                            image["image_url"]["detail"] = detail.clone();
+                        }
+                        image
+                    } else if part["image_url"]["url"].is_string() {
+                        part.clone()
+                    } else {
+                        return Err(invalid("image_url", "missing tool image URL"));
+                    }
+                } else {
+                    let mut value = content_to_chat(&json!([part]))?;
+                    value[0].take()
+                };
+                if attachments.len() == start {
+                    attachments.push(json!({"type":"text","text":format!("Tool call {}:", call_id.as_str().unwrap_or_default())}));
+                }
+                attachments.push(media);
+            }
+            _ if part.is_string() => text.push_str(part.as_str().unwrap()),
+            _ => {
+                attachments.truncate(start);
+                return Ok(json!(output.to_string()));
+            }
+        }
+    }
+    if attachments.len() > start && text.is_empty() {
+        text.push_str("[Tool attachments follow in the next user message.]");
+    }
+    Ok(json!(text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn literal_json_is_never_reinterpreted_as_partial_media() {
+        for raw in [
+            r#"[{"type":"image_url","name":"photo.png"}]"#,
+            r#"[{"type":"input_image","image_url":"status"}]"#,
+            r#"[{"type":"input_image","image_url":"https://example.com/a","detail":"other"}]"#,
+            r#"[{"type":"input_image","image_url":"https://example.com/a"},{"type":"dir"}]"#,
+        ] {
+            let mut media = vec![];
+            assert_eq!(
+                tool_content(&json!(raw), &json!("call"), false, &mut media).unwrap(),
+                raw
+            );
+            assert!(media.is_empty());
+        }
+    }
+
+    #[test]
+    fn media_follows_the_complete_tool_batch_before_deferred_user_text() {
+        let media = json!([{"type":"input_image","image_url":"data:image/png;base64,AA=="}]);
+        let body = json!({"input":[
+            {"type":"function_call","name":"inspect","call_id":"a","arguments":"{}"},
+            {"type":"function_call","name":"inspect","call_id":"b","arguments":"{}"},
+            {"type":"function_call_output","call_id":"a","output":media.to_string()},
+            {"type":"message","role":"user","content":"next"},
+            {"type":"function_call_output","call_id":"b","output":[{"type":"input_text","text":"result"},media[0]]}
+        ]});
+        let m = convert(&body, &ToolContext::default(), false).unwrap();
+        assert_eq!(m.len(), 5);
+        assert!(m[1]["content"].is_string());
+        assert_eq!(m[2]["content"], "result");
+        assert_eq!(m[3]["role"], "user");
+        assert_eq!(m[3]["content"][0]["text"], "Tool call a:");
+        assert_eq!(m[3]["content"][2]["text"], "Tool call b:");
+        assert_eq!(
+            m[3]["content"][3]["image_url"]["url"],
+            media[0]["image_url"]
+        );
+        assert_eq!(m[4]["content"], "next");
+    }
 }

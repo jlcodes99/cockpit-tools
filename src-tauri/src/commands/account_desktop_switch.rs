@@ -1,3 +1,4 @@
+use crate::modules::antigravity_switch_diagnostics as ag_diag;
 /// Only commit Tools' account identity after the real client credential is written.
 /// A launch failure is separate: the credential switch has already succeeded.
 fn complete_desktop_switch<T>(
@@ -43,20 +44,34 @@ async fn perform_desktop_switch(
     ),
     String,
 > {
+    ag_diag::run("desktop", launch_on_switch, perform_desktop_switch_inner(account_id, launch_on_switch)).await
+}
+
+async fn perform_desktop_switch_inner(
+    account_id: String,
+    launch_on_switch: bool,
+) -> Result<
+    (
+        models::Account,
+        Option<String>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    String,
+> {
     let permit =
         modules::account::try_begin_antigravity_switch(&modules::account::ANTIGRAVITY_SWITCH_GATE)?;
+    ag_diag::acquired();
     if !launch_on_switch {
         modules::account::ensure_antigravity_proxy_no_restart_switch(&account_id).await?;
     }
-    modules::logger::log_info(&format!(
-        "[Antigravity] 开始桌面切号: account_id={}, launch={}",
-        account_id, launch_on_switch
-    ));
-    let (auth_mode, shared_ide) = tokio::task::spawn_blocking(|| {
+    let (auth_mode, shared_ide) = ag_diag::blocking(|| {
         let mode = resolve_antigravity_desktop_auth_mode()?;
         Ok::<_, String>((mode, mode == AntigravityDesktopAuthMode::SystemCredential
             && crate::commands::system::antigravity_ide_uses_shared_credentials()))
     }).await.map_err(|error| error.to_string())??;
+    ag_diag::event(format_args!("stage=route legacy_db={} shared_ide={shared_ide}", auth_mode == AntigravityDesktopAuthMode::LegacyStateDb));
+    let reload = launch_on_switch && auth_mode == AntigravityDesktopAuthMode::SystemCredential
+        && modules::account::prefer_service_reload(&account_id).await?;
     let account = modules::account::prepare_antigravity_switch(
         &account_id, shared_ide || auth_mode == AntigravityDesktopAuthMode::LegacyStateDb,
     ).await?;
@@ -66,12 +81,13 @@ async fn perform_desktop_switch(
     // Version probes, process control, credential access and disk writes must not
     // occupy a Tokio runtime thread. The blocking worker owns the single-flight
     // permit, so dropping a caller cannot start a competing credential write.
-    let (account, launch_error, permit) = tokio::task::spawn_blocking(move || {
+    let (account, launch_error, permit) = ag_diag::blocking(move || {
         if auth_mode == AntigravityDesktopAuthMode::SystemCredential {
             let (account, launch_error) = modules::antigravity_shared_switch::switch(
                 &account,
                 modules::antigravity_shared_switch::SwitchTarget::Desktop,
                 launch_on_switch,
+                reload,
                 shared_ide,
                 &launch_proxy,
             )?;
@@ -91,6 +107,7 @@ async fn perform_desktop_switch(
                         modules::process::AntigravityRestartClient::Desktop,
                         &default_dir,
                     ));
+                    ag_diag::event(format_args!("stage=close desktop=legacy"));
                     modules::process::close_antigravity_legacy_instances(
                         &[default_dir.clone()],
                         &default_dir,
@@ -99,6 +116,7 @@ async fn perform_desktop_switch(
                     )?;
                     let _ = modules::antigravity_legacy_instance::update_default_pid(None);
                 }
+                ag_diag::event(format_args!("stage=write store=desktop_db"));
                 let db_path = legacy_antigravity_state_db_path()?;
                 modules::db::inject_account_token_to_path(&db_path, &account).map(|_| ())
             },
@@ -139,6 +157,10 @@ async fn perform_desktop_switch(
                 Ok(())
             },
         )?;
+        ag_diag::event(format_args!("stage=desktop_db written=true launch_requested={launch_on_switch} launch_failed={}", launch_error.is_some()));
+        if launch_on_switch && launch_error.is_none() {
+            ag_diag::launched(&account);
+        }
         Ok::<_, String>((account, launch_error, permit))
     })
     .await

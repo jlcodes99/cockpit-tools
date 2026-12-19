@@ -50,6 +50,7 @@
     "auth": "Nie udało się autoryzować bieżącego konta {{to}}. Trwa zmiana konta, aby kontynuować."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Konto zmienione. Nie udało się potwierdzić ponownego wczytania usługi. Uruchom wybranego klienta ponownie.",
     "desktopRestartRequired": "Konto zostało przełączone. Zamknij i ponownie otwórz aplikację Antigravity, aby zastosować zmianę.",
     "standaloneAcp": "Synchronizuj samodzielne ACP / wtyczkę IDE",
     "standaloneAcpReconnect": "Połącz ponownie samodzielne ACP, aby użyć tego konta w nowych sesjach.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Domyślne",
     "desktopPermissionAuto": "Automatycznie",
     "desktopPermissionTurbo": "W pełni automatycznie",
+    "quotaAgyOnly": "Sprawdzaj limit tylko przez agy",
+    "quotaSourceTooltip": "W trybie „Tylko agy” Cockpit nie sprawdza bezpośrednio limitu ani subskrypcji. Po błędzie agy pozostaje poprzedni limit. Harmonogram odświeżania się nie zmienia.",
     "desktopQuotaCapsule": "Wskaźnik limitu",
     "desktopQuotaCapsuleRecommended": "Polecane",
     "desktopQuotaCapsuleTooltip": "Automatycznie odświeża limit w Cockpit, odczytując stan z aktywnej aplikacji Antigravity bez polegania na automatycznym odświeżaniu Cockpit. Działa również wtedy, gdy „Automatyczne odświeżanie limitu” jest wyłączone.",
@@ -775,6 +778,9 @@
         "retry": "Wygeneruj ponownie dane autoryzacji",
         "timeoutRetry": "Odśwież link autoryzacji",
         "waiting": "Oczekiwanie na autoryzację...",
+        "accountSaved": "Zapisano konto",
+        "accountSaveFailed": "Nie udało się zapisać konta",
+        "checkInApp": "Sprawdź wynik w aplikacji",
         "manualCallbackLabel": "Wprowadź ręcznie URL callback",
         "manualCallbackPlaceholder": "Wklej pełny URL callback, np. http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Zaloguj się przez narzędzia deweloperskie WeChat",
@@ -1799,8 +1805,8 @@
       "sideNavLayoutDesc": "Przełącz między oryginalnym a klasycznym układem paska bocznego",
       "sideNavLayoutOriginal": "Układ oryginalny",
       "sideNavLayoutClassic": "Układ klasyczny",
-      "antigravityDualSwitchNoRestart": "Podwójne przełączanie bez restartu",
-      "antigravityDualSwitchNoRestartDesc": "Podczas przełączania konta zapis lokalnych danych i płynne przełączenie przez rozszerzenie są wykonywane w jednym przebiegu, bez restartu Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "Zachowaj otwarte okna",
+      "antigravityDualSwitchNoRestartDesc": "Przy wspólnym logowaniu usługa wybranego klienta jest wczytywana ponownie. Niezależne IDE używają rozszerzenia. Zmiana proxy może wymagać restartu.",
       "appAutoLaunch": "Uruchamiaj Cockpit Tools po zalogowaniu",
       "appAutoLaunchDesc": "Uruchom po zalogowaniu. Jeśli Windows zgłasza błąd PowerShell przy starcie, wyłącz.",
       "startupWakeupDisabled": "Wyłączone",
@@ -3507,6 +3513,7 @@
         "weekly": "Tygodniowo"
       },
       "sessionResume": {
+        "waitSeconds": "Maksymalny czas oczekiwania na gotowość każdej sesji (sekundy)",
         "allRunning": "Wszystkie sesje aktywne przed zatrzymaniem",
         "allRunningHint": "Tylko dla aplikacji komputerowej. Po odczekaniu na wznowienie przez Codex poniższe polecenie zostanie wysłane raz do każdej sesji nadal przerwanej przez to zatrzymanie.",
         "title": "Wznawianie sesji",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "Bieżący region sieci nie obsługuje odświeżania autoryzacji Codex. Usługa autoryzacji OpenAI odrzuciła to wyjście sieciowe. Przełącz się na obsługiwany region i spróbuj ponownie."
     },
     "switchAuth": {
+      "profileBusy": "Inna operacja używa tego profilu Codex. Spróbuj ponownie po jej zakończeniu.",
       "reauthorizeTitle": "Autoryzacja Codex wygasła",
       "observationInstance": "Obserwowana instancja: {{instance}}",
       "reauthorizeDescription": "Nie udało się odnowić danych logowania, a access_token nie jest już dostępny dla usługi API. Ponownie autoryzuj konto.",

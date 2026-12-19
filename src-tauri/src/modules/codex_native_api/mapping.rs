@@ -295,7 +295,8 @@ async fn prepare_excluding_inner(
         (context, None, body)
     };
     let mut context = context_next;
-    let selected_account = execution.bind_thread_choice(context.thread_choice.take());
+    let choice = super::identity::thread_choice::resolve(state, caller, context.thread_choice.take()).await?;
+    let selected_account = execution.bind_thread_choice(choice);
     if preferred.is_some_and(|account| {
         context
             .state_account_id

@@ -50,6 +50,7 @@
     "auth": "L’autorisation du compte {{to}} actuel a échoué. Changement de compte en cours."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Compte changé. Impossible de confirmer la relance du service. Redémarrez le client sélectionné.",
     "desktopRestartRequired": "Le compte a été changé. Fermez puis rouvrez l’application de bureau Antigravity pour appliquer le changement.",
     "standaloneAcp": "Synchroniser ACP autonome / extension IDE",
     "standaloneAcpReconnect": "Reconnectez ACP autonome pour utiliser ce compte dans les nouvelles sessions.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Par défaut",
     "desktopPermissionAuto": "Automatique",
     "desktopPermissionTurbo": "Entièrement automatique",
+    "quotaAgyOnly": "Vérifier le quota via agy uniquement",
+    "quotaSourceTooltip": "Avec agy uniquement, Cockpit ne consulte pas directement le quota ni l’abonnement. En cas d’échec, le quota précédent est conservé. La fréquence reste inchangée.",
     "desktopQuotaCapsule": "Indicateur de quota",
     "desktopQuotaCapsuleRecommended": "Recommandé",
     "desktopQuotaCapsuleTooltip": "Actualise automatiquement le quota dans Cockpit en lisant l’état de l’application Antigravity active, sans dépendre de l’actualisation automatique de Cockpit. Fonctionne aussi lorsque « Actualisation automatique du quota » est désactivée.",
@@ -780,6 +783,9 @@
         "retry": "Régénérer les informations d'autorisation",
         "timeoutRetry": "Actualiser le lien d'autorisation",
         "waiting": "En attente d'autorisation...",
+        "accountSaved": "Compte enregistré",
+        "accountSaveFailed": "Impossible d’enregistrer le compte",
+        "checkInApp": "Vérifiez le résultat dans l’application",
         "manualCallbackLabel": "Saisir l'URL de callback manuellement",
         "manualCallbackPlaceholder": "Collez l'URL de callback complète, par ex. http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Se connecter avec les outils de développement WeChat",
@@ -1795,8 +1801,8 @@
       "sideNavLayoutDesc": "Basculer entre la disposition originale et classique de la barre latérale",
       "sideNavLayoutOriginal": "Disposition originale",
       "sideNavLayoutClassic": "Disposition classique",
-      "antigravityDualSwitchNoRestart": "Bascule double sans redémarrage",
-      "antigravityDualSwitchNoRestartDesc": "Lors du changement de compte, les données locales sont écrites et la bascule fluide de l’extension est exécutée dans un seul flux, sans redémarrer Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "Garder les fenêtres ouvertes",
+      "antigravityDualSwitchNoRestartDesc": "Avec une connexion partagée, le service du client choisi est relancé. Les IDE indépendants utilisent l’extension. Un changement de proxy peut nécessiter un redémarrage.",
       "appAutoLaunch": "Lancer Cockpit Tools à la connexion",
       "appAutoLaunchDesc": "Démarrer après connexion. Si PowerShell échoue au boot Windows, désactivez.",
       "startupWakeupDisabled": "Désactivé",
@@ -3507,6 +3513,7 @@
         "weekly": "Hebdomadaire"
       },
       "sessionResume": {
+        "waitSeconds": "Délai maximal avant que chaque session soit prête (secondes)",
         "allRunning": "Toutes les sessions en cours avant l’arrêt",
         "allRunningHint": "Sur ordinateur uniquement. Après la reprise automatique par Codex, la consigne ci-dessous est envoyée une fois à chaque session encore interrompue par cet arrêt.",
         "title": "Reprendre une session",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "La région réseau actuelle ne permet pas de renouveler l’autorisation Codex. Le service d’autorisation OpenAI a refusé cette sortie réseau. Passez à une région prise en charge puis réessayez."
     },
     "switchAuth": {
+      "profileBusy": "Une autre opération utilise ce profil Codex. Réessayez une fois celle-ci terminée.",
       "reauthorizeTitle": "Autorisation Codex expirée",
       "observationInstance": "Instance observée : {{instance}}",
       "reauthorizeDescription": "Les identifiants n’ont pas pu être renouvelés et le access_token n’est plus utilisable par le service API. Réautorisez le compte pour continuer.",

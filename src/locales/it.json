@@ -50,6 +50,7 @@
     "auth": "Autorizzazione dell’account {{to}} attuale non riuscita. Cambio di account in corso."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "Account cambiato. Impossibile confermare il riavvio del servizio. Riavvia il client selezionato.",
     "desktopRestartRequired": "Account cambiato. Chiudi e riapri l’app desktop di Antigravity per applicare la modifica.",
     "standaloneAcp": "Sincronizza ACP autonomo / plugin IDE",
     "standaloneAcpReconnect": "Riconnetti ACP autonomo per usare questo account nelle nuove sessioni.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "Predefinito",
     "desktopPermissionAuto": "Automatico",
     "desktopPermissionTurbo": "Completamente automatico",
+    "quotaAgyOnly": "Controlla la quota solo con agy",
+    "quotaSourceTooltip": "Con solo agy, Cockpit non interroga direttamente la quota o il piano. Se agy fallisce, resta la quota precedente. La pianificazione non cambia.",
     "desktopQuotaCapsule": "Indicatore quota",
     "desktopQuotaCapsuleRecommended": "Consigliato",
     "desktopQuotaCapsuleTooltip": "Aggiorna automaticamente la quota in Cockpit leggendo lo stato dall’app Antigravity attiva senza dipendere dall’aggiornamento automatico di Cockpit. Funziona anche quando «Aggiornamento automatico della quota» è disattivato.",
@@ -780,6 +783,9 @@
         "retry": "Rigenera le informazioni di autorizzazione",
         "timeoutRetry": "Aggiorna il link di autorizzazione",
         "waiting": "In attesa di autorizzazione...",
+        "accountSaved": "Account salvato",
+        "accountSaveFailed": "Impossibile salvare l’account",
+        "checkInApp": "Controlla il risultato nell’app",
         "manualCallbackLabel": "Inserisci manualmente l'URL di callback",
         "manualCallbackPlaceholder": "Incolla l'URL di callback completo, ad es. http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Accedi con gli strumenti per sviluppatori WeChat",
@@ -1795,8 +1801,8 @@
       "sideNavLayoutDesc": "Passa dal layout originale a quello classico della barra laterale",
       "sideNavLayoutOriginal": "Layout originale",
       "sideNavLayoutClassic": "Layout classico",
-      "antigravityDualSwitchNoRestart": "Cambio doppio senza riavvio",
-      "antigravityDualSwitchNoRestartDesc": "Durante il cambio account, la scrittura dei dati locali e il cambio fluido dell’estensione vengono eseguiti in un unico flusso, senza riavviare Antigravity IDE.",
+      "antigravityDualSwitchNoRestart": "Mantieni le finestre aperte",
+      "antigravityDualSwitchNoRestartDesc": "Con accesso condiviso si ricarica il servizio del client scelto. Gli IDE indipendenti usano l’estensione. Cambiare proxy può richiedere un riavvio.",
       "appAutoLaunch": "Avvia Cockpit Tools all'accesso",
       "appAutoLaunchDesc": "Avvia dopo l’accesso. Se Windows mostra errori PowerShell all’avvio, disattiva.",
       "startupWakeupDisabled": "Disattivato",
@@ -3507,6 +3513,7 @@
         "weekly": "Settimanale"
       },
       "sessionResume": {
+        "waitSeconds": "Attesa massima per la disponibilità di ogni sessione (secondi)",
         "allRunning": "Tutte le sessioni in corso prima dell’arresto",
         "allRunningHint": "Solo per istanze desktop. Dopo aver atteso la ripresa automatica di Codex, il prompt qui sotto viene inviato una volta a ogni sessione ancora interrotta da questo arresto.",
         "title": "Riprendi sessione",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "La regione di rete attuale non supporta l’aggiornamento dell’autorizzazione Codex. Il servizio di autorizzazione OpenAI ha rifiutato questa uscita di rete. Passa a una regione supportata e riprova."
     },
     "switchAuth": {
+      "profileBusy": "Un’altra operazione sta usando questo profilo Codex. Riprova al termine.",
       "reauthorizeTitle": "Autorizzazione Codex scaduta",
       "observationInstance": "Istanza osservata: {{instance}}",
       "reauthorizeDescription": "Non è stato possibile aggiornare le credenziali e access_token non è più disponibile per il servizio API. Autorizza di nuovo l’account per continuare.",

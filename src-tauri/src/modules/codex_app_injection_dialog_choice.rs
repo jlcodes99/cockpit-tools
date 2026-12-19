@@ -120,13 +120,11 @@ impl<'a> Scope<'a> {
     }
 
     fn selection(&self, choice: ThreadChoice) -> Value {
-        let selected = choice.account.map(|id| {
-            if self.members.contains(&id) {
-                self.entry(&id)
-            } else {
-                json!({"unavailable":true})
-            }
-        });
+        // The next request clears a removed preference. Keep the saved
+        // revision so a new selection can still win before that request.
+        let selected = choice.account
+            .filter(|id| self.members.contains(id))
+            .map(|id| self.entry(&id));
         json!({"revision":choice.revision, "selected":selected})
     }
 

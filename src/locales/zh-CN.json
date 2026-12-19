@@ -50,6 +50,7 @@
     "auth": "当前 {{to}} 账号授权不可用，正在换号继续。"
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "账号已切换，未能确认后台服务已重载。请手动重启目标客户端。",
     "desktopRestartRequired": "账号已切换。请关闭并重新打开 Antigravity 桌面端，使新账号生效。",
     "standaloneAcp": "同步独立 ACP / IDE 插件",
     "standaloneAcpReconnect": "重新连接独立 ACP 后，新会话将使用这个账号。",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "默认",
     "desktopPermissionAuto": "自动",
     "desktopPermissionTurbo": "全自动",
+    "quotaAgyOnly": "仅通过 agy 查询额度",
+    "quotaSourceTooltip": "开启后不再调用旧接口或额外查询套餐。agy 未返回套餐时保留上次已知套餐，查询失败时保留上次额度。",
     "desktopQuotaCapsule": "额度胶囊",
     "desktopQuotaCapsuleRecommended": "推荐",
     "desktopQuotaCapsuleTooltip": "无需依赖 Cockpit 自动刷新，直接从当前运行的 Antigravity 应用读取状态并自动刷新 Cockpit 内的配额；即使关闭“配额自动刷新”也能正常工作。",
@@ -787,6 +790,9 @@
         "retry": "重新生成授权信息",
         "timeoutRetry": "刷新授权链接",
         "waiting": "等待授权完成...",
+        "accountSaved": "账号已保存",
+        "accountSaveFailed": "未能保存账号",
+        "checkInApp": "请返回应用查看结果",
         "manualCallbackLabel": "手动输入回调地址",
         "manualCallbackPlaceholder": "粘贴完整回调地址，例如：http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "微信开发者工具授权登录",
@@ -2081,8 +2087,8 @@
       "grokOpencodeRestartDesc": "覆盖 OpenCode 登录信息后重启，使授权立即生效",
       "grokOpencodeRestartRequiresOverwrite": "请先开启“切换 Grok 时覆盖 OpenCode 登录信息”",
       "ghcpLaunchOnSwitch": "切换 GitHub Copilot 时自动启动 GitHub Copilot App",
-      "antigravityDualSwitchNoRestart": "无感双通道切号（不重启）",
-      "antigravityDualSwitchNoRestartDesc": "切号时同时执行本地落盘与扩展无感切号，不再自动重启 Antigravity IDE。",
+      "antigravityDualSwitchNoRestart": "切号时保留窗口",
+      "antigravityDualSwitchNoRestartDesc": "共享登录时重载目标客户端的后台服务，独立 IDE 使用扩展切号。更换代理时可能需要重启客户端。",
       "codebuddyCnAppPath": "CodeBuddy CN 启动路径",
       "codebuddyCnAppPathDesc": "留空则使用默认路径",
       "codebuddyCnAppPathPlaceholder": "默认路径",
@@ -3752,6 +3758,7 @@
         "weekly": "周"
       },
       "sessionResume": {
+        "waitSeconds": "等待每个会话就绪的最长时间（秒）",
         "allRunning": "停止前所有正在执行的会话",
         "allRunningHint": "仅用于桌面实例。先等待 Codex 自行恢复，再向仍因本次停止而中断的会话各发送一次下方提示。",
         "title": "会话续跑",
@@ -3876,6 +3883,7 @@
       "unsupportedCountryRegion": "当前网络地区不支持刷新 Codex 授权。OpenAI 授权服务拒绝了当前网络出口的刷新请求，请切换到支持的网络地区后重试。"
     },
     "switchAuth": {
+      "profileBusy": "此 Codex 配置正在使用中，请等待当前操作完成后重试。",
       "reauthorizeTitle": "Codex 授权已失效",
       "observationInstance": "检测实例：{{instance}}",
       "reauthorizeDescription": "当前登录凭据无法自动更新，且 access_token 已不可用于 API 服务。请重新授权后继续使用。",

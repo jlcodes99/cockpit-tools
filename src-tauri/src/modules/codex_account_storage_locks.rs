@@ -492,20 +492,21 @@ pub(crate) fn try_acquire_profile_mutation_lease(
                 return Ok(CodexProfileMutationLease { path });
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                if codex_profile_mutation_lock_is_stale(&path) {
+                if reclaim_stale_profile_lock(&path)? {
                     logger::log_warn(&format!(
                         "清理失效 Codex profile 写入锁: profile_dir={}, lock_path={}, reason={}",
                         profile_dir.display(),
                         path.display(),
                         reason
                     ));
-                    let _ = fs::remove_dir_all(&path);
                     continue;
                 }
-                return Err(format!(
-                    "另一个 Cockpit Tools 环境正在操作同一个 Codex profile，请等待该操作完成后重试: profile_dir={}",
-                    profile_dir.display()
+                logger::log_warn(&format!(
+                    "[CodexProfile] lease busy: same_process={}, age_secs={:?}",
+                    lock_owner_pid(&path) == Some(std::process::id()),
+                    codex_token_refresh_file_lock_age(&path).map(|age| age.as_secs()),
                 ));
+                return Err(profile_busy_message());
             }
             Err(error) => {
                 return Err(format_io_error("创建 Codex profile 写入锁", &path, &error));
@@ -513,10 +514,15 @@ pub(crate) fn try_acquire_profile_mutation_lease(
         }
     }
 
-    Err(format!(
-        "另一个 Cockpit Tools 环境正在操作同一个 Codex profile，请稍后重试: profile_dir={}",
-        profile_dir.display()
-    ))
+    Err(profile_busy_message())
+}
+
+fn profile_busy_message() -> String {
+    crate::modules::i18n::translate(
+        &crate::modules::config::get_user_config().language,
+        "codex.switchAuth.profileBusy",
+        &[],
+    )
 }
 
 fn lock_owner_pid(path: &Path) -> Option<u32> {
@@ -534,8 +540,52 @@ fn codex_profile_mutation_lock_owner_pid(path: &Path) -> Option<u32> {
     lock_owner_pid(path)
 }
 
+// Two contenders can both observe a dead PID. Recheck under a short
+// non-blocking file lock before removing the directory so the second
+// contender cannot delete the new owner's lease.
+fn reclaim_stale_profile_lock(path: &Path) -> Result<bool, String> {
+    if !codex_profile_mutation_lock_is_stale(path) {
+        return Ok(false);
+    }
+    let guard_path = path.with_extension("reclaim");
+    let guard = fs::OpenOptions::new().create(true).truncate(false).write(true)
+        .open(&guard_path).map_err(|e| format_io_error("open profile lock", &guard_path, &e))?;
+    match guard.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(false),
+        Err(std::fs::TryLockError::Error(e)) => return Err(format_io_error("lock profile", &guard_path, &e)),
+    }
+    if !codex_profile_mutation_lock_is_stale(path) {
+        return Ok(false);
+    }
+    fs::remove_dir_all(path).map_err(|e| format_io_error("remove stale profile lock", path, &e))?;
+    Ok(true)
+}
+
+#[cfg(any(test, target_os = "windows"))]
+fn profile_pid_reused(owner: &str, started: u64) -> bool {
+    owner.lines().rev().find_map(|line| line.strip_prefix("created_at="))
+        .and_then(|text| text.parse::<u64>().ok())
+        .is_some_and(|created| created > 0 && started > created)
+}
+
 fn codex_profile_mutation_lock_is_stale(path: &Path) -> bool {
     match codex_profile_mutation_lock_owner_pid(path) {
+        Some(0) => true,
+        #[cfg(target_os = "windows")]
+        Some(pid) => {
+            let pid = sysinfo::Pid::from_u32(pid);
+            let mut system = sysinfo::System::new();
+            system.refresh_processes_specifics(
+                sysinfo::ProcessesToUpdate::Some(&[pid]), true,
+                sysinfo::ProcessRefreshKind::nothing(),
+            );
+            let Some(process) = system.process(pid) else { return true };
+            fs::read_to_string(path.join("owner")).is_ok_and(|owner| {
+                profile_pid_reused(&owner, process.start_time())
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
         Some(pid) => !crate::modules::process::is_pid_running(pid),
         None => codex_token_refresh_file_lock_is_stale(path),
     }
@@ -547,7 +597,6 @@ pub(crate) fn profile_mutation_lease_held_by_other_process(profile_dir: &Path) -
         return false;
     }
     if codex_profile_mutation_lock_is_stale(&path) {
-        let _ = fs::remove_dir_all(&path);
         return false;
     }
     let owner_pid = codex_profile_mutation_lock_owner_pid(&path);
@@ -716,4 +765,20 @@ fn sync_identity_from_tokens(account: &mut CodexAccount) {
                 .or_else(|| account.organization_id.clone()),
         );
     }
+}
+
+#[test]
+fn regression_profile_lock_reuse_preserves_live_owner() {
+    assert!(profile_pid_reused("created_at=120", 121));
+    assert!(!profile_pid_reused("created_at=120", 120));
+    assert!(!profile_pid_reused("pid=123", 121));
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("profile.lock");
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("owner"), "pid=0").unwrap();
+    assert!(reclaim_stale_profile_lock(&path).unwrap());
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("owner"), format!("pid={}", std::process::id())).unwrap();
+    assert!(!reclaim_stale_profile_lock(&path).unwrap());
+    assert!(path.exists());
 }

@@ -234,7 +234,7 @@ pub fn grok_execute_cli_install_command(terminal: Option<String>) -> Result<(), 
         let terminal = terminal.unwrap_or(configured_terminal).trim().to_string();
         let shell_command = format!("{}; exec bash", command);
         let open = |program: &str, args: &[&str]| {
-            Command::new(program)
+            super::linux_terminal::command(program)
                 .args(args)
                 .spawn()
                 .map(|_| ())

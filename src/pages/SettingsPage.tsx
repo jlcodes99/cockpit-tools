@@ -1,3 +1,4 @@
+import { normalizeAntigravityRefreshMinutes } from '../utils/antigravityRefreshInterval';
 import type { AntigravityAutoSwitchFamilyConfig } from '../components/AntigravityAutoSwitchFamilySettings';
 import { readAntigravityDesktopSettings, type AntigravityDesktopSettings } from '../components/antigravity/AntigravityDesktopSettings';
 import {
@@ -588,7 +589,7 @@ export function useSettingsPageController() {
   const [webdavAllowedDomains, setWebdavAllowedDomains] = useState('');
   const [reducedMotionEnabled, setReducedMotionEnabled] = useState(false);
   const [uiScale, setUiScale] = useState('1');
-  const [autoRefresh, setAutoRefresh] = useState('5');
+  const [storedAutoRefresh, setAutoRefresh] = useState('5');
   const [codexAutoRefresh, setCodexAutoRefresh] = useState('10');
   const [codexAutoRefreshPlanTypes, setCodexAutoRefreshPlanTypes] = useState<string[]>([...ALL_CODEX_AUTO_REFRESH_PLAN_KEYS]);
   const [claudeAutoRefresh, setClaudeAutoRefresh] = useState('10');
@@ -1090,6 +1091,9 @@ export function useSettingsPageController() {
   
   // 检测配额重置任务状态
   const [hasActiveResetTasks, setHasActiveResetTasks] = useState(false);
+  const autoRefresh = hasActiveResetTasks
+    ? String(normalizeAntigravityRefreshMinutes(Number(storedAutoRefresh), true))
+    : storedAutoRefresh;
   
   // 加载配置
   useEffect(() => {
@@ -1770,9 +1774,14 @@ export function useSettingsPageController() {
 
   useEffect(() => {
     let disposed = false;
+    let revision = 0;
     const checkResetTasks = () => {
+      const current = ++revision;
       void loadAntigravityWakeupState().then((state) => {
-        if (!disposed) setHasActiveResetTasks(hasActiveWakeupQuotaReset(state));
+        if (disposed || current !== revision) return;
+        const active = hasActiveWakeupQuotaReset(state);
+        setHasActiveResetTasks(active);
+        if (active) setAutoRefreshCustomMode(false);
       }).catch((error) => console.error('检测配额重置任务失败:', error));
     };
     checkResetTasks();

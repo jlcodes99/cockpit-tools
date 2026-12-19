@@ -179,9 +179,13 @@ fn key_state(international: bool) -> &'static KeyCache {
 
 /// Windows WorkBuddy 5.12+ separates the launcher from the Electron executable.
 #[cfg(any(target_os = "windows", test))]
-pub(super) fn official_node_executable(path: &std::path::Path) -> std::path::PathBuf {
+fn versioned_node_executable(
+    path: &std::path::Path,
+    launcher_name: &str,
+    app_name: &str,
+) -> std::path::PathBuf {
     let launcher = if path.is_dir() {
-        path.join("WorkBuddy.exe")
+        path.join(launcher_name)
     } else {
         path.to_path_buf()
     };
@@ -207,7 +211,7 @@ pub(super) fn official_node_executable(path: &std::path::Path) -> std::path::Pat
                 .map(str::parse::<u32>)
                 .collect::<Result<Vec<_>, _>>()
                 .ok()?;
-            let executable = entry.path().join("WorkBuddy-app.exe");
+            let executable = entry.path().join(app_name);
             executable.is_file().then_some((version, executable))
         })
         .max_by(|(left, _), (right, _)| left.cmp(right))
@@ -215,10 +219,25 @@ pub(super) fn official_node_executable(path: &std::path::Path) -> std::path::Pat
         .unwrap_or(launcher)
 }
 
+/// Resolve the versioned Electron executable used for WorkBuddy AI key reads.
+/// The launcher remains the executable used for starting and stopping the app.
+#[cfg(any(target_os = "windows", test))]
+fn official_ai_node_executable(path: &std::path::Path) -> std::path::PathBuf {
+    versioned_node_executable(path, "WorkBuddyAI.exe", "WorkBuddyAI-app.exe")
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub(super) fn official_node_executable(path: &std::path::Path) -> std::path::PathBuf {
+    versioned_node_executable(path, "WorkBuddy.exe", "WorkBuddy-app.exe")
+}
+
 fn load_official_key(international: bool) -> Result<OfficialKey, String> {
     let locale = super::config::get_user_config().language;
     let executable = if international {
-        super::workbuddy_ai_account::resolve_executable()?
+        let launcher = super::workbuddy_ai_account::resolve_executable()?;
+        #[cfg(target_os = "windows")]
+        let launcher = official_ai_node_executable(&launcher);
+        launcher
     } else {
         let launcher = super::process::resolve_workbuddy_launch_path()
             .map_err(|error| super::process::format_workbuddy_app_path_error(error, &locale))?;
@@ -708,5 +727,30 @@ mod tests {
         let electron = install.path().join("versions/5.12.1/WorkBuddy-app.exe");
         assert_eq!(official_node_executable(&launcher), electron);
         assert_eq!(official_node_executable(install.path()), electron);
+    }
+
+    #[test]
+    fn windows_ai_node_helper_prefers_latest_installed_version() {
+        let install = tempfile::tempdir().unwrap();
+        let launcher = install.path().join("WorkBuddyAI.exe");
+        std::fs::write(&launcher, []).unwrap();
+        assert_eq!(official_ai_node_executable(&launcher), launcher);
+        assert_eq!(official_ai_node_executable(install.path()), launcher);
+
+        let domestic = install.path().join("versions/6.0.0/WorkBuddy-app.exe");
+        std::fs::create_dir_all(domestic.parent().unwrap()).unwrap();
+        std::fs::write(&domestic, []).unwrap();
+        assert_eq!(official_ai_node_executable(&launcher), launcher);
+
+        for version in ["5.9.1", "5.12.5", "pending"] {
+            let dir = install.path().join("versions").join(version);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("WorkBuddyAI-app.exe"), []).unwrap();
+        }
+
+        let electron = install.path().join("versions/5.12.5/WorkBuddyAI-app.exe");
+        assert_eq!(official_ai_node_executable(&launcher), electron);
+        assert_eq!(official_ai_node_executable(install.path()), electron);
+        assert_eq!(official_node_executable(install.path()), domestic);
     }
 }

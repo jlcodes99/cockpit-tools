@@ -101,6 +101,7 @@ export function WorkbuddyAccountsPage() {
   const [creditAccountId, setCreditAccountId] = useState<string | null>(null);
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null);
   const [probeAccountId, setProbeAccountId] = useState<string | null>(null);
+  const [probeOpen, setProbeOpen] = useState(false);
   const [probeVersion, setProbeVersion] = useState(0);
   const store = useWorkbuddyAccountStore();
 
@@ -197,11 +198,12 @@ export function WorkbuddyAccountsPage() {
       </button>
     ),
     // 每张卡片操作栏里的探测入口：点一下直接带上该账号打开探测弹窗
+    onBatchProbe: () => { setProbeAccountId(null); setProbeOpen(true); },
     renderCardActionExtra: (account) => (
       <button
         type="button"
         className="card-action-btn"
-        onClick={() => setProbeAccountId(account.id)}
+        onClick={() => { setProbeOpen(false); setProbeAccountId(account.id); }}
         title={page.t('workbuddy.modelProbe.title')}
         aria-label={page.t('workbuddy.modelProbe.title')}
         aria-haspopup="dialog"
@@ -261,6 +263,7 @@ export function WorkbuddyAccountsPage() {
             void refreshWorkbuddyLogLimits(true);
           }}
         />
+
       )}
       {creditAccount && (
         <WorkbuddyCreditsDialog
@@ -283,12 +286,13 @@ export function WorkbuddyAccountsPage() {
           onClose={() => setLaunchAccountId(null)}
         />
       )}
-      {probeAccountId && (
+      {(probeOpen || probeAccountId) && (
         <WorkbuddyModelProbeModal
           accounts={store.accounts}
           currentAccountId={store.currentAccountId}
+          selectedAccountIds={Array.from(page.selected)}
           lockedAccountId={probeAccountId}
-          onClose={() => setProbeAccountId(null)}
+          onClose={() => { setProbeOpen(false); setProbeAccountId(null); }}
         />
       )}
     </div>

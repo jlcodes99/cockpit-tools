@@ -166,7 +166,7 @@ fn write_auth_transaction(
     db_path: &Path,
     write: impl FnOnce(&Connection) -> Result<(), String>,
 ) -> Result<String, String> {
-    crate::modules::logger::log_info(&format!("注入 Token 到数据库: {:?}", db_path));
+    crate::modules::logger::log_info("[Antigravity] 开始写入登录数据库");
     let mut conn = Connection::open(db_path).map_err(|e| format!("打开数据库失败: {}", e))?;
     commit_auth_transaction(&mut conn, write)?;
     crate::modules::logger::log_info("Token 注入成功");

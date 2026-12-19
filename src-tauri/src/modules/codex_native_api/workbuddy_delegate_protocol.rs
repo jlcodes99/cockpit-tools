@@ -22,19 +22,23 @@ const MAX_DEPTH: usize = 48;
 const MAX_NODES: usize = 32_768;
 const MAX_SCHEMA_NODES: usize = 4_096;
 const MAX_STEPS: usize = 100_000;
-const MAX_TOOL_DESCRIPTION_BYTES: usize = 16_384;
+const MAX_NAMESPACE_DESCRIPTION_BYTES: usize = 16_384;
 
 fn invalid(message: impl Into<String>) -> ServiceError {
     ServiceError::new(400, "workbuddy_delegate_invalid", message)
 }
 
-fn tool_description<'a>(declaration: &'a Value, label: &str) -> Result<&'a str, ServiceError> {
+fn tool_description<'a>(
+    declaration: &'a Value,
+    label: &str,
+    max_bytes: usize,
+) -> Result<&'a str, ServiceError> {
     let kind = match declaration.get("description") {
         None => return Ok(""),
-        Some(Value::String(text)) if text.len() <= MAX_TOOL_DESCRIPTION_BYTES => return Ok(text),
+        Some(Value::String(text)) if text.len() <= max_bytes => return Ok(text),
         Some(Value::String(text)) => {
             return Err(invalid(format!(
-                "{label}.description: expected at most {MAX_TOOL_DESCRIPTION_BYTES} UTF-8 bytes, got {} bytes",
+                "{label}.description: expected at most {max_bytes} UTF-8 bytes, got {} bytes",
                 text.len()
             )));
         }
@@ -345,12 +349,14 @@ impl ToolCatalog {
             if !identifier(namespace) {
                 return Err(invalid("Invalid tool namespace"));
             }
-            let description = tool_description(declaration, namespace)?;
+            let description =
+                tool_description(declaration, namespace, MAX_NAMESPACE_DESCRIPTION_BYTES)?;
             let children = declaration
                 .get("tools")
                 .and_then(Value::as_array)
                 .ok_or_else(|| invalid("Namespace tools must be an array"))?;
-            let parent = (!description.is_empty()).then(|| std::sync::Arc::<str>::from(description));
+            let parent =
+                (!description.is_empty()).then(|| std::sync::Arc::<str>::from(description));
             for child in children {
                 self.add(
                     child,
@@ -406,7 +412,7 @@ impl ToolCatalog {
         }
         let custom = kind == "custom";
         let label = namespace.as_ref().map_or_else(|| name.to_owned(), |ns| format!("{ns}.{name}"));
-        let mut description = tool_description(declaration, &label)?.to_owned();
+        let mut description = tool_description(declaration, &label, MAX_BYTES)?.to_owned();
         let mut exec_grammar = false;
         let schema = if custom {
             if declaration.get("parameters").is_some() || declaration.get("strict").is_some() {
@@ -1887,3 +1893,14 @@ mod client_input_tests {
 #[cfg(test)]
 #[path = "acp_codex_tools_tests.rs"]
 mod acp_codex_tools_tests;
+
+#[test]
+fn regression_delegate_long_description() {
+    let description = "文".repeat(7286);
+    let mut tools = serde_json::json!([{"type":"function","name":"exec","description":description,"parameters":{"type":"object","properties":{}}}]);
+    assert!(ToolCatalog::from_tools(Some(&tools)).is_ok());
+    tools[0]["description"] = Value::String("a".repeat(MAX_BYTES + 1));
+    assert!(ToolCatalog::from_tools(Some(&tools)).is_err());
+    tools[0]["description"] = Value::Bool(true);
+    assert!(ToolCatalog::from_tools(Some(&tools)).is_err());
+}

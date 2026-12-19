@@ -50,6 +50,7 @@
     "auth": "目前的 {{to}} 帳號授權無法使用，正在切換帳號以繼續。"
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "帳號已切換，無法確認背景服務已重新載入。請手動重新啟動目標用戶端。",
     "desktopRestartRequired": "帳號已切換。請關閉並重新開啟 Antigravity 桌面版，讓新帳號生效。",
     "standaloneAcp": "同步獨立 ACP / IDE 外掛",
     "standaloneAcpReconnect": "重新連線獨立 ACP 後，新工作階段將使用這個帳號。",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "預設",
     "desktopPermissionAuto": "自動",
     "desktopPermissionTurbo": "全自動",
+    "quotaAgyOnly": "僅透過 agy 查詢額度",
+    "quotaSourceTooltip": "啟用後不再呼叫舊介面或額外查詢方案。agy 未傳回方案時保留上次已知方案，查詢失敗時保留上次額度。",
     "desktopQuotaCapsule": "配額膠囊",
     "desktopQuotaCapsuleRecommended": "推薦",
     "desktopQuotaCapsuleTooltip": "無需依賴 Cockpit 自動刷新，直接從目前執行的 Antigravity 應用程式讀取狀態並自動更新 Cockpit 內的配額；即使停用「配額自動刷新」也能正常運作。",
@@ -780,6 +783,9 @@
         "retry": "重新產生授權資訊",
         "timeoutRetry": "更新授權連結",
         "waiting": "等待授權中...",
+        "accountSaved": "帳號已儲存",
+        "accountSaveFailed": "無法儲存帳號",
+        "checkInApp": "請回到應用程式查看結果",
         "manualCallbackLabel": "手動輸入回呼網址",
         "manualCallbackPlaceholder": "貼上完整回呼網址，例如：http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "微信開發者工具授權登入",
@@ -1795,8 +1801,8 @@
       "sideNavLayoutDesc": "切換原始佈局或經典佈局",
       "sideNavLayoutOriginal": "原始佈局",
       "sideNavLayoutClassic": "經典佈局",
-      "antigravityDualSwitchNoRestart": "無感雙通道切號（不重啟）",
-      "antigravityDualSwitchNoRestartDesc": "切號時同時執行本地落盤與擴充套件無感切號，不再自動重啟 Antigravity IDE。",
+      "antigravityDualSwitchNoRestart": "切換帳號時保留視窗",
+      "antigravityDualSwitchNoRestartDesc": "共用登入時重新載入目標用戶端的背景服務，獨立 IDE 使用擴充功能切換。變更代理時可能需要重新啟動用戶端。",
       "appAutoLaunch": "開機時啟動 Cockpit Tools",
       "appAutoLaunchDesc": "系統登入後自動啟動應用。若 Windows 開機時出現 PowerShell 錯誤，請先關閉此選項。",
       "startupWakeupDisabled": "關閉",
@@ -3507,6 +3513,7 @@
         "weekly": "週"
       },
       "sessionResume": {
+        "waitSeconds": "等待每個工作階段就緒的最長時間（秒）",
         "allRunning": "停止前所有正在執行的工作階段",
         "allRunningHint": "僅適用於桌面執行個體。先等待 Codex 自行復原，再對仍因本次停止而中斷的工作階段各傳送一次下方提示詞。",
         "title": "接續工作階段",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "目前網路地區不支援刷新 Codex 授權。OpenAI 授權服務拒絕了目前網路出口的刷新請求，請切換到支援的網路地區後重試。"
     },
     "switchAuth": {
+      "profileBusy": "此 Codex 設定檔正在使用中，請等候目前操作完成後再試。",
       "reauthorizeTitle": "Codex 授權已失效",
       "observationInstance": "偵測執行個體：{{instance}}",
       "reauthorizeDescription": "目前登入憑證無法自動更新，且 access_token 已無法用於 API 服務。請重新授權後繼續使用。",

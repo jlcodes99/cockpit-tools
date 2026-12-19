@@ -39,9 +39,11 @@
   const fileAccess = policy.outsideWorkspaceFileAccessPolicy;
   const nonWorkspaceFileAccessPolicy = fileAccess === 1 ? 3 : fileAccess === 2 && filePolicy === 1 ? 2 : filePolicy;
   const layoutAllowed = !policy.isSettingDisabled('project4kMode');
-  const permissionAllowed = !policy.isSettingDisabled('permissionPreset') &&
-    policy.isSettingOptionAllowed('permissionPreset', preferences.permission) &&
-    (!enableTerminalSandbox || policy.sandboxSupported === true);
+  const restriction = policy.isSettingDisabled('permissionPreset') ? 'preset_disabled' :
+    !policy.isSettingOptionAllowed('permissionPreset', preferences.permission) ? 'option_disallowed' :
+      enableTerminalSandbox && policy.sandboxSupported !== true ?
+        (policy.sandboxSupported === false ? 'sandbox_unsupported' : 'sandbox_unknown') : null;
+  const permissionAllowed = restriction === null;
   const desired = {
     ...(layoutAllowed ? { project4kMode: layout } : {}),
     ...(permissionAllowed ? {
@@ -61,9 +63,9 @@
         return;
       }
       window.__cockpitAntigravityLaunchPreferences =
-        !layoutAllowed && !permissionAllowed ? 'restricted' :
+        !layoutAllowed && !permissionAllowed ? `restricted:${restriction}` :
           !layoutAllowed ? 'layout_restricted' :
-            !permissionAllowed ? 'permission_restricted' : 'applied';
+            !permissionAllowed ? `permission_restricted:${restriction}` : 'applied';
     } catch {
       window.__cockpitAntigravityLaunchPreferences = 'failed';
     }

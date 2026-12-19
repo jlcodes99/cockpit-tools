@@ -491,7 +491,12 @@ pub async fn run_minimax_code_auto_checkin_cycle_if_needed(
         let account_checkin_time = format_time_only();
 
         let region = account.region.as_deref().unwrap_or("cn");
-        match minimax_code_api::get_checkin_status(&account.access_token, region).await {
+        match minimax_code_api::get_checkin_status(
+            &account.access_token,
+            region,
+            &account.id,
+            account.uid.as_deref(),
+        ).await {
             Ok(status) if status.today_checked_in => {
                 already_checked_count += 1;
                 details.push(MinimaxCodeAutoCheckinAccountDetail {
@@ -549,8 +554,12 @@ pub async fn run_minimax_code_auto_checkin_cycle_if_needed(
                     );
                 }
                 Ok(res) => {
-                    match minimax_code_api::get_checkin_status(&account.access_token, region).await
-                    {
+                    match minimax_code_api::get_checkin_status(
+                        &account.access_token,
+                        region,
+                        &account.id,
+                        account.uid.as_deref(),
+                    ).await {
                         Ok(latest_status) if latest_status.today_checked_in => {
                             already_checked_count += 1;
                             details.push(MinimaxCodeAutoCheckinAccountDetail {

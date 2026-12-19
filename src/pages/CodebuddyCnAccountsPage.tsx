@@ -116,6 +116,7 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
 export function CodebuddyCnAccountsPage() {
   const [activeTab, setActiveTab] = useState<PlatformOverviewTab>('overview');
   const [probeAccountId, setProbeAccountId] = useState<string | null>(null);
+  const [probeOpen, setProbeOpen] = useState(false);
   const [probeVersion, setProbeVersion] = useState(0);
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null);
   // 注入结果用内联提示（与页面其他 role="status" 提示同一视觉语言），不用全局浮层。
@@ -251,11 +252,12 @@ export function CodebuddyCnAccountsPage() {
           <CodebuddyQuotaCreditsSummary groups={groups} />
         ) : null;
       },
+      onBatchProbe: () => { setProbeAccountId(null); setProbeOpen(true); },
       renderCardActionExtra: (account) => (
         <button
           type="button"
           className="card-action-btn"
-          onClick={() => setProbeAccountId(account.id)}
+          onClick={() => { setProbeOpen(false); setProbeAccountId(account.id); }}
           title={page.t('workbuddy.modelProbe.title')}
           aria-label={page.t('workbuddy.modelProbe.title')}
           aria-haspopup="dialog"
@@ -303,14 +305,16 @@ export function CodebuddyCnAccountsPage() {
           onLaunchAccount={(account) => setLaunchAccountId(account.id)}
           onRefreshAccounts={() => { store.fetchAccounts(); }}
         />
+
       )}
-      {probeAccountId && (
+      {(probeOpen || probeAccountId) && (
         <WorkbuddyModelProbeModal
           platform="codebuddy_cn"
           accounts={store.accounts}
           currentAccountId={store.currentAccountId}
+          selectedAccountIds={Array.from(page.selected)}
           lockedAccountId={probeAccountId}
-          onClose={() => setProbeAccountId(null)}
+          onClose={() => { setProbeOpen(false); setProbeAccountId(null); }}
         />
       )}
       {launchAccount && launchPlan && (

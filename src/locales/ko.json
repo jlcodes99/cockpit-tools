@@ -50,6 +50,7 @@
     "auth": "현재 {{to}} 계정의 인증에 실패하여 다른 계정으로 전환하고 있습니다."
   },
   "antigravityLaunch": {
+    "reloadUnconfirmed": "계정을 전환했으나 서비스 재시작을 확인할 수 없습니다. 선택한 클라이언트를 직접 다시 시작하세요.",
     "desktopRestartRequired": "계정이 전환되었습니다. 변경 사항을 적용하려면 Antigravity 데스크톱 앱을 닫았다가 다시 열어 주세요.",
     "standaloneAcp": "독립형 ACP / IDE 플러그인 동기화",
     "standaloneAcpReconnect": "새 세션에서 이 계정을 사용하려면 독립형 ACP를 다시 연결하세요.",
@@ -68,6 +69,8 @@
     "desktopPermissionDefault": "기본값",
     "desktopPermissionAuto": "자동",
     "desktopPermissionTurbo": "완전 자동",
+    "quotaAgyOnly": "agy로만 할당량 확인",
+    "quotaSourceTooltip": "agy만 사용하면 Cockpit은 할당량이나 구독 등급을 직접 조회하지 않습니다. agy가 실패하면 이전 할당량을 유지합니다. 새로 고침 일정은 변경되지 않습니다.",
     "desktopQuotaCapsule": "할당량 표시",
     "desktopQuotaCapsuleRecommended": "추천",
     "desktopQuotaCapsuleTooltip": "Cockpit의 자동 새로 고침에 의존하지 않고 실행 중인 Antigravity 앱에서 상태를 읽어 Cockpit 내 할당량을 자동으로 새로 고칩니다. \"할당량 자동 새로 고침\"이 비활성화되어 있어도 작동합니다.",
@@ -780,6 +783,9 @@
         "retry": "인증 정보 다시 생성",
         "timeoutRetry": "인증 링크 새로고침",
         "waiting": "인증 대기 중...",
+        "accountSaved": "계정이 저장되었습니다",
+        "accountSaveFailed": "계정을 저장하지 못했습니다",
+        "checkInApp": "앱에서 결과를 확인하세요",
         "manualCallbackLabel": "수동으로 콜백 URL 입력",
         "manualCallbackPlaceholder": "전체 콜백 URL을 붙여넣으세요. 예: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "WeChat 개발자 도구로 로그인",
@@ -1799,8 +1805,8 @@
       "sideNavLayoutDesc": "원래의 사이드바 레이아웃과 클래식 사이드바 레이아웃 간 전환",
       "sideNavLayoutOriginal": "원래 레이아웃",
       "sideNavLayoutClassic": "클래식 레이아웃",
-      "antigravityDualSwitchNoRestart": "재시작 없이 이중 전환",
-      "antigravityDualSwitchNoRestartDesc": "계정 전환 시 로컬 계정 데이터 기록과 확장 프로그램의 원활한 전환을 한 번에 수행하며, Antigravity IDE를 재시작하지 않습니다.",
+      "antigravityDualSwitchNoRestart": "창 유지",
+      "antigravityDualSwitchNoRestartDesc": "공유 로그인 시 선택한 클라이언트의 백그라운드 서비스를 다시 시작합니다. 독립 IDE는 확장 기능을 사용합니다. 프록시 변경 시 재시작이 필요할 수 있습니다.",
       "appAutoLaunch": "로그인 시 Cockpit Tools 시작",
       "appAutoLaunchDesc": "로그인 후 자동 실행. Windows 부팅 시 PowerShell 오류가 나면 끄세요.",
       "startupWakeupDisabled": "비활성화",
@@ -3507,6 +3513,7 @@
         "weekly": "주간"
       },
       "sessionResume": {
+        "waitSeconds": "각 세션이 준비될 때까지 최대 대기 시간(초)",
         "allRunning": "종료 직전 실행 중이던 모든 세션",
         "allRunningHint": "데스크톱 인스턴스 전용입니다. Codex의 자동 재개를 기다린 뒤 이번 종료로 중단된 채 남아 있는 세션에만 아래 프롬프트를 한 번씩 보냅니다.",
         "title": "세션 이어서 실행",
@@ -3631,6 +3638,7 @@
       "unsupportedCountryRegion": "현재 네트워크 지역에서는 Codex 인증을 새로고침할 수 없습니다. OpenAI 인증 서비스가 이 네트워크 출구를 거부했습니다. 지원되는 지역으로 전환한 뒤 다시 시도하세요."
     },
     "switchAuth": {
+      "profileBusy": "다른 작업에서 이 Codex 프로필을 사용 중입니다. 작업이 끝나면 다시 시도하세요.",
       "reauthorizeTitle": "Codex 인증 만료",
       "observationInstance": "확인된 인스턴스: {{instance}}",
       "reauthorizeDescription": "로그인 정보를 갱신할 수 없고 access_token도 API 서비스에서 사용할 수 없습니다. 계속하려면 다시 인증하세요.",

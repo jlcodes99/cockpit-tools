@@ -151,7 +151,7 @@ async fn upstream(
     }
     let events = if index < host.failing && !(host.recover_on_same && attempt > 0) {
         let mut events = host.before_error.clone();
-        if !events.last().is_some_and(|v| v["type"] == "response.incomplete") {
+        if !events.last().is_some_and(|v| matches!(v["type"].as_str(), Some("response.incomplete" | "response.completed"))) {
             events.push(overload());
         }
         events
@@ -577,6 +577,27 @@ async fn gpt_handoff_after_acp_compaction_never_forwards_tool_data_or_live_refer
                 assert!(text.contains("workbuddy_delegate_grant_unavailable"));
                 assert!(requests.is_empty());
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn reasoning_only_http_preserves_usage_and_never_replays() {
+    for stream in [false, true] {
+        for chat in [false, true] {
+            let event = json!({"type":"response.completed","response":{
+                "id":"resp_empty","status":"completed","output":[{"type":"reasoning","summary":[]}],
+                "usage":{"input_tokens":3,"output_tokens":14,"total_tokens":17}
+            }});
+            let (host, status, body) = run_request(2, vec![created(),event],1,false,stream,0,chat).await;
+            assert_eq!(status, if stream { 200 } else { 502 }, "{body}");
+            assert!(body.contains("empty_response_output") || body.contains("without a visible answer"), "{body}");
+            assert!(!body.contains("response.completed") && !body.contains("\"finish_reason\":\"stop\""), "{body}");
+            assert_eq!(host.requests.lock().unwrap().len(),1);
+            let reports = host.reports.lock().unwrap();
+            assert_eq!(reports.len(),1);
+            assert!(!reports[0].success);
+            assert_eq!(reports[0].usage.as_ref().unwrap()["output_tokens"],14);
         }
     }
 }

@@ -5,10 +5,12 @@ import {
   WAKEUP_TASKS_UPDATED,
 } from '../services/antigravityWakeupStateService';
 import { createCodexAutomaticQuotaRefreshPredicate } from '../utils/codexAutoRefreshPlanScope';
+import { normalizeAntigravityRefreshMinutes } from '../utils/antigravityRefreshInterval';
 import { listenSafely as listen, subscribeTauriEvent } from "../utils/tauriEventListener";
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { type UnlistenFn } from "@tauri-apps/api/event";
+import { TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
+import { reconcileAntigravityActiveAccount } from '../services/accountService';
 import { useAccountStore } from '../stores/useAccountStore';
 import { useGeminiAccountStore } from '../stores/useGeminiAccountStore';
 import { GEMINI_DEFAULT_REFRESH_MINUTES, refreshAllGeminiDesktopAccounts, type GeminiRefreshConfig } from '../services/geminiDesktopService';
@@ -60,6 +62,9 @@ import {
   ACCOUNTS_CHANGED_EVENT,
   CURRENT_ACCOUNT_CHANGED_EVENT,
   createImportQuotaSync,
+  createThrottledFocusReconciler,
+  emitCurrentAccountChanged,
+  shouldRefreshAntigravityCurrentAccountFresh,
   shouldSyncAntigravityAccountsOnChangedEvent,
   type AccountSyncEventPayload,
 } from '../utils/accountSyncEvents';
@@ -362,9 +367,13 @@ export function useAutoRefresh() {
 
           try {
             const wakeup = await loadAntigravityWakeupState();
-            if (hasActiveWakeupQuotaReset(wakeup) && (config.auto_refresh_minutes === -1 || config.auto_refresh_minutes > 2)) {
-              await invoke('save_refresh_interval_config', { autoRefreshMinutes: 2 });
-              config.auto_refresh_minutes = 2;
+            const normalizedRefreshMinutes = normalizeAntigravityRefreshMinutes(
+              config.auto_refresh_minutes,
+              hasActiveWakeupQuotaReset(wakeup),
+            );
+            if (normalizedRefreshMinutes !== config.auto_refresh_minutes) {
+              await invoke('save_refresh_interval_config', { autoRefreshMinutes: normalizedRefreshMinutes });
+              config.auto_refresh_minutes = normalizedRefreshMinutes;
             }
           } catch (error) {
             console.error('[AutoRefresh] 读取唤醒配置或更新刷新间隔失败:', error);
@@ -962,17 +971,34 @@ export function useAutoRefresh() {
 
   useEffect(() => {
     let disposed = false;
-    const syncAntigravity = async (freshCurrent: boolean) => {
+    const syncAntigravity = async (freshCurrent: boolean, reason?: string) => {
       if (disposed) return;
       const store = useAccountStore.getState();
+      const previousCurrentByTarget = { ...store.currentAccountsByTarget };
       await store.fetchAccounts({ background: true, fresh: true });
       if (disposed) return;
       const selected = getAntigravityRuntimeTarget();
+      const other = selected === 'antigravity' ? 'antigravity_ide' : 'antigravity';
       const options = freshCurrent ? { fresh: true } : undefined;
-      await store.fetchCurrentAccount(selected === 'antigravity' ? 'antigravity_ide' : 'antigravity', options);
-      if (!disposed) await store.fetchCurrentAccount(getAntigravityRuntimeTarget(), options);
+      await store.fetchCurrentAccount(other, options);
+      if (!disposed) await store.fetchCurrentAccount(selected, options);
+      if (disposed) return;
+      if (reason !== 'external_credential_sync' && reason !== 'auto_import_from_local') {
+        const nextCurrentByTarget = useAccountStore.getState().currentAccountsByTarget;
+        for (const target of [selected, other] as const) {
+          const nextId = nextCurrentByTarget[target]?.id ?? null;
+          const prevId = previousCurrentByTarget[target]?.id ?? null;
+          if (nextId !== prevId) {
+            await emitCurrentAccountChanged({
+              platformId: target,
+              accountId: nextId,
+              reason: reason || 'external_credential_sync',
+            });
+          }
+        }
+      }
     };
-    const syncImports = createImportQuotaSync(() => syncAntigravity(true));
+    const syncImports = createImportQuotaSync(() => syncAntigravity(true, 'import-quota-refresh'));
     const unsubscribe = subscribeTauriEvent<AccountSyncEventPayload>(ACCOUNTS_CHANGED_EVENT, async ({ payload }) => {
       if (disposed) return;
       if (payload?.reason === 'login-quota-refresh') {
@@ -995,12 +1021,34 @@ export function useAutoRefresh() {
       if (!shouldSyncAntigravityAccountsOnChangedEvent(payload)) {
         return;
       }
-      if (payload.reason === 'import-quota-refresh') await syncImports();
-      else await syncAntigravity(payload.reason === 'oauth-quota-refresh');
+      if (payload?.reason === 'import-quota-refresh') await syncImports();
+      else await syncAntigravity(shouldRefreshAntigravityCurrentAccountFresh(payload?.reason), payload?.reason);
+    });
+    const triggerFocusReconcile = createThrottledFocusReconciler(() => reconcileAntigravityActiveAccount());
+    const handleWindowFocus = () => {
+      if (!disposed) void triggerFocusReconcile();
+    };
+    const handleVisibilityChange = () => {
+      if (!disposed && document.visibilityState === 'visible') {
+        void triggerFocusReconcile();
+      }
+    };
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    let unlistenFocus: UnlistenFn | undefined;
+    void listen(TauriEvent.WINDOW_FOCUS, handleWindowFocus).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenFocus = fn;
+      }
     });
     return () => {
       disposed = true;
       unsubscribe();
+      unlistenFocus?.();
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 

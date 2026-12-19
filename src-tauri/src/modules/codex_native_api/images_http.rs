@@ -162,7 +162,7 @@ async fn handle_prepared(
     let mut route_request = ImageRouteRequest {
         model: request.model.clone(),
         responses_model: None,
-        edit: request.operation == ImageOperation::Edit,
+        edit: !request.input_images.is_empty(),
         target_account_id: headers
             .get("x-cockpit-target-account-id")
             .and_then(|value| value.to_str().ok())
@@ -554,7 +554,7 @@ impl Execution {
                 (
                     self.request.operation.path(),
                     if self.selected.route.chatgpt {
-                        self.request.codex_native_json(&self.selected.image_model)
+                        self.request.codex_native_fields(&self.selected.image_model)
                     } else {
                         self.request.native_json(&self.selected.image_model)
                     },
@@ -611,6 +611,8 @@ impl Execution {
                         form = form.part(part.name, value);
                     }
                     outgoing = outgoing.multipart(form);
+                } else if self.selected.route.chatgpt && !self.request.input_images.is_empty() {
+                    outgoing = outgoing.json(&self.request.codex_edit_body(&payload));
                 } else {
                     outgoing = outgoing.json(&payload);
                 }
@@ -634,7 +636,14 @@ impl Execution {
                     .with_upstream_not_sent(true));
                 }
                 self.tracker.begin_attempt("http");
-                self.tracker.payload_with("upstream_request", "http", built.headers(), || payload.to_string());
+                // JSON is already serialized, including borrowed edit inputs.
+                // Streaming multipart keeps its existing JSON diagnostic view.
+                self.tracker.payload_with("upstream_request", "http", built.headers(), || {
+                    built.body().and_then(reqwest::Body::as_bytes)
+                        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                        .map(std::borrow::Cow::Borrowed)
+                        .unwrap_or_else(|| std::borrow::Cow::Owned(payload.to_string()))
+                });
                 self.tracker.upstream_headers(built.headers());
                 self.tracker.check_quota_before_send()?;
                 self.tracker.image_request_models(

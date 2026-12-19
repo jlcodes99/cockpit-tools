@@ -73,3 +73,35 @@ export function subscribeMainWindowContentVisibility(listener: () => void): () =
     }
   };
 }
+
+/** Resume at the normal cadence, leaving immediate catch-up to state notifications. */
+export function subscribeVisibleInterval(
+  callback: (canContinue: () => boolean) => void,
+  intervalMs: number,
+): () => void {
+  let stopTimer: (() => void) | undefined;
+  const sync = () => {
+    if (!isMainWindowContentVisible()) {
+      stopTimer?.();
+      stopTimer = undefined;
+    } else if (!stopTimer) {
+      // A batch started before a hide/restore must not resume with stale inputs.
+      let active = true;
+      const canContinue = () => active && isMainWindowContentVisible();
+      const id = window.setInterval(() => {
+        if (canContinue()) callback(canContinue);
+      }, intervalMs);
+      stopTimer = () => {
+        active = false;
+        window.clearInterval(id);
+      };
+    }
+  };
+  const unsubscribe = subscribeMainWindowContentVisibility(sync);
+  sync();
+  return () => {
+    stopTimer?.();
+    stopTimer = undefined;
+    unsubscribe();
+  };
+}

@@ -1302,6 +1302,16 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         await fetchAccounts({ background: true, fresh: true })
         return
       }
+      if (
+        payload === 'auto_import_from_local' ||
+        payload === 'external_credential_sync' ||
+        payload === 'agy_powertools_sync' ||
+        payload === 'ws_switch_account'
+      ) {
+        await fetchAccounts({ background: true, fresh: true })
+        await fetchCurrentAccount(antigravityRuntimeTarget, { fresh: true })
+        return
+      }
       await fetchAccounts()
       await fetchCurrentAccount(antigravityRuntimeTarget)
       const latestAccounts = useAccountStore.getState().accounts
@@ -1366,9 +1376,19 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       })
     } catch (error) {
       if (oauthAttemptRef.current !== attempt) return
+      // Browser launch can fail after a manual callback consumed the sender.
+      // Keep the attempt locked until the old backend flow is discarded.
+      await accountService.cancelOAuthLogin().catch(() => {})
+      if (oauthAttemptRef.current !== attempt) return
       oauthAttemptRef.current = null
       const rawError = String(error)
       const reason = rawError.replace(/^Error:\s*/, '')
+      // Ignore late acknowledgements for this consumed callback.
+      oauthUrlRef.current = ''
+      setOauthUrl('')
+      setOauthUrlCopied(false)
+      setOauthCallbackInput('')
+      setOauthCallbackSubmitting(false)
       setAddStatus('error')
       setAddMessage(t('accounts.oauth.failed', {
         error: reason.startsWith('AUTHORIZATION_BROWSER_') ? t(browserErrorKey(reason)) : rawError,
@@ -1394,26 +1414,31 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [showColorPicker])
 
+  // Keep the Tauri listener registered while form state changes. Re-subscribing
+  // on each render leaves a gap in which a one-shot callback can be lost.
+  const runOAuthAddRef = useRef(runOAuthAdd)
+  useEffect(() => {
+    runOAuthAddRef.current = runOAuthAdd
+  }, [runOAuthAdd])
+
+  const completeReceivedOAuth = useCallback(() => {
+    if (!showAddModalRef.current || addTabRef.current !== 'oauth' || !oauthUrlRef.current) return
+    void runOAuthAddRef.current(() => accountService.completeOAuthLogin(
+      buildAntigravityAccountNoteUpdate(oauthAccountNoteFormRef.current),
+    ))
+  }, [])
+
   useEffect(() => {
     const stopUrl = subscribeTauriEvent<string>('oauth-url-generated', (event) => {
       setOauthUrl(String(event.payload || ''))
     })
-
-    const stopCallback = subscribeTauriEvent('oauth-callback-received', () => {
-      if (!showAddModalRef.current) return
-      if (addTabRef.current !== 'oauth') return
-      if (!oauthUrlRef.current) return
-
-      void runOAuthAdd(() => accountService.completeOAuthLogin(
-        buildAntigravityAccountNoteUpdate(oauthAccountNoteFormRef.current),
-      ))
-    })
+    const stopCallback = subscribeTauriEvent('oauth-callback-received', completeReceivedOAuth)
 
     return () => {
       stopUrl()
       stopCallback()
     }
-  }, [runOAuthAdd])
+  }, [completeReceivedOAuth])
 
   useEffect(() => {
     if (!showAddModal || addTab !== 'oauth' || oauthUrl) return
@@ -2121,11 +2146,16 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     const callbackUrl = oauthCallbackInput.trim()
     if (!callbackUrl) return
 
+    const waiting = oauthAttemptRef.current
     setOauthCallbackSubmitting(true)
     setOauthCallbackError(null)
     try {
       await accountService.submitOAuthCallbackUrl(callbackUrl)
+      // The command also confirms receipt. runOAuthAdd deduplicates the event
+      // and this acknowledgement, whichever arrives first.
+      if (!waiting && oauthUrlRef.current === oauthUrl) completeReceivedOAuth()
     } catch (e) {
+      if (oauthUrlRef.current !== oauthUrl) return
       setOauthCallbackError(String(e).replace(/^Error:\s*/, ''))
       setOauthCallbackSubmitting(false)
     }

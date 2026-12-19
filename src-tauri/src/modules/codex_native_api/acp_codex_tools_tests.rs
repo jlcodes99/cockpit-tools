@@ -27,10 +27,10 @@ fn parse(mut body: Value) -> Result<ToolCatalog, ServiceError> {
 fn acp_description_limit_counts_utf8_bytes_before_appending_grammar() {
     for model in ["antigravity/gemini-4-neon", "workbuddy/example"] {
         let mut group = exec();
-        let text = "界".repeat(5461) + "a";
+        let text = "界".repeat(349_525) + "a";
         group["tools"][0]["description"] = json!(text);
         let catalog = parse(json!({"model":model,"tools":[group]})).unwrap();
-        let tool = catalog.tools.values().next().unwrap();
+        let tool = catalog.tools.values().find(|t| t.name == "exec").unwrap();
         assert!(tool.description.starts_with(&text));
         assert!(tool.description.ends_with(GRAMMAR));
 
@@ -39,7 +39,7 @@ fn acp_description_limit_counts_utf8_bytes_before_appending_grammar() {
         assert_eq!((err.status, err.code), (400, "workbuddy_delegate_invalid"));
         assert_eq!(
             err.message,
-            "functions.exec.description: expected at most 16384 UTF-8 bytes, got 16385 bytes"
+            "functions.exec.description: expected at most 1048576 UTF-8 bytes, got 1048577 bytes"
         );
     }
 }
@@ -50,7 +50,7 @@ fn acp_namespace_description_preserves_text_up_to_the_utf8_limit() {
     let text = "界".repeat(5461) + "a";
     group["description"] = json!(text);
     let catalog = parse(json!({"tools":[group]})).unwrap();
-    let tool = catalog.tools.values().next().unwrap();
+    let tool = catalog.tools.values().find(|t| t.name == "exec").unwrap();
     assert_eq!(tool.namespace_description.as_deref(), Some(text.as_str()));
 
     group["description"] = json!(text + "b");
@@ -91,7 +91,7 @@ fn acp_description_errors_report_types_without_echoing_values() {
 #[test]
 fn acp_description_checks_only_apply_to_effective_declarations() {
     let mut historical = exec();
-    historical["tools"][0]["description"] = json!("x".repeat(21858));
+    historical["tools"][0]["description"] = json!("x".repeat(MAX_BYTES + 1));
     let input = json!([{"type":"additional_tools","tools":[historical]}]);
     // A current declaration without a description supersedes the historical one.
     parse(json!({"tools":[exec()],"input":input})).unwrap();
@@ -99,7 +99,7 @@ fn acp_description_checks_only_apply_to_effective_declarations() {
     let err = parse(json!({"input":input})).unwrap_err();
     assert_eq!(
         err.message,
-        "functions.exec.description: expected at most 16384 UTF-8 bytes, got 21858 bytes"
+        "functions.exec.description: expected at most 1048576 UTF-8 bytes, got 1048577 bytes"
     );
 }
 

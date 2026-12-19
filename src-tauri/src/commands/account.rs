@@ -105,18 +105,12 @@ fn compare_versions(left: &str, right: &str) -> Option<std::cmp::Ordering> {
 fn resolve_antigravity_desktop_auth_mode_from_info(
     info: crate::commands::system::AntigravityInstalledVersionInfo,
 ) -> AntigravityDesktopAuthMode {
-    modules::logger::log_info(&format!(
-        "[Antigravity] 检测到桌面版版本: version={}, path={}, source={}",
-        info.version, info.app_path, info.source
-    ));
+    ag_diag::event(format_args!("stage=detect desktop={}", ag_diag::version(&info.version)));
     match compare_versions(&info.version, "2.0.0") {
         Some(std::cmp::Ordering::Less) => AntigravityDesktopAuthMode::LegacyStateDb,
         Some(_) => AntigravityDesktopAuthMode::SystemCredential,
         None => {
-            modules::logger::log_warn(&format!(
-                "[Antigravity] 无法解析 Antigravity 安装版本: {}，默认采用系统凭据认证模式",
-                info.version
-            ));
+            modules::logger::log_warn("[Antigravity] 无法解析安装版本，默认采用系统凭据认证模式");
             AntigravityDesktopAuthMode::SystemCredential
         }
     }
@@ -696,6 +690,9 @@ fn emit_antigravity_missing_path(
 }
 
 fn after_switch_launch_error(runtime_target: AntigravityRuntimeTarget, error: String) -> String {
+    if error == modules::antigravity_shared_switch::RELOAD_UNCONFIRMED {
+        return modules::antigravity_shared_switch::reload_notice();
+    }
     if error.starts_with("APP_PATH_NOT_FOUND:") {
         return error.replacen("APP_PATH_NOT_FOUND:", "APP_PATH_MISSING_AFTER_SWITCH:", 1);
     }
@@ -875,7 +872,7 @@ async fn switch_account_inner(
             let result = modules::account::perform_ide_switch(&account_id, restart, false).await;
             result.map(|result| {
                 if restart && result.launch_error.is_none() {
-                    modules::logger::log_info(&format!("账号切换完成: {}", result.account.email));
+                    modules::logger::log_info("[Antigravity] IDE 账号切换完成");
                 }
                 modules::websocket::broadcast_account_switched(
                     &result.account.id,
@@ -1010,6 +1007,13 @@ pub async fn update_account_note(
 #[tauri::command]
 pub async fn sync_current_from_client(_app: tauri::AppHandle) -> Result<Option<String>, String> {
     Ok(None)
+}
+
+#[tauri::command]
+pub async fn reconcile_antigravity_active_account(
+    app: tauri::AppHandle,
+) -> Result<Option<String>, String> {
+    crate::modules::auto_local_import::reconcile_antigravity_now(&app).await
 }
 
 // ─── 账号分组持久化 ────────────────────────────────────────────

@@ -718,6 +718,7 @@ pub(super) fn merge_checkpoint(previous: Vec<Value>, incoming: &[Value]) -> Opti
 
 #[cfg(test)]
 mod merge_checkpoint_tests {
+    use super::super::super::responses_custom_results::replay;
     use super::merge_checkpoint;
     use serde_json::json;
 
@@ -756,6 +757,35 @@ mod merge_checkpoint_tests {
         ] {
             assert!(merge_checkpoint(previous.clone(), &[result]).is_none());
         }
+    }
+
+    #[test]
+    fn scheduled_heartbeat_without_call_id_is_replayable() {
+        let heartbeat = json!({
+            "type": "function_call_output",
+            "namespace": "agent",
+            "name": "automation_run",
+            "output": "<heartbeat><instructions>probe</instructions></heartbeat>"
+        });
+        let call =
+            json!({"type":"function_call","call_id":"real","name":"fixture","arguments":"{}"});
+        let result = json!({"type":"function_call_output","call_id":"real","output":"done"});
+        let history = [
+            heartbeat.clone(),
+            call.clone(),
+            result.clone(),
+            heartbeat.clone(),
+        ];
+        assert_eq!(replay(&history).as_deref(), Some(history.as_slice()));
+        assert!(replay(&[call, heartbeat.clone()]).is_none());
+        assert!(replay(&[heartbeat.clone(), result]).is_none());
+
+        let mut ordinary = heartbeat.clone();
+        ordinary["output"] = json!("ordinary result");
+        assert!(replay(&[ordinary]).is_none());
+        let mut unpaired = heartbeat;
+        unpaired["call_id"] = json!("missing");
+        assert!(replay(&[unpaired]).is_none());
     }
 }
 

@@ -36,9 +36,7 @@ pub(crate) fn read_instance_credential(
     let Some(gemini) = instance_gemini_dir(instance_id)? else {
         return Ok(None);
     };
-    super::antigravity_credential::read_antigravity_credential_file(
-        &gemini.join(super::antigravity_credential::DESKTOP_FALLBACK_FILE),
-    )
+    super::antigravity_credential::read_antigravity_instance_credential(&gemini)
 }
 
 impl IsolatedDesktop {

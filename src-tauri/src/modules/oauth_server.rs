@@ -7,13 +7,70 @@ use tokio::sync::oneshot;
 use tokio::sync::watch;
 use tokio::time::{timeout, Duration};
 
+type CallbackResult = Result<OAuthCallback, String>;
+
+pub(crate) struct OAuthCallback {
+    code: String,
+    outcome: Option<oneshot::Sender<Outcome>>,
+}
+
+#[derive(Clone, Copy)]
+enum Outcome {
+    Saved,
+    ExchangeFailed,
+    SaveFailed,
+    Unknown,
+}
+
+impl OAuthCallback {
+    pub(crate) async fn exchange_and_save<T, F, Fut>(
+        self,
+        redirect_uri: &str,
+        save: F,
+    ) -> Result<T, String>
+    where
+        F: FnOnce(oauth::TokenResponse) -> Fut,
+        Fut: std::future::Future<Output = Result<T, String>>,
+    {
+        let token = oauth::exchange_code(&self.code, redirect_uri).await;
+        finish_login(self.outcome, token, save).await
+    }
+}
+
+async fn finish_login<Token, T, F, Fut>(
+    outcome: Option<oneshot::Sender<Outcome>>,
+    token: Result<Token, String>,
+    save: F,
+) -> Result<T, String>
+where
+    F: FnOnce(Token) -> Fut,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
+    let (result, status) = match token {
+        Ok(token) => {
+            let result = save(token).await;
+            let status = if result.is_ok() {
+                Outcome::Saved
+            } else {
+                Outcome::SaveFailed
+            };
+            (result, status)
+        }
+        Err(error) => (Err(error), Outcome::ExchangeFailed),
+    };
+    if let Some(sender) = outcome {
+        let _ = sender.send(status);
+    }
+    result
+}
+
 struct OAuthFlowState {
     auth_url: String,
     redirect_uri: String,
     expected_state: String,
     cancel_tx: watch::Sender<bool>,
-    code_tx: Arc<tokio::sync::Mutex<Option<oneshot::Sender<Result<String, String>>>>>,
-    code_rx: Option<oneshot::Receiver<Result<String, String>>>,
+    code_tx: Arc<tokio::sync::Mutex<Option<oneshot::Sender<CallbackResult>>>>,
+    code_rx: Option<oneshot::Receiver<CallbackResult>>,
 }
 
 static OAUTH_FLOW_STATE: OnceLock<Mutex<Option<OAuthFlowState>>> = OnceLock::new();
@@ -26,27 +83,78 @@ fn get_oauth_flow_state() -> &'static Mutex<Option<OAuthFlowState>> {
     OAUTH_FLOW_STATE.get_or_init(|| Mutex::new(None))
 }
 
-fn oauth_success_html() -> &'static str {
-    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
-    <html>\
-    <body style='font-family: sans-serif; text-align: center; padding: 50px; background: #0d1117; color: #fff;'>\
-        <h1 style='color: #4ade80;'>✅ 授权成功!</h1>\
-        <p>您可以关闭此窗口返回应用。</p>\
-        <script>setTimeout(function() { window.close(); }, 2000);</script>\
-    </body>\
-    </html>"
+// Stream a single, non-cacheable page. No polling endpoint, callback URL or
+// upstream error text is exposed to another browser session.
+fn browser_text(key: &str) -> String {
+    let locale = crate::modules::config::get_user_config().language;
+    crate::modules::i18n::translate(&locale, key, &[])
+}
+
+fn pending_page() -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
+    Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n\
+    <!doctype html><html><meta charset='utf-8'><title>Cockpit Tools · Google OAuth</title>\
+    <body style='font-family:sans-serif;text-align:center;padding:3rem;color-scheme:light dark'>\
+    <script>history.replaceState(null,'',location.pathname)</script>\
+    <main aria-live='polite'><div id='pending'><h1>{}</h1></div>",
+        browser_text("accounts.oauth.authorizing")
+    )
+}
+
+async fn respond_to_browser(
+    mut stream: tokio::net::TcpStream,
+    outcome: oneshot::Receiver<Outcome>,
+) {
+    if stream.write_all(pending_page().as_bytes()).await.is_err() {
+        return;
+    }
+    let status = timeout(Duration::from_secs(90), outcome)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(Outcome::Unknown);
+    let (title, detail) = match status {
+        Outcome::Saved => (
+            "common.shared.oauth.success",
+            "common.shared.oauth.accountSaved",
+        ),
+        Outcome::ExchangeFailed => (
+            "common.shared.oauth.failed",
+            "common.shared.oauth.checkInApp",
+        ),
+        Outcome::SaveFailed => (
+            "common.shared.oauth.accountSaveFailed",
+            "common.shared.oauth.checkInApp",
+        ),
+        Outcome::Unknown => ("common.shared.oauth.checkInApp", ""),
+    };
+    let mut content = format!("<h1>{}</h1>", browser_text(title));
+    if !detail.is_empty() {
+        content.push_str(&format!("<p>{}</p>", browser_text(detail)));
+    }
+    if matches!(status, Outcome::Saved) {
+        content.push_str("<script>setTimeout(()=>window.close(),2000)</script>");
+    }
+    let _ = stream
+        .write_all(
+            format!("<style>#pending{{display:none}}</style>{content}</main></body></html>")
+                .as_bytes(),
+        )
+        .await;
+    let _ = stream.shutdown().await;
 }
 
 fn oauth_fail_html(message: &str) -> String {
     format!(
-        "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+        "HTTP/1.1 400 Bad Request\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
     <html>\
     <body style='font-family: sans-serif; text-align: center; padding: 50px; background: #0d1117; color: #fff;'>\
-        <h1 style='color: #f87171;'>❌ 授权失败</h1>\
+        <h1 style='color: #f87171;'>❌ {}</h1>\
         <p>{}</p>\
     </body>\
     </html>",
-        message
+        browser_text("common.shared.oauth.failed"), message
     )
 }
 
@@ -62,9 +170,14 @@ fn oauth_options_response() -> &'static str {
     Content-Length: 0\r\n\r\n"
 }
 
-fn clear_oauth_flow_state() {
+fn clear_oauth_flow_state(redirect_uri: &str) {
     if let Ok(mut lock) = get_oauth_flow_state().lock() {
-        *lock = None;
+        if lock
+            .as_ref()
+            .is_some_and(|flow| flow.redirect_uri == redirect_uri)
+        {
+            *lock = None;
+        }
     }
 }
 
@@ -134,33 +247,31 @@ fn parse_manual_callback_url(raw_callback_url: &str, redirect_uri: &str) -> Resu
     .map_err(|e| format!("OAuth 回调 URL 解析失败: {}", e))
 }
 
-async fn read_http_request(stream: &mut tokio::net::TcpStream) -> Result<String, String> {
+async fn read_http_request(stream: &mut tokio::net::TcpStream) -> Result<Option<String>, String> {
     let mut buffer = Vec::with_capacity(4096);
     let mut chunk = [0u8; 2048];
-
+    let deadline = tokio::time::Instant::now() + REQUEST_READ_TIMEOUT;
     loop {
-        let bytes_read = timeout(REQUEST_READ_TIMEOUT, stream.read(&mut chunk))
-            .await
-            .map_err(|_| "读取 OAuth 回调请求超时".to_string())?
-            .map_err(|e| format!("读取 OAuth 回调请求失败: {}", e))?;
-
-        if bytes_read == 0 {
-            break;
-        }
-
+        let read = tokio::time::timeout_at(deadline, stream.read(&mut chunk)).await;
+        let bytes_read = match read {
+            Ok(Ok(n)) if n > 0 => n,
+            _ if buffer.is_empty() => return Ok(None),
+            Err(_) => return Err("读取 OAuth 回调请求超时".into()),
+            Ok(Err(_)) => return Err("读取 OAuth 回调请求失败".into()),
+            Ok(Ok(_)) => return Err("OAuth 回调请求不完整".into()),
+        };
+        let start = buffer.len().saturating_sub(3);
         buffer.extend_from_slice(&chunk[..bytes_read]);
-        if buffer.windows(4).any(|window| window == b"\r\n\r\n")
-            || buffer.len() >= MAX_HTTP_REQUEST_BYTES
-        {
-            break;
+        if let Some(offset) = buffer[start..].windows(4).position(|w| w == b"\r\n\r\n") {
+            let end = start + offset + 4;
+            if end <= MAX_HTTP_REQUEST_BYTES {
+                return Ok(Some(String::from_utf8_lossy(&buffer[..end]).into_owned()));
+            }
+        }
+        if buffer.len() >= MAX_HTTP_REQUEST_BYTES {
+            return Err("OAuth 回调请求头过长".into());
         }
     }
-
-    if buffer.is_empty() {
-        return Err("OAuth 回调请求为空".to_string());
-    }
-
-    Ok(String::from_utf8_lossy(&buffer).into_owned())
 }
 
 fn parse_request_target(request: &str) -> Result<(String, String), String> {
@@ -184,10 +295,12 @@ async fn process_callback_request(
     port: u16,
     expected_state: &str,
 ) -> Option<Result<String, String>> {
+    // Chrome may probe both localhost address families and close one socket
+    // without sending a request. It must not consume the one-shot callback.
     let request = match read_http_request(stream).await {
-        Ok(request) => request,
+        Ok(request) => request?,
         Err(err) => {
-            let response = oauth_fail_html("回调请求读取失败，请返回应用重试。");
+            let response = oauth_fail_html(&browser_text("common.shared.oauth.checkInApp"));
             let _ = stream.write_all(response.as_bytes()).await;
             let _ = stream.flush().await;
             return Some(Err(err));
@@ -197,7 +310,7 @@ async fn process_callback_request(
     let (method, target) = match parse_request_target(&request) {
         Ok(parsed) => parsed,
         Err(err) => {
-            let response = oauth_fail_html("回调请求格式无效，请返回应用重试。");
+            let response = oauth_fail_html(&browser_text("common.shared.oauth.checkInApp"));
             let _ = stream.write_all(response.as_bytes()).await;
             let _ = stream.flush().await;
             return Some(Err(err));
@@ -217,7 +330,7 @@ async fn process_callback_request(
     } {
         Ok(url) => url,
         Err(_) => {
-            let response = oauth_fail_html("回调 URL 解析失败，请返回应用重试。");
+            let response = oauth_fail_html(&browser_text("common.shared.oauth.checkInApp"));
             let _ = stream.write_all(response.as_bytes()).await;
             let _ = stream.flush().await;
             return Some(Err("OAuth 回调 URL 解析失败".to_string()));
@@ -235,27 +348,24 @@ async fn process_callback_request(
     let code = match extract_code_from_callback_url(&callback_url, expected_state) {
         Ok(code) => code,
         Err(err) if err == "未能在回调中获取 Authorization Code" => {
-            let response = oauth_fail_html("未能获取授权 code，请返回应用重试。");
+            let response = oauth_fail_html(&browser_text("common.shared.oauth.checkInApp"));
             let _ = stream.write_all(response.as_bytes()).await;
             let _ = stream.flush().await;
             return Some(Err(err));
         }
         Err(err) if err == "未能在回调中获取 OAuth state" => {
-            let response = oauth_fail_html("未能获取授权状态 state，请返回应用重试。");
+            let response = oauth_fail_html(&browser_text("common.shared.oauth.checkInApp"));
             let _ = stream.write_all(response.as_bytes()).await;
             let _ = stream.flush().await;
             return Some(Err(err));
         }
         Err(err) => {
-            let response = oauth_fail_html("授权状态校验失败，请返回应用重新发起授权。");
+            let response = oauth_fail_html(&browser_text("common.shared.oauth.checkInApp"));
             let _ = stream.write_all(response.as_bytes()).await;
             let _ = stream.flush().await;
             return Some(Err(err));
         }
     };
-
-    let _ = stream.write_all(oauth_success_html().as_bytes()).await;
-    let _ = stream.flush().await;
 
     Some(Ok(code))
 }
@@ -315,6 +425,21 @@ async fn accept_callback(
     }
 }
 
+// Queue the event before waking a waiting login. Otherwise an immediate
+// failure can reset the UI before the event arrives and start another wait.
+fn deliver_callback(
+    sender: oneshot::Sender<CallbackResult>,
+    result: CallbackResult,
+    notify: impl FnOnce(),
+) -> Result<(), String> {
+    if !sender.is_closed() {
+        notify();
+    }
+    sender
+        .send(result)
+        .map_err(|_| "OAuth 回调发送失败，请重新发起授权".to_string())
+}
+
 async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<String, String> {
     use tauri::Emitter;
 
@@ -325,6 +450,13 @@ async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<Str
     }
 
     let listeners = bind_callback_listeners().await?;
+    // Two callers can both pass the fast path while the socket is binding.
+    let mut state = get_oauth_flow_state()
+        .lock()
+        .map_err(|_| "OAuth 状态锁被污染".to_string())?;
+    if let Some(flow) = state.as_ref() {
+        return Ok(flow.auth_url.clone());
+    }
     let port = listeners.port;
     let redirect_uri =
         callback_redirect_uri(port, listeners.ipv4.is_some(), listeners.ipv6.is_some());
@@ -332,7 +464,7 @@ async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<Str
     let auth_url = oauth::get_auth_url(&redirect_uri, Some(&state_token));
 
     let (cancel_tx, cancel_rx) = watch::channel(false);
-    let (code_tx, code_rx) = oneshot::channel::<Result<String, String>>();
+    let (code_tx, code_rx) = oneshot::channel::<CallbackResult>();
 
     let code_tx = std::sync::Arc::new(tokio::sync::Mutex::new(Some(code_tx)));
     let app_handle_clone = app_handle.clone();
@@ -358,25 +490,41 @@ async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<Str
 
             let result = process_callback_request(&mut stream, port, &expected_state).await;
             if let Some(result) = result {
-                if let Some(sender) = tx.lock().await.take() {
-                    let _ = app_handle_clone.emit("oauth-callback-received", ());
-                    let _ = sender.send(result);
+                let sender = tx.lock().await.take();
+                if let Some(sender) = sender {
+                    let callback = result.map(|code| {
+                        let (outcome, receiver) = oneshot::channel();
+                        tokio::spawn(respond_to_browser(stream, receiver));
+                        OAuthCallback {
+                            code,
+                            outcome: Some(outcome),
+                        }
+                    });
+                    let _ = deliver_callback(sender, callback, || {
+                        let _ = app_handle_clone.emit("oauth-callback-received", ());
+                    });
+                } else if result.is_ok() {
+                    let _ = stream
+                        .write_all(
+                            oauth_fail_html(&browser_text("common.shared.oauth.checkInApp"))
+                                .as_bytes(),
+                        )
+                        .await;
                 }
                 break;
             }
         }
     });
 
-    if let Ok(mut state) = get_oauth_flow_state().lock() {
-        *state = Some(OAuthFlowState {
-            auth_url: auth_url.clone(),
-            redirect_uri,
-            expected_state: state_token.clone(),
-            cancel_tx,
-            code_tx: code_tx.clone(),
-            code_rx: Some(code_rx),
-        });
-    }
+    *state = Some(OAuthFlowState {
+        auth_url: auth_url.clone(),
+        redirect_uri,
+        expected_state: state_token.clone(),
+        cancel_tx,
+        code_tx: code_tx.clone(),
+        code_rx: Some(code_rx),
+    });
+    drop(state);
 
     let _ = app_handle.emit("oauth-url-generated", &auth_url);
 
@@ -428,18 +576,23 @@ pub async fn submit_oauth_callback_url(
     let sender = tx
         .take()
         .ok_or_else(|| "OAuth 回调已处理，请勿重复提交".to_string())?;
-    sender
-        .send(Ok(code))
-        .map_err(|_| "OAuth 回调发送失败，请重新发起授权".to_string())?;
-    let _ = app_handle.emit("oauth-callback-received", ());
-    Ok(())
+    deliver_callback(
+        sender,
+        Ok(OAuthCallback {
+            code,
+            outcome: None,
+        }),
+        || {
+            let _ = app_handle.emit("oauth-callback-received", ());
+        },
+    )
 }
 
 /// 启动 OAuth 流程并等待回调
-pub async fn start_oauth_flow(
+pub(crate) async fn start_oauth_flow(
     app_handle: tauri::AppHandle,
     browser_id: Option<String>,
-) -> Result<oauth::TokenResponse, String> {
+) -> Result<(OAuthCallback, String), String> {
     let auth_url = ensure_oauth_flow_prepared(&app_handle).await?;
 
     let (code_rx, redirect_uri) = {
@@ -456,7 +609,9 @@ pub async fn start_oauth_flow(
         (rx, state.redirect_uri.clone())
     };
 
-    if let Err(error) = super::authorization_browser::open_link(&app_handle, browser_id, &auth_url).await {
+    if let Err(error) =
+        super::authorization_browser::open_link(&app_handle, browser_id, &auth_url).await
+    {
         if let Ok(mut lock) = get_oauth_flow_state().lock() {
             if let Some(state) = lock.as_mut().filter(|state| state.auth_url == auth_url) {
                 state.code_rx = Some(code_rx);
@@ -465,40 +620,34 @@ pub async fn start_oauth_flow(
         return Err(error);
     }
 
-    let callback_result = timeout(OAUTH_FLOW_WAIT_TIMEOUT, code_rx).await;
-    let code = match callback_result {
-        Ok(Ok(Ok(code))) => code,
-        Ok(Ok(Err(e))) => {
-            clear_oauth_flow_state();
-            return Err(e);
-        }
-        Ok(Err(_)) => {
-            clear_oauth_flow_state();
-            return Err("等待 OAuth 回调失败".to_string());
-        }
-        Err(_) => {
-            cancel_oauth_flow();
-            return Err("等待 OAuth 回调超时，请重试".to_string());
-        }
-    };
+    wait_for_callback(code_rx, redirect_uri).await
+}
 
-    clear_oauth_flow_state();
-
-    oauth::exchange_code(&code, &redirect_uri).await
+async fn wait_for_callback(
+    code_rx: oneshot::Receiver<CallbackResult>,
+    redirect_uri: String,
+) -> Result<(OAuthCallback, String), String> {
+    let result = timeout(OAUTH_FLOW_WAIT_TIMEOUT, code_rx).await;
+    clear_oauth_flow_state(&redirect_uri);
+    match result {
+        Ok(Ok(callback)) => callback.map(|value| (value, redirect_uri)),
+        Ok(Err(_)) => Err("等待 OAuth 回调失败".to_string()),
+        Err(_) => Err("等待 OAuth 回调超时，请重试".to_string()),
+    }
 }
 
 /// 完成 OAuth 流程（不打开浏览器）
 
-pub async fn complete_oauth_flow(
+pub(crate) async fn complete_oauth_flow(
     app_handle: tauri::AppHandle,
-) -> Result<oauth::TokenResponse, String> {
-    let _ = ensure_oauth_flow_prepared(&app_handle).await?;
+) -> Result<(OAuthCallback, String), String> {
+    let auth_url = ensure_oauth_flow_prepared(&app_handle).await?;
 
     let (code_rx, redirect_uri) = {
         let mut lock = get_oauth_flow_state()
             .lock()
             .map_err(|_| "OAuth 状态锁被污染".to_string())?;
-        let Some(state) = lock.as_mut() else {
+        let Some(state) = lock.as_mut().filter(|state| state.auth_url == auth_url) else {
             return Err("OAuth 状态不存在".to_string());
         };
         let rx = state
@@ -508,24 +657,203 @@ pub async fn complete_oauth_flow(
         (rx, state.redirect_uri.clone())
     };
 
-    let callback_result = timeout(OAUTH_FLOW_WAIT_TIMEOUT, code_rx).await;
-    let code = match callback_result {
-        Ok(Ok(Ok(code))) => code,
-        Ok(Ok(Err(e))) => {
-            clear_oauth_flow_state();
-            return Err(e);
-        }
-        Ok(Err(_)) => {
-            clear_oauth_flow_state();
-            return Err("等待 OAuth 回调失败".to_string());
-        }
-        Err(_) => {
-            cancel_oauth_flow();
-            return Err("等待 OAuth 回调超时，请重试".to_string());
-        }
-    };
+    wait_for_callback(code_rx, redirect_uri).await
+}
 
-    clear_oauth_flow_state();
+#[cfg(test)]
+mod antigravity_oauth_callback_tests {
+    use super::*;
+    use tokio::net::TcpStream;
 
-    oauth::exchange_code(&code, &redirect_uri).await
+    async fn browser() -> (TcpStream, oneshot::Sender<Outcome>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        let (tx, rx) = oneshot::channel();
+        tokio::spawn(respond_to_browser(stream, rx));
+        let mut bytes = vec![0; pending_page().len()];
+        client.read_exact(&mut bytes).await.unwrap();
+        let html = String::from_utf8(bytes).unwrap();
+        assert!(html.contains(&browser_text("accounts.oauth.authorizing")));
+        assert!(
+            !html.contains(&browser_text("common.shared.oauth.success"))
+                && !html.contains("window.close")
+        );
+        (client, tx)
+    }
+
+    async fn final_page(mut client: TcpStream) -> String {
+        let mut page = String::new();
+        timeout(Duration::from_secs(3), client.read_to_string(&mut page))
+            .await
+            .unwrap()
+            .unwrap();
+        page
+    }
+
+    #[test]
+    fn callback_notifies_before_releasing_waiter_and_skips_cancelled_flows() {
+        let (sender, mut receiver) = oneshot::channel();
+        let mut notified = false;
+        deliver_callback(sender, Err("invalid state".into()), || {
+            assert!(matches!(
+                receiver.try_recv(),
+                Err(oneshot::error::TryRecvError::Empty)
+            ));
+            notified = true;
+        })
+        .unwrap();
+        assert!(notified);
+        assert!(matches!(receiver.try_recv(), Ok(Err(e)) if e == "invalid state"));
+
+        let (sender, receiver) = oneshot::channel();
+        drop(receiver);
+        assert!(
+            deliver_callback(sender, Err("cancelled".into()), || panic!("stale event")).is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn partial_callback_reports_failure_without_disclosing_request() {
+        for stalled in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let mut client = TcpStream::connect(address).await.unwrap();
+            let (mut socket, _) = listener.accept().await.unwrap();
+            client.write_all(b"GET /oauth-callback?code=private-code&state=private-state HTTP/1.1\r\nHost: local").await.unwrap();
+            if !stalled {
+                client.shutdown().await.unwrap();
+            }
+            socket.readable().await.unwrap();
+            let result =
+                process_callback_request(&mut socket, address.port(), "private-state").await;
+            let error = result.expect("partial request consumed").unwrap_err();
+            assert!(error.contains(if stalled { "超时" } else { "不完整" }));
+            drop(socket);
+            let page = final_page(client).await;
+            assert!(
+                page.starts_with("HTTP/1.1 400")
+                    && page.contains(&browser_text("common.shared.oauth.failed"))
+            );
+            assert!(!page.contains("private-") && !error.contains("private-"));
+        }
+    }
+
+    #[tokio::test]
+    async fn empty_preconnect_does_not_consume_the_callback() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let probe = TcpStream::connect(address).await.unwrap();
+        let (mut idle, _) = listener.accept().await.unwrap();
+        drop(probe);
+        assert!(process_callback_request(&mut idle, address.port(), "one")
+            .await
+            .is_none());
+        let mut browser = TcpStream::connect(address).await.unwrap();
+        let (mut callback, _) = listener.accept().await.unwrap();
+        browser
+            .write_all(
+                b"GET /oauth-callback?code=test&state=one HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            process_callback_request(&mut callback, address.port(), "one").await,
+            Some(Ok("test".into()))
+        );
+    }
+
+    #[tokio::test]
+    async fn only_saved_account_completes_browser_login() {
+        let (client, tx) = browser().await;
+        let (release, wait) = oneshot::channel::<()>();
+        let task = tokio::spawn(finish_login(Some(tx), Ok(()), |_| async move {
+            wait.await.unwrap();
+            Ok(42)
+        }));
+        tokio::task::yield_now().await;
+        assert_eq!(
+            client.try_read(&mut [0; 1]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        release.send(()).unwrap();
+        assert_eq!(task.await.unwrap().unwrap(), 42);
+        let page = final_page(client).await;
+        assert!(
+            page.contains(&browser_text("common.shared.oauth.success"))
+                && page.contains(&browser_text("common.shared.oauth.accountSaved"))
+        );
+    }
+
+    #[tokio::test]
+    async fn token_failure_never_saves_or_leaks_details() {
+        let (client, tx) = browser().await;
+        let result: Result<(), _> =
+            finish_login(Some(tx), Err::<(), _>("private".into()), |_| async {
+                panic!("should not save")
+            })
+            .await;
+        assert_eq!(result.unwrap_err(), "private");
+        let page = final_page(client).await;
+        assert!(page.contains(&browser_text("common.shared.oauth.failed")));
+        assert!(
+            !page.contains("private")
+                && !page.contains(&browser_text("common.shared.oauth.success"))
+                && !page.contains("window.close")
+        );
+    }
+
+    #[tokio::test]
+    async fn profile_or_storage_error_is_not_success() {
+        let (client, tx) = browser().await;
+        let result = finish_login(Some(tx), Ok(()), |_| async {
+            Err::<(), _>("private".into())
+        })
+        .await;
+        assert!(result.is_err());
+        let page = final_page(client).await;
+        assert!(page.contains(&browser_text("common.shared.oauth.accountSaveFailed")));
+        assert!(
+            !page.contains("private")
+                && !page.contains(&browser_text("common.shared.oauth.success"))
+        );
+    }
+
+    #[tokio::test]
+    async fn cancellation_does_not_claim_success() {
+        let (client, tx) = browser().await;
+        drop(tx);
+        assert!(final_page(client)
+            .await
+            .contains(&browser_text("common.shared.oauth.checkInApp")));
+    }
+
+    #[tokio::test]
+    async fn late_result_cannot_overwrite_timed_out_page() {
+        let (client, tx) = browser().await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(91)).await;
+        tokio::task::yield_now().await;
+        tokio::time::resume();
+        assert!(final_page(client)
+            .await
+            .contains(&browser_text("common.shared.oauth.checkInApp")));
+        assert!(tx.send(Outcome::Saved).is_err());
+    }
+
+    #[tokio::test]
+    async fn manual_callback_requires_matching_state_and_preserves_save_result() {
+        let callback =
+            Url::parse("http://localhost:1234/oauth-callback?code=test&state=one").unwrap();
+        assert!(extract_code_from_callback_url(&callback, "two").is_err());
+        let code = extract_code_from_callback_url(&callback, "one").unwrap();
+        assert_eq!(
+            finish_login(None, Ok(code), |token| async { Ok(token) })
+                .await
+                .unwrap(),
+            "test"
+        );
+    }
 }

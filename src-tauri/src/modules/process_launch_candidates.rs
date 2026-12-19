@@ -974,7 +974,7 @@ fn windows_app_launch_signature(app: &str) -> Option<WindowsAppLaunchSignature> 
             protocol_names: &[],
             display_keywords: &["workbuddy ai"],
             label: "WorkBuddy AI",
-            common_paths: &["WorkBuddy AI\\WorkBuddyAI.exe", "workbuddy-ai\\WorkBuddyAI.exe"],
+            common_paths: super::workbuddy_ai_account::WINDOWS_LAUNCHER_PATHS,
             supports_multi_instance: true,
         }),
         "workbuddy" => Some(WindowsAppLaunchSignature {
