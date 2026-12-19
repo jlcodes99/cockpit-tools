@@ -80,7 +80,6 @@
       "../extensions/edge/auth-worker.mjs": "resources/cockpit-edge/auth-worker.mjs",
       "../extensions/edge/login-fields.js": "resources/cockpit-edge/login-fields.js",
       "../extensions/edge/content.js": "resources/cockpit-edge/content.js",
-      "../extensions/edge/install.js": "resources/cockpit-edge/install.js",
       "../extensions/edge/setup.js": "resources/cockpit-edge/setup.js",
       "../extensions/edge/setup.html": "resources/cockpit-edge/setup.html",
       "../extensions/edge/setup.css": "resources/cockpit-edge/setup.css",

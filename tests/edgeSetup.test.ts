@@ -94,23 +94,14 @@ test("an expired background launch cannot redirect when the user returns", () =>
   }
 });
 
-test("the sign-in worker loads at startup and onboarding opens only on installation", () => {
+test("startup registers the login worker without opening a competing setup tab", () => {
   const manifest = JSON.parse(file("manifest.json"));
-  let calls = 0;
-  let installed!: (event: { reason: string }) => void;
   assert.equal(manifest.background.type, "module");
-  const worker = file(manifest.background.service_worker);
-  assert.match(worker, /^import "\.\/auth-worker\.mjs";$/m);
-  vm.runInNewContext(worker.replace(/^import .*;$/m, ""), {
-    chrome: { runtime: {
-      openOptionsPage: () => calls++,
-      onInstalled: { addListener: (fn: typeof installed) => { installed = fn; } },
-    } },
-  });
-  installed({ reason: "update" });
-  assert.equal(calls, 0);
-  installed({ reason: "install" });
-  assert.equal(calls, 1);
+  assert.equal(manifest.options_page, "setup.html");
+  assert.equal(manifest.action.default_popup, manifest.options_page);
+  assert.equal(manifest.background.service_worker, "auth-worker.mjs");
+  assert.doesNotMatch(file(manifest.background.service_worker),
+    /\b(?:openOptionsPage|onInstalled)\b|\btabs\.create\s*\(/);
 });
 
 test("InPrivate setup distinguishes denial from failure, handles a blocked link and rechecks on return", async () => {
@@ -125,7 +116,7 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
   let protocol = 0;
   const root = "chrome-extension://fixture/";
   const manifest = JSON.parse(file("manifest.json"));
-  const ready = { script: root + "install.js", version: manifest.version, nativeHost: "tools.cockpit.edge" };
+  const ready = { script: root + manifest.background.service_worker, version: manifest.version, nativeHost: "tools.cockpit.edge" };
   let worker: unknown = ready;
   let reloads = 0;
   let permission: boolean | undefined | Promise<boolean>;
