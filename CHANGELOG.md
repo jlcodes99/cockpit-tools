@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Codex on Windows** can start the default profile and additional instances when the Microsoft Store package registers ChatGPT and Skydive with the same executable.
 - **Antigravity** updates the active unified login when switching the default CLI or signing in through Orca’s native CLI integration. Isolated CLI sessions keep their own accounts.
 - **Codex API Service** separates Chat progress from final answers and preserves spacing between messages. Tool results containing JSON text no longer trigger false image detection, and image attachments work with Chat providers that require text-only tool messages.
 - **Codex API Service** reports reasoning-only completions as empty answers while preserving usage. Conditional requests for the model list reduce unnecessary downloads when accounts rotate.
