@@ -157,9 +157,38 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
         execution_mode: Some("auto".to_string()),
         confirm_timeout_minutes: None,
     };
+    let mut reset_task = task.clone();
+    reset_task.id = "reset".into();
+    reset_task.schedule.kind = "quota_reset".into();
+    account.quota = Some(serde_json::from_value(serde_json::json!({
+        "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now - 60,
+        "weekly_percentage": 0, "weekly_window_present": true, "weekly_reset_time": now + 3600
+    })).unwrap());
+    codex_account::save_account(&account).unwrap();
+    let timing = quota_reset_timing(&reset_task, now);
+    assert_eq!(timing.due, None);
+    assert_eq!(timing.next, Some(now + 3600));
+    assert_eq!(quota_reset_timing(&reset_task, now + 3600).due, Some(now + 3600));
+    reset_task.schedule.quota_reset_delay_minutes = Some(2);
+    assert_eq!(quota_reset_timing(&reset_task, now + 3600).due, None);
+    reset_task.schedule.quota_reset_delay_minutes = None;
+
+    let mut ready = account.clone();
+    ready.id = "ready".into();
+    ready.email = "ready@example.invalid".into();
+    ready.quota.as_mut().unwrap().weekly_percentage = 50;
+    codex_account::save_account(&ready).unwrap();
+    let mut summary = index.accounts.last().unwrap().clone();
+    summary.id = ready.id.clone();
+    summary.email = ready.email.clone();
+    index.accounts.push(summary);
+    codex_account::save_account_index(&index).unwrap();
+    reset_task.account_ids.push(ready.id.clone());
+
     let mut state = codex_wakeup::CodexWakeupState::default();
     state.enabled = true;
     state.tasks.push(task);
+    state.tasks.push(reset_task);
     codex_wakeup::save_state(&state).unwrap();
 
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -193,6 +222,13 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
         .unwrap()
         .expect("task should remain in isolated state");
     assert_eq!(saved_task.last_failure_count, Some(1));
+
+    let batch = rt
+        .block_on(run_task(None, "reset", "quota_reset", None, Some(now - 60)))
+        .unwrap()
+        .unwrap();
+    assert_eq!(batch.records.len(), 1);
+    assert_eq!(batch.records[0].account_id, ready.id);
 
     stop_proxy.store(true, Ordering::Release);
     let _ = proxy_thread.join();
