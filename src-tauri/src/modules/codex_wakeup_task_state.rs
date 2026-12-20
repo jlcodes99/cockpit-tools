@@ -54,7 +54,7 @@ pub(super) fn preserve_run_metadata(next: &mut CodexWakeupState, current: &Codex
     }
 }
 
-fn claim_in_state(
+pub(super) fn claim_in_state(
     state: &mut CodexWakeupState,
     task_id: &str,
     due_at: Option<i64>,
@@ -130,6 +130,11 @@ pub fn claim_task_run(
     let _file_lock = lock_task_state()?;
     let mut state = read_state_file()?;
     let mut blocked = HashMap::new();
+    // A scheduled batch may have been converted to staggered mode since the
+    // scheduler snapshot. Never let it bypass the single-item claim path.
+    if require_enabled && state.tasks.iter().any(|t| t.id == task_id && is_staggered_quota_reset(t)) {
+        return Ok(None);
+    }
     if let Some(expected_due) = due_at {
         let (still_due, excluded) = state
             .tasks

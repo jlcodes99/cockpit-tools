@@ -36,6 +36,7 @@ interface CodexWakeupStoreState {
   ) => Promise<CodexWakeupBatchResult>;
   cancelTestScope: (cancelScopeId: string) => Promise<void>;
   releaseTestScope: (cancelScopeId: string) => Promise<void>;
+  cancelStaggerRound: (taskId: string) => Promise<CodexWakeupState>;
   clearHistory: () => Promise<void>;
 }
 
@@ -163,6 +164,17 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
   },
   releaseTestScope: async (cancelScopeId) => {
     await codexWakeupService.releaseCodexWakeupScope(cancelScopeId);
+  },
+  cancelStaggerRound: async (taskId) => {
+    set({ saving: true, error: null });
+    try {
+      const state = await codexWakeupService.cancelCodexWakeupStaggerRound(taskId);
+      set({ state, saving: false });
+      return state;
+    } catch (error) {
+      set({ saving: false, error: String(error) });
+      throw error;
+    }
   },
   clearHistory: async () => {
     set({ error: null });

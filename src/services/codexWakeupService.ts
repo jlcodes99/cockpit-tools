@@ -8,6 +8,7 @@ import {
   CodexWakeupOverview,
   CodexWakeupProgressPayload,
   CodexWakeupReasoningEffort,
+  CodexWakeupStaggerProgress,
   CodexWakeupState,
   CodexWakeupTask,
 } from '../types/codexWakeup';
@@ -38,7 +39,21 @@ interface RawCodexWakeupSchedule {
   intervalHours?: number;
   quotaResetWindow?: CodexWakeupTask['schedule']['quota_reset_window'];
   quotaResetDelayMinutes?: number;
+  accountStaggerMinutes?: number;
   startupDelayMinutes?: number;
+}
+
+interface RawCodexWakeupStaggerProgress {
+  roundId: string;
+  anchorAccountId: string;
+  anchorResetAt: number;
+  totalCount: number;
+  completedCount: number;
+  successCount: number;
+  failureCount: number;
+  skippedCount: number;
+  nextAccountId?: string;
+  nextDueAt?: number;
 }
 
 interface RawCodexWakeupTask {
@@ -61,6 +76,7 @@ interface RawCodexWakeupTask {
   lastFailureCount?: number;
   lastDurationMs?: number;
   nextRunAt?: number;
+  staggerProgress?: RawCodexWakeupStaggerProgress;
   executionMode?: string;
   confirmTimeoutMinutes?: number;
 }
@@ -176,6 +192,7 @@ function toRawTask(task: CodexWakeupTask): RawCodexWakeupTask {
       intervalHours: task.schedule.interval_hours,
       quotaResetWindow: task.schedule.quota_reset_window,
       quotaResetDelayMinutes: task.schedule.quota_reset_delay_minutes,
+      accountStaggerMinutes: task.schedule.account_stagger_minutes,
       startupDelayMinutes: task.schedule.startup_delay_minutes,
     },
     createdAt: task.created_at,
@@ -189,6 +206,24 @@ function toRawTask(task: CodexWakeupTask): RawCodexWakeupTask {
     nextRunAt: task.next_run_at,
     executionMode: task.execution_mode,
     confirmTimeoutMinutes: task.confirm_timeout_minutes,
+  };
+}
+
+function fromRawStaggerProgress(
+  raw?: RawCodexWakeupStaggerProgress,
+): CodexWakeupStaggerProgress | undefined {
+  if (!raw) return undefined;
+  return {
+    round_id: raw.roundId,
+    anchor_account_id: raw.anchorAccountId,
+    anchor_reset_at: raw.anchorResetAt,
+    total_count: raw.totalCount,
+    completed_count: raw.completedCount,
+    success_count: raw.successCount,
+    failure_count: raw.failureCount,
+    skipped_count: raw.skippedCount,
+    next_account_id: raw.nextAccountId,
+    next_due_at: raw.nextDueAt,
   };
 }
 
@@ -211,6 +246,7 @@ function fromRawTask(raw: RawCodexWakeupTask): CodexWakeupTask {
       interval_hours: raw.schedule.intervalHours,
       quota_reset_window: raw.schedule.quotaResetWindow,
       quota_reset_delay_minutes: raw.schedule.quotaResetDelayMinutes,
+      account_stagger_minutes: raw.schedule.accountStaggerMinutes,
       startup_delay_minutes: raw.schedule.startupDelayMinutes,
     },
     created_at: raw.createdAt,
@@ -222,6 +258,7 @@ function fromRawTask(raw: RawCodexWakeupTask): CodexWakeupTask {
     last_failure_count: raw.lastFailureCount,
     last_duration_ms: raw.lastDurationMs,
     next_run_at: raw.nextRunAt,
+    stagger_progress: fromRawStaggerProgress(raw.staggerProgress),
     execution_mode: raw.executionMode as 'auto' | 'confirm' | undefined,
     confirm_timeout_minutes: raw.confirmTimeoutMinutes,
   };
@@ -418,4 +455,10 @@ export async function cancelCodexWakeupScope(cancelScopeId: string): Promise<voi
 
 export async function releaseCodexWakeupScope(cancelScopeId: string): Promise<void> {
   return await invoke('codex_wakeup_release_scope', { cancelScopeId });
+}
+
+export async function cancelCodexWakeupStaggerRound(taskId: string): Promise<CodexWakeupState> {
+  return fromRawState(
+    await invoke<RawCodexWakeupState>('codex_wakeup_cancel_stagger_round', { taskId }),
+  );
 }

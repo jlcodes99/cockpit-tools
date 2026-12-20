@@ -3287,6 +3287,7 @@ pub async fn codex_wakeup_test(
             model_reasoning_effort,
         },
         codex_wakeup::TaskRunContext {
+            stagger_claim_id: None,
             trigger_type: "test".to_string(),
             task_id: None,
             task_name: None,
@@ -3305,6 +3306,13 @@ pub fn codex_wakeup_pending_confirmations() -> Result<Vec<crate::modules::codex_
 #[tauri::command]
 pub fn codex_wakeup_respond_confirmation(request_id: String, approved: bool) -> Result<(), String> {
     crate::modules::codex_wakeup_confirmation::respond(&request_id, approved)
+}
+
+#[tauri::command]
+pub async fn codex_wakeup_cancel_stagger_round(
+    task_id: String,
+) -> Result<codex_wakeup::CodexWakeupState, String> {
+    codex_wakeup::run_state_task(move || codex_wakeup::cancel_stagger_round(&task_id)).await
 }
 
 #[tauri::command]

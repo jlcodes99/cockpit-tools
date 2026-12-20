@@ -1,5 +1,5 @@
 //! Durable Codex wakeup claims and results. User-owned task rules are saved separately.
-use super::{task_state, CodexWakeupState, CodexWakeupTask, QuotaResetPlan};
+use super::{stagger, task_state, CodexWakeupState, CodexWakeupTask, QuotaResetPlan};
 use crate::modules::{
     atomic_write, background_maintenance as maintenance,
     legacy_json_input::{read_array_batch, ArrayCursor, Input, ReadError},
@@ -33,7 +33,7 @@ impl RunStore {
         self.legacy.with_extension("json.bak")
     }
 
-    fn open(&self) -> Result<Connection, String> {
+    pub(super) fn open(&self) -> Result<Connection, String> {
         let db = self.legacy.with_file_name(DATABASE);
         let conn = Connection::open(db).map_err(error)?;
         conn.busy_timeout(Duration::from_millis(100))
@@ -42,9 +42,9 @@ impl RunStore {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(error)?;
         match version {
-            1 => {}
-            0 => conn
-                .execute_batch(
+            2 => {}
+            0 | 1 => conn
+                .execute_batch(&format!(
                     "BEGIN IMMEDIATE;
                      CREATE TABLE IF NOT EXISTS task_runs (
                         task_id TEXT PRIMARY KEY, payload TEXT
@@ -53,9 +53,11 @@ impl RunStore {
                         singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                         stamp TEXT NOT NULL, cursor TEXT NOT NULL, complete INTEGER NOT NULL
                      );
-                     PRAGMA user_version=1;
+                     {}
+                     PRAGMA user_version=2;
                      COMMIT;",
-                )
+                    stagger::SCHEMA
+                ))
                 .map_err(error)?,
             _ => return Err("Codex 唤醒状态数据库版本不受支持".into()),
         }
@@ -86,9 +88,16 @@ impl RunStore {
                     None if complete => RunState::default().apply(task),
                     None => {}
                 }
+                task.stagger_progress =
+                    if state.enabled && task.enabled && super::is_staggered_quota_reset(task) {
+                        stagger::progress(&tx, task).map_err(error)?
+                    } else {
+                        None
+                    };
             }
         }
         tx.commit().map_err(error)?;
+        stagger::reconcile(&mut conn, &state)?;
         if !complete
             && (source.is_some()
                 || migration.is_some()
@@ -134,12 +143,17 @@ impl RunStore {
         }
         // A rule edit can precede background cutover. Keep its last known run
         // state available until the corresponding SQLite rows take over.
-        atomic_write::write_string_atomic(&self.rules_path(), &rules_json(state, pending)?)
+        atomic_write::write_string_atomic(&self.rules_path(), &rules_json(state, pending)?)?;
+        stagger::reconcile(&mut conn, state)
     }
 
     pub(super) fn save_run(&self, task: &CodexWakeupTask) -> Result<(), String> {
         let conn = self.open()?;
-        put_run(&conn, &task.id, Some(&RunState::from(task)), true)
+        Self::save_run_in(&conn, task)
+    }
+
+    pub(super) fn save_run_in(conn: &Connection, task: &CodexWakeupTask) -> Result<(), String> {
+        put_run(conn, &task.id, Some(&RunState::from(task)), true)
     }
 
     fn read_legacy(&self) -> Result<Option<(PathBuf, CodexWakeupState)>, String> {
@@ -257,6 +271,7 @@ fn rules_json(state: &CodexWakeupState, keep_pending_runs: bool) -> Result<Strin
             RunState::default().apply(task);
         }
         task.next_run_at = None;
+        task.stagger_progress = None;
     }
     serde_json::to_string_pretty(&rules).map_err(error)
 }
@@ -408,7 +423,7 @@ fn read_migration_batch(
     ))
 }
 
-fn error(cause: impl std::fmt::Display) -> String {
+pub(super) fn error(cause: impl std::fmt::Display) -> String {
     format!("读写 Codex 唤醒状态失败: {cause}")
 }
 

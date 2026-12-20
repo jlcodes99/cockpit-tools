@@ -2968,3 +2968,88 @@
   line-height: 1.55;
 }
 
+.codex-wakeup-stagger-chips {
+  margin-left: 4px;
+}
+
+.codex-wakeup-stagger-order {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+}
+
+.codex-wakeup-stagger-order-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.codex-wakeup-stagger-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.codex-wakeup-stagger-order-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  font-size: 12px;
+}
+
+.codex-wakeup-stagger-order-index {
+  min-width: 24px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.codex-wakeup-stagger-order-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.codex-wakeup-stagger-order-offset {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.codex-wakeup-stagger-order-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.codex-wakeup-stagger-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-light);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.codex-wakeup-stagger-progress-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
