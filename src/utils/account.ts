@@ -28,9 +28,11 @@ export function isAntigravityQuotaUnsupported(account?: Account | null): boolean
 export function getAntigravityQuotaRefreshError(account: Account) {
   const error = account.quota_error;
   const check = account.agy_quota_check;
-  if (isAntigravityQuotaUnsupported(account)) return undefined;
   if (!error?.message || check?.fallback_succeeded) return undefined;
-  if (error.reason === 'ANTIGRAVITY_QUOTA_UNSUPPORTED') return undefined;
+  if (
+    error.reason === 'ANTIGRAVITY_QUOTA_UNSUPPORTED' ||
+    check?.error?.reason === 'ANTIGRAVITY_QUOTA_UNSUPPORTED'
+  ) return undefined;
 
   // Older versions could save a missing CLI as the account's quota error.
   if (!check && (

@@ -12,6 +12,7 @@ const TIMEOUT_WINDOW: Duration = Duration::from_secs(3600);
 pub(super) struct Route {
     pub(super) file_only: bool,
     pub(super) unified: bool,
+    pub(super) use_file_flag: bool,
 }
 
 impl Route {
@@ -20,6 +21,14 @@ impl Route {
             UNIFIED_FILE
         } else {
             DESKTOP_FALLBACK_FILE
+        })
+    }
+
+    pub(super) fn unified_flag_path(self, dir: &Path) -> PathBuf {
+        dir.join(if self.use_file_flag {
+            FILE_FLAG
+        } else {
+            "antigravity-unified-session"
         })
     }
 }
@@ -54,7 +63,11 @@ fn select(dir: &Path, bypass: bool, now: SystemTime) -> Result<Route, String> {
     diag::event(format_args!(
         "stage=route keyring_bypass={bypass} file_only={file_only} unified_marker={unified}"
     ));
-    Ok(Route { file_only, unified })
+    Ok(Route {
+        file_only,
+        unified,
+        use_file_flag: bypass,
+    })
 }
 
 pub(super) fn resolve(dir: &Path) -> Result<Route, String> {
@@ -182,16 +195,12 @@ fn switch_selected(
             if route.file_only {
                 let target = dir.join(UNIFIED_FILE);
                 crate::modules::atomic_write::write_string_atomic(&target, &payload)?;
-                crate::modules::atomic_write::write_bytes_atomic(&dir.join(FILE_FLAG), &[])?;
             } else {
                 #[cfg(target_os = "windows")]
                 validate_windows_credential_size(payload.len())?;
                 write_unified(&payload)?;
-                crate::modules::atomic_write::write_bytes_atomic(
-                    &dir.join("antigravity-unified-session"),
-                    &[],
-                )?;
             }
+            crate::modules::atomic_write::write_bytes_atomic(&route.unified_flag_path(dir), &[])?;
             return sync_cli_for_account(dir, account, cli);
         }
         return sync();
@@ -267,6 +276,12 @@ pub(super) fn write_instance(dir: &Path, account: &Account) -> Result<(), String
     if route.unified {
         return switch_unified_file(&path, account, || Ok(()));
     }
+    if account.token.is_unified_oauth() {
+        let payload = build_unified_credential_payload(account)?;
+        crate::modules::atomic_write::write_string_atomic(&dir.join(UNIFIED_FILE), &payload)?;
+        crate::modules::atomic_write::write_bytes_atomic(&route.unified_flag_path(dir), &[])?;
+        return Ok(());
+    }
     write_antigravity_credential_payload(
         &build_antigravity_credential_payload(account)?,
         &path,
@@ -294,21 +309,24 @@ mod tests {
             select(root, false, start + Duration::from_secs(3599)).unwrap(),
             Route {
                 file_only: true,
-                unified: true
+                unified: true,
+                use_file_flag: false,
             }
         );
         assert_eq!(
             select(root, false, start + TIMEOUT_WINDOW).unwrap(),
             Route {
                 file_only: false,
-                unified: true
+                unified: true,
+                use_file_flag: false,
             }
         );
         assert_eq!(
             select(root, true, start).unwrap(),
             Route {
                 file_only: true,
-                unified: false
+                unified: false,
+                use_file_flag: true,
             }
         );
         fs::write(root.join(FILE_FLAG), "").unwrap();
@@ -323,7 +341,11 @@ mod tests {
         for file_only in [true, false] {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path();
-            let route = Route { file_only, unified: true };
+            let route = Route {
+                file_only,
+                unified: true,
+                use_file_flag: false,
+            };
             let key = std::cell::RefCell::new(ORIGINAL.to_owned());
             if file_only {
                 fs::write(root.join(UNIFIED_FILE), ORIGINAL).unwrap();
@@ -351,6 +373,7 @@ mod tests {
             let route = Route {
                 file_only: true,
                 unified,
+                use_file_flag: true,
             };
             fs::write(root.join(UNIFIED_FILE), ORIGINAL).unwrap();
             fs::create_dir(root.join("antigravity-cli")).unwrap();
@@ -389,6 +412,7 @@ mod tests {
                 Route {
                     file_only: false,
                     unified: true,
+                    use_file_flag: false,
                 },
                 &account_with_id_token(None),
                 CliSync::IfInitialized,
@@ -424,6 +448,7 @@ mod tests {
         let route = Route {
             file_only: true,
             unified: true,
+            use_file_flag: true,
         };
         assert!(read_selected(dir.path(), route, |_| panic!())
             .unwrap()
@@ -483,6 +508,7 @@ mod tests {
         let route = Route {
             unified: true,
             file_only: false,
+            use_file_flag: false,
         };
         let slot = RefCell::new(ORIGINAL.to_string());
         switch_selected(
@@ -520,6 +546,7 @@ mod tests {
         let route = Route {
             file_only: false,
             unified: true,
+            use_file_flag: false,
         };
         fs::write(route.file(dir.path()), ORIGINAL).unwrap();
         let read = |keychain| {
@@ -553,6 +580,7 @@ mod tests {
             Route {
                 file_only: false,
                 unified: false,
+                use_file_flag: false,
             },
             &account,
             CliSync::Always,
@@ -572,5 +600,56 @@ mod tests {
             serde_json::from_str(slot.borrow().as_deref().unwrap()).unwrap();
         assert_eq!(saved["unified"], true);
         assert_eq!(saved["token"]["refresh_token"], "fixture-refresh");
+    }
+
+    #[test]
+    fn timeout_fallback_unified_switch_writes_non_bypass_session_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("cache")).unwrap();
+        let marker = fs::File::create(root.join(TIMEOUT_MARKER)).unwrap();
+        let start = marker.metadata().unwrap().modified().unwrap();
+        let route = select(root, false, start).unwrap();
+        assert_eq!(
+            route,
+            Route {
+                file_only: true,
+                unified: false,
+                use_file_flag: false,
+            }
+        );
+
+        let mut account = account_with_id_token(None);
+        account.token.oauth_client_key =
+            Some(crate::modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
+        account.token.granted_scopes = Some(crate::modules::oauth::FLEXIBLE_API_SCOPE.into());
+        switch_selected(
+            root,
+            route,
+            &account,
+            CliSync::Skip,
+            |_| panic!("timeout fallback must not read keychain"),
+            |_| panic!("timeout fallback must not write keychain"),
+            |_| panic!("unified account must not overwrite legacy slot"),
+        )
+        .unwrap();
+
+        assert!(root.join("antigravity-unified-session").is_file());
+        assert!(!root.join(FILE_FLAG).exists());
+        assert!(root.join(UNIFIED_FILE).is_file());
+        let next_route = select(root, false, start).unwrap();
+        assert_eq!(
+            next_route,
+            Route {
+                file_only: true,
+                unified: true,
+                use_file_flag: false,
+            }
+        );
+        let read_back = read_selected(root, next_route, |_| panic!())
+            .unwrap()
+            .unwrap();
+        assert_eq!(read_back.refresh_token, "fixture-refresh");
+        assert!(read_back.is_unified_oauth());
     }
 }

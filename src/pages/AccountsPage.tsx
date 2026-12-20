@@ -1448,9 +1448,18 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     oauthModeRef.current = oauthMode
   }, [oauthMode])
 
+  const wasOAuthOpenRef = useRef(false)
+
   useEffect(() => {
     const stopUrl = subscribeTauriEvent<string>('oauth-url-generated', (event) => {
-      setOauthUrl(String(event.payload || ''))
+      if (!showAddModalRef.current || addTabRef.current !== 'oauth') return
+      const nextUrl = String(event.payload || '')
+      if (!nextUrl) return
+      const isUnifiedUrl =
+        nextUrl.includes('antigravity.google%2Foauth-callback') ||
+        nextUrl.includes('antigravity.google/oauth-callback')
+      if (isUnifiedUrl !== (oauthModeRef.current === 'unified')) return
+      setOauthUrl(nextUrl)
     })
     const stopCallback = subscribeTauriEvent('oauth-callback-received', completeReceivedOAuth)
 
@@ -1475,17 +1484,25 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       .catch((e) => {
         if (oauthModeRef.current !== targetMode) return
         const code = String(e).replace(/^Error:\s*/, '').trim()
+        if (code === 'OAuth 流程已取消') return
         setOauthPrepareError(code)
         console.error('准备 OAuth 链接失败:', e)
       })
   }, [showAddModal, addTab, oauthUrl, oauthMode, oauthPrepareError])
 
   useEffect(() => {
-    if (showAddModal && addTab === 'oauth') return
-    if (!oauthUrl) return
+    const isOAuthOpen = showAddModal && addTab === 'oauth'
+    if (isOAuthOpen) {
+      wasOAuthOpenRef.current = true
+      return
+    }
+    if (!wasOAuthOpenRef.current && !oauthUrl) return
+    wasOAuthOpenRef.current = false
     accountService.cancelOAuthLogin().catch(() => { })
-    setOauthUrl('')
-    setOauthUrlCopied(false)
+    if (oauthUrl) {
+      setOauthUrl('')
+      setOauthUrlCopied(false)
+    }
   }, [showAddModal, addTab, oauthUrl])
 
   useEffect(() => {

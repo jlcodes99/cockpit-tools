@@ -411,38 +411,30 @@ fn import_antigravity() -> ImportFuture {
         // Derive the refresh token and expected fingerprint from the exact same
         // silent live observation across all platforms so trigger, import, and
         // pre-commit verification never diverge.
-        let observed = tokio::task::spawn_blocking(|| {
-            if let Some((cred, fp)) =
-                antigravity_credential::read_live_antigravity_credential_for_import_silent()
-                    .ok()
-                    .flatten()
-            {
-                return Some((Some(cred), None, fp));
-            }
-            antigravity_credential::read_live_antigravity_credential_silent()
-                .ok()
-                .flatten()
-                .map(|obs| (None, Some(obs.refresh_token), obs.fingerprint))
-        })
+        let observed = tokio::task::spawn_blocking(
+            antigravity_credential::read_live_antigravity_credential_source_silent,
+        )
         .await
         .ok()
+        .and_then(Result::ok)
         .flatten();
 
-        let Some((credential, refresh_token, expected_fingerprint)) = observed else {
+        let Some(source) = observed else {
             return Ok(false);
         };
 
-        let imported_account = match credential {
-            Some(cred) => {
-                import::import_from_system_credential(cred, "Antigravity 本地凭据").await?
-            }
-            None => {
-                import::import_from_refresh_token(
-                    refresh_token.unwrap_or_default(),
-                    "Antigravity 本地凭据",
-                )
-                .await?
-            }
+        let (imported_account, expected_fingerprint) = match source {
+            antigravity_credential::LiveAntigravityCredentialSource::System(cred, fp) => (
+                import::import_from_system_credential(cred, "Antigravity 本地凭据").await?,
+                fp,
+            ),
+            antigravity_credential::LiveAntigravityCredentialSource::StateDb {
+                refresh_token,
+                fingerprint,
+            } => (
+                import::import_from_refresh_token(refresh_token, "Antigravity 本地凭据").await?,
+                fingerprint,
+            ),
         };
         let account_id = imported_account.id;
         let _ = tokio::task::spawn_blocking(move || {

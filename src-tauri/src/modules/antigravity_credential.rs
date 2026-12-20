@@ -493,7 +493,8 @@ fn switch_unified(
         diag::event(format_args!("stage=read store=unified status=invalid_json"));
         invalid
     })?;
-    let slot_is_cloud = uses_cloud_client(payload["id_token"].as_str())
+    let slot_is_cloud = payload.get("unified").and_then(serde_json::Value::as_bool) == Some(true)
+        || uses_cloud_client(payload["id_token"].as_str())
         || crate::modules::oauth::scope_has_flexible_api(payload["token"]["scope"].as_str());
     let is_unified_account = account.token.is_unified_oauth();
     if !is_unified_account && slot_is_cloud {
@@ -974,58 +975,32 @@ fn observation_from_credential(
     }
 }
 
-/// Observe the live Antigravity credential without triggering interactive OS prompts
-/// and return the parsed credential metadata for local/background import.
-pub(crate) fn read_live_antigravity_credential_for_import_silent(
-) -> Result<Option<(AntigravitySystemCredential, String)>, String> {
-    let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
-    let gemini_dir = home.join(".gemini");
-    #[cfg(target_os = "windows")]
-    {
-        let route = desktop_storage::resolve(&gemini_dir)?;
-        let credential = desktop_storage::read_selected(&gemini_dir, route, read_windows_secret)?;
-        return Ok(credential.map(|cred| {
-            let verified = cred.verified_email();
-            let fp = observation_fingerprint(&cred.refresh_token, verified.as_deref());
-            (cred, fp)
-        }));
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        #[cfg(target_os = "macos")]
-        {
-            let route = desktop_storage::resolve(&gemini_dir)?;
-            if route.unified || route.file_only {
-                return Ok(read_antigravity_credential_file(&route.file(&gemini_dir))?.map(
-                    |cred| {
-                        let verified = cred.verified_email();
-                        let fp = observation_fingerprint(&cred.refresh_token, verified.as_deref());
-                        (cred, fp)
-                    },
-                ));
-            }
-        }
-        let fallback_path = gemini_dir.join(DESKTOP_FALLBACK_FILE);
-        Ok(read_antigravity_credential_file(&fallback_path)?.map(|cred| {
-            let verified = cred.verified_email();
-            let fp = observation_fingerprint(&cred.refresh_token, verified.as_deref());
-            (cred, fp)
-        }))
-    }
+pub(crate) enum LiveAntigravityCredentialSource {
+    System(AntigravitySystemCredential, String),
+    StateDb {
+        refresh_token: String,
+        fingerprint: String,
+    },
 }
 
 /// Observe the live Antigravity credential without triggering interactive OS prompts
-/// (for example macOS `/usr/bin/security` Keychain dialogs during background polling).
-pub fn read_live_antigravity_credential_silent(
-) -> Result<Option<AntigravityCredentialObservation>, String> {
+/// (for example macOS `/usr/bin/security` Keychain dialogs during background polling),
+/// returning the exact selected source so watcher and importer never diverge.
+pub(crate) fn read_live_antigravity_credential_source_silent(
+) -> Result<Option<LiveAntigravityCredentialSource>, String> {
     let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
     let gemini_dir = home.join(".gemini");
+    let system_source = |cred: AntigravitySystemCredential| {
+        let verified_email = cred.verified_email();
+        let fingerprint = observation_fingerprint(&cred.refresh_token, verified_email.as_deref());
+        LiveAntigravityCredentialSource::System(cred, fingerprint)
+    };
     #[cfg(target_os = "windows")]
     {
         let route = desktop_storage::resolve(&gemini_dir)?;
         let credential = desktop_storage::read_selected(&gemini_dir, route, read_windows_secret)?;
         if credential.is_some() || route.unified || route.file_only {
-            return Ok(credential.map(observation_from_credential));
+            return Ok(credential.map(system_source));
         }
         if crate::modules::antigravity_legacy_instance::resolve_auth_mode()
             == crate::modules::antigravity_legacy_instance::AntigravityDesktopAuthMode::LegacyStateDb
@@ -1034,9 +1009,8 @@ pub fn read_live_antigravity_credential_silent(
                 if let Some(refresh_token) = read_state_db_refresh_token_from_path_silent(&db_path)
                 {
                     let fingerprint = observation_fingerprint(&refresh_token, None);
-                    return Ok(Some(AntigravityCredentialObservation {
+                    return Ok(Some(LiveAntigravityCredentialSource::StateDb {
                         refresh_token,
-                        verified_email: None,
                         fingerprint,
                     }));
                 }
@@ -1052,7 +1026,7 @@ pub fn read_live_antigravity_credential_silent(
             let route = desktop_storage::resolve(&gemini_dir)?;
             if route.unified || route.file_only {
                 return Ok(read_antigravity_credential_file(&route.file(&gemini_dir))?
-                    .map(observation_from_credential));
+                    .map(system_source));
             }
         }
         let modified_at = |path: &std::path::Path| {
@@ -1079,28 +1053,43 @@ pub fn read_live_antigravity_credential_silent(
                 .and_then(read_state_db_refresh_token_from_path_silent)
             {
                 let fingerprint = observation_fingerprint(&refresh_token, None);
-                return Ok(Some(AntigravityCredentialObservation {
+                return Ok(Some(LiveAntigravityCredentialSource::StateDb {
                     refresh_token,
-                    verified_email: None,
                     fingerprint,
                 }));
             }
         }
         if let Some(cred) = read_antigravity_credential_file(&fallback_path)? {
-            return Ok(Some(observation_from_credential(cred)));
+            return Ok(Some(system_source(cred)));
         }
         Ok(db_path
             .as_deref()
             .and_then(read_state_db_refresh_token_from_path_silent)
             .map(|refresh_token| {
                 let fingerprint = observation_fingerprint(&refresh_token, None);
-                AntigravityCredentialObservation {
+                LiveAntigravityCredentialSource::StateDb {
                     refresh_token,
-                    verified_email: None,
                     fingerprint,
                 }
             }))
     }
+}
+
+/// Observe the live Antigravity credential without triggering interactive OS prompts
+/// (for example macOS `/usr/bin/security` Keychain dialogs during background polling).
+pub fn read_live_antigravity_credential_silent(
+) -> Result<Option<AntigravityCredentialObservation>, String> {
+    Ok(read_live_antigravity_credential_source_silent()?.map(|source| match source {
+        LiveAntigravityCredentialSource::System(cred, _) => observation_from_credential(cred),
+        LiveAntigravityCredentialSource::StateDb {
+            refresh_token,
+            fingerprint,
+        } => AntigravityCredentialObservation {
+            refresh_token,
+            verified_email: None,
+            fingerprint,
+        },
+    }))
 }
 
 fn read_state_db_refresh_token_from_path_silent(db_path: &std::path::Path) -> Option<String> {
@@ -1746,6 +1735,21 @@ mod instance_credential_tests {
         assert_eq!(updated["writer_id"], "keep-me");
         assert_eq!(updated["token"]["refresh_token"], "fixture-refresh");
 
+        // Persisted `unified: true` without id_token or token.scope must still block legacy overwrite.
+        let legacy = account_with_id_token(None);
+        let err = switch_shared_desktop(
+            dir.path(),
+            &legacy,
+            || Ok(Some(slot.borrow().clone())),
+            |_| panic!("legacy account must not overwrite persisted unified slot"),
+            || Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(err, "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE");
+        let after: serde_json::Value = serde_json::from_str(&slot.borrow()).unwrap();
+        assert_eq!(after["unified"], true);
+        assert_eq!(after["token"]["refresh_token"], "fixture-refresh");
+
         let cli = dir.path().join("cli");
         std::fs::create_dir_all(&cli).unwrap();
         write_cli_profile_token(&cli, &account).unwrap();
@@ -1753,7 +1757,6 @@ mod instance_credential_tests {
         assert!(cli.join(CLI_UNIFIED_SESSION_FILE).is_file());
         assert!(!cli.join(CLI_TOKEN_FILE).exists());
 
-        let legacy = account_with_id_token(None);
         write_cli_profile_token(&cli, &legacy).unwrap();
         assert!(cli.join(CLI_TOKEN_FILE).is_file());
         assert!(!cli.join(CLI_UNIFIED_TOKEN_FILE).exists());

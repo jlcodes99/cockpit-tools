@@ -128,6 +128,13 @@ test('unsupported Team/Enterprise quota hides errors and renders unsupported cop
   };
   assert.equal(getAntigravityQuotaRefreshError(unsupportedAccount), undefined);
   assert.equal(renderAgyNotice(unsupportedAccount), '');
+  const subsequentError = { reason: 'invalid_grant', message: 'invalid_grant', timestamp: 201 };
+  const unsupportedThenFailed: Account = {
+    ...unsupportedAccount,
+    agy_quota_check: { started_at: 201, error: { reason: 'invalid_grant' }, fallback_succeeded: false },
+    quota_error: subsequentError,
+  };
+  assert.equal(getAntigravityQuotaRefreshError(unsupportedThenFailed), subsequentError);
   const t = ((key: string) => zh.accounts.agyQuota[key.split('.').pop() as keyof typeof zh.accounts.agyQuota] ?? key) as Parameters<typeof AntigravityQuotaSection>[0]['t'];
   assert.match(
     renderToStaticMarkup(createElement(AntigravityQuotaSection, { items: [], quotaUnsupported: true, t })),

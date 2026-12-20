@@ -161,6 +161,14 @@ pub(crate) fn extract_auth_url(output: &str) -> Option<String> {
     None
 }
 
+pub(crate) fn extract_complete_auth_url(output: &str, eof: bool) -> Option<String> {
+    if eof {
+        return extract_auth_url(output);
+    }
+    let (head, _) = output.rsplit_once(char::is_whitespace)?;
+    extract_auth_url(head)
+}
+
 pub(crate) fn sanitize_login_input(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -214,6 +222,11 @@ pub(crate) async fn start_session() -> Result<UnifiedOAuthSession, String> {
                 .await
                 .map_err(|error| format!("读取 agy 登录链接失败: {error}"))?;
             if n == 0 {
+                if let Some(url) =
+                    extract_complete_auth_url(&String::from_utf8_lossy(&buffer), true)
+                {
+                    return Ok(url);
+                }
                 break;
             }
             buffer.extend_from_slice(&chunk[..n]);
@@ -221,7 +234,7 @@ pub(crate) async fn start_session() -> Result<UnifiedOAuthSession, String> {
                 return Err("agy 登录输出过长".to_string());
             }
             let text = String::from_utf8_lossy(&buffer);
-            if let Some(url) = extract_auth_url(&text) {
+            if let Some(url) = extract_complete_auth_url(&text, false) {
                 return Ok(url);
             }
         }
@@ -571,6 +584,23 @@ mod tests {
         assert!(url.starts_with(AUTH_URL_PREFIX));
         assert!(url.contains("state=abc123"));
         assert!(extract_auth_url("no link here").is_none());
+    }
+
+    #[test]
+    fn waits_for_terminated_auth_url_before_returning() {
+        let full = "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=fixture-client&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fflexible-api&state=abc123";
+        let partial = format!("Open URL:\n  {}", &full[..full.len() - 18]);
+        assert_eq!(extract_complete_auth_url(&partial, false), None);
+        let terminated = format!("Open URL:\n  {full}\n");
+        assert_eq!(
+            extract_complete_auth_url(&terminated, false).as_deref(),
+            Some(full)
+        );
+        let unterminated = format!("Open URL:\n  {full}");
+        assert_eq!(
+            extract_complete_auth_url(&unterminated, true).as_deref(),
+            Some(full)
+        );
     }
 
     #[test]

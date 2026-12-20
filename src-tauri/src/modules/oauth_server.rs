@@ -103,14 +103,68 @@ struct OAuthFlowState {
     unified_session: Option<Arc<Mutex<Option<antigravity_unified_oauth::UnifiedOAuthSession>>>>,
 }
 
-static OAUTH_FLOW_STATE: OnceLock<Mutex<Option<OAuthFlowState>>> = OnceLock::new();
+#[derive(Default)]
+struct OAuthFlowCoordinator {
+    generation: u64,
+    desired_mode: Option<OAuthFlowMode>,
+    active: Option<OAuthFlowState>,
+}
+
+impl OAuthFlowCoordinator {
+    fn abort_active(&mut self) {
+        if let Some(s) = self.active.take() {
+            let _ = s.cancel_tx.send(true);
+            if let Some(slot) = s.unified_session {
+                if let Ok(mut guard) = slot.lock() {
+                    if let Some(session) = guard.take() {
+                        session.abort();
+                    }
+                }
+            }
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.desired_mode = None;
+        self.abort_active();
+    }
+
+    fn begin_prepare(&mut self, mode: OAuthFlowMode) -> Result<String, u64> {
+        if let Some(s) = self.active.as_ref() {
+            if s.mode == mode {
+                return Ok(s.auth_url.clone());
+            }
+            self.abort_active();
+        }
+        if self.desired_mode != Some(mode) {
+            self.generation = self.generation.wrapping_add(1);
+            self.desired_mode = Some(mode);
+        }
+        Err(self.generation)
+    }
+
+    fn check_commit(&mut self, mode: OAuthFlowMode, my_gen: u64) -> Result<Option<String>, ()> {
+        if self.generation != my_gen || self.desired_mode != Some(mode) {
+            return Err(());
+        }
+        if let Some(s) = self.active.as_ref() {
+            if s.mode == mode {
+                return Ok(Some(s.auth_url.clone()));
+            }
+        }
+        Ok(None)
+    }
+}
+
+static OAUTH_FLOW_STATE: OnceLock<Mutex<OAuthFlowCoordinator>> = OnceLock::new();
 const OAUTH_CALLBACK_PATH: &str = "/oauth-callback";
 const MAX_HTTP_REQUEST_BYTES: usize = 32 * 1024;
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const OAUTH_FLOW_WAIT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
-fn get_oauth_flow_state() -> &'static Mutex<Option<OAuthFlowState>> {
-    OAUTH_FLOW_STATE.get_or_init(|| Mutex::new(None))
+fn get_oauth_flow_state() -> &'static Mutex<OAuthFlowCoordinator> {
+    OAUTH_FLOW_STATE.get_or_init(|| Mutex::new(OAuthFlowCoordinator::default()))
 }
 
 // Stream a single, non-cacheable page. No polling endpoint, callback URL or
@@ -201,12 +255,15 @@ fn oauth_options_response() -> &'static str {
 }
 
 fn clear_oauth_flow_state(redirect_uri: &str) {
-    if let Ok(mut lock) = get_oauth_flow_state().lock() {
-        if lock
+    if let Ok(mut coord) = get_oauth_flow_state().lock() {
+        if coord
+            .active
             .as_ref()
             .is_some_and(|flow| flow.redirect_uri == redirect_uri)
         {
-            *lock = None;
+            coord.active = None;
+            coord.desired_mode = None;
+            coord.generation = coord.generation.wrapping_add(1);
         }
     }
 }
@@ -493,46 +550,37 @@ async fn ensure_oauth_flow_prepared(
 ) -> Result<String, String> {
     use tauri::Emitter;
 
-    let mismatch = if let Ok(state) = get_oauth_flow_state().lock() {
-        if let Some(s) = state.as_ref() {
-            if s.mode == mode {
-                return Ok(s.auth_url.clone());
-            }
-            true
-        } else {
-            false
+    let my_gen = {
+        let mut coord = get_oauth_flow_state()
+            .lock()
+            .map_err(|_| "OAuth 状态锁被污染".to_string())?;
+        match coord.begin_prepare(mode) {
+            Ok(auth_url) => return Ok(auth_url),
+            Err(gen) => gen,
         }
-    } else {
-        false
     };
-    if mismatch {
-        cancel_oauth_flow();
-    }
 
     if mode == OAuthFlowMode::Unified {
         let session = antigravity_unified_oauth::start_session().await?;
         let auth_url = session.auth_url.clone();
-        let mut state = get_oauth_flow_state()
+        let mut coord = get_oauth_flow_state()
             .lock()
             .map_err(|_| "OAuth 状态锁被污染".to_string())?;
-        if let Some(flow) = state.as_ref() {
-            if flow.mode == OAuthFlowMode::Unified {
+        match coord.check_commit(OAuthFlowMode::Unified, my_gen) {
+            Err(()) => {
                 session.abort();
-                return Ok(flow.auth_url.clone());
+                return Err("OAuth 流程已取消".to_string());
             }
-            let _ = flow.cancel_tx.send(true);
-            if let Some(slot) = &flow.unified_session {
-                if let Ok(mut guard) = slot.lock() {
-                    if let Some(prev) = guard.take() {
-                        prev.abort();
-                    }
-                }
+            Ok(Some(existing_url)) => {
+                session.abort();
+                return Ok(existing_url);
             }
+            Ok(None) => {}
         }
         let (cancel_tx, _cancel_rx) = watch::channel(false);
         let (code_tx, code_rx) = oneshot::channel::<CallbackResult>();
         let redirect_uri = "https://antigravity.google/oauth-callback".to_string();
-        *state = Some(OAuthFlowState {
+        coord.active = Some(OAuthFlowState {
             mode: OAuthFlowMode::Unified,
             auth_url: auth_url.clone(),
             redirect_uri,
@@ -542,20 +590,26 @@ async fn ensure_oauth_flow_prepared(
             code_rx: Some(code_rx),
             unified_session: Some(Arc::new(Mutex::new(Some(session)))),
         });
-        drop(state);
+        drop(coord);
         let _ = app_handle.emit("oauth-url-generated", &auth_url);
         return Ok(auth_url);
     }
 
     let listeners = bind_callback_listeners().await?;
     // Two callers can both pass the fast path while the socket is binding.
-    let mut state = get_oauth_flow_state()
+    let mut coord = get_oauth_flow_state()
         .lock()
         .map_err(|_| "OAuth 状态锁被污染".to_string())?;
-    if let Some(flow) = state.as_ref() {
-        if flow.mode == OAuthFlowMode::Standard {
-            return Ok(flow.auth_url.clone());
+    match coord.check_commit(OAuthFlowMode::Standard, my_gen) {
+        Err(()) => {
+            drop(listeners);
+            return Err("OAuth 流程已取消".to_string());
         }
+        Ok(Some(existing_url)) => {
+            drop(listeners);
+            return Ok(existing_url);
+        }
+        Ok(None) => {}
     }
     let port = listeners.port;
     let redirect_uri =
@@ -616,7 +670,7 @@ async fn ensure_oauth_flow_prepared(
         }
     });
 
-    *state = Some(OAuthFlowState {
+    coord.active = Some(OAuthFlowState {
         mode: OAuthFlowMode::Standard,
         auth_url: auth_url.clone(),
         redirect_uri,
@@ -626,7 +680,7 @@ async fn ensure_oauth_flow_prepared(
         code_rx: Some(code_rx),
         unified_session: None,
     });
-    drop(state);
+    drop(coord);
 
     let _ = app_handle.emit("oauth-url-generated", &auth_url);
 
@@ -643,17 +697,8 @@ pub async fn prepare_oauth_url(
 
 /// 取消当前的 OAuth 流程
 pub fn cancel_oauth_flow() {
-    if let Ok(mut state) = get_oauth_flow_state().lock() {
-        if let Some(s) = state.take() {
-            let _ = s.cancel_tx.send(true);
-            if let Some(slot) = s.unified_session {
-                if let Ok(mut guard) = slot.lock() {
-                    if let Some(session) = guard.take() {
-                        session.abort();
-                    }
-                }
-            }
-        }
+    if let Ok(mut coord) = get_oauth_flow_state().lock() {
+        coord.cancel();
     }
 }
 
@@ -664,10 +709,11 @@ pub async fn submit_oauth_callback_url(
     use tauri::Emitter;
 
     let (mode, redirect_uri, expected_state, code_tx, unified_session, mut cancel_rx) = {
-        let lock = get_oauth_flow_state()
+        let coord = get_oauth_flow_state()
             .lock()
             .map_err(|_| "OAuth 状态锁被污染".to_string())?;
-        let state = lock
+        let state = coord
+            .active
             .as_ref()
             .ok_or_else(|| "OAuth 状态不存在，请先发起授权".to_string())?;
         (
@@ -745,10 +791,14 @@ pub(crate) async fn start_oauth_flow(
     let auth_url = ensure_oauth_flow_prepared(&app_handle, mode).await?;
 
     let (code_rx, redirect_uri) = {
-        let mut lock = get_oauth_flow_state()
+        let mut coord = get_oauth_flow_state()
             .lock()
             .map_err(|_| "OAuth 状态锁被污染".to_string())?;
-        let Some(state) = lock.as_mut().filter(|state| state.auth_url == auth_url) else {
+        let Some(state) = coord
+            .active
+            .as_mut()
+            .filter(|state| state.auth_url == auth_url)
+        else {
             return Err("OAuth 状态不存在".to_string());
         };
         let rx = state
@@ -761,8 +811,12 @@ pub(crate) async fn start_oauth_flow(
     if let Err(error) =
         super::authorization_browser::open_link(&app_handle, browser_id, &auth_url).await
     {
-        if let Ok(mut lock) = get_oauth_flow_state().lock() {
-            if let Some(state) = lock.as_mut().filter(|state| state.auth_url == auth_url) {
+        if let Ok(mut coord) = get_oauth_flow_state().lock() {
+            if let Some(state) = coord
+                .active
+                .as_mut()
+                .filter(|state| state.auth_url == auth_url)
+            {
                 state.code_rx = Some(code_rx);
             }
         }
@@ -794,10 +848,14 @@ pub(crate) async fn complete_oauth_flow(
     let auth_url = ensure_oauth_flow_prepared(&app_handle, mode).await?;
 
     let (code_rx, redirect_uri) = {
-        let mut lock = get_oauth_flow_state()
+        let mut coord = get_oauth_flow_state()
             .lock()
             .map_err(|_| "OAuth 状态锁被污染".to_string())?;
-        let Some(state) = lock.as_mut().filter(|state| state.auth_url == auth_url) else {
+        let Some(state) = coord
+            .active
+            .as_mut()
+            .filter(|state| state.auth_url == auth_url)
+        else {
             return Err("OAuth 状态不存在".to_string());
         };
         let rx = state
@@ -1024,6 +1082,37 @@ mod antigravity_oauth_callback_tests {
         assert_eq!(
             extract_code_from_callback_url(&unsafe_callback, "one").unwrap_err(),
             "ANTIGRAVITY_OAUTH_GOOGLE_ERROR:badvaluescript"
+        );
+    }
+
+    #[test]
+    fn coordinator_discards_superseded_oauth_preparations() {
+        let mut coord = OAuthFlowCoordinator::default();
+        let unified_gen = coord.begin_prepare(OAuthFlowMode::Unified).unwrap_err();
+        let concurrent_unified_gen = coord.begin_prepare(OAuthFlowMode::Unified).unwrap_err();
+        assert_eq!(unified_gen, concurrent_unified_gen);
+
+        // Cancel and switch to Standard before the Unified preparation finishes.
+        coord.cancel();
+        let standard_gen = coord.begin_prepare(OAuthFlowMode::Standard).unwrap_err();
+        assert_ne!(standard_gen, unified_gen);
+        assert!(coord
+            .check_commit(OAuthFlowMode::Unified, unified_gen)
+            .is_err());
+        assert_eq!(
+            coord.check_commit(OAuthFlowMode::Standard, standard_gen),
+            Ok(None)
+        );
+
+        // Direct mode switch without explicit cancel also invalidates the previous generation.
+        let next_unified_gen = coord.begin_prepare(OAuthFlowMode::Unified).unwrap_err();
+        assert_ne!(next_unified_gen, standard_gen);
+        assert!(coord
+            .check_commit(OAuthFlowMode::Standard, standard_gen)
+            .is_err());
+        assert_eq!(
+            coord.check_commit(OAuthFlowMode::Unified, next_unified_gen),
+            Ok(None)
         );
     }
 }

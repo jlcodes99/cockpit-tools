@@ -39,7 +39,31 @@ pub(super) async fn fetch(
             return Err(AppError::Account(error));
         }
     };
-    let token = match oauth::ensure_fresh_token_with_http_client(&expected_token, &client).await {
+    let launch_proxy = if expected_token.is_unified_oauth() {
+        match modules::antigravity_proxy::launch_proxy(&account.id).await {
+            Ok(proxy) => Some(proxy),
+            Err(error) => {
+                account.quota_error = Some(QuotaErrorInfo {
+                    code: None,
+                    message: error.clone(),
+                    reason: None,
+                    validation_url: None,
+                    timestamp: chrono::Utc::now().timestamp(),
+                });
+                merge_quota_refresh_state(account, &expected_token, Some(agy_check)).await?;
+                return Err(AppError::Account(error));
+            }
+        }
+    } else {
+        None
+    };
+    let token = match oauth::ensure_fresh_token_with_http_client_and_proxy(
+        &expected_token,
+        &client,
+        launch_proxy.as_ref(),
+    )
+    .await
+    {
         Ok(t) => t,
         Err(e) => {
             if e.contains("invalid_grant") {

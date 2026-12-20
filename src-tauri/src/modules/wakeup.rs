@@ -733,11 +733,31 @@ async fn resolve_requested_model_for_official_ls(
         }
     };
 
+    let launch_proxy = if account.token.is_unified_oauth() {
+        match await_with_cancel(
+            cancel_rx,
+            modules::antigravity_proxy::launch_proxy(&account.id),
+        )
+        .await?
+        {
+            Ok(proxy) => Some(proxy),
+            Err(err) => {
+                return Err(format!(
+                    "requestedModel 严格模式解析失败（解析代理入口失败）: account_id={}, err={}",
+                    account_id, err
+                ));
+            }
+        }
+    } else {
+        None
+    };
+
     let token = match await_with_cancel(
         cancel_rx,
-        modules::oauth::ensure_fresh_token_with_http_client(
+        modules::oauth::ensure_fresh_token_with_http_client_and_proxy(
             &account.token,
             &client,
+            launch_proxy.as_ref(),
         ),
     )
     .await?
@@ -1725,11 +1745,23 @@ pub(crate) async fn trigger_wakeup_direct(
         modules::antigravity_proxy::http_client(&account.id, 25),
     )
     .await??;
+    let launch_proxy = if account.token.is_unified_oauth() {
+        Some(
+            await_with_cancel(
+                cancel_rx,
+                modules::antigravity_proxy::launch_proxy(&account.id),
+            )
+            .await??,
+        )
+    } else {
+        None
+    };
     let mut token = await_with_cancel(
         cancel_rx,
-        modules::oauth::ensure_fresh_token_with_http_client(
+        modules::oauth::ensure_fresh_token_with_http_client_and_proxy(
             &account.token,
             &client,
+            launch_proxy.as_ref(),
         ),
     )
     .await??;
@@ -2121,9 +2153,24 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
             }
         };
 
-        let token = match modules::oauth::ensure_fresh_token_with_http_client(
+        let launch_proxy = if account.token.is_unified_oauth() {
+            match modules::antigravity_proxy::launch_proxy(&account.id).await {
+                Ok(proxy) => Some(proxy),
+                Err(err) => {
+                    let message = format!("账号 {} 解析代理入口失败: {}", account.email, err);
+                    crate::modules::logger::log_warn(&format!("[Wakeup] {}", message));
+                    last_error = Some(message);
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
+
+        let token = match modules::oauth::ensure_fresh_token_with_http_client_and_proxy(
             &account.token,
             &client,
+            launch_proxy.as_ref(),
         )
         .await
         .and_then(|token| {

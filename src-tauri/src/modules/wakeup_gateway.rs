@@ -1836,7 +1836,12 @@ async fn ensure_wakeup_account_token(
     let account = crate::modules::account::load_account(account_id)?;
     let launch_proxy = crate::modules::antigravity_proxy::launch_proxy(&account.id).await?;
     let client = crate::modules::antigravity_proxy::http_client(&account.id, 15).await?;
-    let token = crate::modules::oauth::ensure_fresh_token_with_http_client(&account.token, &client).await?;
+    let token = crate::modules::oauth::ensure_fresh_token_with_http_client_and_proxy(
+        &account.token,
+        &client,
+        Some(&launch_proxy),
+    )
+    .await?;
     let token = crate::modules::account::save_refreshed_account_token(&account, token)?.token;
     Ok((launch_proxy, token))
 }
