@@ -117,7 +117,13 @@ impl ProviderProfileSnapshot {
             }
             DRIVER_ANTIGRAVITY => (
                 antigravity_profile_dir(state_dir, instance).join("antigravity-acp"),
-                &["acp_token.json", "antigravity-oauth-token", "settings.json"][..],
+                &[
+                    "acp_token.json",
+                    "antigravity-oauth-token",
+                    "antigravity-oauth-token-unified",
+                    "antigravity-oauth-token-unified-session",
+                    "settings.json",
+                ][..],
                 ProfileStore::Files,
             ),
             DRIVER_CLAUDE => {

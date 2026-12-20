@@ -412,21 +412,38 @@ fn import_antigravity() -> ImportFuture {
         // silent live observation across all platforms so trigger, import, and
         // pre-commit verification never diverge.
         let observed = tokio::task::spawn_blocking(|| {
+            if let Some((cred, fp)) =
+                antigravity_credential::read_live_antigravity_credential_for_import_silent()
+                    .ok()
+                    .flatten()
+            {
+                return Some((Some(cred), None, fp));
+            }
             antigravity_credential::read_live_antigravity_credential_silent()
                 .ok()
                 .flatten()
-                .map(|obs| (obs.refresh_token, obs.fingerprint))
+                .map(|obs| (None, Some(obs.refresh_token), obs.fingerprint))
         })
         .await
         .ok()
         .flatten();
 
-        let Some((refresh_token, expected_fingerprint)) = observed else {
+        let Some((credential, refresh_token, expected_fingerprint)) = observed else {
             return Ok(false);
         };
 
-        let imported_account =
-            import::import_from_refresh_token(refresh_token, "Antigravity 本地凭据").await?;
+        let imported_account = match credential {
+            Some(cred) => {
+                import::import_from_system_credential(cred, "Antigravity 本地凭据").await?
+            }
+            None => {
+                import::import_from_refresh_token(
+                    refresh_token.unwrap_or_default(),
+                    "Antigravity 本地凭据",
+                )
+                .await?
+            }
+        };
         let account_id = imported_account.id;
         let _ = tokio::task::spawn_blocking(move || {
             account::active_sync::sync_external_antigravity_active_account(

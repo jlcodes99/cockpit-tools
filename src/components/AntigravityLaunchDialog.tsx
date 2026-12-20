@@ -26,6 +26,7 @@ import './AntigravityLaunchDialog.css';
 const LAST_DIRECTORY_KEY = 'agtools.antigravity.cli_working_dir.v1';
 const CLIENTS = [...ANTIGRAVITY_DESKTOP_CLIENTS, 'cli'] as const;
 const DESKTOP_SIGN_IN_SCOPE = 'https://www.googleapis.com/auth/aicode';
+const UNIFIED_OAUTH_SCOPE = 'https://www.googleapis.com/auth/flexible-api';
 type Action = 'launch' | 'switch' | 'copy';
 
 interface Props {
@@ -43,12 +44,13 @@ interface Props {
   onSwitchOnly?: (client: AntigravityLaunchClient) => Promise<void>;
   onPrepareCopy?: () => Promise<void>;
   onSyncStandaloneAcp?: () => Promise<void>;
+  onSyncT3Code?: () => Promise<void>;
   onOpenCodexLaunch?: () => void;
 }
 
 export function AntigravityLaunchDialog({
   initialClient, accountId, account, desktopGrantedScopes, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
-  onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp, onOpenCodexLaunch,
+  onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp, onSyncT3Code, onOpenCodexLaunch,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -57,8 +59,9 @@ export function AntigravityLaunchDialog({
   const client = selectedClient ?? CLIENTS.find((target) => target === rememberedClient) ?? initialClient;
   const isCli = client === 'cli';
   const grantedScopes = desktopGrantedScopes?.trim().toLowerCase();
+  const scopeTokens = grantedScopes ? grantedScopes.split(/\s+/) : [];
   const showDesktopSignInHint = client === 'antigravity' && !!grantedScopes
-    && !grantedScopes.split(/\s+/).some((scope) => scope === DESKTOP_SIGN_IN_SCOPE);
+    && !scopeTokens.some((scope) => scope === DESKTOP_SIGN_IN_SCOPE || scope === UNIFIED_OAUTH_SCOPE);
   const initializationId = client === 'antigravity_ide' ? (ideInstanceId ?? (account ? '__default__' : undefined)) : undefined;
   const rememberedDirectory = useDurableUiSetting(LAST_DIRECTORY_KEY);
   const [directoryDraft, setDirectoryDraft] = useState<string>();
@@ -69,6 +72,8 @@ export function AntigravityLaunchDialog({
   const [copied, setCopied] = useState(false);
   const [syncStandaloneAcp, setSyncStandaloneAcp] = useState(false);
   const [standaloneAcpRetry, setStandaloneAcpRetry] = useState<Action | null>(null);
+  const [syncT3Code, setSyncT3Code] = useState(false);
+  const [t3CodeRetry, setT3CodeRetry] = useState<Action | null>(null);
   const { terminalOptions, selectedTerminal, setSelectedTerminal } = useLaunchTerminalOptions(isCli);
   const [busy, setBusy] = useState<Action | null>(null);
   const [launchOnly, setLaunchOnly] = useState(false);
@@ -98,6 +103,7 @@ export function AntigravityLaunchDialog({
     setPathRecovery(undefined);
     setLaunchOnly(false);
     setStandaloneAcpRetry(null);
+    setT3CodeRetry(null);
     setSelectedClient(target);
     if (target !== rememberedClient) {
       previewDurableUiSetting(ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY, target);
@@ -117,7 +123,7 @@ export function AntigravityLaunchDialog({
     resetFeedback();
     setBusy(action);
     const syncAcp = async () => {
-      if (!syncStandaloneAcp || !onSyncStandaloneAcp) return true;
+      if (!syncStandaloneAcp || !onSyncStandaloneAcp || t3CodeRetry === action) return true;
       try {
         await onSyncStandaloneAcp();
         setStandaloneAcpRetry(null);
@@ -125,6 +131,20 @@ export function AntigravityLaunchDialog({
       } catch (cause) {
         setStandaloneAcpRetry(action);
         error.report(t('antigravityLaunch.standaloneAcpFailed', {
+          error: formatAntigravitySwitchError(t, cause),
+        }));
+        return false;
+      }
+    };
+    const syncT3 = async () => {
+      if (!syncT3Code || !onSyncT3Code) return true;
+      try {
+        await onSyncT3Code();
+        setT3CodeRetry(null);
+        return true;
+      } catch (cause) {
+        setT3CodeRetry(action);
+        error.report(t('antigravityLaunch.t3CodeSyncFailed', {
           error: formatAntigravitySwitchError(t, cause),
         }));
         return false;
@@ -142,8 +162,9 @@ export function AntigravityLaunchDialog({
       }
       if (action === 'copy') {
         const command = await getAntigravityCliLaunchCommand(options, accountId);
-        if (standaloneAcpRetry !== action) await onPrepareCopy?.();
+        if (standaloneAcpRetry !== action && t3CodeRetry !== action) await onPrepareCopy?.();
         if (!await syncAcp()) return;
+        if (!await syncT3()) return;
         previewDurableUiSetting(LAST_DIRECTORY_KEY, workingDir.trim());
         try {
           await writeText(command);
@@ -154,7 +175,7 @@ export function AntigravityLaunchDialog({
         setCopied(true);
         return;
       }
-      if (standaloneAcpRetry !== action) {
+      if (standaloneAcpRetry !== action && t3CodeRetry !== action) {
         if (action === 'switch') {
           await onSwitchOnly?.(client);
         } else {
@@ -163,6 +184,7 @@ export function AntigravityLaunchDialog({
         }
       }
       if (!await syncAcp()) return;
+      if (!await syncT3()) return;
       onClose();
     } catch (cause) {
       const code = String(cause);
@@ -302,6 +324,17 @@ export function AntigravityLaunchDialog({
               {t('antigravityLaunch.standaloneAcp')}
             </label>
             {syncStandaloneAcp && <p className="client-launch-hint">{t('antigravityLaunch.standaloneAcpReconnect')}</p>}
+          </div>}
+          {!isolated && onSyncT3Code && <div className="antigravity-launch-acp-option">
+            <label>
+              <input type="checkbox" checked={syncT3Code} disabled={disabled} onChange={(event) => {
+                setSyncT3Code(event.currentTarget.checked);
+                setT3CodeRetry(null);
+                resetFeedback();
+              }} />
+              {t('antigravityLaunch.syncT3Code')}
+            </label>
+            {syncT3Code && <p className="client-launch-hint">{t('antigravityLaunch.syncT3CodeHint')}</p>}
           </div>}
           <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} position="bottom" />
         </div>

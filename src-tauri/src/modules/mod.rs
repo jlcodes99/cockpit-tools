@@ -33,6 +33,7 @@ pub(crate) mod antigravity_cli_install;
 mod antigravity_cli_quota;
 pub(crate) mod antigravity_composer_status;
 mod antigravity_tier;
+pub(crate) mod antigravity_unified_oauth;
 pub mod antigravity_credential;
 pub mod antigravity_ssh;
 #[cfg(windows)]

@@ -120,6 +120,25 @@ pub(super) fn switch(dir: &Path, account: &Account, cli: CliSync) -> Result<(), 
     )
 }
 
+fn sync_cli_for_account(dir: &Path, account: &Account, cli: CliSync) -> Result<(), String> {
+    let cli_dir = match cli {
+        CliSync::Skip => None,
+        CliSync::IfInitialized => {
+            let candidate = dir.join("antigravity-cli");
+            candidate.is_dir().then_some(candidate)
+        }
+        CliSync::Always => {
+            let candidate = dir.join("antigravity-cli");
+            std::fs::create_dir_all(&candidate).map_err(|e| e.to_string())?;
+            Some(candidate)
+        }
+    };
+    if let Some(cli_dir) = cli_dir {
+        write_cli_profile_token(&cli_dir, account).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn switch_selected(
     dir: &Path,
     route: Route,
@@ -129,7 +148,11 @@ fn switch_selected(
     write_unified: impl Fn(&str) -> Result<(), String>,
     write_legacy: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
+    let is_unified_account = account.token.is_unified_oauth();
     let sync = || {
+        if is_unified_account {
+            return sync_cli_for_account(dir, account, cli);
+        }
         let session = match cli {
             CliSync::Skip => None,
             CliSync::IfInitialized => initialized_cli_session_path(dir)?,
@@ -154,6 +177,23 @@ fn switch_selected(
         )
     };
     if !route.unified {
+        if is_unified_account {
+            let payload = build_unified_credential_payload(account)?;
+            if route.file_only {
+                let target = dir.join(UNIFIED_FILE);
+                crate::modules::atomic_write::write_string_atomic(&target, &payload)?;
+                crate::modules::atomic_write::write_bytes_atomic(&dir.join(FILE_FLAG), &[])?;
+            } else {
+                #[cfg(target_os = "windows")]
+                validate_windows_credential_size(payload.len())?;
+                write_unified(&payload)?;
+                crate::modules::atomic_write::write_bytes_atomic(
+                    &dir.join("antigravity-unified-session"),
+                    &[],
+                )?;
+            }
+            return sync_cli_for_account(dir, account, cli);
+        }
         return sync();
     }
     let path = route.file(dir);
@@ -170,6 +210,13 @@ fn switch_selected(
     let current = read_keychain(UNIFIED_USER)?;
     if current.is_none() && mirror {
         return sync_files();
+    }
+    if current.is_none() && is_unified_account {
+        let payload = build_unified_credential_payload(account)?;
+        #[cfg(target_os = "windows")]
+        validate_windows_credential_size(payload.len())?;
+        write_unified(&payload)?;
+        return sync_cli_for_account(dir, account, cli);
     }
     switch_unified(
         account,
@@ -490,5 +537,40 @@ mod tests {
         );
         assert_eq!(read(Ok(None)).unwrap().unwrap().refresh_token, "before");
         assert!(read(Err("denied".into())).is_err());
+    }
+
+    #[test]
+    fn unified_account_switch_initializes_unified_slot_and_cli_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut account = account_with_id_token(None);
+        account.token.oauth_client_key =
+            Some(crate::modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
+        account.token.granted_scopes = Some(crate::modules::oauth::FLEXIBLE_API_SCOPE.into());
+        let slot = RefCell::new(None::<String>);
+        switch_selected(
+            root,
+            Route {
+                file_only: false,
+                unified: false,
+            },
+            &account,
+            CliSync::Always,
+            |_| Ok(slot.borrow().clone()),
+            |text| {
+                slot.replace(Some(text.to_owned()));
+                Ok(())
+            },
+            |_| panic!("unified account must not overwrite legacy keyring slot"),
+        )
+        .unwrap();
+        assert!(root.join("antigravity-unified-session").is_file());
+        assert!(root.join("antigravity-cli").join(CLI_UNIFIED_TOKEN_FILE).is_file());
+        assert!(root.join("antigravity-cli").join(CLI_UNIFIED_SESSION_FILE).is_file());
+        assert!(!root.join("antigravity-cli").join(CLI_TOKEN_FILE).exists());
+        let saved: serde_json::Value =
+            serde_json::from_str(slot.borrow().as_deref().unwrap()).unwrap();
+        assert_eq!(saved["unified"], true);
+        assert_eq!(saved["token"]["refresh_token"], "fixture-refresh");
     }
 }

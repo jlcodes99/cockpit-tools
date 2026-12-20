@@ -1798,6 +1798,10 @@ fn evaluate_auto_switch_trigger(
         });
     }
 
+    if quota.quota_unsupported == Some(true) {
+        return None;
+    }
+
     if quota.quota_data_stale {
         return None;
     }
@@ -2657,11 +2661,14 @@ pub async fn fetch_quota_with_fresh_token(
         .map_err(crate::error::AppError::Account)?;
     let result = modules::antigravity_cli_quota::fetch(account, &launch_proxy).await;
     // Respect an opt-in made while the CLI was running, too.
+    let force_agy_only = agy_only
+        || account.token.is_unified_oauth()
+        || modules::config::antigravity_quota_agy_only();
     quota_policy::finish(
         account,
         started_at,
         result,
-        agy_only || modules::config::antigravity_quota_agy_only(),
+        force_agy_only,
         merge_quota_refresh_state,
         async |account, check| legacy_quota::fetch(account, skip_cache, check).await,
         async |token| {
@@ -3249,9 +3256,18 @@ async fn prepare_with_project_policy(account_id: &str, writes_state_db: Option<b
     // Token refresh and metadata probes are host-side requests: they follow the account exit
     // and fail closed on a stale binding, like the launch that follows.
     let client = modules::antigravity_proxy::http_client(&account.id, 15).await?;
-    let fresh_token = modules::oauth::ensure_fresh_token_with_http_client(&original_token, &client)
-        .await
-        .map_err(|e| format!("Token 刷新失败: {}", e))?;
+    let launch_proxy = if original_token.is_unified_oauth() {
+        Some(modules::antigravity_proxy::launch_proxy(&account.id).await?)
+    } else {
+        None
+    };
+    let fresh_token = modules::oauth::ensure_fresh_token_with_http_client_and_proxy(
+        &original_token,
+        &client,
+        launch_proxy.as_ref(),
+    )
+    .await
+    .map_err(|e| format!("Token 刷新失败: {}", e))?;
     let refreshed = !same_oauth_credentials(&fresh_token, &original_token)
         || fresh_token.granted_scopes != original_token.granted_scopes;
     account.token = fresh_token;

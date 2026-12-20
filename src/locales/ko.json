@@ -122,7 +122,13 @@
     "cliMissing": "agy를 찾을 수 없습니다. 공식 Antigravity CLI를 설치한 후 다시 시도하세요.",
     "terminalFailed": "터미널을 준비하지 못했습니다. {{error}}",
     "switchedTerminalFailed": "계정은 전환되었지만 터미널을 열지 못했습니다. {{error}}",
-    "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다."
+    "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다.",
+    "syncT3Code": "T3 Code의 Antigravity 계정도 함께 교체",
+    "syncT3CodeHint": "로컬 T3 Code의 Antigravity 제공자 자격 증명을 함께 업데이트합니다(Team / 통합 인증 지원).",
+    "t3CodeSyncFailed": "계정은 전환되었지만 T3 Code 동기화에 실패했습니다. {{error}}",
+    "t3CodeSyncedLive": "T3 Code 동기화됨(즉시 적용)",
+    "t3CodeSyncedSaved": "T3 Code 동기화됨(다음 실행 또는 다시 로드 시 적용)",
+    "t3CodeNotFound": "T3 Code 설치 또는 데이터 디렉터리를 찾을 수 없습니다."
   },
   "pelican": {
     "caseKinds": {
@@ -2450,7 +2456,9 @@
           "verifyFailed": "다운로드한 agy 실행 검증에 실패하여 기존 파일을 유지했습니다.",
           "generic": "agy 설치 실패: {{error}}"
         }
-      }
+      },
+      "unsupported": "이 Team / Enterprise 계정은 할당량 표시를 지원하지 않습니다",
+      "unsupportedShort": "할당량 미지원"
     },
     "recycleBinDescription": "삭제된 계정은 로컬에 보관되며 복원하거나 내보낼 수 있습니다. 복원 시 활성 계정이 바뀌거나 클라이언트가 자동으로 실행되지 않습니다.",
     "autoSwitch": {
@@ -2472,7 +2480,9 @@
     "confirmDelete": "{{email}} 계정을 삭제하시겠습니까?",
     "badge": {
       "gcpTos": "GCP ToS 계정",
-      "gcpTosTitle": "GCP ToS 계정"
+      "gcpTosTitle": "GCP ToS 계정",
+      "unifiedAuth": "통합 인증",
+      "unifiedAuthTitle": "agy 통합 OAuth로 로그인됨(Team / Enterprise 호환)"
     },
     "columns": {
       "email": "이메일",
@@ -2652,7 +2662,15 @@
       "start": "OAuth 인증 시작",
       "continue": "인증 완료, 계속",
       "linkLabel": "인증 링크",
-      "generatingLink": "인증 링크 생성 중..."
+      "generatingLink": "인증 링크 생성 중...",
+      "modeLabel": "OAuth 모드",
+      "modeStandard": "표준(개인 계정)",
+      "modeUnified": "통합 인증 / Team · Enterprise (agy)",
+      "unifiedHint": "Google Workspace / Team / Gemini Enterprise 계정의 400 콜백 오류를 방지하려면 이 모드를 사용하세요. 브라우저에서 로그인한 뒤 인증 코드 또는 콜백 URL(https://antigravity.google/oauth-callback?...)을 아래에 붙여넣으세요.",
+      "unifiedCallbackPlaceholder": "인증 코드 또는 https://antigravity.google/oauth-callback?... URL 붙여넣기",
+      "unifiedCliRequired": "통합 인증 / Team OAuth에는 공식 agy CLI(v1.5.28+)가 필요합니다. 먼저 설치하거나 경로를 지정하세요.",
+      "unifiedCliOutdated": "설치된 agy CLI 버전이 너무 낮습니다. v1.5.28+로 업그레이드하세요.",
+      "googleCallbackError": "Google에서 OAuth 오류({{error}})를 반환했습니다. Team / Enterprise 계정이라면 \"통합 인증 / Team · Enterprise (agy)\" 모드로 전환해 다시 시도하세요."
     },
     "token": {
       "desc": "refresh_token 또는 계정 JSON을 붙여넣어 일괄 가져오기.",

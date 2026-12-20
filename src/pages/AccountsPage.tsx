@@ -50,6 +50,8 @@ import { Page } from '../types/navigation'
 import {
   getAntigravityQuotaRefreshError,
   getAntigravityTierBadge,
+  isAntigravityQuotaUnsupported,
+  isAntigravityUnifiedOAuth,
 } from '../utils/account'
 import { formatGoogleValidationUrl } from '../utils/googleValidationUrl'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
@@ -461,6 +463,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   >('idle')
   const [addMessage, setAddMessage] = useState('')
   const [oauthUrl, setOauthUrl] = useState('')
+  const [oauthMode, setOauthMode] = useState<accountService.AntigravityOAuthMode>('standard')
+  const oauthModeRef = useRef<accountService.AntigravityOAuthMode>('standard')
+  const [oauthPrepareError, setOauthPrepareError] = useState<string | null>(null)
   const [oauthUrlCopied, setOauthUrlCopied] = useState(false)
   const [oauthCallbackInput, setOauthCallbackInput] = useState('')
   const [oauthCallbackSubmitting, setOauthCallbackSubmitting] = useState(false)
@@ -1391,7 +1396,17 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       setOauthCallbackSubmitting(false)
       setAddStatus('error')
       setAddMessage(t('accounts.oauth.failed', {
-        error: reason.startsWith('AUTHORIZATION_BROWSER_') ? t(browserErrorKey(reason)) : rawError,
+        error: reason.startsWith('AUTHORIZATION_BROWSER_')
+          ? t(browserErrorKey(reason))
+          : reason.startsWith('ANTIGRAVITY_OAUTH_GOOGLE_ERROR:')
+            ? t('accounts.oauth.googleCallbackError', {
+                error: reason.slice('ANTIGRAVITY_OAUTH_GOOGLE_ERROR:'.length),
+              })
+            : reason === 'ANTIGRAVITY_UNIFIED_CLI_REQUIRED'
+              ? t('accounts.oauth.unifiedCliRequired')
+              : reason === 'ANTIGRAVITY_UNIFIED_CLI_OUTDATED'
+                ? t('accounts.oauth.unifiedCliOutdated')
+                : rawError,
       }))
     }
   }, [antigravityRuntimeTarget, assignAccountsToAddTargetGroup, fetchAccounts, fetchCurrentAccount, resetAddModalState, t])
@@ -1425,8 +1440,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     if (!showAddModalRef.current || addTabRef.current !== 'oauth' || !oauthUrlRef.current) return
     void runOAuthAddRef.current(() => accountService.completeOAuthLogin(
       buildAntigravityAccountNoteUpdate(oauthAccountNoteFormRef.current),
+      oauthModeRef.current,
     ))
   }, [])
+
+  useEffect(() => {
+    oauthModeRef.current = oauthMode
+  }, [oauthMode])
 
   useEffect(() => {
     const stopUrl = subscribeTauriEvent<string>('oauth-url-generated', (event) => {
@@ -1441,19 +1461,24 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }, [completeReceivedOAuth])
 
   useEffect(() => {
-    if (!showAddModal || addTab !== 'oauth' || oauthUrl) return
+    if (!showAddModal || addTab !== 'oauth' || oauthUrl || oauthPrepareError) return
+    const targetMode = oauthMode
     accountService
-      .prepareOAuthUrl()
+      .prepareOAuthUrl(targetMode)
       .then((url) => {
+        if (oauthModeRef.current !== targetMode) return
         if (typeof url === 'string' && url.length > 0) {
           setOauthUrl(url)
-          setOauthCallbackError(null)
+          setOauthPrepareError(null)
         }
       })
       .catch((e) => {
+        if (oauthModeRef.current !== targetMode) return
+        const code = String(e).replace(/^Error:\s*/, '').trim()
+        setOauthPrepareError(code)
         console.error('准备 OAuth 链接失败:', e)
       })
-  }, [showAddModal, addTab, oauthUrl])
+  }, [showAddModal, addTab, oauthUrl, oauthMode, oauthPrepareError])
 
   useEffect(() => {
     if (showAddModal && addTab === 'oauth') return
@@ -1646,6 +1671,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     setAddTargetGroupId(null)
     resetAddModalState()
     setOauthUrl('')
+    setOauthPrepareError(null)
     setPendingOAuthAccount(null)
     setPendingOAuthEmailInput('')
     setPendingOAuthEmailError(null)
@@ -1670,12 +1696,27 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   });
 
   const handleOAuthStart = (browserId: string | null) => runOAuthAdd(() => accountService.startOAuthLogin(
-    buildAntigravityAccountNoteUpdate(oauthAccountNoteForm), browserId,
+    buildAntigravityAccountNoteUpdate(oauthAccountNoteForm), browserId, oauthMode,
   ))
 
   const handleOAuthComplete = () => runOAuthAdd(() => accountService.completeOAuthLogin(
-    buildAntigravityAccountNoteUpdate(oauthAccountNoteForm),
+    buildAntigravityAccountNoteUpdate(oauthAccountNoteForm), oauthMode,
   ))
+
+  const handleSwitchOauthMode = (nextMode: accountService.AntigravityOAuthMode) => {
+    if (nextMode === oauthMode) return
+    oauthModeRef.current = nextMode
+    setOauthMode(nextMode)
+    oauthUrlRef.current = ''
+    setOauthUrl('')
+    setOauthUrlCopied(false)
+    setOauthPrepareError(null)
+    setOauthCallbackInput('')
+    setOauthCallbackError(null)
+    setAddStatus('idle')
+    setAddMessage('')
+    accountService.cancelOAuthLogin().catch(() => {})
+  }
 
   const handleSavePendingOAuthAccount = async () => {
     if (savingPendingOAuthAccount) return
@@ -2158,6 +2199,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       if (oauthUrlRef.current !== oauthUrl) return
       setOauthCallbackError(String(e).replace(/^Error:\s*/, ''))
       setOauthCallbackSubmitting(false)
+      if (oauthModeRef.current === 'unified') {
+        oauthUrlRef.current = ''
+        setOauthUrl('')
+      }
     }
   }
 
@@ -2570,6 +2615,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       modelItems={isList ? getAntigravityModelQuotaDisplayItems(account) : undefined}
       isList={isList}
       isNeedsReauth={isAccountNeedsReauth(account, verificationStatusMap)}
+      quotaUnsupported={isAntigravityQuotaUnsupported(account)}
       t={t}
     />
   );
@@ -2689,6 +2735,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <span className={`tier-badge ${tierBadge.className}`} title={tierBadge.rawTier || tierBadge.label}>
               {tierBadge.label}
             </span>
+            {tierBadge.tier === 'UNKNOWN' && isAntigravityUnifiedOAuth(account) && (
+              <span className="tier-badge enterprise" title={t('accounts.badge.unifiedAuthTitle')}>
+                {t('accounts.badge.unifiedAuth')}
+              </span>
+            )}
             <AntigravityGcpTosBadge account={account} />
             {isPendingAntigravityAccount(account) && (
               <span className="status-pill warning">{t('codex.pendingAuth.badge', '待授权')}</span>
@@ -3012,9 +3063,15 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <span className={`tier-badge ${tierBadge.className}`} title={tierBadge.rawTier || tierBadge.label}>
               {tierBadge.label}
             </span>
+            {tierBadge.tier === 'UNKNOWN' && isAntigravityUnifiedOAuth(account) && (
+              <span className="tier-badge enterprise" title={t('accounts.badge.unifiedAuthTitle')}>
+                {t('accounts.badge.unifiedAuth')}
+              </span>
+            )}
             <AntigravityCompactQuotas
               groups={visibleGroups}
               items={compactQuotas.byAccount.get(account.id)}
+              quotaUnsupported={isAntigravityQuotaUnsupported(account)}
               t={t}
             />
             <button
@@ -3323,6 +3380,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 <span className={`tier-badge ${tierBadge.className}`} title={tierBadge.rawTier || tierBadge.label}>
                   {tierBadge.label}
                 </span>
+                {tierBadge.tier === 'UNKNOWN' && isAntigravityUnifiedOAuth(account) && (
+                  <span className="tier-badge enterprise" title={t('accounts.badge.unifiedAuthTitle')}>
+                    {t('accounts.badge.unifiedAuth')}
+                  </span>
+                )}
                 <AntigravityGcpTosBadge account={account} />
                 {(() => {
                   const vBadge = getVerificationBadge(account)
@@ -3604,6 +3666,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     handleImportFromTools,
     handleOAuthComplete,
     handleOAuthStart,
+    handleSwitchOauthMode,
+    oauthMode,
+    oauthPrepareError,
     handleRefresh,
     handleRefreshAll,
     handleRemoveFromGroup,
@@ -3763,6 +3828,18 @@ export function AccountsPage(props: AccountsPageProps) {
           tone: current?.tone,
         }))
       } : undefined}
+      onSyncT3Code={async () => {
+        const result = await accountService.syncAntigravityT3CodeAccount(launchAccount.id)
+        controller.setMessage((current) => ({
+          text: [
+            current?.text ?? controller.t('messages.switched', { email: controller.maskAccountText(launchAccount.email) }),
+            result.appliedLive
+              ? controller.t('antigravityLaunch.t3CodeSyncedLive')
+              : controller.t('antigravityLaunch.t3CodeSyncedSaved'),
+          ].join(' · '),
+          tone: current?.tone,
+        }))
+      }}
       onPrepareCopy={() => confirmLaunchSwitch('cli', false)} />}
   </>;
 }

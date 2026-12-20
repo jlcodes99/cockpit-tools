@@ -122,7 +122,13 @@
     "cliMissing": "agy не найден. Установите официальный Antigravity CLI и повторите попытку.",
     "terminalFailed": "Не удалось подготовить терминал. {{error}}",
     "switchedTerminalFailed": "Аккаунт сменён, но открыть терминал не удалось. {{error}}",
-    "quickSwitchSetting": "Применяется при быстрой смене аккаунта в Antigravity IDE. В окне аккаунта запуск можно выбрать каждый раз."
+    "quickSwitchSetting": "Применяется при быстрой смене аккаунта в Antigravity IDE. В окне аккаунта запуск можно выбрать каждый раз.",
+    "syncT3Code": "Также заменить аккаунт Antigravity в T3 Code",
+    "syncT3CodeHint": "Обновляет локальные учётные данные провайдера Antigravity в T3 Code для этого аккаунта (поддержка Team / объединённых токенов).",
+    "t3CodeSyncFailed": "Аккаунт переключён, но синхронизация с T3 Code не удалась. {{error}}",
+    "t3CodeSyncedLive": "T3 Code синхронизирован (применено сразу)",
+    "t3CodeSyncedSaved": "T3 Code синхронизирован (применится при следующем запуске или перезагрузке)",
+    "t3CodeNotFound": "Установка или каталог данных T3 Code не найдены."
   },
   "pelican": {
     "caseKinds": {
@@ -2450,7 +2456,9 @@
           "verifyFailed": "Загруженный agy не запустился на этой системе. Текущие файлы сохранены.",
           "generic": "Не удалось установить agy: {{error}}"
         }
-      }
+      },
+      "unsupported": "Отображение квоты не поддерживается для этого аккаунта Team / Enterprise",
+      "unsupportedShort": "Квота не подд."
     },
     "recycleBinDescription": "Удалённые аккаунты хранятся локально. Их можно восстановить или экспортировать. Восстановление не переключает активный аккаунт и не запускает клиент автоматически.",
     "autoSwitch": {
@@ -2472,7 +2480,9 @@
     "confirmDelete": "Вы уверены, что хотите удалить аккаунт {{email}}?",
     "badge": {
       "gcpTos": "Аккаунт GCP ToS",
-      "gcpTosTitle": "Аккаунт GCP ToS"
+      "gcpTosTitle": "Аккаунт GCP ToS",
+      "unifiedAuth": "Единый",
+      "unifiedAuthTitle": "Вход выполнен через единый agy OAuth (совместимо с Team / Enterprise)"
     },
     "columns": {
       "email": "Электронная почта",
@@ -2652,7 +2662,15 @@
       "start": "Начать OAuth авторизацию",
       "continue": "Авторизовано, продолжить",
       "linkLabel": "Ссылка авторизации",
-      "generatingLink": "Создание ссылки авторизации..."
+      "generatingLink": "Создание ссылки авторизации...",
+      "modeLabel": "Режим OAuth",
+      "modeStandard": "Стандартный (личный)",
+      "modeUnified": "Единый / Team · Enterprise (agy)",
+      "unifiedHint": "Рекомендуется для аккаунтов Google Workspace / Team / Gemini Enterprise, чтобы избежать ошибки 400. Откройте ссылку в браузере, войдите, затем вставьте код авторизации или URL возврата (https://antigravity.google/oauth-callback?...) ниже.",
+      "unifiedCallbackPlaceholder": "Вставьте код авторизации или https://antigravity.google/oauth-callback?...",
+      "unifiedCliRequired": "Для единого / Team OAuth требуется официальный agy CLI (v1.5.28+). Сначала установите или укажите путь.",
+      "unifiedCliOutdated": "Установленный agy CLI устарел для единого / Team OAuth. Обновитесь до v1.5.28+.",
+      "googleCallbackError": "Google вернул ошибку OAuth ({{error}}). Для аккаунтов Workspace / Team / Enterprise переключитесь в режим «Единый / Team · Enterprise (agy)» и повторите попытку."
     },
     "token": {
       "desc": "Вставьте refresh_token или JSON аккаунтов для массового импорта.",

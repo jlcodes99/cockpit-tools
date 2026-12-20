@@ -122,7 +122,13 @@
     "cliMissing": "agy bulunamadı. Resmî Antigravity CLI’ı kurup yeniden deneyin.",
     "terminalFailed": "Terminal hazırlanamadı. {{error}}",
     "switchedTerminalFailed": "Hesap değiştirildi ancak terminal açılamadı. {{error}}",
-    "quickSwitchSetting": "Antigravity IDE hızlı geçişi için geçerlidir. Hesap penceresinde istemciyi başlatıp başlatmamayı her seferinde seçebilirsiniz."
+    "quickSwitchSetting": "Antigravity IDE hızlı geçişi için geçerlidir. Hesap penceresinde istemciyi başlatıp başlatmamayı her seferinde seçebilirsiniz.",
+    "syncT3Code": "T3 Code içindeki Antigravity hesabını da değiştir",
+    "syncT3CodeHint": "Yerel T3 Code Antigravity sağlayıcı kimlik bilgilerini bu hesapla eşleştirir (Team / birleşik belirteçleri destekler).",
+    "t3CodeSyncFailed": "Hesap değiştirildi ancak T3 Code eşitlemesi başarısız oldu. {{error}}",
+    "t3CodeSyncedLive": "T3 Code eşitlendi (anında uygulandı)",
+    "t3CodeSyncedSaved": "T3 Code eşitlendi (sonraki başlatma veya yeniden yüklemede uygulanır)",
+    "t3CodeNotFound": "T3 Code kurulumu veya veri dizini bulunamadı."
   },
   "pelican": {
     "caseKinds": {
@@ -2450,7 +2456,9 @@
           "verifyFailed": "İndirilen agy bu sistemde başlatılamadı. Mevcut dosyalar korundu.",
           "generic": "agy kurulumu başarısız: {{error}}"
         }
-      }
+      },
+      "unsupported": "Bu Team / Enterprise hesabı için kota gösterimi desteklenmiyor",
+      "unsupportedShort": "Kota yok"
     },
     "recycleBinDescription": "Silinen hesaplar yerel olarak saklanır ve geri yüklenebilir veya dışa aktarılabilir. Geri yükleme, etkin hesabı değiştirmez veya istemciyi otomatik olarak başlatmaz.",
     "autoSwitch": {
@@ -2472,7 +2480,9 @@
     "confirmDelete": "{{email}} hesabını silmek istediğinizden emin misiniz?",
     "badge": {
       "gcpTos": "GCP ToS hesabı",
-      "gcpTosTitle": "GCP ToS hesabı"
+      "gcpTosTitle": "GCP ToS hesabı",
+      "unifiedAuth": "Birleşik",
+      "unifiedAuthTitle": "Birleşik agy OAuth ile oturum açıldı (Team / Enterprise uyumlu)"
     },
     "columns": {
       "email": "E-posta",
@@ -2652,7 +2662,15 @@
       "start": "OAuth yetkilendirmesini başlat",
       "continue": "Yetkilendirdim, devam et",
       "linkLabel": "Yetkilendirme bağlantısı",
-      "generatingLink": "Yetkilendirme bağlantısı oluşturuluyor..."
+      "generatingLink": "Yetkilendirme bağlantısı oluşturuluyor...",
+      "modeLabel": "OAuth modu",
+      "modeStandard": "Standart (Kişisel)",
+      "modeUnified": "Birleşik / Team · Enterprise (agy)",
+      "unifiedHint": "400 geri çağırma hatalarını önlemek için Google Workspace / Team / Gemini Enterprise hesaplarında önerilir. Bağlantıyı tarayıcıda açıp giriş yaptıktan sonra yetkilendirme kodunu veya geri çağırma URL’sini (https://antigravity.google/oauth-callback?...) aşağıya yapıştırın.",
+      "unifiedCallbackPlaceholder": "Yetkilendirme kodunu veya https://antigravity.google/oauth-callback?... URL’sini yapıştırın",
+      "unifiedCliRequired": "Birleşik / Team OAuth için resmi agy CLI (v1.5.28+) gereklidir. Önce agy’yi kurun veya yapılandırın.",
+      "unifiedCliOutdated": "Kurulu agy CLI sürümü Birleşik / Team OAuth için eski. Lütfen v1.5.28+ sürümüne yükseltin.",
+      "googleCallbackError": "Google bir OAuth hatası döndürdü ({{error}}). Workspace / Team / Enterprise hesapları için \"Birleşik / Team · Enterprise (agy)\" moduna geçip tekrar deneyin."
     },
     "token": {
       "desc": "Toplu içe aktarma için refresh_token veya hesap JSON'unu yapıştırın.",

@@ -37,6 +37,9 @@ pub struct QuotaData {
     /// Absent for previously saved quota and snapshots from the desktop client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queried_with_agy: Option<bool>,
+    /// Account plan/OAuth flow does not support quota queries (e.g. Workspace/Team/Enterprise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_unsupported: Option<bool>,
     /// Entire snapshot retained after an empty refresh, including models and credits.
     #[serde(default)]
     pub quota_data_stale: bool,
@@ -72,6 +75,7 @@ impl QuotaData {
             models: Vec::new(),
             last_updated: chrono::Utc::now().timestamp(),
             queried_with_agy: None,
+            quota_unsupported: None,
             quota_data_stale: false,
             quota_summary_stale: false,
             quota_summary_updated_at: None,

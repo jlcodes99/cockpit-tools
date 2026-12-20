@@ -122,7 +122,13 @@
     "cliMissing": "agy wurde nicht gefunden. Installiere die offizielle Antigravity CLI und versuche es erneut.",
     "terminalFailed": "Das Terminal konnte nicht vorbereitet werden. {{error}}",
     "switchedTerminalFailed": "Das Konto wurde gewechselt, aber das Terminal konnte nicht geöffnet werden. {{error}}",
-    "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden."
+    "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden.",
+    "syncT3Code": "Antigravity-Konto auch in T3 Code ersetzen",
+    "syncT3CodeHint": "Aktualisiert die lokalen Antigravity-Anmeldedaten von T3 Code auf dieses Konto (unterstützt Team / einheitliche Tokens).",
+    "t3CodeSyncFailed": "Konto gewechselt, aber Synchronisierung mit T3 Code fehlgeschlagen. {{error}}",
+    "t3CodeSyncedLive": "T3 Code synchronisiert (sofort aktiv)",
+    "t3CodeSyncedSaved": "T3 Code synchronisiert (beim nächsten Start oder Neuladen aktiv)",
+    "t3CodeNotFound": "T3 Code-Installation oder Datenverzeichnis wurde nicht gefunden."
   },
   "pelican": {
     "caseKinds": {
@@ -2450,7 +2456,9 @@
           "verifyFailed": "Heruntergeladenes agy konnte nicht gestartet werden. Bestehende Dateien blieben erhalten.",
           "generic": "agy-Installation fehlgeschlagen: {{error}}"
         }
-      }
+      },
+      "unsupported": "Kontingentanzeige wird für dieses Team- / Enterprise-Konto nicht unterstützt",
+      "unsupportedShort": "Kein Kontingent"
     },
     "recycleBinDescription": "Gelöschte Konten bleiben lokal gespeichert und können wiederhergestellt oder exportiert werden. Die Wiederherstellung wechselt das aktive Konto und startet den Client nicht automatisch.",
     "autoSwitch": {
@@ -2472,7 +2480,9 @@
     "confirmDelete": "Sind Sie sicher, dass Sie das Konto {{email}} löschen möchten?",
     "badge": {
       "gcpTos": "GCP-ToS-Konto",
-      "gcpTosTitle": "GCP-ToS-Konto"
+      "gcpTosTitle": "GCP-ToS-Konto",
+      "unifiedAuth": "Einheitlich",
+      "unifiedAuthTitle": "Über einheitliches agy-OAuth angemeldet (Team-/Enterprise-kompatibel)"
     },
     "columns": {
       "email": "E-Mail",
@@ -2652,7 +2662,15 @@
       "start": "OAuth-Autorisierung starten",
       "continue": "Ich habe autorisiert, weiter",
       "linkLabel": "Autorisierungslink",
-      "generatingLink": "Autorisierungslink wird erstellt..."
+      "generatingLink": "Autorisierungslink wird erstellt...",
+      "modeLabel": "OAuth-Modus",
+      "modeStandard": "Standard (Privat)",
+      "modeUnified": "Einheitlich / Team · Enterprise (agy)",
+      "unifiedHint": "Empfohlen für Google Workspace-, Team- und Gemini Enterprise-Konten, um 400-Callback-Fehler zu vermeiden. Öffnen Sie den Link im Browser, melden Sie sich an und fügen Sie unten den Autorisierungscode oder die Callback-URL (https://antigravity.google/oauth-callback?...) ein.",
+      "unifiedCallbackPlaceholder": "Autorisierungscode oder https://antigravity.google/oauth-callback?... einfügen",
+      "unifiedCliRequired": "Für einheitliches / Team-OAuth ist die offizielle agy-CLI (v1.5.28+) erforderlich. Installieren oder konfigurieren Sie agy zuerst.",
+      "unifiedCliOutdated": "Die installierte agy-CLI ist für einheitliches / Team-OAuth veraltet. Bitte auf v1.5.28+ aktualisieren.",
+      "googleCallbackError": "Google hat einen OAuth-Fehler zurückgegeben ({{error}}). Wechseln Sie für Workspace-/Team-/Enterprise-Konten in den Modus „Einheitlich / Team · Enterprise (agy)“ und versuchen Sie es erneut."
     },
     "token": {
       "desc": "refresh_token oder Konto-JSON einfügen, um gesammelt zu importieren.",

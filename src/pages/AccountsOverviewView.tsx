@@ -11,7 +11,7 @@ import { emitAccountsChanged } from '../utils/accountSyncEvents';
 import { LOCAL_HISTORY_TIMEOUT } from '../hooks/useLocalHistory';
 import { Plus, RefreshCw, Upload, Trash2, Rocket, X, Globe, KeyRound, Database, Plug, Copy, Check, LayoutGrid, List, Search, CircleAlert, Info, RotateCw, History, ArrowDownWideNarrow, ArrowUp, ArrowDown, Wrench, Rows3, GripVertical, Eye, EyeOff, BookOpen, FileUp, ExternalLink, FolderOpen, FolderPlus, FileText } from 'lucide-react';
 import * as accountService from '../services/accountService';
-import { getAntigravityQuotaRefreshError, getAntigravityTierBadge, getQuotaClass, formatResetTimeDisplay, formatAgyCliDiagnostic, isAgyUserinfoConnectionClosed } from '../utils/account';
+import { getAntigravityQuotaRefreshError, getAntigravityTierBadge, getQuotaClass, formatResetTimeDisplay, formatAgyCliDiagnostic, isAgyUserinfoConnectionClosed, isAntigravityQuotaUnsupported, isAntigravityUnifiedOAuth } from '../utils/account';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
@@ -117,6 +117,9 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     handleImportFromTools,
     handleOAuthComplete,
     handleOAuthStart,
+    handleSwitchOauthMode,
+    oauthMode,
+    oauthPrepareError,
     handleRefresh,
     handleRefreshAll,
     handleSaveAccountNote,
@@ -701,6 +704,27 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
 
               {addTab === 'oauth' && (
                 <div className="add-panel antigravity-oauth-panel">
+                  <div className="add-tabs" role="tablist" aria-label={t('accounts.oauth.modeLabel')}>
+                    <button
+                      type="button"
+                      className={`add-tab ${oauthMode === 'standard' ? 'active' : ''}`}
+                      onClick={() => handleSwitchOauthMode('standard')}
+                      disabled={addStatus === 'loading'}
+                    >
+                      {t('accounts.oauth.modeStandard')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`add-tab ${oauthMode === 'unified' ? 'active' : ''}`}
+                      onClick={() => handleSwitchOauthMode('unified')}
+                      disabled={addStatus === 'loading'}
+                    >
+                      {t('accounts.oauth.modeUnified')}
+                    </button>
+                  </div>
+                  {oauthMode === 'unified' && (
+                    <p className="add-panel-desc">{t('accounts.oauth.unifiedHint')}</p>
+                  )}
                   <div className="codex-pending-oauth-draft antigravity-pending-oauth-draft">
                     <div className="oauth-link">
                       <label>{t('codex.pendingAuth.emailLabel', '待授权账号')}</label>
@@ -745,7 +769,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                     <div className="oauth-link-row">
                       <input
                         type="text"
-                        value={oauthUrl || t('accounts.oauth.generatingLink')}
+                        value={oauthUrl || (oauthPrepareError ? '' : t('accounts.oauth.generatingLink'))}
                         title={oauthUrl || undefined}
                         readOnly
                       />
@@ -780,6 +804,28 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                       <Check size={16} /> {t('accounts.oauth.continue')}
                     </button>
                   </div>
+                  {oauthPrepareError && (
+                    <div className="add-status error" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <CircleAlert size={16} />
+                      <span>
+                        {oauthPrepareError === 'ANTIGRAVITY_UNIFIED_CLI_REQUIRED'
+                          ? t('accounts.oauth.unifiedCliRequired')
+                          : oauthPrepareError === 'ANTIGRAVITY_UNIFIED_CLI_OUTDATED'
+                            ? t('accounts.oauth.unifiedCliOutdated')
+                            : oauthPrepareError}
+                      </span>
+                      {(oauthPrepareError === 'ANTIGRAVITY_UNIFIED_CLI_REQUIRED'
+                        || oauthPrepareError === 'ANTIGRAVITY_UNIFIED_CLI_OUTDATED') && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setCliSetupModalOpen(true)}
+                        >
+                          {t('accounts.agyQuota.install.configureAction')}
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="oauth-link">
                     <label>{t('common.shared.oauth.manualCallbackLabel', '手动输入回调地址')}</label>
                     <div className="oauth-link-row oauth-manual-input">
@@ -787,7 +833,11 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                         type="text"
                         value={oauthCallbackInput}
                         onChange={(e) => setOauthCallbackInput(e.target.value)}
-                        placeholder={t('common.shared.oauth.manualCallbackPlaceholder', '粘贴完整回调地址，例如：http://localhost:1455/auth/callback?code=...&state=...')}
+                        placeholder={
+                          oauthMode === 'unified'
+                            ? t('accounts.oauth.unifiedCallbackPlaceholder')
+                            : t('common.shared.oauth.manualCallbackPlaceholder', '粘贴完整回调地址，例如：http://localhost:1455/auth/callback?code=...&state=...')
+                        }
                       />
                       <button
                         className="btn btn-secondary"
@@ -1509,6 +1559,11 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                   <h2>{t('modals.quota.title')}</h2>
                   <div className="badges">
                     <span className={`pill ${tierClass}`} title={tierBadge.rawTier || tierBadge.label}>{tierBadge.label}</span>
+                    {tierBadge.tier === 'UNKNOWN' && isAntigravityUnifiedOAuth(account) && (
+                      <span className="pill pill-secondary" title={t('accounts.badge.unifiedAuthTitle')}>
+                        {t('accounts.badge.unifiedAuth')}
+                      </span>
+                    )}
                   </div>
                   <button
                     className="modal-close"
@@ -1524,7 +1579,9 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                     if (quotaDisplayItems.length === 0) {
                       return (
                         <div className="empty-state-small">
-                          {t('overview.noQuotaData')}
+                          {isAntigravityQuotaUnsupported(account)
+                            ? t('accounts.agyQuota.unsupported')
+                            : t('overview.noQuotaData')}
                         </div>
                       )
                     }

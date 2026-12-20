@@ -1,4 +1,4 @@
-use crate::modules::oauth;
+use crate::modules::{antigravity_unified_oauth, oauth};
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Url;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -9,8 +9,31 @@ use tokio::time::{timeout, Duration};
 
 type CallbackResult = Result<OAuthCallback, String>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OAuthFlowMode {
+    Standard,
+    Unified,
+}
+
+pub(crate) fn normalize_oauth_mode(raw: Option<&str>) -> OAuthFlowMode {
+    match raw.map(str::trim).map(|v| v.to_ascii_lowercase()).as_deref() {
+        Some("unified") => OAuthFlowMode::Unified,
+        _ => OAuthFlowMode::Standard,
+    }
+}
+
+pub(crate) enum OAuthCallbackData {
+    Standard(oauth::TokenResponse),
+    Unified(antigravity_unified_oauth::UnifiedOAuthResult),
+}
+
+enum OAuthCallbackPayload {
+    Code(String),
+    Unified(antigravity_unified_oauth::UnifiedOAuthResult),
+}
+
 pub(crate) struct OAuthCallback {
-    code: String,
+    payload: OAuthCallbackPayload,
     outcome: Option<oneshot::Sender<Outcome>>,
 }
 
@@ -29,10 +52,15 @@ impl OAuthCallback {
         save: F,
     ) -> Result<T, String>
     where
-        F: FnOnce(oauth::TokenResponse) -> Fut,
+        F: FnOnce(OAuthCallbackData) -> Fut,
         Fut: std::future::Future<Output = Result<T, String>>,
     {
-        let token = oauth::exchange_code(&self.code, redirect_uri).await;
+        let token = match self.payload {
+            OAuthCallbackPayload::Code(code) => oauth::exchange_code(&code, redirect_uri)
+                .await
+                .map(OAuthCallbackData::Standard),
+            OAuthCallbackPayload::Unified(result) => Ok(OAuthCallbackData::Unified(result)),
+        };
         finish_login(self.outcome, token, save).await
     }
 }
@@ -65,12 +93,14 @@ where
 }
 
 struct OAuthFlowState {
+    mode: OAuthFlowMode,
     auth_url: String,
     redirect_uri: String,
     expected_state: String,
     cancel_tx: watch::Sender<bool>,
     code_tx: Arc<tokio::sync::Mutex<Option<oneshot::Sender<CallbackResult>>>>,
     code_rx: Option<oneshot::Receiver<CallbackResult>>,
+    unified_session: Option<Arc<Mutex<Option<antigravity_unified_oauth::UnifiedOAuthSession>>>>,
 }
 
 static OAUTH_FLOW_STATE: OnceLock<Mutex<Option<OAuthFlowState>>> = OnceLock::new();
@@ -187,12 +217,29 @@ fn extract_code_from_callback_url(
 ) -> Result<String, String> {
     let mut code = None;
     let mut state = None;
+    let mut oauth_error = None;
     for (key, value) in callback_url.query_pairs() {
         match key.as_ref() {
             "code" if code.is_none() => code = Some(value.into_owned()),
             "state" if state.is_none() => state = Some(value.into_owned()),
+            "error" if oauth_error.is_none() => oauth_error = Some(value.into_owned()),
             _ => {}
         }
+    }
+
+    if let Some(err) = oauth_error.filter(|value| !value.trim().is_empty()) {
+        let safe_code: String = err
+            .trim()
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-')
+            .take(64)
+            .collect();
+        let safe_code = if safe_code.is_empty() {
+            "unknown".to_string()
+        } else {
+            safe_code
+        };
+        return Err(format!("ANTIGRAVITY_OAUTH_GOOGLE_ERROR:{safe_code}"));
     }
 
     let Some(code) = code.filter(|value| !value.trim().is_empty()) else {
@@ -440,13 +487,64 @@ fn deliver_callback(
         .map_err(|_| "OAuth 回调发送失败，请重新发起授权".to_string())
 }
 
-async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<String, String> {
+async fn ensure_oauth_flow_prepared(
+    app_handle: &tauri::AppHandle,
+    mode: OAuthFlowMode,
+) -> Result<String, String> {
     use tauri::Emitter;
 
-    if let Ok(state) = get_oauth_flow_state().lock() {
+    let mismatch = if let Ok(state) = get_oauth_flow_state().lock() {
         if let Some(s) = state.as_ref() {
-            return Ok(s.auth_url.clone());
+            if s.mode == mode {
+                return Ok(s.auth_url.clone());
+            }
+            true
+        } else {
+            false
         }
+    } else {
+        false
+    };
+    if mismatch {
+        cancel_oauth_flow();
+    }
+
+    if mode == OAuthFlowMode::Unified {
+        let session = antigravity_unified_oauth::start_session().await?;
+        let auth_url = session.auth_url.clone();
+        let mut state = get_oauth_flow_state()
+            .lock()
+            .map_err(|_| "OAuth 状态锁被污染".to_string())?;
+        if let Some(flow) = state.as_ref() {
+            if flow.mode == OAuthFlowMode::Unified {
+                session.abort();
+                return Ok(flow.auth_url.clone());
+            }
+            let _ = flow.cancel_tx.send(true);
+            if let Some(slot) = &flow.unified_session {
+                if let Ok(mut guard) = slot.lock() {
+                    if let Some(prev) = guard.take() {
+                        prev.abort();
+                    }
+                }
+            }
+        }
+        let (cancel_tx, _cancel_rx) = watch::channel(false);
+        let (code_tx, code_rx) = oneshot::channel::<CallbackResult>();
+        let redirect_uri = "https://antigravity.google/oauth-callback".to_string();
+        *state = Some(OAuthFlowState {
+            mode: OAuthFlowMode::Unified,
+            auth_url: auth_url.clone(),
+            redirect_uri,
+            expected_state: String::new(),
+            cancel_tx,
+            code_tx: Arc::new(tokio::sync::Mutex::new(Some(code_tx))),
+            code_rx: Some(code_rx),
+            unified_session: Some(Arc::new(Mutex::new(Some(session)))),
+        });
+        drop(state);
+        let _ = app_handle.emit("oauth-url-generated", &auth_url);
+        return Ok(auth_url);
     }
 
     let listeners = bind_callback_listeners().await?;
@@ -455,7 +553,9 @@ async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<Str
         .lock()
         .map_err(|_| "OAuth 状态锁被污染".to_string())?;
     if let Some(flow) = state.as_ref() {
-        return Ok(flow.auth_url.clone());
+        if flow.mode == OAuthFlowMode::Standard {
+            return Ok(flow.auth_url.clone());
+        }
     }
     let port = listeners.port;
     let redirect_uri =
@@ -496,7 +596,7 @@ async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<Str
                         let (outcome, receiver) = oneshot::channel();
                         tokio::spawn(respond_to_browser(stream, receiver));
                         OAuthCallback {
-                            code,
+                            payload: OAuthCallbackPayload::Code(code),
                             outcome: Some(outcome),
                         }
                     });
@@ -517,12 +617,14 @@ async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<Str
     });
 
     *state = Some(OAuthFlowState {
+        mode: OAuthFlowMode::Standard,
         auth_url: auth_url.clone(),
         redirect_uri,
         expected_state: state_token.clone(),
         cancel_tx,
         code_tx: code_tx.clone(),
         code_rx: Some(code_rx),
+        unified_session: None,
     });
     drop(state);
 
@@ -532,8 +634,11 @@ async fn ensure_oauth_flow_prepared(app_handle: &tauri::AppHandle) -> Result<Str
 }
 
 /// 预生成 OAuth URL
-pub async fn prepare_oauth_url(app_handle: tauri::AppHandle) -> Result<String, String> {
-    ensure_oauth_flow_prepared(&app_handle).await
+pub async fn prepare_oauth_url(
+    app_handle: tauri::AppHandle,
+    mode: OAuthFlowMode,
+) -> Result<String, String> {
+    ensure_oauth_flow_prepared(&app_handle, mode).await
 }
 
 /// 取消当前的 OAuth 流程
@@ -541,6 +646,13 @@ pub fn cancel_oauth_flow() {
     if let Ok(mut state) = get_oauth_flow_state().lock() {
         if let Some(s) = state.take() {
             let _ = s.cancel_tx.send(true);
+            if let Some(slot) = s.unified_session {
+                if let Ok(mut guard) = slot.lock() {
+                    if let Some(session) = guard.take() {
+                        session.abort();
+                    }
+                }
+            }
         }
     }
 }
@@ -551,7 +663,7 @@ pub async fn submit_oauth_callback_url(
 ) -> Result<(), String> {
     use tauri::Emitter;
 
-    let (redirect_uri, expected_state, code_tx) = {
+    let (mode, redirect_uri, expected_state, code_tx, unified_session, mut cancel_rx) = {
         let lock = get_oauth_flow_state()
             .lock()
             .map_err(|_| "OAuth 状态锁被污染".to_string())?;
@@ -559,11 +671,47 @@ pub async fn submit_oauth_callback_url(
             .as_ref()
             .ok_or_else(|| "OAuth 状态不存在，请先发起授权".to_string())?;
         (
+            state.mode,
             state.redirect_uri.clone(),
             state.expected_state.clone(),
             state.code_tx.clone(),
+            state.unified_session.clone(),
+            state.cancel_tx.subscribe(),
         )
     };
+
+    if mode == OAuthFlowMode::Unified {
+        let session = unified_session
+            .and_then(|slot| slot.lock().ok().and_then(|mut guard| guard.take()))
+            .ok_or_else(|| "OAuth 回调已处理或会话已失效，请重新发起授权".to_string())?;
+        let result = tokio::select! {
+            res = antigravity_unified_oauth::submit_and_finish(session, callback_url) => res,
+            _ = cancel_rx.changed() => {
+                return Err("OAuth 授权已取消".to_string());
+            }
+        };
+        let result = match result {
+            Ok(value) => value,
+            Err(error) => {
+                clear_oauth_flow_state(&redirect_uri);
+                return Err(error);
+            }
+        };
+        let mut tx = code_tx.lock().await;
+        let sender = tx
+            .take()
+            .ok_or_else(|| "OAuth 回调已处理，请勿重复提交".to_string())?;
+        return deliver_callback(
+            sender,
+            Ok(OAuthCallback {
+                payload: OAuthCallbackPayload::Unified(result),
+                outcome: None,
+            }),
+            || {
+                let _ = app_handle.emit("oauth-callback-received", ());
+            },
+        );
+    }
 
     let parsed = parse_manual_callback_url(callback_url, &redirect_uri)?;
     if parsed.path() != OAUTH_CALLBACK_PATH {
@@ -579,7 +727,7 @@ pub async fn submit_oauth_callback_url(
     deliver_callback(
         sender,
         Ok(OAuthCallback {
-            code,
+            payload: OAuthCallbackPayload::Code(code),
             outcome: None,
         }),
         || {
@@ -592,8 +740,9 @@ pub async fn submit_oauth_callback_url(
 pub(crate) async fn start_oauth_flow(
     app_handle: tauri::AppHandle,
     browser_id: Option<String>,
+    mode: OAuthFlowMode,
 ) -> Result<(OAuthCallback, String), String> {
-    let auth_url = ensure_oauth_flow_prepared(&app_handle).await?;
+    let auth_url = ensure_oauth_flow_prepared(&app_handle, mode).await?;
 
     let (code_rx, redirect_uri) = {
         let mut lock = get_oauth_flow_state()
@@ -640,8 +789,9 @@ async fn wait_for_callback(
 
 pub(crate) async fn complete_oauth_flow(
     app_handle: tauri::AppHandle,
+    mode: OAuthFlowMode,
 ) -> Result<(OAuthCallback, String), String> {
-    let auth_url = ensure_oauth_flow_prepared(&app_handle).await?;
+    let auth_url = ensure_oauth_flow_prepared(&app_handle, mode).await?;
 
     let (code_rx, redirect_uri) = {
         let mut lock = get_oauth_flow_state()
@@ -854,6 +1004,26 @@ mod antigravity_oauth_callback_tests {
                 .await
                 .unwrap(),
             "test"
+        );
+    }
+
+    #[test]
+    fn google_oauth_error_callback_reports_specific_error_code() {
+        let callback = Url::parse(
+            "http://localhost:1234/oauth-callback?error=admin_policy_enforced&state=one",
+        )
+        .unwrap();
+        assert_eq!(
+            extract_code_from_callback_url(&callback, "one").unwrap_err(),
+            "ANTIGRAVITY_OAUTH_GOOGLE_ERROR:admin_policy_enforced"
+        );
+        let unsafe_callback = Url::parse(
+            "http://localhost:1234/oauth-callback?error=bad%20value%3Cscript%3E&state=one",
+        )
+        .unwrap();
+        assert_eq!(
+            extract_code_from_callback_url(&unsafe_callback, "one").unwrap_err(),
+            "ANTIGRAVITY_OAUTH_GOOGLE_ERROR:badvaluescript"
         );
     }
 }

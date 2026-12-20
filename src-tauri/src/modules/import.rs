@@ -332,20 +332,32 @@ pub async fn import_from_old_tools_logic() -> Result<Vec<models::Account>, Strin
 pub async fn import_from_desktop_logic() -> Result<models::Account, String> {
     use modules::antigravity_legacy_instance::{resolve_auth_mode, AntigravityDesktopAuthMode};
 
-    let refresh_token = tokio::task::spawn_blocking(|| match resolve_auth_mode() {
+    enum LocalDesktopAuth {
+        Credential(modules::antigravity_credential::AntigravitySystemCredential),
+        RefreshToken(String),
+    }
+
+    let auth = tokio::task::spawn_blocking(|| match resolve_auth_mode() {
         AntigravityDesktopAuthMode::LegacyStateDb => {
             let path = modules::antigravity_paths::legacy_state_db_path()?;
-            read_state_db_refresh_token(&path, "Antigravity")
+            read_state_db_refresh_token(&path, "Antigravity").map(LocalDesktopAuth::RefreshToken)
         }
         AntigravityDesktopAuthMode::SystemCredential => {
             modules::antigravity_credential::read_antigravity_desktop_credential()?
-                .map(|credential| credential.refresh_token)
+                .map(LocalDesktopAuth::Credential)
                 .ok_or_else(|| "未找到登录状态，请确保 Antigravity 桌面客户端已登录".to_string())
         }
     })
     .await
     .map_err(|error| format!("读取 Antigravity 登录状态失败: {error}"))??;
-    import_from_refresh_token(refresh_token, "Antigravity 桌面客户端").await
+    match auth {
+        LocalDesktopAuth::Credential(cred) => {
+            import_from_system_credential(cred, "Antigravity 桌面客户端").await
+        }
+        LocalDesktopAuth::RefreshToken(refresh_token) => {
+            import_from_refresh_token(refresh_token, "Antigravity 桌面客户端").await
+        }
+    }
 }
 
 /// 从本地 Antigravity IDE 客户端导入当前账号
@@ -365,9 +377,74 @@ pub async fn import_from_local_logic() -> Result<models::Account, String> {
     .await
     .map_err(|error| format!("读取 Antigravity IDE 登录状态失败: {error}"))??;
     if let Some(credential) = credential {
-        return import_from_refresh_token(credential.refresh_token, "Antigravity IDE 系统凭据").await;
+        return import_from_system_credential(credential, "Antigravity IDE 系统凭据").await;
     }
     import_from_local_state_db_logic().await
+}
+
+pub(crate) async fn import_from_system_credential(
+    credential: modules::antigravity_credential::AntigravitySystemCredential,
+    source_label: &str,
+) -> Result<models::Account, String> {
+    if !credential.is_unified_oauth() {
+        return import_from_refresh_token(credential.refresh_token, source_label).await;
+    }
+    let now = chrono::Utc::now().timestamp();
+    let expiry_timestamp = credential
+        .expiry
+        .as_deref()
+        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+        .map(|dt| dt.timestamp())
+        .unwrap_or(now);
+    let email = credential
+        .verified_email()
+        .or_else(|| credential.id_token_email.clone());
+    let mut token = models::TokenData::new(
+        credential.access_token.unwrap_or_default(),
+        credential.refresh_token,
+        (expiry_timestamp - now).max(0),
+        email.clone(),
+        None,
+        None,
+    )
+    .with_oauth_metadata(
+        Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.to_string()),
+        credential.id_token,
+    )
+    .with_granted_scopes(
+        credential
+            .scope
+            .or_else(|| Some(modules::oauth::FLEXIBLE_API_SCOPE.to_string())),
+    );
+    token.expiry_timestamp = expiry_timestamp;
+
+    if token.access_token.trim().is_empty() || token.expiry_timestamp <= now + 60 {
+        if let Ok(refreshed) = modules::antigravity_unified_oauth::refresh_unified_token(
+            &token,
+            &modules::antigravity_proxy::LaunchProxy::Follow,
+        )
+        .await
+        {
+            token = refreshed;
+        }
+    }
+    let mut email = email.or_else(|| token.email.clone());
+    let mut display_name = None;
+    if !token.access_token.trim().is_empty() {
+        if let Ok(info) = modules::oauth::get_user_info(&token.access_token).await {
+            if email.is_none() && !info.email.trim().is_empty() {
+                email = Some(info.email.trim().to_string());
+            }
+            display_name = info.get_display_name();
+        }
+    }
+    let email = email.ok_or_else(|| format!("{source_label} 缺少账号邮箱信息"))?;
+    token.email = Some(email.clone());
+
+    let account = modules::upsert_account(email.clone(), display_name, token)?;
+    modules::logger::log_info(&format!("本地统一授权账号导入成功: {}", email));
+    modules::websocket::broadcast_data_changed("import_from_local");
+    Ok(account)
 }
 
 pub(crate) async fn import_from_refresh_token(

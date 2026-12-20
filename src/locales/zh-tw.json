@@ -122,7 +122,13 @@
     "cliMissing": "找不到 agy，請安裝官方 Antigravity CLI 後再試。",
     "terminalFailed": "無法準備終端機。{{error}}",
     "switchedTerminalFailed": "帳號已切換，但終端機未開啟。{{error}}",
-    "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。"
+    "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。",
+    "syncT3Code": "同時替換 T3 Code 中的 Antigravity 帳號",
+    "syncT3CodeHint": "同步更新本機 T3 Code 的 Antigravity 提供方憑證（相容 Team / 統一授權）。",
+    "t3CodeSyncFailed": "用戶端帳號已切換，但同步 T3 Code 失敗。{{error}}",
+    "t3CodeSyncedLive": "已同步 T3 Code（即時生效）",
+    "t3CodeSyncedSaved": "已同步 T3 Code（下次啟動或重載生效）",
+    "t3CodeNotFound": "未偵測到 T3 Code 安裝或本機資料目錄。"
   },
   "pelican": {
     "caseKinds": {
@@ -2450,7 +2456,9 @@
           "verifyFailed": "下載的 agy 無法在目前系統正常啟動驗證，已取消替換。",
           "generic": "安裝 agy 失敗：{{error}}"
         }
-      }
+      },
+      "unsupported": "目前 Team / 企業帳號暫不支援額度顯示",
+      "unsupportedShort": "暫不支援額度"
     },
     "recycleBinDescription": "刪除的帳號保留在本機，可還原或匯出。還原帳號時不會自動切換帳號或啟動用戶端。",
     "autoSwitch": {
@@ -2472,7 +2480,9 @@
     "confirmDelete": "確定要刪除帳號 {{email}} 嗎？",
     "badge": {
       "gcpTos": "GCP ToS 帳號",
-      "gcpTosTitle": "GCP ToS 帳號"
+      "gcpTosTitle": "GCP ToS 帳號",
+      "unifiedAuth": "統一授權",
+      "unifiedAuthTitle": "透過 agy 統一 OAuth 登入（相容 Team / 企業帳號）"
     },
     "columns": {
       "email": "電子郵件",
@@ -2652,7 +2662,15 @@
       "start": "開始 OAuth 授權",
       "continue": "我已授權，繼續",
       "linkLabel": "授權連結",
-      "generatingLink": "正在生成授權連結..."
+      "generatingLink": "正在生成授權連結...",
+      "modeLabel": "授權方式",
+      "modeStandard": "標準模式（個人帳號）",
+      "modeUnified": "統一授權 / Team · 企業 (agy)",
+      "unifiedHint": "Team / Google Workspace / Gemini Enterprise 帳號請使用此模式，可避免回呼 400 錯誤。在瀏覽器開啟連結完成登入後，貼上授權碼或完整回呼連結（https://antigravity.google/oauth-callback?...）到下方確認。",
+      "unifiedCallbackPlaceholder": "貼上授權碼或 https://antigravity.google/oauth-callback?... 回呼連結",
+      "unifiedCliRequired": "統一授權 / Team 登入需要安裝官方 agy CLI（v1.5.28+），請先安裝或設定路徑。",
+      "unifiedCliOutdated": "目前 agy CLI 版本過舊，不支援統一授權 / Team 登入，請升級至 v1.5.28+。",
+      "googleCallbackError": "Google 授權回呼報錯（{{error}}）。若為 Workspace / Team / 企業帳號，請切換到「統一授權 / Team · 企業 (agy)」模式重試。"
     },
     "token": {
       "desc": "貼上 refresh_token 或帳號 JSON，支援批量匯入。",

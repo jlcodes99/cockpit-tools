@@ -161,14 +161,18 @@ pub(super) async fn wake(
                 .map_err(|error| error.to_string())?;
             std::fs::create_dir(temp.path().join("workspace"))
                 .map_err(|error| error.to_string())?;
-            let (client_id, client_secret, _) =
-                oauth::oauth_client_config(account.token.oauth_client_key.as_deref())?;
-            write_antigravity_acp_profile(
-                &temp.path().join("profile"),
-                &account,
-                client_id,
-                client_secret,
-            )?;
+            if account.token.is_unified_oauth() {
+                write_antigravity_acp_profile(&temp.path().join("profile"), &account, "", "")?;
+            } else {
+                let (client_id, client_secret, _) =
+                    oauth::oauth_client_config(account.token.oauth_client_key.as_deref())?;
+                write_antigravity_acp_profile(
+                    &temp.path().join("profile"),
+                    &account,
+                    client_id,
+                    client_secret,
+                )?;
+            }
             Ok::<_, String>((temp, account.email))
         }),
     )

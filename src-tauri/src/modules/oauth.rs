@@ -8,6 +8,8 @@ const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const DEFAULT_OAUTH_CLIENT_KEY: &str = "antigravity_enterprise";
 const TOKEN_REFRESH_SKEW_SECONDS: i64 = 900;
 pub const AICODE_SCOPE: &str = "https://www.googleapis.com/auth/aicode";
+pub const FLEXIBLE_API_SCOPE: &str = "https://www.googleapis.com/auth/flexible-api";
+pub const UNIFIED_OAUTH_CLIENT_KEY: &str = "antigravity_unified";
 #[path = "oauth_agent.rs"]
 mod oauth_agent;
 
@@ -39,7 +41,33 @@ pub struct TokenResponse {
     pub oauth_client_key: Option<String>,
 }
 
+pub fn scope_has_flexible_api(scope: Option<&str>) -> bool {
+    scope.is_some_and(|raw| {
+        raw.split_whitespace()
+            .any(|item| item.eq_ignore_ascii_case(FLEXIBLE_API_SCOPE))
+    })
+}
+
+pub fn id_token_uses_unified_client(id_token: Option<&str>) -> bool {
+    super::antigravity_credential::uses_cloud_client(id_token)
+}
+
+pub fn is_unified_oauth_metadata(
+    oauth_client_key: Option<&str>,
+    granted_scopes: Option<&str>,
+    id_token: Option<&str>,
+) -> bool {
+    oauth_client_key
+        .map(normalize_oauth_client_key)
+        .is_some_and(|key| key == UNIFIED_OAUTH_CLIENT_KEY)
+        || scope_has_flexible_api(granted_scopes)
+        || id_token_uses_unified_client(id_token)
+}
+
 pub fn scope_lacks_aicode(scope: Option<&str>) -> bool {
+    if scope_has_flexible_api(scope) {
+        return false;
+    }
     let Some(scope) = scope.map(str::trim).filter(|value| !value.is_empty()) else {
         return false;
     };
@@ -83,6 +111,9 @@ fn normalize_oauth_client_key(value: &str) -> String {
 fn resolve_oauth_client_key(preferred: Option<&str>) -> Result<String, String> {
     match preferred.map(normalize_oauth_client_key) {
         Some(key) if key == DEFAULT_OAUTH_CLIENT_KEY => Ok(key),
+        Some(key) if key == UNIFIED_OAUTH_CLIENT_KEY => Err(
+            "统一授权 OAuth Token 需通过 agy 刷新，不支持旧版 client_secret 通道".to_string(),
+        ),
         Some(key) if key.is_empty() => Ok(DEFAULT_OAUTH_CLIENT_KEY.to_string()),
         Some(key) => Err(format!(
             "未知 OAuth client: {}，当前版本仅支持 {}",
@@ -327,6 +358,14 @@ pub async fn ensure_fresh_token_with_http_client(
     current_token: &crate::models::TokenData,
     client: &reqwest::Client,
 ) -> Result<crate::models::TokenData, String> {
+    ensure_fresh_token_with_http_client_and_proxy(current_token, client, None).await
+}
+
+pub(crate) async fn ensure_fresh_token_with_http_client_and_proxy(
+    current_token: &crate::models::TokenData,
+    client: &reqwest::Client,
+    launch_proxy: Option<&super::antigravity_proxy::LaunchProxy>,
+) -> Result<crate::models::TokenData, String> {
     let now = chrono::Local::now().timestamp();
 
     let refresh = token_needs_refresh(current_token.expiry_timestamp, now);
@@ -336,6 +375,36 @@ pub async fn ensure_fresh_token_with_http_client(
     }
 
     crate::modules::logger::log_info("Token 即将过期，正在刷新...");
+    if current_token.is_unified_oauth() {
+        let default_proxy = super::antigravity_proxy::LaunchProxy::Follow;
+        let proxy = launch_proxy.unwrap_or(&default_proxy);
+        return match super::antigravity_unified_oauth::refresh_unified_token(current_token, proxy)
+            .await
+        {
+            Ok(refreshed) => {
+                super::antigravity_switch_diagnostics::event(format_args!("stage=oauth refresh=success unified=true"));
+                Ok(refreshed)
+            }
+            Err(error)
+                if can_reuse_access_token(
+                    current_token,
+                    &error,
+                    chrono::Utc::now().timestamp(),
+                ) =>
+            {
+                super::antigravity_switch_diagnostics::event(format_args!("stage=oauth refresh=failed_reused_valid_token unified=true"));
+                crate::modules::logger::log_warn(
+                    "[OAuth] 统一授权提前续期暂时失败，继续使用仍有效的 access_token",
+                );
+                Ok(current_token.clone())
+            }
+            Err(error) => {
+                super::antigravity_switch_diagnostics::event(format_args!("stage=oauth refresh=failed unified=true"));
+                Err(error)
+            }
+        };
+    }
+
     match refresh_access_token_with_http_client(
         &current_token.refresh_token,
         current_token.oauth_client_key.as_deref(),

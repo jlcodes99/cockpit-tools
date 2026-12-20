@@ -8,6 +8,9 @@ use std::{
 };
 
 const TOKEN_FILE: &str = "acp_token.json";
+const LEGACY_CLI_TOKEN_FILE: &str = "antigravity-oauth-token";
+const UNIFIED_TOKEN_FILE: &str = "antigravity-oauth-token-unified";
+const UNIFIED_SESSION_FILE: &str = "antigravity-oauth-token-unified-session";
 const SETTINGS_FILE: &str = "settings.json";
 
 fn credentials_dir(home: &Path, gemini_home: Option<&str>) -> PathBuf {
@@ -61,6 +64,85 @@ fn write_credentials(dir: &Path, token: &TokenData) -> Result<(), String> {
     if token.refresh_token.trim().is_empty() || token.lacks_aicode_scope() {
         return Err("ANTIGRAVITY_ACP_REAUTHORIZE".into());
     }
+    let settings_path = dir.join(SETTINGS_FILE);
+    let original_settings = read_document(&settings_path)?;
+    let mut settings = object_document(&settings_path, original_settings.as_deref())?;
+    if settings.get("auth").is_none_or(Value::is_null) {
+        settings["auth"] = json!({});
+    }
+    let auth = settings["auth"]
+        .as_object_mut()
+        .ok_or("settings.json: invalid auth object")?;
+    auth.insert("type".into(), json!("oauth-personal"));
+    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let updated_settings = settings.to_string();
+    let changed = original_settings.as_deref() != Some(&updated_settings);
+
+    if token.is_unified_oauth() {
+        let expiry = chrono::DateTime::from_timestamp(token.expiry_timestamp, 0)
+            .unwrap_or_else(chrono::Utc::now)
+            .to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+        let mut unified = json!({
+            "token": {
+                "access_token": token.access_token,
+                "token_type": "Bearer",
+                "refresh_token": token.refresh_token,
+                "expiry": expiry,
+            },
+            "auth_method": "consumer",
+            "unified": true,
+            "id_token_email": token.email.as_deref().unwrap_or("").trim(),
+        });
+        if let Some(id_token) = token.id_token.as_deref().filter(|v| !v.is_empty()) {
+            unified["id_token"] = json!(id_token);
+        }
+        let unified_path = dir.join(UNIFIED_TOKEN_FILE);
+        let marker_path = dir.join(UNIFIED_SESSION_FILE);
+        let legacy_acp = dir.join(TOKEN_FILE);
+        let legacy_cli = dir.join(LEGACY_CLI_TOKEN_FILE);
+        let tracked = [
+            (settings_path.clone(), original_settings.clone(), Some(updated_settings.clone())),
+            (unified_path.clone(), read_document(&unified_path)?, Some(unified.to_string())),
+            (marker_path.clone(), read_document(&marker_path)?, Some(String::new())),
+            (legacy_acp.clone(), read_document(&legacy_acp)?, None),
+            (legacy_cli.clone(), read_document(&legacy_cli)?, None),
+        ];
+        let mut applied = 0usize;
+        let result = (|| {
+            for (path, before, after) in &tracked {
+                if before.as_deref() == after.as_deref() {
+                    applied += 1;
+                    continue;
+                }
+                if !atomic_write::replace_secret_string_if_matches(
+                    path,
+                    before.as_deref(),
+                    after.as_deref(),
+                )? {
+                    return Err(format!("{} changed during ACP sync", path.display()));
+                }
+                applied += 1;
+            }
+            Ok::<(), String>(())
+        })();
+        if let Err(mut error) = result {
+            for (path, before, after) in tracked.iter().take(applied).rev() {
+                if before.as_deref() == after.as_deref() {
+                    continue;
+                }
+                if let Err(rollback) = atomic_write::replace_secret_string_if_matches(
+                    path,
+                    after.as_deref(),
+                    before.as_deref(),
+                ) {
+                    error.push_str(&format!("; {} rollback: {rollback}", path.display()));
+                }
+            }
+            return Err(error);
+        }
+        return Ok(());
+    }
+
     let (client_id, client_secret, _) =
         oauth::oauth_client_config(token.oauth_client_key.as_deref())?;
     let token_path = dir.join(TOKEN_FILE);
@@ -90,19 +172,6 @@ fn write_credentials(dir: &Path, token: &TokenData) -> Result<(), String> {
         "project_id": project_id,
     });
 
-    let settings_path = dir.join(SETTINGS_FILE);
-    let original_settings = read_document(&settings_path)?;
-    let mut settings = object_document(&settings_path, original_settings.as_deref())?;
-    if settings.get("auth").is_none_or(Value::is_null) {
-        settings["auth"] = json!({});
-    }
-    let auth = settings["auth"]
-        .as_object_mut()
-        .ok_or("settings.json: invalid auth object")?;
-    auth.insert("type".into(), json!("oauth-personal"));
-    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let updated_settings = settings.to_string();
-    let changed = original_settings.as_deref() != Some(&updated_settings);
     if changed
         && !atomic_write::replace_secret_string_if_matches(
             &settings_path,
@@ -132,6 +201,13 @@ fn write_credentials(dir: &Path, token: &TokenData) -> Result<(), String> {
             .map_err(|rollback| format!("{error}; settings rollback: {rollback}"))?;
         }
         return Err(error);
+    }
+    for stale in [UNIFIED_TOKEN_FILE, UNIFIED_SESSION_FILE] {
+        match fs::remove_file(dir.join(stale)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{stale}: {error}")),
+        }
     }
     Ok(())
 }

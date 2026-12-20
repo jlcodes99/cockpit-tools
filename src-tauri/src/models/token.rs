@@ -70,7 +70,18 @@ impl TokenData {
         self
     }
 
+    pub fn is_unified_oauth(&self) -> bool {
+        crate::modules::oauth::is_unified_oauth_metadata(
+            self.oauth_client_key.as_deref(),
+            self.granted_scopes.as_deref(),
+            self.id_token.as_deref(),
+        )
+    }
+
     pub fn lacks_aicode_scope(&self) -> bool {
+        if self.is_unified_oauth() {
+            return false;
+        }
         crate::modules::oauth::scope_lacks_aicode(self.granted_scopes.as_deref())
     }
 }

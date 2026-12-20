@@ -30,6 +30,7 @@ struct StoredAntigravityCredentialToken {
     refresh_token: Option<String>,
     token_type: Option<String>,
     expiry: Option<String>,
+    scope: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -38,6 +39,8 @@ struct StoredAntigravityCredentialPayload {
     auth_method: Option<String>,
     id_token_email: Option<String>,
     id_token: Option<String>,
+    #[serde(default)]
+    unified: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +52,8 @@ pub struct AntigravitySystemCredential {
     pub auth_method: Option<String>,
     pub id_token_email: Option<String>,
     pub id_token: Option<String>,
+    pub scope: Option<String>,
+    pub unified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +77,12 @@ impl AntigravitySystemCredential {
         }
         Some(jwt_email)
     }
+
+    pub fn is_unified_oauth(&self) -> bool {
+        self.unified
+            || uses_cloud_client(self.id_token.as_deref())
+            || crate::modules::oauth::scope_has_flexible_api(self.scope.as_deref())
+    }
 }
 
 fn id_token_claims(id_token: &str) -> Result<serde_json::Value, ()> {
@@ -90,7 +101,7 @@ fn id_token_claims(id_token: &str) -> Result<serde_json::Value, ()> {
 
 // Treat claims only as a routing hint, never as proof of identity.
 // Older sessions may have no ID token or audience.
-fn uses_cloud_client(id_token: Option<&str>) -> bool {
+pub(crate) fn uses_cloud_client(id_token: Option<&str>) -> bool {
     const CLOUD: &str = "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
     let Some(claims) = id_token.and_then(|jwt| id_token_claims(jwt).ok()) else {
         return false;
@@ -164,6 +175,8 @@ fn parse_antigravity_system_credential(
         auth_method: normalize_non_empty(payload.auth_method.as_deref()),
         id_token_email: normalize_non_empty(payload.id_token_email.as_deref()),
         id_token: normalize_non_empty(payload.id_token.as_deref()),
+        scope: normalize_non_empty(payload.token.scope.as_deref()),
+        unified: payload.unified.unwrap_or(false),
     })
 }
 
@@ -190,19 +203,54 @@ pub(super) fn build_antigravity_credential_payload(account: &Account) -> Result<
         .map_err(|e| format!("序列化 Antigravity 系统凭据失败: {}", e))
 }
 
+pub(crate) fn build_unified_credential_payload(account: &Account) -> Result<String, String> {
+    let mut payload = serde_json::to_value(credential_payload(account))
+        .map_err(|e| format!("序列化 Antigravity 统一凭据失败: {}", e))?;
+    payload["unified"] = serde_json::json!(true);
+    serde_json::to_string(&payload)
+        .map_err(|e| format!("序列化 Antigravity 统一凭据失败: {}", e))
+}
+
 pub(super) const CLI_TOKEN_FILE: &str = "antigravity-oauth-token";
+pub(super) const CLI_UNIFIED_TOKEN_FILE: &str = "antigravity-oauth-token-unified";
+pub(super) const CLI_UNIFIED_SESSION_FILE: &str = "antigravity-oauth-token-unified-session";
+
+fn remove_file_if_exists(path: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
 
 /// Publish only the file-backed CLI credential, with no keychain or backup copy.
 pub(super) fn write_cli_profile_token(
     profile: &std::path::Path,
     account: &Account,
 ) -> std::io::Result<()> {
+    if account.token.is_unified_oauth() {
+        let mut payload = serde_json::to_value(credential_payload(account))?;
+        payload["id_token_email"] = serde_json::json!(account.email);
+        payload["unified"] = serde_json::json!(true);
+        let mut file = tempfile::NamedTempFile::new_in(profile)?;
+        serde_json::to_writer(&mut file, &payload)?;
+        file.persist(profile.join(CLI_UNIFIED_TOKEN_FILE))
+            .map_err(|error| error.error)?;
+        let marker = tempfile::NamedTempFile::new_in(profile)?;
+        marker
+            .persist(profile.join(CLI_UNIFIED_SESSION_FILE))
+            .map_err(|error| error.error)?;
+        remove_file_if_exists(&profile.join(CLI_TOKEN_FILE))?;
+        return Ok(());
+    }
     let mut payload = serde_json::to_value(credential_payload(account))?;
     payload["id_token_email"] = serde_json::json!(account.email);
     let mut file = tempfile::NamedTempFile::new_in(profile)?;
     serde_json::to_writer(&mut file, &payload)?;
     file.persist(profile.join(CLI_TOKEN_FILE))
         .map_err(|error| error.error)?;
+    remove_file_if_exists(&profile.join(CLI_UNIFIED_TOKEN_FILE))?;
+    remove_file_if_exists(&profile.join(CLI_UNIFIED_SESSION_FILE))?;
     Ok(())
 }
 
@@ -271,6 +319,7 @@ pub(crate) fn write_antigravity_cli_switch_credentials(account: &Account) -> Res
     )
 }
 
+#[derive(Clone, Copy)]
 enum CliSync {
     Skip,
     IfInitialized,
@@ -444,11 +493,10 @@ fn switch_unified(
         diag::event(format_args!("stage=read store=unified status=invalid_json"));
         invalid
     })?;
-    if uses_cloud_client(payload["id_token"].as_str())
-        || payload["token"]["scope"].as_str().is_some_and(|scope| {
-            scope.split_whitespace().any(|s| s == "https://www.googleapis.com/auth/flexible-api")
-        })
-    {
+    let slot_is_cloud = uses_cloud_client(payload["id_token"].as_str())
+        || crate::modules::oauth::scope_has_flexible_api(payload["token"]["scope"].as_str());
+    let is_unified_account = account.token.is_unified_oauth();
+    if !is_unified_account && slot_is_cloud {
         diag::event(format_args!("stage=read store=unified status=oauth_client_conflict"));
         return Err(invalid.into());
     }
@@ -474,6 +522,10 @@ fn switch_unified(
     }
     if token.contains_key("expires_in") {
         token.insert("expires_in".into(), account.token.expires_in.into());
+    }
+    if is_unified_account {
+        token.remove("scope");
+        payload["unified"] = serde_json::json!(true);
     }
     payload["id_token_email"] = account.email.trim().into();
     payload["id_token"] = replacement["id_token"].clone();
@@ -919,6 +971,46 @@ fn observation_from_credential(
         refresh_token: credential.refresh_token,
         verified_email,
         fingerprint,
+    }
+}
+
+/// Observe the live Antigravity credential without triggering interactive OS prompts
+/// and return the parsed credential metadata for local/background import.
+pub(crate) fn read_live_antigravity_credential_for_import_silent(
+) -> Result<Option<(AntigravitySystemCredential, String)>, String> {
+    let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
+    let gemini_dir = home.join(".gemini");
+    #[cfg(target_os = "windows")]
+    {
+        let route = desktop_storage::resolve(&gemini_dir)?;
+        let credential = desktop_storage::read_selected(&gemini_dir, route, read_windows_secret)?;
+        return Ok(credential.map(|cred| {
+            let verified = cred.verified_email();
+            let fp = observation_fingerprint(&cred.refresh_token, verified.as_deref());
+            (cred, fp)
+        }));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        #[cfg(target_os = "macos")]
+        {
+            let route = desktop_storage::resolve(&gemini_dir)?;
+            if route.unified || route.file_only {
+                return Ok(read_antigravity_credential_file(&route.file(&gemini_dir))?.map(
+                    |cred| {
+                        let verified = cred.verified_email();
+                        let fp = observation_fingerprint(&cred.refresh_token, verified.as_deref());
+                        (cred, fp)
+                    },
+                ));
+            }
+        }
+        let fallback_path = gemini_dir.join(DESKTOP_FALLBACK_FILE);
+        Ok(read_antigravity_credential_file(&fallback_path)?.map(|cred| {
+            let verified = cred.verified_email();
+            let fp = observation_fingerprint(&cred.refresh_token, verified.as_deref());
+            (cred, fp)
+        }))
     }
 }
 
@@ -1620,5 +1712,51 @@ mod instance_credential_tests {
         .unwrap();
         let parsed: serde_json::Value = serde_json::from_str(slot.borrow().trim()).unwrap();
         assert_eq!(parsed["id_token_email"], "fixture@example.com");
+    }
+
+    #[test]
+    fn unified_account_switch_updates_cloud_slot_and_cli_profile_format() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("antigravity-unified-session"), "").unwrap();
+        let mut account = account_with_id_token(None);
+        account.token.oauth_client_key =
+            Some(crate::modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
+        account.token.granted_scopes = Some(crate::modules::oauth::FLEXIBLE_API_SCOPE.into());
+        let slot = std::cell::RefCell::new(
+            serde_json::json!({
+                "token": {"refresh_token": "old", "scope": crate::modules::oauth::FLEXIBLE_API_SCOPE},
+                "auth_method": "consumer",
+                "writer_id": "keep-me"
+            })
+            .to_string(),
+        );
+        switch_shared_desktop(
+            dir.path(),
+            &account,
+            || Ok(Some(slot.borrow().clone())),
+            |value| {
+                slot.replace(value.to_string());
+                Ok(())
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let updated: serde_json::Value = serde_json::from_str(&slot.borrow()).unwrap();
+        assert_eq!(updated["unified"], true);
+        assert_eq!(updated["writer_id"], "keep-me");
+        assert_eq!(updated["token"]["refresh_token"], "fixture-refresh");
+
+        let cli = dir.path().join("cli");
+        std::fs::create_dir_all(&cli).unwrap();
+        write_cli_profile_token(&cli, &account).unwrap();
+        assert!(cli.join(CLI_UNIFIED_TOKEN_FILE).is_file());
+        assert!(cli.join(CLI_UNIFIED_SESSION_FILE).is_file());
+        assert!(!cli.join(CLI_TOKEN_FILE).exists());
+
+        let legacy = account_with_id_token(None);
+        write_cli_profile_token(&cli, &legacy).unwrap();
+        assert!(cli.join(CLI_TOKEN_FILE).is_file());
+        assert!(!cli.join(CLI_UNIFIED_TOKEN_FILE).exists());
+        assert!(!cli.join(CLI_UNIFIED_SESSION_FILE).exists());
     }
 }

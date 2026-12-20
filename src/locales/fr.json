@@ -122,7 +122,13 @@
     "cliMissing": "agy est introuvable. Installez la version officielle d’Antigravity CLI, puis réessayez.",
     "terminalFailed": "Impossible de préparer le terminal. {{error}}",
     "switchedTerminalFailed": "Le compte a été changé, mais le terminal ne s’est pas ouvert. {{error}}",
-    "quickSwitchSetting": "S’applique au changement rapide dans Antigravity IDE. La boîte de dialogue du compte permet de choisir à chaque fois."
+    "quickSwitchSetting": "S’applique au changement rapide dans Antigravity IDE. La boîte de dialogue du compte permet de choisir à chaque fois.",
+    "syncT3Code": "Remplacer également le compte Antigravity dans T3 Code",
+    "syncT3CodeHint": "Met à jour les identifiants locaux du fournisseur Antigravity de T3 Code pour correspondre à ce compte (compatible Team / jetons unifiés).",
+    "t3CodeSyncFailed": "Compte changé, mais échec de la synchronisation avec T3 Code. {{error}}",
+    "t3CodeSyncedLive": "T3 Code synchronisé (appliqué immédiatement)",
+    "t3CodeSyncedSaved": "T3 Code synchronisé (appliqué au prochain lancement ou rechargement)",
+    "t3CodeNotFound": "Installation ou répertoire de données T3 Code introuvable."
   },
   "pelican": {
     "caseKinds": {
@@ -2450,7 +2456,9 @@
           "verifyFailed": "Le binaire agy téléchargé n’a pas pu démarrer. Les fichiers existants ont été conservés.",
           "generic": "Échec de l’installation de agy : {{error}}"
         }
-      }
+      },
+      "unsupported": "L’affichage du quota n’est pas pris en charge pour ce compte Team / Enterprise",
+      "unsupportedShort": "Quota indisp."
     },
     "recycleBinDescription": "Les comptes supprimés sont conservés localement et peuvent être restaurés ou exportés. La restauration ne change pas le compte actif et ne lance pas le client automatiquement.",
     "autoSwitch": {
@@ -2472,7 +2480,9 @@
     "confirmDelete": "Êtes-vous sûr de vouloir supprimer le compte {{email}} ?",
     "badge": {
       "gcpTos": "Compte GCP ToS",
-      "gcpTosTitle": "Compte GCP ToS"
+      "gcpTosTitle": "Compte GCP ToS",
+      "unifiedAuth": "Unifié",
+      "unifiedAuthTitle": "Connecté via OAuth unifié agy (compatible Team / Enterprise)"
     },
     "columns": {
       "email": "E-mail",
@@ -2652,7 +2662,15 @@
       "start": "Démarrer l'autorisation OAuth",
       "continue": "J'ai autorisé, continuer",
       "linkLabel": "Lien d'autorisation",
-      "generatingLink": "Génération du lien d'autorisation..."
+      "generatingLink": "Génération du lien d'autorisation...",
+      "modeLabel": "Mode OAuth",
+      "modeStandard": "Standard (Personnel)",
+      "modeUnified": "Unifié / Team · Enterprise (agy)",
+      "unifiedHint": "Recommandé pour les comptes Google Workspace / Team / Gemini Enterprise afin d’éviter les erreurs 400. Ouvrez le lien dans le navigateur, connectez-vous, puis collez le code d’autorisation ou l’URL de retour (https://antigravity.google/oauth-callback?...) ci-dessous.",
+      "unifiedCallbackPlaceholder": "Collez le code d’autorisation ou https://antigravity.google/oauth-callback?...",
+      "unifiedCliRequired": "OAuth unifié / Team nécessite la CLI officielle agy (v1.5.28+). Veuillez d’abord l’installer ou la configurer.",
+      "unifiedCliOutdated": "La CLI agy installée est trop ancienne pour OAuth unifié / Team. Veuillez passer à v1.5.28+.",
+      "googleCallbackError": "Google a renvoyé une erreur OAuth ({{error}}). Pour les comptes Workspace / Team / Enterprise, passez en mode « Unifié / Team · Enterprise (agy) » et réessayez."
     },
     "token": {
       "desc": "Collez refresh_token ou un JSON de comptes pour importer en lot.",

@@ -39,6 +39,7 @@ export interface TokenData {
     email?: string;
     project_id?: string;
     is_gcp_tos?: boolean;
+    oauth_client_key?: string | null;
     granted_scopes?: string | null;
     session_id?: string;
 }
@@ -62,6 +63,7 @@ export interface QuotaData {
     models: ModelQuota[];
     last_updated: number;
     queried_with_agy?: boolean;
+    quota_unsupported?: boolean;
     quota_data_stale?: boolean;
     quota_summary_stale?: boolean;
     quota_summary_updated_at?: number;

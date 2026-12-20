@@ -13,6 +13,16 @@ export function syncAntigravityStandaloneAcp(accountId: string): Promise<void> {
     return invoke('sync_antigravity_standalone_acp', { accountId });
 }
 
+export interface T3CodeAntigravitySyncResult {
+    appliedLive: boolean;
+    restartRequired: boolean;
+    message: string;
+}
+
+export function syncAntigravityT3CodeAccount(accountId: string): Promise<T3CodeAntigravitySyncResult> {
+    return invoke('sync_antigravity_t3code_account', { accountId });
+}
+
 export async function addAccountWithToken(refreshToken: string, refreshQuota = false): Promise<Account> {
     return await invoke('add_account', { refreshToken, refreshQuota });
 }
@@ -79,16 +89,25 @@ export async function refreshAllQuotas(
     return await invoke('refresh_all_quotas', { trigger, runtimeTarget: getAntigravityRuntimeTarget() });
 }
 
-export async function startOAuthLogin(update?: AccountNoteUpdate, browserId?: string | null): Promise<Account> {
-    return await invoke('start_oauth_login', { ...(update ?? {}), browserId });
+export type AntigravityOAuthMode = 'standard' | 'unified';
+
+export async function startOAuthLogin(
+    update?: AccountNoteUpdate,
+    browserId?: string | null,
+    mode?: AntigravityOAuthMode,
+): Promise<Account> {
+    return await invoke('start_oauth_login', { ...(update ?? {}), browserId, mode });
 }
 
-export async function prepareOAuthUrl(): Promise<string> {
-    return await invoke('prepare_oauth_url');
+export async function prepareOAuthUrl(mode?: AntigravityOAuthMode): Promise<string> {
+    return await invoke('prepare_oauth_url', { mode });
 }
 
-export async function completeOAuthLogin(update?: AccountNoteUpdate): Promise<Account> {
-    return await invoke('complete_oauth_login', { ...(update ?? {}) });
+export async function completeOAuthLogin(
+    update?: AccountNoteUpdate,
+    mode?: AntigravityOAuthMode,
+): Promise<Account> {
+    return await invoke('complete_oauth_login', { ...(update ?? {}), mode });
 }
 
 export async function submitOAuthCallbackUrl(callbackUrl: string): Promise<void> {

@@ -77,10 +77,53 @@ async fn save_oauth_account(
     Ok(account)
 }
 
+async fn save_unified_oauth_account(
+    app: &AppHandle,
+    result: modules::antigravity_unified_oauth::UnifiedOAuthResult,
+    note_update: modules::account::AccountNoteUpdate,
+) -> Result<models::Account, String> {
+    let email = result.email;
+    let display_name = result.display_name;
+    let token_data = result.token;
+
+    let account = tauri::async_runtime::spawn_blocking(move || {
+        let mut account = modules::upsert_account(email, display_name, token_data)?;
+        modules::account::apply_account_note_after_oauth(&mut account, note_update)?;
+        Ok::<_, String>(account)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| {
+        modules::logger::log_error(&format!("保存统一授权账号失败: {}", e));
+        e
+    })?;
+
+    modules::logger::log_info(&format!("统一授权账号添加成功: {}", account.email));
+    modules::websocket::broadcast_data_changed("oauth_login");
+    antigravity_background_quota_refresh::schedule(app, [account.id.clone()], Trigger::OAuth);
+    Ok(account)
+}
+
+async fn save_oauth_callback_data(
+    app: &AppHandle,
+    data: modules::oauth_server::OAuthCallbackData,
+    note_update: modules::account::AccountNoteUpdate,
+) -> Result<models::Account, String> {
+    match data {
+        modules::oauth_server::OAuthCallbackData::Standard(token_res) => {
+            save_oauth_account(app, token_res, note_update).await
+        }
+        modules::oauth_server::OAuthCallbackData::Unified(result) => {
+            save_unified_oauth_account(app, result, note_update).await
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn start_oauth_login(
     app_handle: AppHandle,
     browser_id: Option<String>,
+    mode: Option<String>,
     note: Option<String>,
     two_factor_secret: Option<String>,
     account_password: Option<String>,
@@ -89,9 +132,10 @@ pub async fn start_oauth_login(
     aux_email: Option<String>,
 ) -> Result<models::Account, String> {
     modules::logger::log_info("开始 OAuth 授权流程...");
+    let flow_mode = modules::oauth_server::normalize_oauth_mode(mode.as_deref());
 
     let (callback, redirect_uri) =
-        modules::oauth_server::start_oauth_flow(app_handle.clone(), browser_id)
+        modules::oauth_server::start_oauth_flow(app_handle.clone(), browser_id, flow_mode)
             .await
             .map_err(|e| {
                 modules::logger::log_error(&format!("OAuth 流程失败: {}", e));
@@ -99,10 +143,10 @@ pub async fn start_oauth_login(
             })?;
 
     callback
-        .exchange_and_save(&redirect_uri, |token_res| {
-            save_oauth_account(
+        .exchange_and_save(&redirect_uri, |data| {
+            save_oauth_callback_data(
                 &app_handle,
-                token_res,
+                data,
                 modules::account::AccountNoteUpdate {
                     note,
                     two_factor_secret,
@@ -119,6 +163,7 @@ pub async fn start_oauth_login(
 #[tauri::command]
 pub async fn complete_oauth_login(
     app_handle: AppHandle,
+    mode: Option<String>,
     note: Option<String>,
     two_factor_secret: Option<String>,
     account_password: Option<String>,
@@ -127,19 +172,21 @@ pub async fn complete_oauth_login(
     aux_email: Option<String>,
 ) -> Result<models::Account, String> {
     modules::logger::log_info("完成 OAuth 授权流程...");
+    let flow_mode = modules::oauth_server::normalize_oauth_mode(mode.as_deref());
 
-    let (callback, redirect_uri) = modules::oauth_server::complete_oauth_flow(app_handle.clone())
-        .await
-        .map_err(|e| {
-            modules::logger::log_error(&format!("OAuth 流程失败: {}", e));
-            e
-        })?;
+    let (callback, redirect_uri) =
+        modules::oauth_server::complete_oauth_flow(app_handle.clone(), flow_mode)
+            .await
+            .map_err(|e| {
+                modules::logger::log_error(&format!("OAuth 流程失败: {}", e));
+                e
+            })?;
 
     callback
-        .exchange_and_save(&redirect_uri, |token_res| {
-            save_oauth_account(
+        .exchange_and_save(&redirect_uri, |data| {
+            save_oauth_callback_data(
                 &app_handle,
-                token_res,
+                data,
                 modules::account::AccountNoteUpdate {
                     note,
                     two_factor_secret,
@@ -154,8 +201,12 @@ pub async fn complete_oauth_login(
 }
 
 #[tauri::command]
-pub async fn prepare_oauth_url(app_handle: AppHandle) -> Result<String, String> {
-    modules::oauth_server::prepare_oauth_url(app_handle).await
+pub async fn prepare_oauth_url(
+    app_handle: AppHandle,
+    mode: Option<String>,
+) -> Result<String, String> {
+    let flow_mode = modules::oauth_server::normalize_oauth_mode(mode.as_deref());
+    modules::oauth_server::prepare_oauth_url(app_handle, flow_mode).await
 }
 
 #[tauri::command]

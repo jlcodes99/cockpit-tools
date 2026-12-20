@@ -122,7 +122,13 @@
     "cliMissing": "agy was not found. Install the official Antigravity CLI and try again.",
     "terminalFailed": "Could not prepare the terminal. {{error}}",
     "switchedTerminalFailed": "Account switched, but the terminal could not open. {{error}}",
-    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time."
+    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time.",
+    "syncT3Code": "Also replace Antigravity account in T3 Code",
+    "syncT3CodeHint": "Updates T3 Code’s local Antigravity provider credentials to match this account (supports Unified / Team tokens).",
+    "t3CodeSyncFailed": "Account switched, but syncing to T3 Code failed. {{error}}",
+    "t3CodeSyncedLive": "T3 Code synced (applied live)",
+    "t3CodeSyncedSaved": "T3 Code synced (applies on next launch or reload)",
+    "t3CodeNotFound": "T3 Code installation or data directory was not found."
   },
   "pelican": {
     "caseKinds": {
@@ -2695,7 +2701,9 @@
           "verifyFailed": "The downloaded agy binary could not start on this system. Existing files were kept intact.",
           "generic": "Failed to install agy: {{error}}"
         }
-      }
+      },
+      "unsupported": "Quota display is not supported for this Team / Enterprise account",
+      "unsupportedShort": "Quota N/A"
     },
     "desktopInstanceUsage": {
       "mainConflict": "The main Antigravity instance uses this account. Select another account for the secondary instance.",
@@ -2721,7 +2729,9 @@
     "confirmDelete": "Are you sure you want to delete account {{email}}?",
     "badge": {
       "gcpTos": "GCP ToS",
-      "gcpTosTitle": "GCP ToS account"
+      "gcpTosTitle": "GCP ToS account",
+      "unifiedAuth": "Unified",
+      "unifiedAuthTitle": "Signed in via agy unified OAuth (Team / Enterprise compatible)"
     },
     "lastSwitchTime": "Switch time",
     "neverSwitched": "Never switched",
@@ -2943,7 +2953,15 @@
       "start": "Start OAuth authorization",
       "continue": "I've authorized, continue",
       "linkLabel": "Authorization link",
-      "generatingLink": "Generating authorization link..."
+      "generatingLink": "Generating authorization link...",
+      "modeLabel": "OAuth mode",
+      "modeStandard": "Standard (Personal)",
+      "modeUnified": "Unified / Team · Enterprise (agy)",
+      "unifiedHint": "Recommended for Google Workspace / Team / Gemini Enterprise accounts to avoid 400 callback errors. Open the link in your browser, complete sign-in, then paste the authorization code or callback URL (https://antigravity.google/oauth-callback?...) below.",
+      "unifiedCallbackPlaceholder": "Paste authorization code or https://antigravity.google/oauth-callback?... URL",
+      "unifiedCliRequired": "Official agy CLI (v1.5.28+) is required for Unified / Team OAuth. Install or configure agy first.",
+      "unifiedCliOutdated": "The installed agy CLI is too old for Unified / Team OAuth. Please upgrade to v1.5.28+.",
+      "googleCallbackError": "Google returned an OAuth error ({{error}}). For Workspace / Team / Enterprise accounts, switch to \"Unified / Team · Enterprise (agy)\" mode and try again."
     },
     "token": {
       "desc": "Paste refresh_token or account JSON to import in bulk.",

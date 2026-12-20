@@ -5,11 +5,19 @@ import styles from '../../styles/CompactView.module.css';
 interface Props {
   groups: { id: string; color: string }[];
   items?: Map<string, AgQuotaDisplayItem[]>;
+  quotaUnsupported?: boolean;
   t: TFunction;
 }
 
-export function AntigravityCompactQuotas({ groups, items, t }: Props) {
+export function AntigravityCompactQuotas({ groups, items, quotaUnsupported = false, t }: Props) {
   if (!items?.size) {
+    if (quotaUnsupported) {
+      return (
+        <span className={styles.quotaLabel} title={t('accounts.agyQuota.unsupported')}>
+          {t('accounts.agyQuota.unsupportedShort')}
+        </span>
+      );
+    }
     return <span className={styles.quotaLabel}>{t('common.shared.quota.noData')}</span>;
   }
 
