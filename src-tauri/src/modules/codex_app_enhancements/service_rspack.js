@@ -98,7 +98,10 @@
     if (!wantSpeed && !wantPredictions) return { ok: false, reason: "disabled" };
     const entries = [...(root.document?.scripts ?? [])].map(script => script.src)
       .filter(url => /^app:\/\/-\/assets\/\d+\.[a-f0-9]+\.js$/.test(url));
-    if (!entries.length || entries.length > 8) return { ok: false, reason: "unsupported-entry" };
+    // Only the live adapter can handle a split entry without reading all scripts.
+    const live = wantPredictions && state.apiKeyAuthVerified && !state.apiService
+      && root.__cockpitLivePredictions?.runtimeEntry(entries);
+    if (!entries.length || (entries.length > 8 && !live)) return { ok: false, reason: "unsupported-entry" };
     const read = async url => {
       const response = await root.fetch(url, { signal: AbortSignal.timeout(6000) });
       if (!response.ok) throw Error("asset-unavailable");
@@ -108,14 +111,13 @@
     };
     try {
       if (!allowsBlobScripts(root.document)) {
-        if (wantPredictions && state.apiKeyAuthVerified && !state.apiService
-          && state.nativePredictionPatchState !== "active" && root.__cockpitLivePredictions
-          && entries.some(url => url.endsWith("/348410.4e0e650c98.js")))
+        if (live && state.nativePredictionPatchState !== "active")
           return await root.__cockpitLivePredictions.install(entries);
         if (wantPredictions) return state.nativePredictionPatchState === "active"
           ? { ok: true } : { ok: false, reason: state.nativePredictionPatchReason || "prediction-preload-required" };
         return { ok: false, reason: blobPolicyBlocked };
       }
+      if (entries.length > 8) return { ok: false, reason: "unsupported-entry" };
       const roots = new Map(await Promise.all(entries.map(async url => [url, await read(url)])));
       const html = entries.map(url => '<script src="' + url + '"></script>').join("");
       const rspack = root.__cockpitPredictionRspack;

@@ -1,4 +1,4 @@
-// 26.1212 can finish loading before the browser worker has a profile. Reuse
+// Codex can finish loading before the browser worker has a profile. Reuse
 // the mounted editor and local manager, never reload an existing conversation.
 (() => {
   const root = window;
@@ -25,13 +25,19 @@
     }
   }
 
-  async function resolve(entries) {
+  // 26.1215 splits the bootstrap into 24 scripts. Resolve just the runtime
+  // by module id; its content hash is specific to each desktop build.
+  function runtimeEntry(entries) {
+    const matches = entries.filter(url => /^app:\/\/-\/assets\/348410\.[a-f0-9]+\.js$/.test(url));
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  async function resolve(url) {
     const editor = document.querySelector('.ProseMirror[contenteditable="true"]');
     if (!editor || document.readyState !== "complete") return pending;
     // Like the speed menu, only import entry modules already used by this page.
-    const req = (await Promise.allSettled(entries.map(url => import(url))))
-      .map(result => result.value?.__webpack_require__).find(value => value?.c);
-    if (!req?.m || String(req.j) !== "348410") return unsupported;
+    const req = (await import(url)).__webpack_require__;
+    if (!req?.c || !req.m || String(req.j) !== "348410") return unsupported;
     const cached = id => req.c[id]?.exports;
     const gate = cached("OMIV")?.J, signal = cached("dlg1")?.S;
     const services = cached("GaA7")?.appServices;
@@ -56,10 +62,11 @@
     const eligible = () => root.__cockpitEnhancements === state && state?.nativePredictions === true
       && state.apiKeyAuthVerified === true && !state.apiService && root.top === root
       && location.protocol === "app:" && location.hostname === "-" && location.pathname === "/index.html";
-    if (!eligible() || !api || !entries.some(url => url.endsWith("/348410.4e0e650c98.js"))) return unsupported;
+    const url = runtimeEntry(entries);
+    if (!eligible() || !api || !url) return unsupported;
     if (release) return { ok: api.runtime.allow("local"), live: true };
     try {
-      const result = await resolve(entries);
+      const result = await resolve(url);
       if (result.ok === false) return result;
       if (!eligible() || release || state.nativePredictionPatchState === "active") return pending;
       const { scope, services, gate, signal, managerForHost, nativeEnabled } = result;
@@ -102,5 +109,5 @@
     root.removeEventListener("pagehide", dispose);
     try { restore?.(); } catch { /* scope already destroyed */ }
   }
-  root.__cockpitLivePredictions = { install, dispose };
+  root.__cockpitLivePredictions = { install, dispose, runtimeEntry };
 })();

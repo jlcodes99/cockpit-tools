@@ -5,8 +5,9 @@ import { createContext, runInContext } from 'node:vm';
 
 const dir = new URL('../../src-tauri/src/modules/codex_app_enhancements/', import.meta.url);
 
-function renderer() {
-  const entry = 'app://-/assets/348410.4e0e650c98.js';
+function renderer(entry = 'app://-/assets/348410.4e0e650c98.js') {
+  const scripts = [{ src: entry }];
+  const imports: string[] = [];
   const state = { nativePredictions: true, apiKeyAuthVerified: true, apiService: false };
   const config = { flag: false, preference: true, auth: 'apikey', mounted: false };
   const flag = { resolve() {} }, enabled = {};
@@ -43,11 +44,11 @@ function renderer() {
     __cockpitEnhancements: state,
     location: new URL('app://-/index.html'),
     document: {
-      readyState: 'complete', scripts: [{ src: entry }],
+      readyState: 'complete', scripts,
       querySelectorAll: () => [{ content: "script-src 'self'" }],
       querySelector: () => config.mounted ? editor : null,
     },
-    loadEntry(url: string) { assert.equal(url, entry); return { __webpack_require__: req }; },
+    loadEntry(url: string) { imports.push(url); assert.equal(url, entry); return { __webpack_require__: req }; },
     addEventListener() {}, removeEventListener() {},
   });
   context.window = context.top = context;
@@ -56,7 +57,7 @@ function renderer() {
     runInContext(source.replaceAll('import(url)', 'loadEntry(url)'), context);
   }
   const verify = () => context.__cockpitServiceRspack.verifyRequestedDocument();
-  return { config, services, original, state, verify, runtime: context.__cockpitNativePredictions.runtime };
+  return { config, services, original, state, verify, scripts, imports, runtime: context.__cockpitNativePredictions.runtime };
 }
 
 test('late 26.1212 attach waits for the editor and restores the original service on detach', async () => {
@@ -88,5 +89,28 @@ test('late attach respects native preference, preexisting flag and account ident
   assert.equal(env.config.preference, false);
   env.runtime.dispose();
   assert.equal(env.config.flag, true);
+  assert.equal(env.services.cumberbatch, env.original);
+});
+
+test('26.1215 resolves just the runtime from 24 scripts, independent of the build hash', async () => {
+  const entry = 'app://-/assets/348410.00c1bec4ea.js';
+  const env = renderer(entry);
+  env.config.mounted = true;
+  for (let i = 0; i < 23; i++) env.scripts.unshift({ src: `app://-/assets/${i}.abcdef.js` });
+  assert.equal((await env.verify()).reason, 'native-predictions-live');
+  assert.deepEqual(env.imports, [entry]);
+  assert.equal(env.runtime.status().ready, true);
+  env.runtime.dispose();
+});
+
+test('a split manifest with a missing or ambiguous runtime never changes the service', async () => {
+  const env = renderer();
+  env.config.mounted = true;
+  env.scripts.push({ src: 'app://-/assets/348410.abcdef.js' });
+  for (let i = 0; i < 22; i++) env.scripts.push({ src: `app://-/assets/${i}.abcdef.js` });
+  assert.equal((await env.verify()).ok, false);
+  env.scripts.splice(0, 2);
+  assert.equal((await env.verify()).ok, false);
+  assert.deepEqual(env.imports, []);
   assert.equal(env.services.cumberbatch, env.original);
 });

@@ -339,3 +339,15 @@ test('replaces a stale resolver on reconnect and reuses the current one', async 
   runInContext(script, env.ctx);
   assert.equal(env.ctx.__cockpitServiceTierLive, live);
 });
+
+test('26.1215 speed menu reuses only the runtime in the split entry list', async () => {
+  const { ctx, runtime, live } = fixture();
+  const entry = 'app://-/assets/348410.00c1bec4ea.js';
+  const imports: string[] = [];
+  ctx.document.scripts = Array.from({ length: 23 }, (_, i) => ({ src: `app://-/assets/${i}.abc.js` }));
+  ctx.loadEntry = async (url: string) => { imports.push(url); return { __webpack_require__: runtime }; };
+  assert.equal((await live.prepare()).state, 'unsupported');
+  ctx.document.scripts.push({ src: entry });
+  assert.equal((await live.prepare()).state, 'ready');
+  assert.deepEqual(imports, [entry]);
+});
