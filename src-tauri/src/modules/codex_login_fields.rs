@@ -33,7 +33,9 @@ pub(super) fn next_field(
     }
     match (previous, step) {
         (None, "email") => Ok(Some(Field::Email)),
-        (None, "password") if displayed.is_some() => Ok(Some(Field::Password)),
+        // A hinted sign-in can paint the password box before the read-only
+        // identity. Keep polling without reading a password until it matches.
+        (None, "password") => Ok(displayed.map(|_| Field::Password)),
         (Some(Field::Email), "password") => Ok(Some(Field::Password)),
         (Some(Field::Password), "totp") => Ok(Some(Field::Code)),
         (Some(Field::Email), "email") | (Some(Field::Password), "password") => Ok(None),
@@ -167,7 +169,8 @@ mod tests {
             next(None, "password", Some("PERSON+tag@example.invalid")),
             Ok(Some(Field::Password))
         );
-        assert_eq!(next(None, "password", None), Err(Problem::Inactive));
+        assert_eq!(next(None, "password", None), Ok(None));
+        assert_eq!(next(None, "password", Some(email)), Ok(Some(Field::Password)));
         for state in [
             None,
             Some(Field::Email),

@@ -68,17 +68,42 @@ fn sign_in_focus_stays_with_the_current_window_and_selection() {
     assert!(!may_focus(10, 10, 10, true));
 }
 
+// WebView2's child control can own keyboard focus while the Tauri
+// parent reports is_focused() == false. Require the top-level foreground
+// HWND, just as the automatic path does, even during native menu dispatch.
+fn foreground_login(handle: usize, active: usize, surface: u64, current: u64) -> bool {
+    handle != 0 && handle == active && surface == current
+}
+
+#[test]
+fn menu_requires_the_selected_foreground_window_even_with_child_focus() {
+    assert!(foreground_login(20, 20, 4, 4));
+    assert!(!foreground_login(20, 30, 4, 4));
+    assert!(!foreground_login(20, 20, 4, 5));
+    assert!(!foreground_login(0, 0, 4, 4));
+}
+
 /// The remote page never receives a command for requesting account data.
-fn active(window: &WebviewWindow, login: &str) -> bool {
+fn active(window: &WebviewWindow, selection: &Selection) -> bool {
     if window.label() != OAUTH_WINDOW_LABEL
-        || !window.is_focused().unwrap_or(false)
+        || !window.hwnd().is_ok_and(|handle| {
+            foreground_login(
+                handle.0 as usize,
+                foreground(),
+                selection.surface,
+                super::LOGIN_SURFACE.load(Ordering::Acquire),
+            )
+        })
         || !window.url().is_ok_and(|url| eligible_page(&url))
     {
         return false;
     }
     OAUTH_STATE.lock().is_ok_and(|state| {
         state.as_ref().is_some_and(|pending| {
-            pending.login_id == login
+            pending.login_id == selection.login
+                && pending.saved_login.as_ref().is_none_or(|choice| {
+                    choice.id == selection.id && choice.email.eq_ignore_ascii_case(&selection.email)
+                })
                 && pending.expires_at > now_timestamp()
                 && pending.code.is_none()
                 && pending.device_auth_id.is_none()
@@ -175,11 +200,11 @@ impl Selection {
     }
 
     fn copy(&self, window: &WebviewWindow, field: Field) -> Result<(u64, NonZeroU32), Problem> {
-        if !active(window, &self.login) {
+        if !active(window, self) {
             return Err(Problem::Inactive);
         }
         let (text, seconds) = Self::value(&self.id, &self.email, field, now_timestamp())?;
-        if !active(window, &self.login) {
+        if !active(window, self) {
             return Err(Problem::Inactive);
         }
         let mut last = self.last.lock().map_err(|_| Problem::Clipboard)?;
@@ -299,9 +324,9 @@ pub(super) fn install(
             )
             .into(),
             Err(Problem::Inactive) => tr(
-                "仅供当前官方登录页使用",
-                "僅供目前官方登入頁面使用",
-                "Only available on the active sign-in page",
+                "请重新打开登录页",
+                "請重新開啟登入頁",
+                "Reopen sign-in from Cockpit",
             )
             .into(),
             Err(Problem::Clipboard) => tr(

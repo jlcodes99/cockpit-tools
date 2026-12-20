@@ -176,7 +176,7 @@ pub(super) fn install(
                 let Ok(owner) = live.hwnd() else {
                     return Ok(());
                 };
-                if owner.0 as usize != expected || !active(&live, &selection.login) {
+                if owner.0 as usize != expected || !active(&live, &selection) {
                     return Ok(());
                 }
                 let complete = Complete(args.GetDeferral()?);
@@ -192,7 +192,7 @@ pub(super) fn install(
                     let _complete = complete;
                     let current = || {
                         live.hwnd().is_ok_and(|h| h.0 as usize == expected)
-                            && active(&live, &selection.login)
+                            && active(&live, &selection)
                             && live.url().is_ok_and(|url| {
                                 fields::same_editor(&page, &url, true, true, opened, document.get())
                             })

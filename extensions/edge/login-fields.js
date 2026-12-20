@@ -5,17 +5,23 @@ function cockpitLoginFields() {
   "use strict";
   const key = value => value.trim().replace(/[A-Z]/g, c => c.toLowerCase());
   const same = (a, b) => typeof a === "string" && typeof b === "string" && key(a) === key(b);
-  const visible = field => {
+  const visible = (field, displayOnly = false) => {
     if (!field.isConnected || field.closest('[inert],[hidden],[aria-hidden="true"]')) return false;
     const rect = field.getBoundingClientRect();
     if (rect.width < 3 || rect.height < 3 || rect.bottom <= 0 || rect.right <= 0 ||
         rect.top >= innerHeight || rect.left >= innerWidth) return false;
     if (field.checkVisibility && !field.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     const style = getComputedStyle(field);
-    if (style.visibility !== "visible" || style.pointerEvents === "none" || style.opacity === "0") return false;
+    if (style.visibility !== "visible" || style.opacity === "0") return false;
     const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
     const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
-    return document.elementFromPoint(x, y) === field;
+    const hit = document.elementFromPoint(x, y);
+    if (style.pointerEvents !== "none") return hit === field;
+    // A password page can display the account in a non-clickable control
+    // next to Edit. Its value is absent from body.innerText. Only use it
+    // as identity evidence, never as a destination for a write.
+    return displayOnly && (field.readOnly || field.disabled) && !!hit &&
+      hit === field.parentElement && !["BODY", "HTML"].includes(hit.tagName);
   };
   const isAddress = input => input.type === "email" || /^(username|email)$/i.test(input.autocomplete) ||
     /^(email|username|email-address|identifier)$/i.test(input.name);
@@ -31,9 +37,12 @@ function cockpitLoginFields() {
     const login = /^\/(?:log-in|login|u\/login)(?:\/(?:identifier|password))?\/?$/.test(path);
     const mfa = /^\/(?:mfa-challenge|mfa|u\/mfa|log-in\/mfa)(?:\/(?:totp|authenticator|otp|challenge))?\/?$/.test(path);
     if (!login && !mfa) return null;
-    const inputs = Array.from(document.querySelectorAll("input")).filter(visible);
+    const all = Array.from(document.querySelectorAll("input"));
+    const inputs = all.filter(i => visible(i));
     if (inputs.some(i => i.autocomplete === "new-password")) return null;
-    const addresses = inputs.filter(i => ["email", "text"].includes(i.type) && isAddress(i));
+    const addresses = all.filter(i => ["email", "text"].includes(i.type) &&
+      (isAddress(i) || ((i.readOnly || i.disabled) && /^[^\s@]+@[^\s@]+$/.test(i.value))) &&
+      visible(i, true));
     const passwords = inputs.filter(i => i.type === "password");
     const text = document.body.innerText;
     const emails = [...(text.match(/[^\s@<>()\[\],;:"，。；：]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []),
@@ -46,7 +55,7 @@ function cockpitLoginFields() {
           /(?:confirm|create|new|reset|repeat)/i.test(input.name + " " + input.id)) return null;
       return { step: "password", email, fields: [input] };
     }
-    if (login && !passwords.length && addresses.length === 1 && writable(addresses[0])) {
+    if (login && !passwords.length && addresses.length === 1 && inputs.includes(addresses[0]) && writable(addresses[0])) {
       return { step: "email", email, fields: addresses };
     }
     if (!mfa || passwords.length) return null;

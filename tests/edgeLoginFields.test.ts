@@ -34,12 +34,14 @@ function page(path: string, text = "") {
     isConnected = true;
     hidden = false;
     disabled = false;
+    readOnly = false;
+    parentElement = { tagName: "DIV" };
     covered = false;
     style = { opacity: "1", visibility: "visible", pointerEvents: "auto" };
     left = inputs.length * 50;
     constructor(attrs: Partial<Input>) { Object.assign(this, attrs); inputs.push(this); }
     closest() { return this.hidden ? this : null; }
-    matches() { return this.disabled; }
+    matches() { return this.disabled || this.readOnly; }
     getAttribute(name: string) { return name === "aria-label" ? this.label : null; }
     getBoundingClientRect() {
       return { left: this.left, top: 10, bottom: 40, right: this.left + 40, width: 40, height: 30 };
@@ -59,7 +61,10 @@ function page(path: string, text = "") {
   const document = {
     body: { innerText: text }, visibilityState: "visible", hasFocus: () => state.focused,
     querySelectorAll: (selector: string) => selector === "input" ? inputs : [],
-    elementFromPoint: (x: number) => inputs.find(i => !i.covered && x >= i.left && x < i.left + 40),
+    elementFromPoint: (x: number) => {
+      const hit = inputs.find(i => !i.covered && x >= i.left && x < i.left + 40);
+      return hit?.style.pointerEvents === "none" ? hit.parentElement : hit;
+    },
   };
   const location = new URL(path, origin);
   const api = vm.runInNewContext(`(${source})()`, {
@@ -84,6 +89,36 @@ test("a designated email is filled once, without overwriting user input or submi
   field.value = other;
   assert.equal(api.fill("email", email, email), false);
   assert.equal(field.value, other);
+});
+
+test("hinted password page waits for an inert-looking but visible account display", () => {
+  for (const mode of ["readOnly", "disabled"] as const) {
+    const { Input, api } = page("/log-in/password", "输入密码\n电子邮件地址\n编辑\n密码\n继续");
+    const password = new Input({ type: "password", autocomplete: "current-password" });
+    assert.equal(api.inspect().email, null);
+    assert.equal(api.fill("password", "fixture", email, true), false);
+    const identity = new Input({ name: "username", value: email, [mode]: true });
+    identity.style.pointerEvents = "none";
+    assert.deepEqual({ ...api.inspect() }, { step: "password", email });
+    assert.equal(api.fill("password", "fixture", other, true), false);
+    assert.equal(api.fill("password", "fixture", email, true), true);
+    assert.equal(password.value, "fixture");
+    assert.deepEqual(identity.events, []);
+  }
+});
+
+test("hidden or obscured display-only addresses and non-interactive passwords cannot authorize a write", () => {
+  for (const kind of ["hidden", "covered", "body", "password", "editable", "different"]) {
+    const { Input, api } = page("/log-in/password");
+    const identity = new Input({ type: "email", value: kind === "different" ? other : email,
+      readOnly: kind !== "editable", covered: kind === "covered", hidden: kind === "hidden" });
+    identity.style.pointerEvents = "none";
+    if (kind === "body") identity.parentElement.tagName = "BODY";
+    const password = new Input({ type: "password" });
+    if (kind === "password") password.style.pointerEvents = "none";
+    assert.equal(api.fill("password", "fixture", email, true), false, kind);
+    assert.deepEqual(password.events, []);
+  }
 });
 
 test("a password stays out of inspection results and cannot overwrite a populated field", () => {
