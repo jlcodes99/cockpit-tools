@@ -13,7 +13,7 @@
      these fallbacks the stack collapsed to the browser's generic `monospace`,
      which renders digits like "4" with a missing top-right corner. */
   --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', 'SFMono-Regular', 'Consolas',
-    'DejaVu Sans Mono', monospace;
+    'DejaVu Sans Mono', 'Noto Sans SC', 'Microsoft YaHei', monospace;
 
   /* Brand Colors */
   --primary: #1d4ed8;
