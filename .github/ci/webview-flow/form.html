@@ -1,0 +1,86 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>Offline WebView2 form</title>
+<style>body{margin:40px}input{width:300px;height:40px}</style>
+<form><h2>Local form check</h2>__FIELD__<button id="next" type="button">Continue</button></form>
+<script>
+const input = document.querySelector("input");
+const next = document.querySelector("#next");
+let inputs = 0, changes = 0, verified = false;
+const step = input.type==='password'?'password':input.name;
+next.disabled = true;
+function report(reason) {
+  const state=reason || (document.hidden?'hidden':document.hasFocus()?'focused':'blurred');
+  return fetch('/test-state/'+step+'-'+state+'-'+(input.value?'filled':'blank'),{cache:'no-store',redirect:'error'}).catch(()=>{});
+}
+function fail(reason) { report(typeof reason==='string'?reason:'error').finally(()=>location.replace("/unexpected")); }
+document.querySelector("form").onsubmit = event => { event.preventDefault(); fail('submitted'); };
+for(const delay of [100,600,2000,5000,15000,35000,60000]) setTimeout(()=>report(),delay);
+window.addEventListener('blur',()=>report());
+const presented = __LATE_PERIOD__;
+const period = () => Math.floor(Date.now() / 30000);
+if (presented !== null && (period() !== presented || Date.now() % 30000 < 27500)) fail();
+input.addEventListener("input", () => {
+  if (!document.hasFocus() || document.hidden) return fail(document.hidden?'hidden':'blurred');
+  if (presented !== null && period() !== presented + 1) fail();
+  inputs++;
+});
+input.addEventListener("change", () => changes++);
+if (__AUTOFOCUS__) input.focus();
+const hinted=__HINTED__;
+let identityReady=!hinted;
+if(hinted) setTimeout(()=>{
+  if(input.value) return fail('wrong');
+  const display = document.createElement('input');
+  display.type='email'; display.name='username'; display.readOnly=true;
+  display.value='birch-ui@example.invalid'; display.style.pointerEvents='none';
+  document.getElementById('account').append(display);
+  identityReady=true;
+},1700);
+if (__PASTE__) input.addEventListener('paste', event=>{
+  if(!event.isTrusted || !verified || document.activeElement!==input || !document.hasFocus() ||
+    event.clipboardData.getData('text/plain')!=='offline-second-qa') return fail('wrong');
+  setTimeout(()=>{
+    if (input.value!=='offline-second-qa') return fail('wrong');
+    fetch('/verified-paste',{cache:'no-store',redirect:'error'}).catch(fail);
+  },180);
+},{once:true});
+window.addEventListener("error", fail);
+window.addEventListener("unhandledrejection", fail);
+next.onclick = event => {
+  if (!event.isTrusted || !verified) return fail('events');
+  if (!document.hasFocus() || document.hidden) return fail(document.hidden?'hidden':'blurred');
+  location.assign(__NEXT__);
+};
+async function currentCode() {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("12345678901234567890"),
+    {name: "HMAC", hash: "SHA-1"}, false, ["sign"]);
+  const counter = new DataView(new ArrayBuffer(8));
+  counter.setBigUint64(0, BigInt(Math.floor(Date.now() / 30000)), false);
+  const hash = new DataView(await crypto.subtle.sign("HMAC", key, counter));
+  return String((hash.getUint32(hash.getUint8(19) & 15, false) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+const timer = setInterval(async () => {
+  if (!input.value) return;
+  if (!identityReady) return fail('wrong');
+  clearInterval(timer);
+  const expected = input.name === "email" ? "local+flow@example.invalid"
+    : input.type === "password" ? "offline-only-中文!" : await currentCode();
+  if (input.value !== expected) return fail('wrong');
+  if (document.hidden) return fail('hidden');
+  if (input.name === "totp" && Date.now() % 30000 >= 27500) return fail('expired');
+  if (presented !== null) {
+    if (period() !== presented + 1) return fail();
+    const response = await fetch(__OBSERVED__, {redirect:'error',cache:'no-store'});
+    if (response.status !== 204) return fail();
+  }
+  setTimeout(() => {
+    if (inputs !== 1 || changes !== 1 || input.value !== expected) return fail('events');
+    verified = true;
+    next.textContent = 'Offline QA continue ' + step;
+    next.disabled = false;
+    void report('ready');
+  }, 400);
+}, 80);
+</script>

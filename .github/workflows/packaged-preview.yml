@@ -1,0 +1,148 @@
+name: Verify password-first login, native menu paste and delayed identity on Windows
+on:
+  push:
+    branches: [codex/preview-flow-3be947fe]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    name: Offline UI to callback (${{ matrix.mode }}, ${{ matrix.timing }}, ${{ matrix.form }})
+    if: github.repository == 'xydadada/cockpit-tools'
+    runs-on: windows-2025
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: cockpit, timing: normal, form: hinted}
+          - {mode: cockpit, timing: rollover, form: paste}
+          - {mode: edge, timing: normal, form: hinted}
+    env:
+      BUILD_FLAVOR: preview
+      PREVIEW_ROUTE: search
+      PREVIEW_FORM: ${{ matrix.form }}
+      PREVIEW_TIMING: ${{ matrix.timing }}
+      PREVIEW_WINDOW: ${{ matrix.mode }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: '0'
+    steps:
+      - name: Keep the checked-in line endings on hosted Windows
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare independent test build without the updater or deep links
+        run: |
+          node .github/ci/password-manager-preview.cjs prepare
+          if ($LASTEXITCODE) { throw 'Unexpected tree' }
+          node .github/ci/loopback-build.cjs prepare
+      - name: Restore the exact offline test executable pair
+        id: pair
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: offline-only-3be947fe-v2-${{ hashFiles('.github/ci/loopback-build.cjs', '.github/ci/password-manager-preview.cjs') }}
+          path: |
+            target/ci/cockpit-tools.exe
+            target/ci/cockpit-cli.exe
+      - if: steps.pair.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - if: steps.pair.outputs.cache-hit != 'true'
+        run: npm run build
+      - name: Compile Windows desktop with embedded production assets
+        if: steps.pair.outputs.cache-hit != 'true'
+        run: |
+          cargo build --locked --profile ci -p cockpit-tools --bin cockpit-tools --features tauri/custom-protocol -p cockpit-cli --bin cockpit-cli
+      - name: Verify the same application binary twice
+        id: fingerprint
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path target/ci/cockpit-tools.exe).Path
+          $hash = (Get-FileHash -LiteralPath $exe).Hash
+          if ('${{ steps.pair.outputs.cache-hit }}' -eq 'true') { throw 'First build must compile from source' }
+          $reports = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/frontend-receipts").FullName
+          foreach ($attempt in 1,2) {
+            $receipt = & ./scripts/release/verify-embedded-frontend.ps1 -Executable $exe -ExpectedSha256 $hash -EvidenceRoot $reports -TimeoutSeconds 120 | ConvertFrom-Json
+            if ($receipt.status -ne 'Passed' -or $receipt.artifactSha256 -ne $hash -or $receipt.exitCode -ne 0) { throw 'WebView2 did not pass' }
+            Write-Output "WebView2 launch $attempt passed for $hash"
+          }
+          "CHECKED_EXE_SHA=$hash" >> $env:GITHUB_ENV
+          "binary=$hash" >> $env:GITHUB_OUTPUT
+      - name: Keep the verified binaries available for subsequent UI-only changes
+        if: steps.pair.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: ${{ steps.pair.outputs.cache-primary-key }}
+          path: |
+            target/ci/cockpit-tools.exe
+            target/ci/cockpit-cli.exe
+      - name: Load extension and check installed Edge against the exact Windows binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted Windows only' }
+          $exe = (Resolve-Path target/ci/cockpit-tools.exe).Path
+          $name = if ($env:BUILD_FLAVOR -eq 'preview') { 'tools.cockpit.preview' } else { 'tools.cockpit.edge' }
+          $path = Join-Path $env:RUNNER_TEMP 'host-status-only.json'
+          $config = @{ name=$name; path=$exe; description='Isolated connection test'; type='stdio'; allowed_origins=@('chrome-extension://dmmiammlogakijjligamlkondmoipiab/') }
+          [IO.File]::WriteAllText($path, ($config | ConvertTo-Json -Compress))
+          $parent = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Edge\NativeMessagingHosts')
+          if ($parent.GetSubKeyNames() -contains $name) { throw 'Refusing to overwrite existing registration' }
+          $key = $parent.CreateSubKey($name)
+          try {
+            $key.SetValue('', $path)
+            $key.Flush()
+            node .github/ci/password-manager-edge.cjs
+            if ($LASTEXITCODE) { throw 'Extension connection failed' }
+          } finally {
+            $owned = $key.GetValue('') -ceq $path -and $key.ValueCount -eq 1 -and $key.SubKeyCount -eq 0
+            $key.Dispose()
+            if ($owned) { $parent.DeleteSubKey($name, $true) }
+            $parent.Dispose()
+          }
+      - name: Collect verified preview resources into a clean directory
+        run: node .github/ci/password-manager-preview.cjs package
+      - name: Exercise the complete offline flow in the same VM without publishing the executable
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PREVIEW_SHA256=$env:CHECKED_EXE_SHA
+          $env:FIXTURE_EXTENSION=(Resolve-Path 'extensions/edge').Path
+          if (!(Test-Path -LiteralPath $env:FIXTURE_PROFILE -PathType Container)) {throw 'Missing fixture profile'}
+          $preview=Join-Path $env:RUNNER_TEMP 'isolated-preview'
+          $name='tools.cockpit.preview'
+          $exe=Join-Path $preview 'cockpit-tools.exe'
+          $path=Join-Path $env:RUNNER_TEMP 'local-preview.json'
+          $config=@{name=$name;path=$exe;description='Loopback test';type='stdio';allowed_origins=@('chrome-extension://dmmiammlogakijjligamlkondmoipiab/')}
+          [IO.File]::WriteAllText($path, ($config | ConvertTo-Json -Compress))
+          $parent=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Edge\NativeMessagingHosts')
+          if ($parent.GetSubKeyNames() -contains $name) { throw 'Unexpected existing host' }
+          $key=$parent.CreateSubKey($name)
+          try {
+            $key.SetValue('', $path)
+            $key.Flush()
+            $provider=Start-Process -FilePath (Get-Command node).Source -ArgumentList '.github/ci/loopback-provider.cjs' -WindowStyle Hidden -PassThru
+            & ./.github/ci/packaged-preview.ps1
+            if ($env:PREVIEW_FORM -eq 'missing') {
+              [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'checked-disconnected-ui'), 'checked')
+            }
+            if (!$provider.WaitForExit(12000) -or $provider.ExitCode -ne 0) {throw 'Provider did not close cleanly'}
+          } finally {
+            if ($provider -and !$provider.HasExited) {$provider.Kill()}
+            $events=Join-Path $env:RUNNER_TEMP 'offline-ui-events.txt'
+            if(Test-Path -LiteralPath $events){
+              Get-Content -LiteralPath $events | Where-Object {$_ -cmatch '^[a-z0-9-]{3,50}$'} | Select-Object -Last 40
+            }
+            $owned=$key.GetValue('') -ceq $path -and $key.ValueCount -eq 1 -and $key.SubKeyCount -eq 0
+            $key.Dispose()
+            if ($owned) {$parent.DeleteSubKey($name,$true)}
+            $parent.Dispose()
+          }
