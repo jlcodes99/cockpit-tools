@@ -58,4 +58,12 @@ impl TokenData {
         self.id_token = id_token;
         self
     }
+
+    pub fn is_unified_oauth(&self) -> bool {
+        crate::modules::oauth::is_unified_oauth_metadata(
+            self.oauth_client_key.as_deref(),
+            None,
+            self.id_token.as_deref(),
+        )
+    }
 }

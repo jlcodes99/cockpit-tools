@@ -19,7 +19,6 @@ import { useAccountStore } from '../stores/useAccountStore';
 import { Page } from '../types/navigation';
 import { MultiSelectFilterDropdown, type MultiSelectFilterOption } from '../components/MultiSelectFilterDropdown';
 import {
-  collectAntigravityQuotaModelKeys,
   filterAntigravityModelOptions,
   getAntigravityModelDisplayName,
   getPreferredAntigravityWakeupModelId,
@@ -54,7 +53,6 @@ import { useEscClose } from '../hooks/useEscClose';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { useAntigravityRuntimeTarget } from '../hooks/useAntigravityRuntimeTarget';
 import {
-  getDefaultWakeupTransportMode,
   loadAntigravityWakeupState,
   saveAntigravityWakeupState,
   WAKEUP_TASKS_UPDATED,
@@ -62,7 +60,6 @@ import {
   type RepeatMode,
   type ScheduleConfig,
   type WakeupTask,
-  type WakeupTransportMode,
 } from '../services/antigravityWakeupStateService';
 
 const MAX_HISTORY_ITEMS = 100;
@@ -537,15 +534,6 @@ const formatSelectionPreview = (items: string[], maxItems: number, t: Translator
   });
 };
 
-const filterAvailableModels = (
-  models: AvailableModel[],
-  allowedModelKeys?: Iterable<string>,
-) =>
-  filterAntigravityModelOptions(models, {
-    allowedModelKeys,
-    includeNonRecommended: false,
-  });
-
 const getTriggerMode = (task: WakeupTask): TriggerMode => {
   if (typeof task.schedule.startupDelayMinutes === 'number') return 'startup';
   if (task.schedule.wakeOnReset) return 'quota_reset';
@@ -621,11 +609,8 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   const [formIntervalStart, setFormIntervalStart] = useState('07:00');
   const [formIntervalEnd, setFormIntervalEnd] = useState('22:00');
   const [formSelectedModels, setFormSelectedModels] = useState<string[]>([]);
-  const [defaultTransportMode, setDefaultTransportMode] = useState<WakeupTransportMode>();
-  const [formTransportMode, setFormTransportMode] = useState<WakeupTransportMode>();
   const [formSelectedAccounts, setFormSelectedAccounts] = useState<string[]>([]);
   const [formCustomPrompt, setFormCustomPrompt] = useState('');
-  const [formMaxOutputTokens, setFormMaxOutputTokens] = useState(0);
   const [formCrontab, setFormCrontab] = useState('');
   const [formCrontabError, setFormCrontabError] = useState('');
   const [formStartupDelayMode, setFormStartupDelayMode] = useState<'immediate' | 'delayed'>(
@@ -650,10 +635,8 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   const [customWeeklyTime, setCustomWeeklyTime] = useState('');
   const [customFallbackTime, setCustomFallbackTime] = useState('');
   const [testSelectedModels, setTestSelectedModels] = useState<string[]>([]);
-  const [testTransportMode, setTestTransportMode] = useState<WakeupTransportMode>();
   const [testSelectedAccounts, setTestSelectedAccounts] = useState<string[]>([]);
   const [testCustomPrompt, setTestCustomPrompt] = useState('');
-  const [testMaxOutputTokens, setTestMaxOutputTokens] = useState(0);
   const [accountGroups, setAccountGroups] = useState<AccountGroup[]>([]);
   const [testAccountSearchQuery, setTestAccountSearchQuery] = useState('');
   const [testTypeFilter, setTestTypeFilter] = useState<AccountFilterType[]>([]);
@@ -665,9 +648,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   const [formGroupFilter, setFormGroupFilter] = useState<string[]>([]);
 
   const [acpRuntimeStatus, setAcpRuntimeStatus] = useState<'checking' | 'ready' | 'unavailable'>('checking');
-  const testingWithAcp = (testTransportMode ?? defaultTransportMode) === 'acp';
-  const editingWithAcp = (formTransportMode ?? defaultTransportMode) === 'acp';
-  const checkAcpRuntime = (showTestModal && testingWithAcp) || (showModal && editingWithAcp);
+  const checkAcpRuntime = showTestModal || showModal;
 
   useEffect(() => {
     if (!checkAcpRuntime) return;
@@ -681,17 +662,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   }, [checkAcpRuntime]);
 
   const tasksRef = useRef(tasks);
-
-  useEffect(() => {
-    let active = true;
-    // The lookup controls the displayed selection only. Unset modes are resolved by Rust.
-    void getDefaultWakeupTransportMode().then((mode) => {
-      if (active) setDefaultTransportMode(mode);
-    }).catch((error: unknown) => {
-      console.warn('[WakeupTasks] Default transport lookup failed:', error);
-    });
-    return () => { active = false; };
-  }, []);
 
   const applyRules = useCallback((loaded: AntigravityWakeupState) => {
     const current = rulesRef.current;
@@ -940,11 +910,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     [filteredFormAccountEmails.length, formSelectedVisibleAccountsCount],
   );
 
-  const quotaModelKeys = useMemo(() => collectAntigravityQuotaModelKeys(accounts), [accounts]);
-  const filteredModels = useMemo(
-    () => filterAvailableModels(availableModels, quotaModelKeys),
-    [availableModels, quotaModelKeys],
-  );
+  const filteredModels = availableModels;
 
   const cancelImmediateTest = useCallback(() => {
     const scopeId = activeTestScopeIdRef.current;
@@ -1106,6 +1072,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   }, [applyRules, refreshHistory]);
 
   useEffect(() => {
+    let active = true;
     const loadModels = async () => {
       if (accounts.length === 0) {
         setAvailableModels([]);
@@ -1115,7 +1082,8 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
       setModelsLoading(true);
       try {
         const models = await invoke<AvailableModel[]>('fetch_available_models');
-        const filtered = filterAvailableModels(models || [], quotaModelKeys);
+        if (!active) return;
+        const filtered = filterAntigravityModelOptions(models || []);
         if (filtered.length > 0) {
           setAvailableModels(filtered);
         } else {
@@ -1123,15 +1091,17 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
           setAvailableModels([]);
         }
       } catch (error) {
+        if (!active) return;
         console.error('获取模型列表失败:', error);
         setNotice({ text: t('wakeup.notice.modelsFetchFailed'), tone: 'warning' });
         setAvailableModels([]);
       } finally {
-        setModelsLoading(false);
+        if (active) setModelsLoading(false);
       }
     };
-    loadModels();
-  }, [accounts, currentAccount?.id, quotaModelKeys, t]);
+    void loadModels();
+    return () => { active = false; };
+  }, [accounts.length, currentAccount?.id, t]);
 
   useEffect(() => {
     if (filteredModels.length === 0) {
@@ -1335,9 +1305,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
       ? testCustomPrompt.trim()
       : undefined;
     const promptText = trimmedPrompt || DEFAULT_PROMPT;
-    const fallbackTokens =
-      tasksRef.current.find((task) => task.enabled)?.schedule.maxOutputTokens ?? 0;
-    const resolvedMaxTokens = normalizeMaxOutputTokens(testMaxOutputTokens, fallbackTokens);
     const actions: {
       promise: Promise<WakeupInvokeResult>;
       accountEmail: string;
@@ -1354,9 +1321,9 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
             accountId: account.id,
             model,
             prompt: trimmedPrompt,
-            maxOutputTokens: testingWithAcp ? 0 : resolvedMaxTokens,
+            maxOutputTokens: 0,
             cancelScopeId,
-            transportMode: testTransportMode,
+            transportMode: 'acp',
           }),
         });
       });
@@ -1491,7 +1458,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   };
 
   const openCreateModal = () => {
-    setFormTransportMode(undefined);
     setEditingTaskId(null);
     setFormName(t('wakeup.newTaskName'));
     setFormEnabled(true);
@@ -1510,7 +1476,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     setFormTagFilter([]);
     setFormGroupFilter([]);
     setFormCustomPrompt('');
-    setFormMaxOutputTokens(0);
     setFormCrontab('');
     setFormCrontabError('');
     setFormStartupDelayMode('immediate');
@@ -1534,7 +1499,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     const schedule = normalizeSchedule({ ...DEFAULT_SCHEDULE, ...task.schedule });
     const triggerMode = getTriggerMode(task);
 
-    setFormTransportMode(schedule.transportMode);
     setEditingTaskId(task.id);
     setFormName(task.name);
     setFormEnabled(task.enabled);
@@ -1553,7 +1517,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     setFormTagFilter([]);
     setFormGroupFilter([]);
     setFormCustomPrompt(schedule.customPrompt || '');
-    setFormMaxOutputTokens(schedule.maxOutputTokens ?? 0);
     setFormCrontab(schedule.crontab || '');
     setFormCrontabError('');
     const startupDelayMinutes = normalizeStartupDelayMinutes(schedule.startupDelayMinutes) ?? 0;
@@ -1808,16 +1771,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     return base.sort();
   };
 
-  const normalizeMaxOutputTokens = (value?: number, fallback: number = 0) => {
-    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-      return Math.floor(value);
-    }
-    if (typeof fallback === 'number' && Number.isFinite(fallback) && fallback >= 0) {
-      return Math.floor(fallback);
-    }
-    return 0;
-  };
-
   /**
    * 确保配额刷新间隔满足最小要求
    * 用于配额重置模式，确保数据足够实时
@@ -1960,7 +1913,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
       intervalStartTime: formIntervalStart,
       intervalEndTime: formIntervalEnd,
       selectedModels: formSelectedModels,
-      transportMode: formTransportMode,
+      transportMode: 'acp',
       selectedAccounts: formSelectedAccounts,
       crontab: formTriggerMode === 'crontab' ? formCrontab.trim() : undefined,
       wakeOnReset: formTriggerMode === 'quota_reset',
@@ -1969,7 +1922,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
         ? Number(formQuotaResetCooldownMinutes) : undefined,
       startupDelayMinutes,
       customPrompt: formCustomPrompt.trim() || undefined,
-      maxOutputTokens: normalizeMaxOutputTokens(formMaxOutputTokens, 0),
+      maxOutputTokens: 0,
       timeWindowEnabled: formTriggerMode === 'quota_reset' ? formTimeWindowEnabled : false,
       timeWindowStart:
         formTriggerMode === 'quota_reset' && formTimeWindowEnabled
@@ -2025,41 +1978,13 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     setNotice({ text: t('wakeup.notice.taskSaved', { name }), tone: 'success' });
   };
 
-  const renderWakeupTransport = (
-    mode: WakeupTransportMode | undefined,
-    setMode: (mode: WakeupTransportMode) => void,
-    disabled: boolean,
-  ) => (
-    <div className="wakeup-form-group">
-      <label>{t('wakeup.form.transportMode')}</label>
-      <div className="wakeup-toggle-group wakeup-transport-options" role="group" aria-label={t('wakeup.form.transportMode')}>
-        {([
-          ['acp', 'wakeup.form.transportAcp'],
-          ['language_server', 'wakeup.form.transportLanguageServer'],
-          ['clientless', 'wakeup.form.transportClientless'],
-        ] as const).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            className={`btn btn-secondary ${mode === value ? 'is-active' : ''}`}
-            aria-pressed={mode === value}
-            disabled={disabled}
-            onClick={() => setMode(value)}
-          >
-            {t(label)}
-          </button>
-        ))}
-      </div>
-      {mode === 'acp' && acpRuntimeStatus !== 'ready' && (
-        <p className="wakeup-hint" role="status">
-          {t(acpRuntimeStatus === 'checking' ? 'common.loading' : 'wakeup.errorUi.acpCliUnavailable')}
-        </p>
-      )}
-    </div>
+  const acpStatus = acpRuntimeStatus !== 'ready' && (
+    <p className="wakeup-hint" role="status">
+      {t(acpRuntimeStatus === 'checking' ? 'common.loading' : 'wakeup.errorUi.acpCliUnavailable')}
+    </p>
   );
 
   const openTestModal = () => {
-    setTestTransportMode(undefined);
     setTestAccountSearchQuery('');
     setTestTypeFilter([]);
     setTestTagFilter([]);
@@ -2318,10 +2243,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
               </button>
             </div>
             <div className="modal-body">
-              {renderWakeupTransport(testTransportMode ?? defaultTransportMode, (mode) => {
-                clearTestModalError();
-                setTestTransportMode(mode);
-              }, testing)}
+              {acpStatus}
               <div className="wakeup-form-group">
                 <label>{t('wakeup.test.modelsLabel')}</label>
                 <div className="wakeup-chip-list">
@@ -2464,21 +2386,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 />
                 <p className="wakeup-hint">{t('wakeup.form.promptHint', { word: DEFAULT_PROMPT })}</p>
               </div>
-              {testingWithAcp ? (
-                <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
-              ) : (
-                <div className="wakeup-form-group">
-                  <label>{t('wakeup.form.maxTokens')}</label>
-                  <input
-                    className="wakeup-input wakeup-input-small"
-                    type="number"
-                    min={0}
-                    value={testMaxOutputTokens}
-                    onChange={(event) => setTestMaxOutputTokens(Number(event.target.value))}
-                  />
-                  <p className="wakeup-hint">{t('wakeup.form.maxTokensHint')}</p>
-                </div>
-              )}
+              <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
               <ModalErrorMessage
                 message={testModalError}
                 position="bottom"
@@ -2606,10 +2514,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
               </button>
             </div>
             <div className="modal-body">
-              {renderWakeupTransport(formTransportMode ?? defaultTransportMode, (mode) => {
-                clearFormError();
-                setFormTransportMode(mode);
-              }, savingTask)}
+              {acpStatus}
               <div className="wakeup-form-group">
                 <label>{t('wakeup.form.taskName')}</label>
                 <input
@@ -2855,21 +2760,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 <p className="wakeup-hint">{t('wakeup.form.promptHint', { word: DEFAULT_PROMPT })}</p>
               </div>
 
-              {editingWithAcp ? (
-                <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
-              ) : (
-                <div className="wakeup-form-group">
-                  <label>{t('wakeup.form.maxTokens')}</label>
-                  <input
-                    className="wakeup-input wakeup-input-small"
-                    type="number"
-                    min={0}
-                    value={formMaxOutputTokens}
-                    onChange={(event) => setFormMaxOutputTokens(Number(event.target.value))}
-                  />
-                  <p className="wakeup-hint">{t('wakeup.form.maxTokensHint')}</p>
-                </div>
-              )}
+              <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
 
               {formTriggerMode === 'scheduled' && (
                 <div className="wakeup-mode-panel">

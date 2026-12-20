@@ -118,6 +118,9 @@ fn write_list_accounts_cache(accounts: &[Account], version: u64) {
 /// `Account` itself skips the field so IPC, websocket and export payloads never carry it.
 pub(crate) fn storage_value(account: &Account) -> Result<serde_json::Value, String> {
     let mut value = serde_json::to_value(account).map_err(|e| format!("序列化账号失败: {}", e))?;
+    if let Some(other) = &account.alternate_login {
+        value["alternate_login"] = serde_json::to_value(other).map_err(|e| e.to_string())?;
+    }
     if let Some(raw) = account.egress_proxy_url.as_ref() {
         value
             .as_object_mut()
@@ -396,6 +399,7 @@ fn load_account_if_present(account_id: &str) -> Result<Option<Account>, String> 
 
     let mut account = deserialize_account_from_storage(&account_path, &content)
         .map_err(|error| format!("{error} (account file: {account_id}.json)"))?;
+    account.prefer_unified_login();
     if account.token.project_id.as_deref() == Some("aicode-consumers") {
         account.token.project_id = None;
     }
@@ -717,7 +721,9 @@ fn is_strict_account_identity_match(existing: &Account, email: &str, token: &Tok
     }
 
     if let Some(refresh_token) = non_empty(Some(token.refresh_token.as_str())) {
-        if non_empty(Some(existing.token.refresh_token.as_str())) == Some(refresh_token) {
+        if non_empty(Some(existing.token.refresh_token.as_str())) == Some(refresh_token)
+            || existing.alternate_login.as_ref().is_some_and(|other| other.refresh_token.trim() == refresh_token)
+        {
             return true;
         }
     }
@@ -936,6 +942,11 @@ pub fn upsert_account(
             }
         };
         let mut next_token = token;
+        if account.email.trim().eq_ignore_ascii_case(&email) {
+            account.select_login(next_token.is_unified_oauth());
+        } else {
+            account.alternate_login = None;
+        }
         if next_token.project_id.is_none() {
             next_token.project_id = account.token.project_id.clone();
         }
@@ -949,7 +960,11 @@ pub fn upsert_account(
         if next_token.session_id.is_none() {
             next_token.session_id = account.token.session_id.clone();
         }
-        account.token = next_token;
+        if account.email.trim().eq_ignore_ascii_case(&email) && !account.pending_oauth {
+            account.replace_login(next_token);
+        } else {
+            account.token = next_token;
+        }
         account.email = email.clone();
         if account.disabled {
             account.disabled = false;
@@ -1107,6 +1122,9 @@ fn save_current_account_file(email: &str) -> Result<(), String> {
 
 const QUOTA_REFRESH_ACCOUNT_REIMPORTED: &str = "刷新期间账号已重新导入，请重试";
 
+#[path = "antigravity_cli_tier.rs"]
+mod cli_tier;
+
 /// 更新账号配额
 pub fn update_account_quota(queried: &Account, quota: QuotaData) -> Result<(), String> {
     let _lock = lock_account_index()?;
@@ -1169,9 +1187,22 @@ fn save_account_quota(mut account: Account, mut quota: QuotaData) -> Result<(), 
         }
     }
 
+    // A statusLine result can arrive while a slower usage request is in flight.
+    let cli_usage = quota.queried_with_agy == Some(true);
+    if cli_usage && account.agy_plan_checked_at.is_some() {
+        if let Some(previous) = &account.quota {
+            quota
+                .subscription_tier
+                .clone_from(&previous.subscription_tier);
+            quota.tier_id.clone_from(&previous.tier_id);
+        }
+    }
     account.update_quota(quota);
     account.usage_updated_at = Some(chrono::Utc::now().timestamp());
     save_account(&account)?;
+    if cli_usage {
+        cli_tier::schedule(&account);
+    }
     platform_quota_history::record(
         Platform::Antigravity,
         &account.id,
@@ -1863,7 +1894,7 @@ fn can_be_auto_switch_candidate(
 ) -> bool {
     if account.id == current_id
         || account.disabled
-        || account.pending_oauth
+        || account.require_saved_login().is_err()
         || matches!(
             account.disabled_reason.as_deref(),
             Some("verification_required" | "subscription_required" | "tos_violation")
@@ -2639,37 +2670,20 @@ fn merge_quota_refresh_state_blocking(
     Ok(())
 }
 
-#[path = "account_legacy_quota.rs"]
-mod legacy_quota;
-
 #[path = "account_quota_policy.rs"]
 mod quota_policy;
 
 /// 所有桌面端配额刷新入口共用同一查询策略。
 pub async fn fetch_quota_with_fresh_token(
     account: &mut Account,
-    skip_cache: bool,
+    _skip_cache: bool,
 ) -> crate::error::AppResult<QuotaData> {
     let started_at = chrono::Utc::now().timestamp_micros();
-    let agy_only = modules::config::antigravity_quota_agy_only();
     let launch_proxy = modules::antigravity_proxy::launch_proxy(&account.id)
         .await
         .map_err(crate::error::AppError::Account)?;
     let result = modules::antigravity_cli_quota::fetch(account, &launch_proxy).await;
-    // Respect an opt-in made while the CLI was running, too.
-    quota_policy::finish(
-        account,
-        started_at,
-        result,
-        agy_only || modules::config::antigravity_quota_agy_only(),
-        merge_quota_refresh_state,
-        async |account, check| legacy_quota::fetch(account, skip_cache, check).await,
-        async |token| {
-            let client = modules::antigravity_proxy::http_client_for_launch_proxy(&launch_proxy, 5)?;
-            modules::quota::read_subscription_tier(&client, token).await
-        },
-    )
-    .await
+    quota_policy::finish(account, started_at, result, merge_quota_refresh_state).await
 }
 
 fn shared_ide_launch_error(error: String) -> String {
@@ -3052,132 +3066,25 @@ async fn perform_ide_switch_inner(
 ) -> Result<IdeSwitchResult, String> {
     let permit = try_begin_antigravity_switch(&ANTIGRAVITY_SWITCH_GATE)?;
     ag_diag::acquired();
+    crate::commands::system::antigravity_client_version::ide().await?;
     if !launch {
         ensure_antigravity_proxy_no_restart_switch(account_id).await?;
     }
     // Prepare the account route before initialization can launch a client, or any
     // credentials are injected. Never block_on an async engine from this worker.
     let launch_proxy = modules::antigravity_proxy::launch_proxy(account_id).await?;
-    let initialization_proxy = launch_proxy.clone();
-    let (local_profile, initialization) = tokio::task::spawn_blocking(move || {
-        if crate::commands::system::antigravity_ide_uses_shared_credentials() {
-            return Ok((None, None));
-        }
-        let profile = modules::instance::get_default_user_data_dir()?;
-        let initialization = if launch {
-            let settings = modules::instance::load_default_settings()?;
-            modules::client_initialization::prepare(
-                "antigravity_ide", "__default__",
-                || modules::client_initialization::state_db_ready(&profile),
-                || {
-                    if modules::process::resolve_antigravity_pid(settings.last_pid, None).is_none() {
-                        let args = modules::process::parse_extra_args(&settings.extra_args);
-                        modules::process::start_antigravity_with_args_proxy(
-                            "", &args, &initialization_proxy,
-                        )?;
-                    }
-                    Ok(())
-                },
-            )?
-        } else {
-            modules::instance::require_ide_switch_database(&profile, None)?;
-            None
-        };
-        Ok::<_, String>((Some(profile), initialization))
-    })
-    .await
-    .map_err(|error| error.to_string())??;
-    ag_diag::event(format_args!("stage=route independent_ide_db={} dual_no_restart={dual_no_restart}", local_profile.is_some()));
-    let reload = dual_no_restart || (local_profile.is_none() && launch && prefer_service_reload(account_id).await?);
-    let account = prepare_antigravity_switch(account_id, true).await?;
-
+    let reload = dual_no_restart || (launch && prefer_service_reload(account_id).await?);
+    let account = prepare_antigravity_switch(account_id).await?;
     ag_diag::blocking(move || {
-        let _initialization = initialization;
-        let Some(default_dir) = local_profile else {
-            let (account, launch_error) = modules::antigravity_shared_switch::switch(
-                &account,
-                modules::antigravity_shared_switch::SwitchTarget::Ide,
-                launch || dual_no_restart,
-                reload,
-                true,
-                &launch_proxy,
-            )?;
-            return Ok(IdeSwitchResult {
-                account,
-                launch_error,
-                permit,
-                shared: true,
-            });
-        };
-        let preserved_debug_args = if launch {
-            modules::process::ensure_antigravity_launch_path_configured()?;
-            let default_dir_str = default_dir.to_string_lossy().into_owned();
-            let preserved = modules::process::capture_antigravity_restart_debug_args(
-                modules::process::AntigravityRestartClient::Ide,
-                &default_dir_str,
-            );
-            ag_diag::event(format_args!("stage=close ide=independent"));
-            modules::process::close_antigravity_instances(
-                &[default_dir_str],
-                20,
-                modules::process::AntigravityCloseMode::Restart,
-            )?;
-            let _ = modules::instance::update_default_pid(None);
-            preserved
-        } else {
-            Vec::new()
-        };
-        ag_diag::event(format_args!("stage=write store=ide_db"));
-        modules::instance::inject_account_to_profile_with_account(&default_dir, &account)?;
-        for target_dir in modules::instance::get_all_antigravity_user_data_dirs() {
-            if target_dir != default_dir {
-                if modules::instance::inject_account_to_profile_with_account(&target_dir, &account).is_err() {
-                    ag_diag::event(format_args!("stage=write store=additional_ide_db status=failed"));
-                }
-            }
-        }
-
-        ag_diag::event(format_args!("stage=commit ide_db=written"));
-        let account = commit_switched_account(&account.id)
-            .map_err(|error| format!("ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED: {error}"))?;
-        if let Err(error) = modules::instance::update_default_settings(
-            Some(Some(account.id.clone())),
-            None,
-            Some(false),
-        ) {
-            modules::logger::log_warn(&format!("[Switch] 更新默认实例绑定账号失败: {error}"));
-        }
-
-        let launch_error = if launch {
-            let result = modules::instance::load_default_settings().and_then(|settings| {
-                let args = modules::process::merge_antigravity_restart_debug_args(
-                    modules::process::parse_extra_args(&settings.extra_args),
-                    preserved_debug_args,
-                );
-                modules::process::start_antigravity_with_args_proxy("", &args, &launch_proxy)
-            });
-            match result {
-                Ok(pid) => {
-                    if let Err(error) = modules::instance::update_default_pid(Some(pid)) {
-                        modules::logger::log_warn(&format!("[Switch] 更新 IDE PID 失败: {error}"));
-                    }
-                    None
-                }
-                Err(error) => Some(error),
-            }
-        } else {
-            None
-        };
-        ag_diag::event(format_args!("stage=ide_db launch_requested={launch} launch_failed={}", launch_error.is_some()));
-        if launch && launch_error.is_none() {
-            ag_diag::launched(&account);
-        }
-        Ok(IdeSwitchResult {
-            account,
-            launch_error,
-            permit,
-            shared: false,
-        })
+        let (account, launch_error) = modules::antigravity_shared_switch::switch(
+            &account,
+            modules::antigravity_shared_switch::SwitchTarget::Ide,
+            launch || dual_no_restart,
+            reload,
+            true,
+            &launch_proxy,
+        )?;
+        Ok(IdeSwitchResult { account, launch_error, permit, shared: true })
     })
     .await
     .map_err(|error| error.to_string())?
@@ -3199,175 +3106,52 @@ pub(crate) fn commit_switched_account(account_id: &str) -> Result<Account, Strin
     Ok(account)
 }
 
-/// 准备账号注入：确保 Token 新鲜并补齐必要元数据后落盘
+// Antigravity validates the saved grant before touching the client. Other
+// consumers can still inject an unexpired token without CLI renewal.
 pub async fn prepare_account_for_injection(account_id: &str) -> Result<Account, String> {
-    prepare_with_project_policy(account_id, None).await
+    prepare_saved_login(account_id, false).await
 }
 
-pub(crate) async fn prepare_antigravity_switch(
-    account_id: &str,
-    writes_state_db: bool,
-) -> Result<Account, String> {
-    tokio::time::timeout(Duration::from_secs(60), prepare_with_project_policy(account_id, Some(writes_state_db)))
-        .await.map_err(|_| "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT".to_string())?
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum ProjectProbe { Skip, Optional, Required }
-
-fn project_probe(account: &Account, writes_state_db: Option<bool>) -> ProjectProbe {
-    let needs_probe = account.token.is_gcp_tos.is_none()
-        || (account.token.is_gcp_tos == Some(true) && account.token.project_id.is_none());
-    if !needs_probe || writes_state_db == Some(false) {
-        return ProjectProbe::Skip;
-    }
-    if writes_state_db.is_none() {
-        return ProjectProbe::Required;
-    }
-    // IDE writes use the real token fields or their quota counterparts.
-    let tos = modules::db::resolve_account_is_gcp_tos(account);
-    let project = modules::db::resolve_account_project_id(account);
-    match (tos, project) {
-        (Some(true), None) | (None, Some(_)) => ProjectProbe::Required,
-        (None, None) => ProjectProbe::Optional,
-        _ => ProjectProbe::Skip,
-    }
-}
-
-async fn prepare_with_project_policy(account_id: &str, writes_state_db: Option<bool>) -> Result<Account, String> {
-    let account_id = account_id.to_owned();
-    let mut account = {
-        let account_id = account_id.clone();
-        tokio::task::spawn_blocking(move || load_account(&account_id))
-            .await
-            .map_err(|error| error.to_string())??
-    };
-    let original_token = account.token.clone();
-    ag_diag::event(format_args!("stage=token expired={} refresh_present={}",
-        original_token.expiry_timestamp <= chrono::Utc::now().timestamp(),
-        !original_token.refresh_token.is_empty()));
-    // Token refresh and metadata probes are host-side requests: they follow the account exit
-    // and fail closed on a stale binding, like the launch that follows.
-    let client = modules::antigravity_proxy::http_client(&account.id, 15).await?;
-    let fresh_token = modules::oauth::ensure_fresh_token_with_http_client(&original_token, &client)
-        .await
-        .map_err(|e| format!("Token 刷新失败: {}", e))?;
-    let refreshed = !same_oauth_credentials(&fresh_token, &original_token)
-        || fresh_token.granted_scopes != original_token.granted_scopes;
-    account.token = fresh_token;
-    let scope = match account.token.granted_scopes.as_deref() {
-        Some(s) if !s.trim().is_empty() => if account.token.lacks_aicode_scope() { "missing" } else { "present" },
-        _ => "unknown",
-    };
-    ag_diag::event(format_args!("stage=token checked=true credentials_changed={refreshed} aicode={scope}"));
-    if account.token.lacks_aicode_scope() {
-        modules::logger::log_warn("[Account] 缺少 aicode 权限，Antigravity 2.35+ 桌面端启动后可能会自动登出，请使用 OAuth 重新授权该账号");
-    }
-    let mut token_changed = refreshed;
-
-    let probe = project_probe(&account, writes_state_db);
-    if probe == ProjectProbe::Required {
-        let meta = modules::quota::fetch_project_metadata_for_token_with_client(
-            &account.token, &account.email, &client,
-        ).await;
-        token_changed |= apply_project_metadata(&mut account.token, &meta);
-    }
-
-    let latest = tokio::task::spawn_blocking(move || {
-        let _lock = lock_account_index()?;
-        let mut latest = load_account(&account_id)?;
-        if latest.storage_generation != account.storage_generation {
-            return Err(QUOTA_REFRESH_ACCOUNT_REIMPORTED.to_string());
-        }
-        if token_changed && same_oauth_credentials(&latest.token, &original_token) {
-            if refreshed {
-                latest.token.access_token = account.token.access_token;
-                latest.token.refresh_token = account.token.refresh_token;
-                latest.token.expires_in = account.token.expires_in;
-                latest.token.expiry_timestamp = account.token.expiry_timestamp;
-                latest.token.oauth_client_key = account.token.oauth_client_key;
-                latest.token.id_token = account.token.id_token;
-                latest.token.granted_scopes = account.token.granted_scopes;
-            }
-            if latest.token.project_id == original_token.project_id {
-                latest.token.project_id = account.token.project_id;
-            }
-            if latest.token.is_gcp_tos == original_token.is_gcp_tos {
-                latest.token.is_gcp_tos = account.token.is_gcp_tos;
-            }
-            save_account(&latest)?;
-        }
-        Ok::<_, String>(latest)
-    })
+pub(crate) async fn prepare_antigravity_switch(account_id: &str) -> Result<Account, String> {
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        prepare_saved_login(account_id, true),
+    )
     .await
-    .map_err(|error| error.to_string())??;
-    if probe == ProjectProbe::Optional && project_probe(&latest, writes_state_db) == ProjectProbe::Optional {
-        return prepare_optional_project(latest, client).await;
-    }
-    Ok(latest)
+    .map_err(|_| "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT".to_string())?
 }
 
-// Only the app-owned account is updated after the deadline, never a live IDE database.
-async fn prepare_optional_project(account: Account, client: reqwest::Client) -> Result<Account, String> {
-    static PENDING: std::sync::LazyLock<Mutex<HashSet<String>>> =
-        std::sync::LazyLock::new(|| Mutex::new(HashSet::new()));
-    if !PENDING.lock().unwrap_or_else(|error| error.into_inner()).insert(account.id.clone()) {
+async fn prepare_saved_login(account_id: &str, switching: bool) -> Result<Account, String> {
+    let id = account_id.to_owned();
+    let account = tokio::task::spawn_blocking(move || load_account(&id))
+        .await
+        .map_err(|error| error.to_string())??;
+    if switching {
+        account.require_saved_login()?;
+    }
+    if !modules::oauth::needs_renewal(&account.token, chrono::Utc::now().timestamp()) {
+        ag_diag::event(format_args!("stage=token refresh_requested=false"));
         return Ok(account);
     }
-    let queried = account.clone();
-    let probe = tokio::spawn(async move {
-        let id = queried.id.clone();
-        let result = tokio::time::timeout(Duration::from_secs(60),
-            modules::quota::fetch_project_metadata_for_token_with_client(
-                &queried.token, &queried.email, &client,
-            )
-        ).await;
-        let response = match result {
-            Ok(meta) => tokio::task::spawn_blocking(move || {
-                let mut token = queried.token.clone();
-                apply_project_metadata(&mut token, &meta);
-                save_refreshed_account_token(&queried, token)
-            }).await.map_err(|error| error.to_string()).and_then(|result| result),
-            Err(_) => Err("ANTIGRAVITY_PROJECT_LOOKUP_TIMEOUT".into()),
-        };
-        PENDING.lock().unwrap_or_else(|error| error.into_inner()).remove(&id);
-        if let Err(error) = &response {
-            modules::logger::log_warn(&format!("[Antigravity] 项目信息更新未完成: {error}"));
-        }
-        response
-    });
-    match tokio::time::timeout(Duration::from_millis(1500), probe).await {
-        Ok(Ok(Ok(updated))) => Ok(updated),
-        Ok(Ok(Err(error))) if error == QUOTA_REFRESH_ACCOUNT_REIMPORTED => Err(error),
-        Ok(Err(error)) => {
-            modules::logger::log_warn(&format!("[Antigravity] 项目探测任务失败: {error}"));
-            Ok(account)
-        }
-        _ => Ok(account),
+    account.require_saved_login()?;
+    let proxy = modules::antigravity_proxy::launch_proxy(&account.id).await?;
+    let mut original = account.token.clone();
+    original.email = Some(account.email.clone());
+    ag_diag::event(format_args!("stage=token refresh_requested=true"));
+    let renewed =
+        modules::antigravity_unified_oauth::refresh_saved_token(&original, &proxy).await?;
+    // Re-read under the index lock so a slow CLI cannot overwrite a reauthorization.
+    let latest =
+        tokio::task::spawn_blocking(move || save_refreshed_account_token(&account, renewed))
+            .await
+            .map_err(|error| error.to_string())??;
+    latest.require_saved_login()?;
+    if latest.token.access_token.trim().is_empty()
+        || latest.token.expiry_timestamp <= chrono::Utc::now().timestamp()
+    {
+        return Err("ANTIGRAVITY_SWITCH_BUSY".into());
     }
-}
-
-fn apply_project_metadata(
-    token: &mut TokenData,
-    metadata: &modules::quota::ProjectMetadataResult,
-) -> bool {
-    let mut changed = false;
-    if let Some(project_id) = metadata.project_id.as_deref().map(str::trim) {
-        if !project_id.is_empty()
-            && project_id != "aicode-consumers"
-            && token.project_id.as_deref() != Some(project_id)
-        {
-            token.project_id = Some(project_id.to_owned());
-            changed = true;
-        }
-    }
-    if let Some(is_gcp_tos) = metadata.is_gcp_tos {
-        if token.is_gcp_tos != Some(is_gcp_tos) {
-            token.is_gcp_tos = Some(is_gcp_tos);
-            changed = true;
-        }
-    }
-    changed
+    Ok(latest)
 }
 
 #[cfg(test)]
@@ -3398,7 +3182,8 @@ mod new_antigravity_model_tests {
         let account = |id: &str, windows: &[(&str, i32)], stale| {
             let mut account = Account::new(
                 id.into(), "fixture@example.test".into(),
-                TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
+                TokenData::new("access".into(), "refresh".into(), 3600, None, None, None)
+                    .with_oauth_metadata(Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into()), None),
             );
             let mut quota = QuotaData::new();
             quota.quota_summary_stale = stale;
@@ -3448,7 +3233,8 @@ mod new_antigravity_model_tests {
         let account = |id: &str, windows: &[(&str, i32)]| {
             let mut account = Account::new(
                 id.into(), "fixture@example.test".into(),
-                TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
+                TokenData::new("access".into(), "refresh".into(), 3600, None, None, None)
+                    .with_oauth_metadata(Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into()), None),
             );
             let mut quota = QuotaData::new();
             for (name, percentage) in windows {
@@ -3558,18 +3344,4 @@ mod quota_alert_label_tests {
         // Only the unknown case may fall back to the default platform.
         assert_eq!(quota_alert_platform_label("qoder-typo"), "Antigravity IDE");
     }
-}
-
-#[cfg(test)]
-#[test]
-fn antigravity_injection_distinguishes_credentials_from_enterprise_profile() {
-    let token = TokenData::new("token".into(), "refresh".into(), 3600, None, None, None);
-    let mut account = Account::new("fixture".into(), "test@example.test".into(), token);
-    assert_eq!(project_probe(&account, Some(false)), ProjectProbe::Skip);
-    assert_eq!(project_probe(&account, Some(true)), ProjectProbe::Optional);
-    assert_eq!(project_probe(&account, None), ProjectProbe::Required);
-    account.token.is_gcp_tos = Some(true);
-    assert_eq!(project_probe(&account, Some(true)), ProjectProbe::Required);
-    account.token.project_id = Some("company-project".into());
-    assert_eq!(project_probe(&account, Some(true)), ProjectProbe::Skip);
 }

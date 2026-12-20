@@ -20,7 +20,8 @@ impl Reason {
     }
 }
 
-pub(super) struct Selection {
+pub(super) struct Selection<'a> {
+    commit: Option<super::super::contract::RouteCommit<'a>>,
     pub context: RequestIdentity,
     pub route: Route,
     pub request: RouteRequest,
@@ -32,9 +33,9 @@ pub(super) struct Selection {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn select(
-    state: &AppState,
-    caller: &Caller,
+pub(super) async fn select<'a>(
+    state: &'a AppState,
+    caller: &'a Caller,
     headers: &HeaderMap,
     body: Value,
     mut context: RequestIdentity,
@@ -43,7 +44,7 @@ pub(super) async fn select(
     pinned: bool,
     force: bool,
     reason: Reason,
-) -> Result<Selection, ServiceError> {
+) -> Result<Selection<'a>, ServiceError> {
     let decision = super::super::execution::within(
         state,
         state
@@ -53,6 +54,7 @@ pub(super) async fn select(
     .await?;
     if !decision.enabled || (!force && decision.unsupported.is_empty()) {
         return Ok(Selection {
+            commit: None,
             context,
             route: selected,
             request,
@@ -136,8 +138,15 @@ pub(super) async fn select(
     let mut accepted = None;
     let mut last_incompatible = None;
     for _ in 0..remaining {
-        let mut target = match route(state, caller, request.clone()).await {
-            Ok(target) => target,
+        let candidate = if reason == Reason::AstraAudio {
+            super::super::execution::within(
+                state, state.host.route_audio_candidate(caller, request.clone()),
+            ).await
+        } else {
+            route(state, caller, request.clone()).await.map(|route| (route, None))
+        };
+        let (mut target, commit) = match candidate {
+            Ok(candidate) => candidate,
             Err(error) if error.status == 503 && last_incompatible.is_some() => break,
             Err(mut error) => {
                 if error.code == "capability_fallback_no_compatible_account" && !decision.unsupported.is_empty() {
@@ -198,10 +207,10 @@ pub(super) async fn select(
             last_incompatible = Some(error);
             continue;
         }
-        accepted = Some(target);
+        accepted = Some((target, commit));
         break;
     }
-    let target = accepted.ok_or_else(|| {
+    let (target, commit) = accepted.ok_or_else(|| {
         last_incompatible.unwrap_or_else(|| {
             capabilities::failure(
                 "capability_fallback_exhausted",
@@ -220,6 +229,7 @@ pub(super) async fn select(
         to_model: target.model.clone(),
     };
     Ok(Selection {
+        commit,
         context,
         route: target,
         request,
@@ -266,9 +276,10 @@ async fn retry_inner(state: &AppState, prepared: &mut Prepared, reason: Reason) 
     let headers = prepared.replay_headers().clone();
     let context = inspect_mode(state, &prepared.caller, &headers, &body, true).await?;
     prepared.route.permit = None;
+    let caller = prepared.caller.clone();
     let selection = match select(
         state,
-        &prepared.caller,
+        &caller,
         &headers,
         body,
         context,
@@ -307,6 +318,9 @@ async fn retry_inner(state: &AppState, prepared: &mut Prepared, reason: Reason) 
             || !next.request.required_capabilities.iter().any(|id| id == "audio_input"))
     {
         return Ok(false);
+    }
+    if let Some(commit) = selection.commit {
+        next.route.session_affinity = commit.await;
     }
     next.source_body = prepared.source_body.clone();
     next.source_headers = prepared.source_headers.clone();

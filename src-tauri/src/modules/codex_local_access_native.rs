@@ -1269,6 +1269,15 @@ impl native_contract::Host for NativeHostBridge {
         })
     }
 
+    fn route_audio_candidate<'a>(
+        &'a self, caller: &'a native_contract::Caller, request: native_contract::RouteRequest,
+    ) -> futures_util::future::BoxFuture<'a, Result<(native_contract::Route, Option<native_contract::RouteCommit<'a>>), native_contract::ServiceError>> {
+        Box::pin(async move {
+            let (route, commit) = native_select_candidate(self, caller, request, false).await?;
+            Ok((route, Some(commit)))
+        })
+    }
+
     fn note_astra_audio_rejection(&self, caller: &native_contract::Caller, route: &native_contract::Route) {
         if let Ok(mut hints) = self.audio_hints.lock() {
             hints.note(&caller.id, &route.account_id, Instant::now());

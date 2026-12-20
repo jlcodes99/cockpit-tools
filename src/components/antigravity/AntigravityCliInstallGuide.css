@@ -128,17 +128,88 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
-.antigravity-cli-guide-dismiss.btn {
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  padding: 0;
-  display: inline-flex;
+.antigravity-cli-upgrade-action {
+  display: flex;
   align-items: center;
-  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.antigravity-cli-upgrade-action [role="alert"] {
+  color: var(--text-caution);
+}
+
+.antigravity-cli-setup-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 24%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 6%, var(--bg-secondary));
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.antigravity-cli-setup-message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  flex: 1 1 18rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-cli-setup-message > svg {
+  margin-top: 2px;
+  color: var(--text-caution);
+}
+
+.antigravity-cli-setup-message strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.antigravity-cli-setup-message span[role="alert"] {
+  color: var(--text-negative);
+}
+
+.antigravity-cli-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.antigravity-cli-setup-actions .btn {
+  min-height: 30px;
+  min-width: 0;
+  padding: 5px 12px;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-cli-setup-actions .btn-primary:hover:not(:disabled) {
+  box-shadow: var(--shadow-sm);
 }
 
 /* Modal */

@@ -1,7 +1,7 @@
 //! Non-blocking, single-flight detection and installation for official Antigravity CLI (`agy`).
 //!
 //! Guarantees:
-//! 1. No duplicate installation: pre-checks and re-verifies compatibility (>= MINIMUM_VERSION)
+//! 1. No duplicate installation: pre-checks and re-verifies unified login compatibility
 //!    under the exclusive install lock before downloading anything.
 //! 2. No concurrent multi-install: in-process single-flight `JOB` state joins concurrent callers,
 //!    and a non-blocking cross-process `fs2` lock prevents multi-process races.
@@ -28,6 +28,7 @@ use crate::commands::account::cli_launch::{detect_cli, find_cli};
 use crate::commands::cli_launch_path::executable_file;
 use crate::modules::antigravity_cli_quota::{parse_cli_version, MINIMUM_VERSION};
 use crate::modules::{account, config, logger};
+use super::antigravity_unified_oauth::UNIFIED_LOGIN_MIN_VERSION;
 
 const MANIFEST_BASE_URL: &str =
     "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests";
@@ -54,7 +55,10 @@ pub const OFFICIAL_GUIDE_URL: &str = "https://antigravity.google/download#antigr
 #[serde(rename_all = "camelCase")]
 pub struct AntigravityCliInstallStatus {
     pub supported: bool,
+    // Existing consumers (quota, independent CLI and ACP) use the lower minimum.
     pub minimum_version: String,
+    pub unified_minimum_version: String,
+    pub unified_ready: bool,
     pub ready: bool,
     pub state: String,
     pub resolved_path: Option<String>,
@@ -190,6 +194,16 @@ pub(crate) fn is_busy_phase(phase: &str) -> bool {
         phase,
         "checking" | "downloading" | "verifying" | "installing"
     )
+}
+
+fn unified_minimum_version() -> String {
+    let (major, minor, patch) = UNIFIED_LOGIN_MIN_VERSION;
+    format!("{major}.{minor}.{patch}")
+}
+
+pub(super) fn supports_unified(version: Option<&str>) -> bool {
+    version.and_then(|v| parse_cli_version(v.as_bytes()))
+        .is_some_and(|(_, parsed)| parsed >= UNIFIED_LOGIN_MIN_VERSION)
 }
 
 fn minimum_version_string() -> String {
@@ -433,9 +447,12 @@ async fn inspect_local_cli(force: bool) -> LocalCliSnapshot {
 }
 
 fn build_base_status(local: LocalCliSnapshot) -> AntigravityCliInstallStatus {
+    let unified_ready = supports_unified(local.installed_version.as_deref());
     AntigravityCliInstallStatus {
         supported: platform_manifest_slug().is_some() && default_install_path().is_some(),
         minimum_version: minimum_version_string(),
+        unified_minimum_version: unified_minimum_version(),
+        unified_ready,
         ready: local.ready,
         state: local.state,
         resolved_path: local
@@ -450,7 +467,7 @@ fn build_base_status(local: LocalCliSnapshot) -> AntigravityCliInstallStatus {
         installed_version: local.installed_version,
         target_version: None,
         job_id: None,
-        phase: if local.ready {
+        phase: if unified_ready {
             "installed".to_owned()
         } else {
             "idle".to_owned()
@@ -478,7 +495,10 @@ pub async fn status(force: bool) -> AntigravityCliInstallStatus {
             if is_busy_phase(&job.status.phase) {
                 return job.status.clone();
             }
-            if !base.ready && matches!(job.status.phase.as_str(), "failed" | "cancelled") {
+            if job.status.phase == "installed" && base.unified_ready {
+                base.job_id = job.status.job_id.clone();
+            }
+            if !base.unified_ready && matches!(job.status.phase.as_str(), "failed" | "cancelled") {
                 base.phase = job.status.phase.clone();
                 base.error = job.status.error.clone();
                 base.job_id = job.status.job_id.clone();
@@ -513,6 +533,13 @@ pub async fn start_install() -> Result<AntigravityCliInstallStatus, String> {
         return Err("ANTIGRAVITY_CLI_INSTALL_DIR_UNAVAILABLE".into());
     };
 
+    // An upgrade must not tell quota and isolated CLI consumers that the
+    // existing executable disappeared while its replacement downloads.
+    let mut initial = status(false).await;
+    if is_busy_phase(&initial.phase) || initial.unified_ready {
+        return Ok(initial);
+    }
+
     // Single-flight join: concurrent clicks or callers join the running job instead of
     // starting duplicate downloads or competing writes.
     {
@@ -527,25 +554,10 @@ pub async fn start_install() -> Result<AntigravityCliInstallStatus, String> {
 
         let job_id = uuid::Uuid::new_v4().to_string();
         let control = InstallControl::new(job_id.clone());
-        let initial = AntigravityCliInstallStatus {
-            supported: true,
-            minimum_version: minimum_version_string(),
-            ready: false,
-            state: "missing".to_owned(),
-            resolved_path: None,
-            configured_path: None,
-            uses_configured_path: false,
-            default_install_path: Some(target_path.to_string_lossy().into_owned()),
-            install_command: official_install_command().to_owned(),
-            guide_url: OFFICIAL_GUIDE_URL.to_owned(),
-            installed_version: None,
-            target_version: None,
-            job_id: Some(job_id),
-            phase: "checking".to_owned(),
-            received_bytes: 0,
-            total_bytes: None,
-            error: None,
-        };
+        initial.job_id = Some(job_id);
+        initial.phase = "checking".into();
+        initial.target_version = None;
+        initial.error = None;
         *guard = Some(InstallJob {
             status: initial.clone(),
             control: control.clone(),
@@ -596,7 +608,7 @@ fn validate_official_https_url(raw: &str) -> Result<reqwest::Url, String> {
 pub(crate) fn validate_manifest(manifest: &ReleaseManifest) -> Result<(String, reqwest::Url, String), String> {
     let (normalized_version, version_tuple) =
         parse_cli_version(manifest.version.as_bytes()).ok_or("ANTIGRAVITY_CLI_MANIFEST_INVALID")?;
-    if version_tuple < MINIMUM_VERSION {
+    if version_tuple < UNIFIED_LOGIN_MIN_VERSION {
         return Err("ANTIGRAVITY_CLI_MANIFEST_OUTDATED".into());
     }
     let sha512 = manifest.sha512.trim().to_ascii_lowercase();
@@ -895,7 +907,7 @@ async fn ensure_resolved_cli_points_to_compatible_binary(installed_path: &Path) 
         Some(path) if path == installed_path => true,
         Some(path) => probe_binary_version(path)
             .await
-            .is_ok_and(|(_, ver)| ver >= MINIMUM_VERSION),
+            .is_ok_and(|(_, ver)| ver >= UNIFIED_LOGIN_MIN_VERSION),
         None => false,
     };
     if current_compatible {
@@ -937,10 +949,11 @@ async fn execute_install_pipeline(
     // Re-check under the exclusive lock so concurrent or just-finished installations never
     // download or overwrite an already-compatible `agy` binary.
     let current = inspect_local_cli(true).await;
-    if current.ready {
+    control.check()?;
+    if supports_unified(current.installed_version.as_deref()) {
         let version = current
             .installed_version
-            .unwrap_or_else(minimum_version_string);
+            .ok_or("ANTIGRAVITY_CLI_PROBE_FAILED")?;
         let path = current
             .resolved_path
             .unwrap_or_else(|| target_path.to_path_buf());
@@ -952,7 +965,7 @@ async fn execute_install_pipeline(
     // binary earlier in PATH or a stale configured path was shadowing it.
     if executable_file(target_path) {
         if let Ok((version, parsed)) = probe_binary_version(target_path).await {
-            if parsed >= MINIMUM_VERSION {
+            if parsed >= UNIFIED_LOGIN_MIN_VERSION {
                 ensure_resolved_cli_points_to_compatible_binary(target_path).await;
                 invalidate_probe_cache();
                 drop(lock_file);
@@ -1025,7 +1038,7 @@ async fn execute_install_pipeline(
     // Verify the newly staged binary runs and reports a compatible version BEFORE replacing
     // any existing binary at `target_path`.
     let verified = match probe_binary_version(&sibling_temp).await {
-        Ok((ver, parsed)) if parsed >= MINIMUM_VERSION => ver,
+        Ok((ver, parsed)) if parsed >= UNIFIED_LOGIN_MIN_VERSION && ver == manifest_version => ver,
         Ok(_) => {
             let _ = tokio::fs::remove_file(&sibling_temp).await;
             return Err("ANTIGRAVITY_CLI_VERIFY_OUTDATED".into());
@@ -1056,54 +1069,40 @@ async fn execute_install_pipeline(
 }
 
 async fn run_install_job(slug: &'static str, target_path: PathBuf, control: InstallControl) {
-    match execute_install_pipeline(slug, &target_path, &control).await {
-        Ok((verified_version, installed_path)) => {
-            logger::log_info(&format!(
-                "[Antigravity CLI] agy v{} ready at {}",
-                verified_version,
-                installed_path.display()
-            ));
-            let local = inspect_local_cli(true).await;
-            control.update(|status| {
-                status.ready = local.ready || true;
-                status.state = "ready".to_owned();
-                status.installed_version = local.installed_version.or(Some(verified_version));
-                status.resolved_path = local
-                    .resolved_path
-                    .or(Some(installed_path))
-                    .map(|p| p.to_string_lossy().into_owned());
-                status.configured_path = local.configured_path;
-                status.uses_configured_path = local.uses_configured_path;
-                status.phase = "installed".to_owned();
-                status.error = None;
-            });
+    let result = execute_install_pipeline(slug, &target_path, &control).await;
+    // Verify the executable actually selected by the application, including custom
+    // paths which may shadow the newly installed binary.
+    let local = inspect_local_cli(true).await;
+    let checked = build_base_status(local);
+    let result = result.and_then(|_| {
+        if checked.unified_ready {
+            Ok(())
+        } else {
+            Err("ANTIGRAVITY_CLI_ACTIVE_PATH_OUTDATED".to_string())
         }
+    });
+    let (phase, error) = match result {
+        Ok(()) => {
+            logger::log_info("[Antigravity CLI] active agy verified for unified login");
+            ("installed", None)
+        }
+        Err(error) if error == "ANTIGRAVITY_CLI_INSTALL_CANCELLED" => ("cancelled", None),
         Err(error) => {
-            let cancelled = error == "ANTIGRAVITY_CLI_INSTALL_CANCELLED";
-            if !cancelled {
-                logger::log_warn(&format!(
-                    "[Antigravity CLI] installation failed: reason={error}"
-                ));
-            }
-            let local = inspect_local_cli(false).await;
-            control.update(|status| {
-                status.ready = local.ready;
-                status.state = local.state;
-                status.installed_version = local.installed_version;
-                status.resolved_path = local
-                    .resolved_path
-                    .map(|p| p.to_string_lossy().into_owned());
-                status.configured_path = local.configured_path;
-                status.uses_configured_path = local.uses_configured_path;
-                status.phase = if cancelled {
-                    "cancelled".to_owned()
-                } else {
-                    "failed".to_owned()
-                };
-                status.error = (!cancelled).then_some(error);
-            });
+            logger::log_warn(&format!("[Antigravity CLI] installation failed: reason={error}"));
+            ("failed", Some(error))
         }
-    }
+    };
+    control.update(|status| {
+        status.ready = checked.ready;
+        status.unified_ready = checked.unified_ready;
+        status.state = checked.state;
+        status.installed_version = checked.installed_version;
+        status.resolved_path = checked.resolved_path;
+        status.configured_path = checked.configured_path;
+        status.uses_configured_path = checked.uses_configured_path;
+        status.phase = phase.to_owned();
+        status.error = error;
+    });
 }
 
 #[cfg(test)]
@@ -1163,19 +1162,39 @@ mod tests {
     }
 
     #[test]
+    fn quota_ready_versions_can_still_need_a_unified_login_upgrade() {
+        for (version, quota, login) in [
+            ("1.5.21", false, false), ("1.5.22", true, false),
+            ("1.5.25", true, false), ("1.5.27", true, false),
+            ("1.5.28", true, true), ("1.6.1", true, true),
+        ] {
+            let ready = parse_cli_version(version.as_bytes()).unwrap().1 >= MINIMUM_VERSION;
+            let status = build_base_status(LocalCliSnapshot {
+                configured_path: None, uses_configured_path: false, resolved_path: None,
+                ready, state: if ready { "ready" } else { "outdated" }.into(),
+                installed_version: Some(version.into()),
+            });
+            assert_eq!(status.ready, quota);
+            assert_eq!(status.unified_ready, login);
+            assert_eq!(status.phase == "installed", login);
+        }
+        assert!(!supports_unified(None));
+    }
+
+    #[test]
     fn manifest_validation_enforces_https_allowed_hosts_sha512_and_minimum_version() {
         let valid_sha = "a".repeat(128);
         let ok = ReleaseManifest {
-            version: "1.5.24".into(),
-            url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24/cli.tar.gz".into(),
+            version: "1.5.28".into(),
+            url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.28/cli.tar.gz".into(),
             sha512: valid_sha.clone(),
         };
         let (ver, _, sha) = validate_manifest(&ok).expect("valid manifest");
-        assert_eq!(ver, "1.5.24");
+        assert_eq!(ver, "1.5.28");
         assert_eq!(sha, valid_sha);
 
         let outdated = ReleaseManifest {
-            version: "1.5.21".into(),
+            version: "1.5.27".into(),
             ..ok.clone()
         };
         assert_eq!(

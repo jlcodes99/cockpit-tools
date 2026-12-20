@@ -1,6 +1,5 @@
 use crate::models;
 use crate::modules;
-use crate::utils;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use tauri::Emitter;
@@ -279,7 +278,13 @@ pub async fn import_from_old_tools_logic() -> Result<Vec<models::Account>, Strin
                     Ok(account_content) => {
                         match serde_json::from_str::<OldToolAccount>(&account_content) {
                             Ok(old_account) => {
-                                // 使用 upsert 导入（避免重复）
+                                if !old_account.token.is_unified_oauth() {
+                                    let account = modules::account::create_pending_oauth_account(
+                                        old_account.email, Default::default(),
+                                    )?;
+                                    imported.push(account);
+                                    continue;
+                                }
                                 match modules::upsert_account(
                                     old_account.email.clone(),
                                     old_account.name.clone(),
@@ -330,131 +335,92 @@ pub async fn import_from_old_tools_logic() -> Result<Vec<models::Account>, Strin
 }
 
 pub async fn import_from_desktop_logic() -> Result<models::Account, String> {
-    use modules::antigravity_legacy_instance::{resolve_auth_mode, AntigravityDesktopAuthMode};
-
-    let refresh_token = tokio::task::spawn_blocking(|| match resolve_auth_mode() {
-        AntigravityDesktopAuthMode::LegacyStateDb => {
-            let path = modules::antigravity_paths::legacy_state_db_path()?;
-            read_state_db_refresh_token(&path, "Antigravity")
-        }
-        AntigravityDesktopAuthMode::SystemCredential => {
-            modules::antigravity_credential::read_antigravity_desktop_credential()?
-                .map(|credential| credential.refresh_token)
-                .ok_or_else(|| "未找到登录状态，请确保 Antigravity 桌面客户端已登录".to_string())
-        }
-    })
-    .await
-    .map_err(|error| format!("读取 Antigravity 登录状态失败: {error}"))??;
-    import_from_refresh_token(refresh_token, "Antigravity 桌面客户端").await
+    crate::commands::system::antigravity_client_version::desktop().await?;
+    let credential = tokio::task::spawn_blocking(modules::antigravity_credential::read_antigravity_desktop_credential)
+        .await.map_err(|error| error.to_string())??
+        .ok_or("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED")?;
+    import_from_system_credential(credential, "Antigravity").await
 }
 
-/// 从本地 Antigravity IDE 客户端导入当前账号
 pub async fn import_from_local_logic() -> Result<models::Account, String> {
-    let credential = tokio::task::spawn_blocking(|| {
-        if cfg!(target_os = "windows")
-            || (cfg!(target_os = "macos")
-                && crate::commands::system::antigravity_ide_uses_shared_credentials())
-        {
-            modules::antigravity_credential::read_preferred_antigravity_credential()?
-                .map(Some)
-                .ok_or_else(|| "未找到系统凭据，请确保 Antigravity IDE 客户端已登录".to_string())
-        } else {
-            Ok(None)
-        }
-    })
-    .await
-    .map_err(|error| format!("读取 Antigravity IDE 登录状态失败: {error}"))??;
-    if let Some(credential) = credential {
-        return import_from_refresh_token(credential.refresh_token, "Antigravity IDE 系统凭据").await;
-    }
-    import_from_local_state_db_logic().await
+    crate::commands::system::antigravity_client_version::ide().await?;
+    let credential = tokio::task::spawn_blocking(modules::antigravity_credential::read_preferred_antigravity_credential)
+        .await.map_err(|error| error.to_string())??
+        .ok_or("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED")?;
+    import_from_system_credential(credential, "Antigravity IDE").await
 }
 
-pub(crate) async fn import_from_refresh_token(
-    refresh_token: String,
-    source_label: &str,
+pub(crate) async fn import_from_system_credential(
+    credential: modules::antigravity_credential::AntigravitySystemCredential,
+    _source_label: &str,
 ) -> Result<models::Account, String> {
-    if refresh_token.trim().is_empty() {
-        return Err(format!("{} refresh_token 为空", source_label));
+    if !credential.is_unified_oauth() {
+        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
     }
-
-    modules::logger::log_info(&format!(
-        "从{}获取到 refresh_token (len={})",
-        source_label,
-        refresh_token.len()
-    ));
-
-    // 使用 refresh_token 获取新的 access_token
-    let token_response = modules::oauth::refresh_access_token(&refresh_token).await?;
-
-    // 获取用户信息
-    let user_info = modules::oauth::get_user_info(&token_response.access_token).await?;
-    let email = user_info.email.clone();
-
-    // 构建 TokenData
-    let token = models::TokenData::new(
-        token_response.access_token,
-        token_response.refresh_token.unwrap_or(refresh_token),
-        token_response.expires_in,
-        Some(email.clone()),
+    let now = chrono::Utc::now().timestamp();
+    let expiry_timestamp = credential
+        .expiry
+        .as_deref()
+        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+        .map(|dt| dt.timestamp())
+        .unwrap_or(now);
+    let email = credential
+        .verified_email()
+        .or_else(|| credential.id_token_email.clone());
+    let mut token = models::TokenData::new(
+        credential.access_token.unwrap_or_default(),
+        credential.refresh_token,
+        (expiry_timestamp - now).max(0),
+        email.clone(),
         None,
         None,
     )
-    .with_oauth_metadata(token_response.oauth_client_key, token_response.id_token)
-    .with_granted_scopes(token_response.scope);
+    .with_oauth_metadata(
+        Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.to_string()),
+        credential.id_token,
+    )
+    .with_granted_scopes(
+        credential
+            .scope
+            .or_else(|| Some(modules::oauth::FLEXIBLE_API_SCOPE.to_string())),
+    );
+    token.expiry_timestamp = expiry_timestamp;
 
-    // 添加或更新账号
-    let account = modules::upsert_account(email.clone(), user_info.get_display_name(), token)?;
-
-    modules::logger::log_info(&format!("本地账号导入成功: {}", email));
-
-    // 广播数据变更通知
+    if token.access_token.trim().is_empty() || token.expiry_timestamp <= now {
+        token = modules::antigravity_unified_oauth::refresh_saved_token(
+            &token,
+            &modules::antigravity_proxy::LaunchProxy::Follow,
+        )
+        .await?;
+    }
+    let email = modules::antigravity_unified_oauth::check_import_login(&token).await?;
+    token.email = Some(email.clone());
+    let account = tokio::task::spawn_blocking(move || modules::upsert_account(email, None, token))
+        .await
+        .map_err(|e| e.to_string())??;
     modules::websocket::broadcast_data_changed("import_from_local");
-
     Ok(account)
 }
 
-pub(super) async fn import_from_local_state_db_logic() -> Result<models::Account, String> {
-    modules::logger::log_info("开始从本地 Antigravity IDE 客户端导入...");
-    let refresh_token = tokio::task::spawn_blocking(|| {
-        let path = modules::db::get_db_path()?;
-        read_state_db_refresh_token(&path, "Antigravity IDE")
-    })
-    .await
-    .map_err(|error| format!("读取 Antigravity IDE 登录状态失败: {error}"))??;
-    import_from_refresh_token(refresh_token, "Antigravity IDE state.vscdb").await
-}
-
-fn read_state_db_refresh_token(path: &std::path::Path, client: &str) -> Result<String, String> {
-    use base64::{engine::general_purpose, Engine as _};
-    use rusqlite::{OpenFlags, OptionalExtension};
-
-    let conn = rusqlite::Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|error| format!("打开 {client} 数据库失败: {error}"))?;
-    let state_data: String = conn
-        .query_row(
-            "SELECT value FROM ItemTable WHERE key = ?",
-            ["antigravityUnifiedStateSync.oauthToken"],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| format!("读取 {client} 登录状态失败: {error}"))?
-        .ok_or_else(|| format!("未找到登录状态，请确保 {client} 客户端已登录"))?;
-
-    // Base64 解码
-    let blob = general_purpose::STANDARD
-        .decode(&state_data)
-        .map_err(|e| format!("Base64 解码失败: {}", e))?;
-
-    // 解析 protobuf 获取 refresh_token
-    let refresh_token = utils::protobuf::extract_refresh_token_from_unified_oauth_token(&blob)
-        .ok_or("无法从本地数据解析 refresh_token")?;
-
-    if refresh_token.is_empty() {
-        return Err("本地 refresh_token 为空".to_string());
+// Bare refresh tokens have no reliable client marker. Only accept them after
+// agy has issued a fresh unified login and confirmed the same account.
+pub(crate) async fn unified_import_token(
+    refresh_token: String,
+    expected: Option<&str>,
+) -> Result<(models::TokenData, String), String> {
+    let stored = models::TokenData::new(String::new(), refresh_token, 0, None, None, None)
+        .with_oauth_metadata(Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into()), None);
+    let mut token = modules::antigravity_unified_oauth::refresh_saved_token(
+        &stored,
+        &modules::antigravity_proxy::LaunchProxy::Follow,
+    )
+    .await?;
+    let email = modules::antigravity_unified_oauth::check_import_login(&token).await?;
+    if expected.is_some_and(|mail| !mail.trim().eq_ignore_ascii_case(email.trim())) {
+        return Err("ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH".into());
     }
-
-    Ok(refresh_token)
+    token.email = Some(email.clone());
+    Ok((token, email))
 }
 
 fn nonempty_note_value(value: &str) -> Option<String> {
@@ -564,30 +530,9 @@ async fn import_delimited_account_line(
         .filter(|value| looks_like_google_refresh_token(value))
         .map(str::to_string)
     {
-        match modules::oauth::refresh_access_token(&refresh_token).await {
-            Ok(token_response) => {
-                let token = models::TokenData::new(
-                    token_response.access_token,
-                    token_response
-                        .refresh_token
-                        .unwrap_or_else(|| refresh_token.clone()),
-                    token_response.expires_in,
-                    Some(parsed.email.clone()),
-                    None,
-                    None,
-                )
-                .with_oauth_metadata(token_response.oauth_client_key, token_response.id_token)
-                .with_granted_scopes(token_response.scope);
-                let account = modules::upsert_account(parsed.email.clone(), None, token)?;
-                return modules::account::update_account_note(&account.id, parsed.note_update);
-            }
-            Err(error) => {
-                modules::logger::log_error(&format!(
-                    "刷新 Token 失败 {}，改为只导入账号资料: {}",
-                    parsed.email, error
-                ));
-            }
-        }
+        let (token, email) = unified_import_token(refresh_token, Some(&parsed.email)).await?;
+        let account = modules::upsert_account(email, None, token)?;
+        return modules::account::update_account_note(&account.id, parsed.note_update);
     }
     import_account_profile_only(parsed.email, parsed.note_update)
 }
@@ -706,6 +651,7 @@ async fn import_json_account(
                     || status.eq_ignore_ascii_case("pending_oauth")
             });
         let input = ImportEntry {
+            unified: unified_import(&entry),
             email: simple.email,
             refresh_token: if simple.pending_oauth || pending {
                 None
@@ -739,11 +685,20 @@ fn import_refresh_token(entry: &serde_json::Value) -> Option<String> {
         .map(str::trim).find(|s| !s.is_empty()).map(str::to_owned)
 }
 
+fn unified_import(entry: &serde_json::Value) -> bool {
+    let token = entry.get("token").filter(|value| value.is_object()).unwrap_or(entry);
+    entry["unified"] == true || modules::oauth::is_unified_oauth_metadata(
+        token["oauth_client_key"].as_str().or_else(|| entry["oauth_client_key"].as_str()),
+        token["granted_scopes"].as_str().or_else(|| token["scope"].as_str()),
+        token["id_token"].as_str().or_else(|| entry["id_token"].as_str()),
+    )
+}
+
 async fn import_account_entry(
     input: ImportEntry,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
-    let ImportEntry { email, refresh_token, tags, note_update } = input;
+    let ImportEntry { unified, email, refresh_token, tags, note_update } = input;
     let Some(refresh_token) = refresh_token else {
         return tokio::task::spawn_blocking(move || {
             modules::account::create_pending_oauth_account_with_tags(
@@ -751,21 +706,10 @@ async fn import_account_entry(
             )
         }).await.map_err(|error| error.to_string())?;
     };
-    let response = modules::oauth::refresh_access_token(&refresh_token).await?;
-    let email = match email.filter(|value| !value.trim().is_empty()) {
-        Some(email) => email,
-        None => modules::oauth::get_user_info(&response.access_token).await?.email,
-    };
-    let token = models::TokenData::new(
-        response.access_token,
-        response.refresh_token.filter(|value| !value.trim().is_empty()).unwrap_or(refresh_token),
-        response.expires_in,
-        Some(email.clone()),
-        None,
-        None,
-    )
-    .with_oauth_metadata(response.oauth_client_key, response.id_token)
-    .with_granted_scopes(response.scope);
+    if !unified {
+        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
+    }
+    let (token, email) = unified_import_token(refresh_token, email.as_deref()).await?;
     save_imported_account(email, None, token, tags, note_update, failed).await
 }
 
@@ -777,6 +721,9 @@ async fn save_imported_account(
     note_update: modules::account::AccountNoteUpdate,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
+    if !token.is_unified_oauth() {
+        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
+    }
     let (account, warnings) = tokio::task::spawn_blocking(move || {
         let mut account = modules::upsert_account(email, name, token)?;
         let mut warnings = Vec::new();
@@ -833,6 +780,32 @@ pub struct FileImportFailure {
 
 #[cfg(test)]
 mod import_json_tests {
+    #[tokio::test]
+    async fn standard_export_cannot_replace_unified_credentials() {
+        let result = import_from_json_logic(r#"{"email":"a@example.org","oauth_client_key":"antigravity_enterprise","refresh_token":"old"}"#.into()).await.unwrap();
+        assert!(result.imported.is_empty());
+        assert_eq!(result.failed[0].error, "ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED");
+    }
+
+    #[test]
+    fn antigravity_export_roundtrips_active_channel_without_sending_the_other_token() {
+        let mut account = models::Account::new("test".into(), "a@example.org".into(),
+            models::TokenData::new("a".into(), "personal".into(), 60, None, None, None));
+        let old = serialize_accounts_for_export(vec![account.clone()]).unwrap();
+        assert!(!old.contains("oauth_client_key"));
+        let mut next = account.token.clone();
+        next.refresh_token = "new".into();
+        next.oauth_client_key = Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
+        account.replace_login(next);
+        let json = serialize_accounts_for_export(vec![account]).unwrap();
+        assert!(!json.contains("personal"));
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let entry = extract_import_entry(&parsed[0], &None).unwrap();
+        assert!(entry.unified);
+        assert_eq!(entry.refresh_token.as_deref(), Some("new"));
+        assert!(unified_import(&serde_json::json!({"unified":true, "token":{"refresh_token":"rt"}})));
+    }
+
     use super::*;
 
     #[tokio::test]
@@ -974,6 +947,7 @@ fn read_import_file(path: &str) -> Result<(Vec<serde_json::Value>, Option<String
 }
 
 struct ImportEntry {
+    unified: bool,
     email: Option<String>,
     refresh_token: Option<String>,
     tags: Vec<String>,
@@ -1056,6 +1030,7 @@ fn extract_import_entry(
     ]);
 
     Some(ImportEntry {
+        unified: unified_import(value),
         email,
         refresh_token,
         tags,
@@ -1087,6 +1062,7 @@ pub async fn import_from_extension_credentials(
         existing_emails.insert(acc.email.trim().to_lowercase());
     }
 
+    let mut last_error = None;
     let mut imported_count = 0;
     let mut imported_account_ids: Vec<String> = Vec::new();
     let candidates: Vec<(String, ExtensionCredential)> = parsed_accounts.into_iter().collect();
@@ -1105,25 +1081,10 @@ pub async fn import_from_extension_credentials(
             continue;
         }
 
-        match modules::oauth::refresh_access_token(&refresh_token).await {
-            Ok(token_response) => {
-                let user_info = modules::oauth::get_user_info(&token_response.access_token).await?;
-                let token = models::TokenData::new(
-                    token_response.access_token,
-                    token_response.refresh_token.unwrap_or(refresh_token),
-                    token_response.expires_in,
-                    Some(user_info.email.clone()),
-                    item.project_id.clone(),
-                    None,
-                )
-                .with_oauth_metadata(token_response.oauth_client_key, token_response.id_token)
-                .with_granted_scopes(token_response.scope);
-
-                match modules::add_account(
-                    user_info.email.clone(),
-                    user_info.get_display_name(),
-                    token,
-                ) {
+        match unified_import_token(refresh_token, Some(&email)).await {
+            Ok((mut token, verified_email)) => {
+                token.project_id = item.project_id.clone();
+                match modules::add_account(verified_email, None, token) {
                     Ok(account) => {
                         imported_count += 1;
                         imported_account_ids.push(account.id.clone());
@@ -1135,11 +1096,14 @@ pub async fn import_from_extension_credentials(
                 }
             }
             Err(e) => {
-                modules::logger::log_error(&format!("刷新 Token 失败 {}: {}", email, e));
+                last_error = Some(e);
             }
         }
     }
 
+    if imported_count == 0 {
+        if let Some(error) = last_error { return Err(error); }
+    }
     let total_refresh = imported_account_ids.len();
     for (index, account_id) in imported_account_ids.into_iter().enumerate() {
         let mut account = match modules::load_account(&account_id) {
@@ -1185,6 +1149,8 @@ pub(crate) fn serialize_accounts_for_export(
     struct SimpleAccount {
         email: String,
         #[serde(skip_serializing_if = "Option::is_none")]
+        oauth_client_key: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         refresh_token: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         pending_oauth: bool,
@@ -1208,6 +1174,8 @@ pub(crate) fn serialize_accounts_for_export(
         .into_iter()
         .map(|account| SimpleAccount {
             email: account.email,
+            oauth_client_key: (!account.pending_oauth && account.token.is_unified_oauth())
+                .then_some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY),
             refresh_token: (!account.pending_oauth
                 && !account.token.refresh_token.trim().is_empty())
             .then_some(account.token.refresh_token),

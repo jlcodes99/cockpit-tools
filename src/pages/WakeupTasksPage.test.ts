@@ -50,7 +50,6 @@ test('wakeup rules keep explicit targets across loading, refresh, and an unrelat
     '../services/accountGroupService': { getAccountGroups: async () => [] },
     '../services/antigravityWakeupStateService': {
       WAKEUP_TASKS_UPDATED: 'wakeup-tasks-updated',
-      getDefaultWakeupTransportMode: async () => 'language_server',
       loadAntigravityWakeupState: async () => state,
       saveAntigravityWakeupState: async (enabled: boolean, tasks: AntigravityWakeupState['tasks']) => {
         state = { enabled, tasks, rulesRevision: state.rulesRevision + 1 };

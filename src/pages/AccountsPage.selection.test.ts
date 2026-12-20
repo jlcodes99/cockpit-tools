@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Children, isValidElement, type ReactNode } from 'react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import * as accountService from '../services/accountService';
@@ -11,7 +12,7 @@ const accounts: Account[] = Array.from({ length: 22 }, (_, index) => ({
   email: `account-${index}@example.test`,
   created_at: index,
   last_used: index,
-  token: { access_token: '', refresh_token: '', expires_in: 0, expiry_timestamp: 0, token_type: 'Bearer' },
+  token: { oauth_client_key: 'antigravity_unified', access_token: '', refresh_token: '', expires_in: 0, expiry_timestamp: 0, token_type: 'Bearer' },
 }));
 
 function renderOverview(refreshQuota?: (id: string, target: string) => Promise<void>) {
@@ -32,6 +33,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
   const history = { records: [], refresh: noop };
   const filterAccountsByGroup = (items: Account[]) => items.filter((account) => account.id !== '21');
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
+    '../styles/CompactView.module.css': { default: {} },
     '../components/platform/AccountAppearance': { useModernAccounts: () => true, AccountCard: 'div' },
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
@@ -77,6 +79,9 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
         fetchAccounts: async (options?: unknown) => { accountFetchCalls.push(options ?? null); },
         fetchCurrentAccount: async (...args: unknown[]) => { currentFetchCalls.push(args); },
         refreshQuota,
+        switchAccountFromDialog: async (id: string) => ({
+          account: accounts.find(account => account.id === id), sshResults: [], sshError: false, launchError: null,
+        }),
       }),
     },
     '../services/accountService': { ...accountService, importFromLocal: async () => accounts[0] },
@@ -143,7 +148,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
 }
 
 for (const command of ['start_oauth_login', 'complete_oauth_login']) {
-  test(`manual callback can be submitted again after a waiting ${command} fails`, async (t) => {
+  test(`a new Google code can be submitted after ${command} fails`, async (t) => {
     Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
     t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
     const pending = deferred<Account>();
@@ -168,13 +173,15 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     await settlePromises();
     const modal = fixture.flush();
     assert.equal(modal.oauthUrl, 'link-1');
-    const waiting = command === 'start_oauth_login' ? modal.handleOAuthStart(null) : modal.handleOAuthComplete();
-    fixture.flush().setOauthCallbackInput('first callback');
+    const waiting = command === 'start_oauth_login' ? modal.handleOAuthStart(null) : undefined;
+    fixture.flush().setOauthCallbackInput('first-code');
     await fixture.flush().handleSubmitOauthCallbackUrl();
     fixture.callbackReceived();
     assert.equal(fixture.flush().oauthCallbackSubmitting, true);
+    await fixture.flush().handleSubmitOauthCallbackUrl();
+    assert.equal(submissions, 1);
     assert.equal(attempts, 1);
-    pending.reject(new Error(command === 'start_oauth_login' ? 'AUTHORIZATION_BROWSER_OPEN_FAILED' : 'save failed'));
+    pending.reject(new Error(command === 'start_oauth_login' ? 'ANTIGRAVITY_OAUTH_CODE_REJECTED' : 'save failed'));
     await settlePromises();
     assert.equal(cancellations, 1);
     fixture.callbackReceived();
@@ -185,14 +192,20 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     assert.equal(links, 1);
     cancellation.resolve();
     await waiting;
+    await settlePromises();
     fixture.flush();
     await settlePromises();
     const retry = fixture.flush();
     assert.equal(retry.addStatus, 'error');
     assert.equal(retry.oauthUrl, 'link-2');
+    if (command === 'start_oauth_login') assert.equal(retry.addMessage, 'common.shared.oauth.codeRejected');
+    retry.dismissAddFailure();
+    assert.equal(fixture.flush().addMessage, '');
+    assert.equal(fixture.flush().showAddModal, true);
+    assert.equal(fixture.flush().oauthUrl, 'link-2');
     assert.equal(retry.oauthCallbackInput, '');
     assert.equal(retry.oauthCallbackSubmitting, false);
-    retry.setOauthCallbackInput('second callback');
+    retry.setOauthCallbackInput('second-code');
     await fixture.flush().handleSubmitOauthCallbackUrl();
     assert.equal(submissions, 2);
     // The IPC acknowledgement can arrive before the callback event.
@@ -206,6 +219,58 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     assert.equal(fixture.flush().oauthCallbackSubmitting, false);
   });
 }
+
+test('rejected Google code from a copied link is cleared and the draft survives dismissal', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  let links = 0;
+  mockIPC((name) => {
+    if (name === 'prepare_oauth_url') return `link-${++links}`;
+    if (name === 'submit_oauth_callback_url') throw new Error('ANTIGRAVITY_OAUTH_CODE_REJECTED');
+    if (name !== 'cancel_oauth_login') assert.fail(name);
+  });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  fixture.overview.openPendingOAuthAccount(accounts[0]);
+  fixture.flush();
+  await settlePromises();
+  fixture.flush().setOauthCallbackInput('rejected-code');
+  await fixture.flush().handleSubmitOauthCallbackUrl();
+  const failure = fixture.flush();
+  assert.equal(failure.addMessage, 'common.shared.oauth.codeRejected');
+  assert.equal(failure.oauthCallbackInput, '');
+  assert.equal(failure.oauthCallbackSubmitting, false);
+  failure.dismissAddFailure();
+  await settlePromises();
+  const retry = fixture.flush();
+  assert.equal(retry.pendingOAuthAccount?.id, accounts[0].id);
+  assert.equal(retry.oauthUrl, 'link-2');
+  assert.equal(retry.addStatus, 'idle');
+});
+
+function clickCompactSwitch(view: ReactNode, accountId: string) {
+  const nodes: ReactNode[] = [view];
+  for (const node of nodes) {
+    if (!isValidElement<{ children?: ReactNode; 'data-guide-use'?: string; onClick: (event: { stopPropagation(): void }) => void }>(node)) continue;
+    if (node.props['data-guide-use'] === accountId) {
+      node.props.onClick({ stopPropagation() {} });
+      return;
+    }
+    nodes.push(...Children.toArray(node.props.children));
+  }
+  assert.fail("Compact switch action missing");
+}
+
+test('a desktop switch report confirms the local selection, not the running client identity', async (t) => {
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  clickCompactSwitch(fixture.overview.renderCompactView(), accounts[0].id);
+  const dialog = fixture.flush();
+  assert.equal(dialog.launchAccount?.id, accounts[0].id);
+  await dialog.confirmLaunchSwitch('antigravity', true);
+  assert.equal(fixture.flush().message?.text, 'antigravityLaunch.desktopAccountSelected');
+});
+
 test('pasted tokens request background quota and JSON keeps saved rows visible through partial or complete failure', async (t) => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
   t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
@@ -236,14 +301,14 @@ test('pasted tokens request background quota and JSON keeps saved rows visible t
   fixture.flush().setTokenInput('[{},{}]');
   await fixture.flush().handleTokenImport();
   assert.equal(fixture.flush().addStatus, 'error');
-  assert.match(fixture.flush().addMessage, /messages.importSuccess\nmessages.importPartialFailed #2 invalid_grant/);
+  assert.match(fixture.flush().addMessage, /messages.importSuccess\nmessages.importPartialFailed #2 messages.antigravityUnifiedLoginUnavailable/);
   assert.deepEqual(fixture.assigned[1], ['folder', '3']);
 
   imported = [];
   await fixture.flush().handleTokenImport();
   assert.equal(fixture.flush().addStatus, 'error');
   assert.doesNotMatch(fixture.flush().addMessage, /importSuccess/);
-  assert.match(fixture.flush().addMessage, /invalid_grant/);
+  assert.match(fixture.flush().addMessage, /messages.antigravityUnifiedLoginUnavailable/);
   assert.equal(fixture.assigned.length, 2);
 });
 
@@ -383,4 +448,61 @@ test('external credential and auto-local sync refresh active account quietly wit
       ['ide', { fresh: true }],
     ],
   );
+});
+
+
+test('the only OAuth flow uses agy and retries missing CLI setup', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  let attempts = 0;
+  mockIPC((name, args) => {
+    if (name === 'cancel_oauth_login') return;
+    assert.equal(name, 'prepare_oauth_url');
+    assert.equal((args as { mode?: string })?.mode, undefined);
+    if (++attempts === 1) throw new Error('ANTIGRAVITY_UNIFIED_CLI_REQUIRED');
+    return 'unified-link';
+  });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  fixture.overview.openAddModal('oauth');
+  fixture.flush();
+  await settlePromises();
+  assert.equal(fixture.flush().oauthPrepareError, 'ANTIGRAVITY_UNIFIED_CLI_REQUIRED');
+  fixture.flush().retryOAuthPrepare();
+  fixture.flush();
+  await settlePromises();
+  assert.equal(fixture.flush().oauthUrl, 'unified-link');
+  assert.equal(attempts, 2);
+});
+
+test('saved standard accounts can switch and manual reauthorization preserves notes', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  const original = accounts[0];
+  accounts[0] = { ...original, notes: 'keep', token: { ...original.token, oauth_client_key: 'antigravity_enterprise' } };
+  t.after(() => { accounts[0] = original; clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  let loginArgs: Record<string, unknown> | undefined;
+  mockIPC((command, args) => {
+    if (command === 'prepare_oauth_url') return 'link';
+    if (command === 'start_oauth_login') {
+      loginArgs = args as Record<string, unknown>;
+      return original;
+    }
+    if (command !== 'cancel_oauth_login' && command !== 'plugin:event|emit') assert.fail(command);
+  });
+  clickCompactSwitch(fixture.overview.renderCompactView(), original.id);
+  assert.equal(fixture.flush().launchAccount?.id, original.id);
+  assert.ok(!fixture.flush().pendingOAuthAccount);
+  fixture.flush().closeLaunchDialog();
+  fixture.flush().openPendingOAuthAccount(accounts[0]);
+  const dialog = fixture.flush();
+  assert.equal(dialog.pendingOAuthAccount?.email, original.email);
+  assert.equal(dialog.oauthAccountNoteForm.note, 'keep');
+  await settlePromises();
+  await fixture.flush().handleOAuthStart(null);
+  assert.equal(loginArgs?.expectedEmail, original.email);
+  assert.equal(loginArgs?.note, undefined);
+  assert.equal(loginArgs?.accountPassword, undefined);
+  assert.deepEqual(fixture.assigned, []);
 });

@@ -36,6 +36,9 @@ pub struct Account {
     #[serde(default)]
     pub pending_oauth: bool,
     pub token: TokenData,
+    /// The other OAuth client for this identity. Written only by storage_value.
+    #[serde(default, skip_serializing)]
+    pub(crate) alternate_login: Option<TokenData>,
     pub quota: Option<QuotaData>,
     /// Disabled accounts are ignored by the proxy token pool (e.g. revoked refresh_token -> invalid_grant).
     #[serde(default)]
@@ -54,6 +57,9 @@ pub struct Account {
     pub quota_error: Option<QuotaErrorInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agy_quota_check: Option<AgyQuotaCheck>,
+    /// Unix seconds of the last account-matched agy statusLine plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) agy_plan_checked_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_updated_at: Option<i64>,
     pub created_at: i64,
@@ -88,6 +94,7 @@ impl Account {
             aux_email: None,
             pending_oauth: false,
             token,
+            alternate_login: None,
             quota: None,
             disabled: false,
             disabled_reason: None,
@@ -95,10 +102,44 @@ impl Account {
             protected_models: HashSet::new(),
             quota_error: None,
             agy_quota_check: None,
+            agy_plan_checked_at: None,
             usage_updated_at: None,
             created_at: now,
             last_used: now,
             storage_generation: Some(uuid::Uuid::new_v4().to_string()),
+        }
+    }
+
+    pub(crate) fn require_saved_login(&self) -> Result<(), String> {
+        if self.pending_oauth || self.token.refresh_token.trim().is_empty() || self.token.lacks_aicode_scope() {
+            return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
+        }
+        Ok(())
+    }
+
+    // Old records may store unified credentials in the secondary slot.
+    pub(crate) fn prefer_unified_login(&mut self) {
+        self.select_login(true);
+        if self.token.is_unified_oauth() {
+            self.token.oauth_client_key = Some(crate::modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
+        }
+    }
+
+    pub(crate) fn select_login(&mut self, unified: bool) -> bool {
+        if let Some(other) = &mut self.alternate_login {
+            if self.token.is_unified_oauth() != unified && other.is_unified_oauth() == unified {
+                std::mem::swap(&mut self.token, other);
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn replace_login(&mut self, next: TokenData) {
+        let different = self.token.is_unified_oauth() != next.is_unified_oauth();
+        let previous = std::mem::replace(&mut self.token, next);
+        if different && !previous.refresh_token.trim().is_empty() {
+            self.alternate_login = (previous.refresh_token != self.token.refresh_token).then_some(previous);
         }
     }
 
@@ -182,5 +223,41 @@ impl AccountIndex {
 impl Default for AccountIndex {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod antigravity_login_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_records_can_switch_and_prefer_an_existing_unified_login() {
+        let token = TokenData::new("access".into(), "old".into(), 3600, None, None, None);
+        let mut account = Account::new("fixture".into(), "fixture@example.test".into(), token);
+        account.notes = Some("note".into());
+        account.tags = vec!["work".into()];
+        account.prefer_unified_login();
+        account.require_saved_login().unwrap();
+        account.pending_oauth = true;
+        assert!(account.require_saved_login().is_err());
+        account.pending_oauth = false;
+        account.token.granted_scopes = Some("openid email".into());
+        assert!(account.require_saved_login().is_err());
+        account.token.granted_scopes = None;
+        assert_eq!(account.token.refresh_token, "old");
+
+        let mut other = account.token.clone();
+        other.refresh_token = "new".into();
+        other.granted_scopes = Some(crate::modules::oauth::FLEXIBLE_API_SCOPE.into());
+        account.alternate_login = Some(other);
+        account.prefer_unified_login();
+        account.prefer_unified_login();
+        account.require_saved_login().unwrap();
+        assert_eq!(account.token.refresh_token, "new");
+        assert_eq!(account.token.oauth_client_key.as_deref(), Some("antigravity_unified"));
+        assert_eq!(account.id, "fixture");
+        assert_eq!(account.notes.as_deref(), Some("note"));
+        assert_eq!(account.tags, ["work"]);
+        assert_eq!(account.alternate_login.unwrap().refresh_token, "old");
     }
 }

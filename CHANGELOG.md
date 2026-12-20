@@ -10,6 +10,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-12-21
+
+### Added
+
+- **Antigravity now uses the official agy CLI** for sign-in, credential renewal, quota and plan lookups, account checks and wake-up tasks. Cockpit no longer calls these services directly with account tokens. Existing wake-up tasks continue to work without reconfiguration.
+- **Existing Antigravity accounts can stay signed in.** Both standard and unified credentials continue to work if they remain valid and have the required permissions. To add a personal or team account, sign in with Google and paste the authorization code from your browser into Cockpit.
+- **Antigravity sign-in and renewal fixes.** Unified credentials now renew correctly near or after expiry. On macOS and Windows, account switching follows the official client's credential storage rules to reduce sign-in prompts after a restart.
+- **Antigravity error dialogs** now explain why sign-in, import or account switching failed and how to resolve the issue.
+- **Antigravity now supports agy version checks and one-click installation or upgrades.** Unified sign-in and renewal require agy v1.5.28+ and quota checks require agy v1.5.22+. Switching and launching require Antigravity Desktop 2.42.0+ or Antigravity IDE 2.7.0+.
+- Codex API Service adds an optional local queue for large native HTTP Responses uploads, including compact requests. The queue is off by default. In Accounts → Routing Options, you can enable the queue, monitor its status and adjust the size threshold, upload concurrency, wait time and recovery window. Small requests can continue while large uploads wait.
+
+### Changed
+
+- Desktop updates roll out by platform. You can check for updates as soon as your package is verified, even if other platforms are still building.
+- Large Codex conversations use less memory when saving continuation history. An oversized partial turn no longer displaces other conversations from the recovery cache.
+- When Astra explicitly rejects Ultra, Codex can retry with Max on that account. If an account rejects audio input before execution, Codex can try a compatible Astra account when the conversation can be safely replayed. The original media is preserved.
+
 ## [1.6.3] - 2026-12-19
 
 ### Added

@@ -58,6 +58,15 @@ impl Opening {
         }
     }
 
+    // Compression fallback shares the first send's progress allowance.
+    // Only the local queue wait pauses it. Never restart the allowance.
+    pub(super) fn pause_for_queue(&mut self, waited: Duration, total: Deadline) {
+        self.base = total.cap(self.base + waited);
+        let mut credit = self.credit.lock().unwrap_or_else(|e| e.into_inner());
+        credit.base = self.base;
+        credit.hard = total.cap(credit.hard + waited);
+    }
+
     pub(super) fn eligible(request: &reqwest::Request) -> bool {
         request
             .body()
@@ -263,6 +272,22 @@ impl HttpBody for ProgressBody {
 mod tests {
     use super::*;
     use http_body_util::BodyExt;
+
+    #[tokio::test(start_paused = true)]
+    async fn compression_retry_only_pauses_opening_clock_for_queue_wait() {
+        let start = Instant::now();
+        let total = Deadline::after(Duration::from_secs(24));
+        let mut opening = Opening::new(
+            start + Duration::from_secs(10),
+            total,
+            Duration::from_secs(10),
+        );
+        opening.credit.lock().unwrap().used = Duration::from_secs(4);
+        opening.pause_for_queue(Duration::from_secs(7), total);
+        assert_eq!(opening.deadline(), start + Duration::from_secs(21));
+        opening.credit.lock().unwrap().used = Duration::from_secs(10);
+        assert_eq!(opening.deadline(), start + Duration::from_secs(24));
+    }
 
     #[tokio::test]
     async fn third_party_fixed_length_upload_earns_opening_credit() {

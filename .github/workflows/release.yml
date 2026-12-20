@@ -13,7 +13,7 @@ on:
         default: false
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.publish != true && github.ref || 'publication' }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && inputs.publish != true }}
 
 jobs:
@@ -25,6 +25,7 @@ jobs:
     outputs:
       version: ${{ steps.app_version.outputs.VERSION }}
       publish: ${{ steps.publish_mode.outputs.PUBLISH }}
+      release_id: ${{ steps.staged.outputs.id }}
     env:
       GH_REPO: ${{ github.repository }}
     steps:
@@ -150,24 +151,59 @@ jobs:
           TITLE="Cockpit Tools v${{ steps.app_version.outputs.VERSION }}"
           if gh release view "${TAG}" > /dev/null 2>&1; then
             IS_DRAFT="$(gh release view "${TAG}" --json isDraft --jq '.isDraft')"
-            if [ "${IS_DRAFT}" != "true" ]; then
-              echo "Release ${TAG} is already published; refusing to mutate a public release."
-              exit 1
+            if [ "${IS_DRAFT}" = "true" ]; then
+              gh release edit "${TAG}" --title "${TITLE}" --notes-file release-notes.md
             fi
-            gh release edit "${TAG}" --title "${TITLE}" --notes-file release-notes.md
           else
             gh release create "${TAG}" --draft --title "${TITLE}" --notes-file release-notes.md
           fi
+
+      - name: Stage previous updater manifests
+        id: staged
+        if: steps.publish_mode.outputs.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "${GITHUB_REF_NAME}" --json createdAt --jq '.createdAt' > published-at.txt
+          node scripts/release/staged_release.cjs prepare "${GITHUB_REF_NAME}"
 
       - name: 📤 Upload release metadata artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-metadata
+          overwrite: true
           retention-days: 7
           if-no-files-found: error
           path: |
             release-notes.md
             published-at.txt
+            previous-updaters/
+
+  publish-first:
+    name: Publish the first verified desktop update
+    if: needs.prepare-release.outputs.publish == 'true'
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-metadata
+          path: release-metadata
+      - name: Open the release as soon as an updater is ready
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
+        run: node scripts/release/staged_release.cjs publish "${{ github.ref_name }}"
 
   prepare-frontend:
     name: "🌐 Prepare production frontend"
@@ -223,6 +259,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
+      STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
       WINDOWS_TARGET: ${{ matrix.target }}
       WINDOWS_BUNDLES: ${{ matrix.bundles }}
     steps:
@@ -381,6 +418,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
+      STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
@@ -563,6 +601,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
+      STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
@@ -746,6 +785,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
+      STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
@@ -906,6 +946,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
+      STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
@@ -1057,6 +1098,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
+      STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
       CLI_ARCH: ${{ matrix.arch }}
     steps:
       - name: 📥 Checkout repository
@@ -1114,8 +1156,9 @@ jobs:
   finalize-legacy-latest:
     name: 🏁 Finalize Updater Manifest and Checksums
     if: needs.prepare-release.outputs.publish == 'true'
-    # Wait for every platform build so latest.json is complete.
+    # Only the legacy manifest and checksums need every platform.
     needs:
+      - publish-first
       - prepare-release
       - build-windows
       - build-macos-aarch64
@@ -1129,6 +1172,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
+      STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
@@ -1224,7 +1268,7 @@ jobs:
           node scripts/release/upload_release_assets.cjs "v${VERSION}" latest.json SHA256SUMS.txt
 
   publish-release:
-    name: 🚀 Publish Verified Release
+    name: Verify complete public release
     if: needs.prepare-release.outputs.publish == 'true'
     needs:
       - prepare-release
@@ -1243,25 +1287,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: 🚀 Publish release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="v${VERSION}"
-          IS_DRAFT="$(gh release view "${TAG}" --json isDraft --jq '.isDraft')"
-          if [ "${IS_DRAFT}" = "true" ]; then
-            gh release edit "${TAG}" --draft=false --prerelease=false --latest
-          elif [ "${IS_DRAFT}" = "false" ]; then
-            # Re-running this job after public verification failed must reach
-            # verification again without changing the already public release.
-            echo "Release ${TAG} is already public; continuing to verification."
-          else
-            echo "Unexpected draft state for release ${TAG}: ${IS_DRAFT}"
-            exit 1
-          fi
 
       - name: 🔍 Verify complete published updater state
         shell: bash

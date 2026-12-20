@@ -7,10 +7,10 @@ import {
 } from '../../utils/mainWindowContentVisibility';
 
 const fields = [
-  ['thresholdMib', '开始排队的大小', 'Queue threshold', 8, 128, 'MiB'],
-  ['maxParallel', '并发上限', 'Parallel uploads', 1, 6, ''],
-  ['waitSeconds', '最长排队时间', 'Queue timeout', 30, 900, 's'],
-  ['recoverySeconds', '大请求故障恢复时长', 'Recovery window', 30, 120, 's'],
+  ['thresholdMib', 8, 128, 'MiB'],
+  ['maxParallel', 1, 6, ''],
+  ['waitSeconds', 30, 900, 's'],
+  ['recoverySeconds', 30, 120, 's'],
 ] as const;
 
 type Key = typeof fields[number][0];
@@ -42,19 +42,23 @@ function toDraft(settings: Settings): Draft {
   };
 }
 
-const defaults = toDraft({ enabled: true, thresholdMib: 20, maxParallel: 3, waitSeconds: 300, recoverySeconds: 60 });
+const defaults = toDraft({ enabled: false, thresholdMib: 20, maxParallel: 3, waitSeconds: 300, recoverySeconds: 60 });
 
 export function CodexLargeUploadQueue({ active }: { active: boolean }) {
-  const { i18n } = useTranslation();
-  const zh = (i18n.resolvedLanguage || i18n.language || 'en').toLowerCase().startsWith('zh');
-  const label = (cn: string, en: string) => zh ? cn : en;
+  const { t } = useTranslation();
+  const fieldLabels = {
+    thresholdMib: t('codex.apiService.largeUpload.thresholdMib'),
+    maxParallel: t('codex.apiService.largeUpload.maxParallel'),
+    waitSeconds: t('codex.apiService.largeUpload.waitSeconds'),
+    recoverySeconds: t('codex.apiService.largeUpload.recoverySeconds'),
+  };
   const card = useRef<HTMLDetailsElement>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   // Keep a complete edit snapshot separate from live counters and server settings.
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'failed' | 'saved'>('idle');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'failed' | 'timeout' | 'saved'>('idle');
   const saving = saveState === 'saving';
   const revision = useRef(0);
 
@@ -106,10 +110,10 @@ export function CodexLargeUploadQueue({ active }: { active: boolean }) {
 
   if (!isTauri()) return null;
   const values = draft ?? (status ? toDraft(status.settings) : null);
-  const valid = values && fields.every(([key, , , min, max]) =>
+  const valid = values && fields.every(([key, min, max]) =>
     /^\d+$/.test(values[key]) && Number(values[key]) >= min && Number(values[key]) <= max,
   );
-  const dirty = draft && status && (draft.enabled !== status.settings.enabled ||
+  const dirty = draft && (!status || draft.enabled !== status.settings.enabled ||
     fields.some(([key]) => Number(draft[key]) !== status.settings[key]));
 
   function edit(next: Draft | null) {
@@ -137,8 +141,8 @@ export function CodexLargeUploadQueue({ active }: { active: boolean }) {
       setReadFailed(false);
       setDraft(null);
       setSaveState('saved');
-    } catch {
-      setSaveState('failed');
+    } catch (error) {
+      setSaveState(String(error) === 'large_upload_settings_timeout' ? 'timeout' : 'failed');
     } finally {
       setRetry(n => n + 1);
     }
@@ -146,70 +150,66 @@ export function CodexLargeUploadQueue({ active }: { active: boolean }) {
 
   return (
     <details ref={card} style={{
-      marginTop: 16, padding: 12, border: '1px solid var(--codex-api-border)',
-      borderRadius: 'var(--radius-md)', background: 'var(--bg-secondary)', minWidth: 0,
+      marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--codex-api-border)',
+      minWidth: 0, overflowWrap: 'anywhere',
     }}>
       <summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--text-primary)' }}>
-        <strong>{label('本机大请求队列', 'Large uploads on this device')}</strong>
+        <strong>{t('codex.apiService.largeUpload.title')}</strong>
         {status && !readFailed && (
           <strong style={{ marginInlineStart: 8, fontSize: 12, color: status.settings.enabled ? 'var(--primary)' : 'var(--text-muted)' }}>
-            {status.settings.enabled ? label('已启用', 'On') : label('已关闭', 'Off')}
+            {status.settings.enabled ? t('common.enabled') : t('common.disabled')}
           </strong>
         )}
         <span className="codex-api-service-panel-desc" style={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
-          {readFailed ? label('暂时无法读取本机队列状态', 'Local queue status unavailable')
-            : status ? label(
-              `准备中 ${status.preparing} · 上传中 ${status.active} · 排队 ${status.waiting} · 当前上传上限 ${status.limit}`,
-              `${status.preparing} preparing · ${status.active} uploading · ${status.waiting} queued · Upload limit ${status.limit}`,
-            ) : label('正在读取状态…', 'Loading status…')}
+          {readFailed ? t('codex.apiService.largeUpload.readFailed')
+            : status ? t('codex.apiService.largeUpload.status', {
+              preparing: status.preparing, active: status.active, waiting: status.waiting, limit: status.limit,
+            }) : t('common.loading')}
         </span>
       </summary>
       {status && !readFailed && (
         <p className="codex-api-service-panel-desc" style={{ marginBlock: 8, fontVariantNumeric: 'tabular-nums' }}>
-          {label(
-            `排队名额 ${status.waiting}/${status.waitingLimit} · 排队数据预算 ${Math.ceil(status.waitingBytes / 1048576)}/${status.waitingLimitBytes / 1048576} MiB`,
-            `Queue slots ${status.waiting}/${status.waitingLimit} · Queued data budget ${Math.ceil(status.waitingBytes / 1048576)}/${status.waitingLimitBytes / 1048576} MiB`,
-          )}
+          {t('codex.apiService.largeUpload.budget', {
+            slots: `${status.waiting}/${status.waitingLimit}`,
+            size: `${Math.ceil(status.waitingBytes / 1048576)}/${status.waitingLimitBytes / 1048576} MiB`,
+          })}
           <br />
           {status.waiting > 0 && status.preOutputBytes >= status.preOutputWatermark && (
-            <>
-              {label(
-                '已有多条大请求正在等待输出。为减少内存占用，后面的大请求会稍后继续读取。小请求仍可发送。',
-                'Large requests are awaiting output. New large uploads will resume as memory is released. Small requests can still proceed.',
-              )}
-              <br />
-            </>
+            <>{t('codex.apiService.largeUpload.pressure')}<br /></>
           )}
-          {label(
-            `本次启动以来，队满拒绝 ${status.rejected} 次，排队超时 ${status.timedOut} 次。这两项只统计本机排队情况。`,
-            `Since startup, this local queue has rejected ${status.rejected} attempts at capacity and timed out ${status.timedOut} attempts.`,
-          )}
+          {t('codex.apiService.largeUpload.counts', {
+            rejected: status.rejected, timedOut: status.timedOut,
+          })}
         </p>
       )}
       <p className="codex-api-service-panel-desc" style={{ marginBlock: 10 }}>
-        {label(
-          '触发大小指开始排队的门槛。原生 HTTP Responses 请求（含 compact）解压后达到门槛时排队，轮到后继续读取，收到响应头即释放上传名额。单次请求仍受可用内存、超时和上游限制。故障恢复时长适用于达到 20 MiB 的请求，仍遵守更短的总时限和原有重试规则。单独保存后生效，无需重启。',
-          'The threshold starts queueing. Native HTTP Responses requests, including compact, pause at the decoded threshold and resume when admitted. Upload slots are released at response headers. Available memory, timeouts and provider limits still apply. The recovery window applies from 20 MiB, subject to shorter deadlines and existing retry rules. Save separately, no restart needed.',
-        )}
+        {t('codex.apiService.largeUpload.hint')}
       </p>
       {readFailed && (
-        <button type="button" className="btn btn-secondary btn-sm" disabled={saving} onClick={() => setRetry(n => n + 1)}>
-          {label('重新读取', 'Retry')}
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBlockEnd: 8 }}>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={saving} onClick={() => setRetry(n => n + 1)}>
+            {t('common.retry')}
+          </button>
+          {!values && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => edit(defaults)}>
+              {t('codex.apiService.timeouts.resetDefaults')}
+            </button>
+          )}
+        </div>
       )}
       {values && (
         <form className="codex-api-service-config-list" onSubmit={submit}>
           <label>
-            <span>{label('启用队列', 'Enable queue')}</span>
+            <span>{t('common.enabled')}</span>
             <input type="checkbox" role="switch" disabled={saving} checked={values.enabled}
               onChange={e => edit({ ...values, enabled: e.target.checked })} />
           </label>
-          {fields.map(([key, cn, en, min, max, unit]) => (
+          {fields.map(([key, min, max, unit]) => (
             <label key={key} style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(72px, 0.65fr)' }}>
               <span>
-                {label(cn, en)}
+                {fieldLabels[key]}
                 <small className="codex-api-service-field-hint" style={{ display: 'block', fontWeight: 400 }}>
-                  {min}–{max} {unit === 's' ? label('秒', 's') : unit}
+                  {min}–{max} {unit === 's' ? t('common.secondUnit') : unit}
                 </small>
               </span>
               <input type="number" required min={min} max={max} step={1} disabled={saving}
@@ -218,23 +218,23 @@ export function CodexLargeUploadQueue({ active }: { active: boolean }) {
           ))}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
             <button type="submit" className="btn btn-primary btn-sm" disabled={!active || saving || !dirty || !valid}>
-              {saving ? label('保存中…', 'Saving…') : label('保存队列设置', 'Save queue')}
+              {saving ? t('common.saving') : t('common.save')}
             </button>
             <button type="button" className="btn btn-secondary btn-sm" disabled={saving} onClick={() => edit(defaults)}>
-              {label('恢复默认值', 'Use defaults')}
+              {t('codex.apiService.timeouts.resetDefaults')}
             </button>
             {draft && <button type="button" className="btn btn-secondary btn-sm" disabled={saving} onClick={() => edit(null)}>
-              {label('取消', 'Cancel')}
+              {t('common.cancel')}
             </button>}
           </div>
           {!valid && <span role="alert" className="codex-api-service-field-hint">
-            {label('请在标注范围内输入整数。', 'Enter whole numbers within the ranges shown.')}
+            {t('codex.apiService.largeUpload.invalid')}
           </span>}
-          {saveState === 'failed' && <span role="alert" style={{ color: 'var(--danger)', fontSize: 12 }}>
-            {label('保存失败，已保留修改，请重试。', 'Save failed. Your edits are preserved. Try again.')}
+          {(saveState === 'failed' || saveState === 'timeout') && <span role="alert" style={{ color: 'var(--danger)', fontSize: 12 }}>
+            {saveState === 'timeout' ? t('common.configSaveTimeout') : t('codex.apiService.largeUpload.saveFailed')}
           </span>}
           {saveState === 'saved' && <span role="status" className="codex-api-service-field-hint">
-            {label('已保存本机队列设置。', 'Local queue settings saved.')}
+            {t('common.saved')}
           </span>}
         </form>
       )}

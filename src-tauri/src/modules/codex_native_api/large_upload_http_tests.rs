@@ -58,6 +58,8 @@ fn event_completed(compact: bool) -> Value {
 /// from the downstream response stream.  A stream can stay open after the
 /// upload lease is released without inflating `pre_header_active`.
 struct UpstreamState {
+    reject_ultra: AtomicBool,
+    disconnect_once: AtomicBool,
     reject_once: AtomicBool,
     large_seen: AtomicUsize,
     pre_header_active: AtomicUsize,
@@ -77,6 +79,8 @@ struct UpstreamState {
 impl UpstreamState {
     fn new(stream_hold: Duration, initial_blocked_large: usize) -> Arc<Self> {
         Arc::new(Self {
+            reject_ultra: AtomicBool::new(false),
+            disconnect_once: AtomicBool::new(false),
             reject_once: AtomicBool::new(false),
             large_seen: AtomicUsize::new(0),
             pre_header_active: AtomicUsize::new(0),
@@ -166,6 +170,27 @@ async fn upstream(State(state): State<Arc<UpstreamState>>, request: Request) -> 
             tokio::time::sleep(Duration::from_millis(80)).await;
         }
         state.pre_header_active.fetch_sub(1, Ordering::AcqRel);
+        if state.reject_ultra.swap(false, Ordering::AcqRel) {
+            return Response::builder().status(400).header("content-type", "application/json")
+                .body(Body::from(json!({"error": {
+                    "code": "invalid_value", "type": "invalid_request_error", "param": "reasoning.effort",
+                    "message": "Invalid value: 'ultra'. Supported values are: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', and 'max'."
+                }}).to_string())).unwrap();
+        }
+        if state.disconnect_once.swap(false, Ordering::AcqRel) {
+            let frames = stream::once(async move {
+                Ok::<_, std::io::Error>(Bytes::from(format!("data: {}\n\n", event_created())))
+            });
+            let end = stream::once(async move {
+                state.wait_for_initial_streams().await;
+                Ok::<_, std::io::Error>(Bytes::new())
+            });
+            use futures_util::StreamExt;
+            return Response::builder()
+                .header("content-type", "text/event-stream")
+                .body(Body::from_stream(frames.chain(end)))
+                .unwrap();
+        }
         if state.reject_once.swap(false, Ordering::AcqRel) {
             return Response::builder()
                 .status(503)
@@ -207,6 +232,7 @@ struct FixtureHost {
     base: String,
     policy: ExecutionPolicy,
     account_gate: Option<Arc<tokio::sync::Semaphore>>,
+    reserve_quota: AtomicBool,
     route_calls: AtomicUsize,
     reports: Mutex<Vec<RequestReport>>,
 }
@@ -244,7 +270,15 @@ impl Host for FixtureHost {
             };
             Ok(Route {
                 session_affinity: None,
-                account_id: "fixture".into(),
+                account_id: if request
+                    .excluded_account_ids
+                    .iter()
+                    .any(|id| id == "fixture")
+                {
+                    "backup".into()
+                } else {
+                    "fixture".into()
+                },
                 continuity_account_id: None,
                 owner_id: "large-upload-owner".into(),
                 installation_profile: None,
@@ -256,12 +290,12 @@ impl Host for FixtureHost {
                 authorization_scope_fingerprint: None,
                 official_fallback_failure: None,
                 base_url: base,
+                chatgpt: request.model == "gpt-6.3-astra",
                 model: request.model,
                 headers: Default::default(),
                 client: reqwest::Client::builder().no_proxy().build().unwrap(),
                 proxy_url: None,
                 proxy_route: None,
-                chatgpt: false,
                 chatgpt_plan: false,
                 wire_api: WireApi::Responses,
                 compact_endpoint: None,
@@ -270,6 +304,13 @@ impl Host for FixtureHost {
                 permit,
             })
         })
+    }
+
+    fn check_quota_before_send(&self, account: &str) -> Result<(), ServiceError> {
+        if account == "fixture" && self.reserve_quota.load(Ordering::Acquire) {
+            return Err(ServiceError::new(429, "quota_reserved", "fixture quota"));
+        }
+        Ok(())
     }
 
     // The gateway records local pre-dispatch failures separately from sends.
@@ -329,6 +370,7 @@ impl Fixture {
                 ..Default::default()
             },
             account_gate,
+            reserve_quota: AtomicBool::new(false),
             route_calls: AtomicUsize::new(0),
             reports: Mutex::new(Vec::new()),
         });
@@ -341,6 +383,7 @@ impl Fixture {
         )
         .await
         .unwrap();
+        handle.upload_queue().enable_for_test();
         Self {
             handle,
             host,
@@ -843,5 +886,115 @@ async fn large_upload_http_retry_does_not_deadlock_two_account_waiters() {
         .unwrap()
         .iter()
         .all(|report| report.success));
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn large_upload_reopen_after_visible_metadata_rejoins_queue() {
+    let fixture = Fixture::start(Duration::ZERO, 0).await;
+    fixture
+        .upstream
+        .disconnect_once
+        .store(true, Ordering::Release);
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(45))
+        .build()
+        .unwrap();
+    let mut response = client
+        .post(format!("http://{}/v1/responses", fixture.handle.addr))
+        .bearer_auth("large-upload-fixture")
+        .header("content-type", "application/json")
+        .header("originator", "codex_cli_rs")
+        .body(shared_payload(21.0))
+        .send()
+        .await
+        .unwrap();
+    let mut prefix = String::new();
+    while !prefix.contains("response.created") {
+        let chunk = response.chunk().await.unwrap().expect("control metadata");
+        prefix.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    assert_eq!(fixture.handle.upload_counters(), (0, 0, 1));
+    fixture.upstream.release_initial_streams();
+    let output = response.text().await.unwrap();
+    assert!(output.contains("response.completed"), "{output}");
+    fixture.wait_reports(1).await;
+    assert_eq!(fixture.upstream.large_seen.load(Ordering::Acquire), 2);
+    assert_eq!(fixture.handle.upload_counters(), (0, 0, 2));
+    fixture.finish().await;
+}
+
+fn astra_upload(fixture: &Fixture) -> JoinHandle<Result<(u16, String), String>> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(45))
+        .build()
+        .unwrap();
+    let payload = json!({
+        "model":"gpt-6.3-astra", "stream":true,
+        "reasoning":{"effort":"ultra"},
+        "input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x".repeat(21*MIB)}]}]
+    });
+    tokio::spawn(submit(
+        client,
+        fixture.handle.addr,
+        "/v1/responses",
+        Bytes::from(serde_json::to_vec(&payload).unwrap()),
+    ))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn large_upload_ultra_retry_at_capacity_preserves_rejection() {
+    let fixture = Fixture::start(Duration::ZERO, 1).await;
+    fixture.upstream.reject_ultra.store(true, Ordering::Release);
+    let task = astra_upload(&fixture);
+    let queue = fixture.handle.upload_queue();
+    tokio::time::timeout(Duration::from_secs(30), fixture.upstream.wait_large(1))
+        .await
+        .unwrap();
+    let other = queue.reserve_test_retry(1).await;
+    // One earlier sender accounts for the entire waiting budget without
+    // allocating a 4 GiB payload. Keep its ticket pending until the response.
+    let mut waiting = Box::pin(queue.reserve_test_retry(4096 * MIB as u64));
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    fixture.upstream.release_initial_headers();
+    let (status, body) = collect_task(task).await.unwrap();
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("ultra"), "{body}");
+    assert_eq!(fixture.upstream.large_seen.load(Ordering::Acquire), 1);
+    drop((other, waiting));
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn large_upload_quota_change_while_queued_reselects_before_first_send() {
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let fixture = Fixture::with_gate(Duration::ZERO, 0, Some(gate.clone())).await;
+    let task = astra_upload(&fixture);
+    let queue = fixture.handle.upload_queue();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while fixture.host.route_calls.load(Ordering::Acquire) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let first = queue.reserve_test_retry(1).await;
+    let second = queue.reserve_test_retry(1).await;
+    gate.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while queue.counters().1 == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    fixture.host.reserve_quota.store(true, Ordering::Release);
+    drop((first, second));
+    assert_success(task).await;
+    fixture.wait_reports(1).await;
+    assert_eq!(fixture.host.reports.lock().unwrap()[0].account_id, "backup");
+    assert_eq!(fixture.upstream.large_seen.load(Ordering::Acquire), 1);
     fixture.finish().await;
 }

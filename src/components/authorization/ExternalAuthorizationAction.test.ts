@@ -31,6 +31,7 @@ test('an external OAuth action opens the original link in the chosen browser onl
       browserErrorKey: () => 'common.shared.authorizationBrowser.missing',
     },
     './AuthorizationBrowserButton': { AuthorizationBrowserButton: BrowserButton },
+    '../DiagnosticDialog': { OperationErrorDialog: () => null },
     '../ModalErrorMessage': {
       ModalErrorMessage: () => null,
       useModalErrorState: () => ({ clear() {}, report: (message: string) => errors.push(message) }),

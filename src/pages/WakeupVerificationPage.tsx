@@ -15,7 +15,6 @@ import { MultiSelectFilterDropdown, type MultiSelectFilterOption } from '../comp
 import { useAccountStore } from '../stores/useAccountStore';
 import { Page } from '../types/navigation';
 import {
-  collectAntigravityQuotaModelKeys,
   filterAntigravityModelOptions,
   getAntigravityModelDisplayName,
   getPreferredAntigravityWakeupModelId,
@@ -383,15 +382,7 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
     [filteredConfigAccountIds.length, selectedVisibleAccountsCount],
   );
 
-  const quotaModelKeys = useMemo(() => collectAntigravityQuotaModelKeys(accounts), [accounts]);
-  const filteredModels = useMemo(
-    () =>
-      filterAntigravityModelOptions(availableModels, {
-        allowedModelKeys: quotaModelKeys,
-        includeNonRecommended: false,
-      }),
-    [availableModels, quotaModelKeys],
-  );
+  const filteredModels = availableModels;
 
   const preferredDefaultModelId = useMemo(
     () => getPreferredAntigravityWakeupModelId(filteredModels),
@@ -516,14 +507,10 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
     [accountById],
   );
 
-  const fetchModels = async (accountList: typeof accounts = accounts) => {
-    const allowedModelKeys = collectAntigravityQuotaModelKeys(accountList);
+  const fetchModels = async () => {
     try {
       const models = await invoke<AvailableModel[]>('fetch_available_models');
-      const filtered = filterAntigravityModelOptions(models || [], {
-        allowedModelKeys,
-        includeNonRecommended: false,
-      });
+      const filtered = filterAntigravityModelOptions(models || []);
       if (filtered.length > 0) {
         setAvailableModels(filtered);
       } else {
@@ -553,8 +540,7 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
       try {
         await fetchAccounts();
         if (!active) return;
-        const latestAccounts = useAccountStore.getState().accounts;
-        await fetchModels(latestAccounts);
+        await fetchModels();
       } catch (error) {
         if (!active) return;
         setNotice({ text: String(error), tone: 'error' });
@@ -1342,7 +1328,6 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
                   <li>{t('wakeup.verification.runHint.line1')}</li>
                   <li>{t('wakeup.verification.runHint.line2')}</li>
                   <li>{t('wakeup.verification.runHint.line3')}</li>
-                  <li>{t('wakeup.verification.runHint.line4')}</li>
                 </ul>
               </div>
               <div className="wakeup-form-group">

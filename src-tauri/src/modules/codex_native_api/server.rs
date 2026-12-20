@@ -197,6 +197,11 @@ pub struct Handle {
 
 impl Handle {
     #[cfg(test)]
+    pub(super) fn upload_queue(&self) -> Arc<super::large_upload::Queue> {
+        self.state.0.borrow().large_uploads.clone()
+    }
+
+    #[cfg(test)]
     pub(super) fn upload_counters(&self) -> (usize, usize, u64) {
         self.state.0.borrow().large_uploads.counters()
     }
@@ -382,7 +387,7 @@ pub async fn start(
     #[cfg(test)]
     let delegate = delegate.with_antigravity_fixture(host.antigravity_fixture());
     let state = Arc::new(AppState {
-        large_uploads: super::large_upload::for_listener(),
+        large_uploads: super::large_upload::for_listener().await,
         reasoning_proofs: Default::default(),
         anthropic_search: Default::default(),
         workbuddy_delegate: Arc::new(delegate),

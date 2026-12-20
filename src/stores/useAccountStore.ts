@@ -94,6 +94,7 @@ function toPersistedTokenSnapshot(token?: TokenData): TokenData {
     refresh_token: '',
     expires_in: 0,
     expiry_timestamp: 0,
+    oauth_client_key: token?.oauth_client_key,
     token_type: token?.token_type || 'Bearer',
     email: token?.email,
     project_id: token?.project_id,

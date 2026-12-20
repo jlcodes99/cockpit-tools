@@ -40,7 +40,7 @@ pub(crate) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             threshold_mib: 20,
             max_parallel: 3,
             wait_seconds: 300,
@@ -60,20 +60,22 @@ impl Settings {
         Ok(self)
     }
 
-    fn load() -> Self {
-        let loaded = crate::modules::account::get_data_dir()
-            .ok()
-            .and_then(|dir| std::fs::read(dir.join(NAME)).ok())
-            .and_then(|raw| serde_json::from_slice::<Self>(&raw).ok())
-            .and_then(|v| v.validate().ok());
-        loaded.unwrap_or_default()
+    fn load(path: &std::path::Path) -> Result<Self, String> {
+        let raw = match std::fs::read(path) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(err) => return Err(err.to_string()),
+        };
+        serde_json::from_slice::<Self>(&raw)
+            .map_err(|err| err.to_string())?
+            .validate()
     }
 }
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Status {
-    settings: Settings,
+    settings: Option<Settings>,
     active: usize,
     preparing: usize,
     waiting: usize,
@@ -89,7 +91,7 @@ pub(crate) struct Status {
 }
 
 struct State {
-    settings: Settings,
+    settings: Option<Settings>,
     pending: VecDeque<u64>,
     ready: VecDeque<u64>,
     preparing: usize,
@@ -111,6 +113,22 @@ pub(super) struct Queue {
 }
 impl Queue {
     #[cfg(test)]
+    pub(super) fn enable_for_test(&self) {
+        self.configure(Settings {
+            enabled: true,
+            ..Settings::default()
+        });
+    }
+
+    #[cfg(test)]
+    pub(super) async fn reserve_test_retry(self: &Arc<Self>, bytes: u64) -> Lease {
+        let (_tx, rx) = watch::channel(false);
+        self.reserve(bytes, StopSignal(rx), Stage::Retry, Duration::from_secs(30))
+            .await
+            .unwrap()
+    }
+
+    #[cfg(test)]
     pub(super) fn waiting_bytes(&self) -> u64 {
         self.lock().bytes
     }
@@ -131,7 +149,8 @@ impl Queue {
         )
     }
 
-    fn new(settings: Settings) -> Arc<Self> {
+    fn new(settings: impl Into<Option<Settings>>) -> Arc<Self> {
+        let settings = settings.into();
         Arc::new(Self {
             state: Mutex::new(State {
                 settings,
@@ -142,7 +161,7 @@ impl Queue {
                 pre_output: 0,
                 next: 0,
                 active: 0,
-                limit: settings.max_parallel.min(2),
+                limit: settings.map_or(0, |s| s.max_parallel.min(2)),
                 good: 0,
                 admitted: 0,
                 rejected: 0,
@@ -178,7 +197,10 @@ impl Queue {
 
     fn configure(&self, settings: Settings) {
         let mut s = self.lock();
-        s.settings = settings;
+        if s.settings.is_none() {
+            s.limit = settings.max_parallel.min(2);
+        }
+        s.settings = Some(settings);
         s.generation = s.generation.wrapping_add(1);
         s.good = 0;
         s.limit = s.limit.min(settings.max_parallel).max(1);
@@ -187,8 +209,7 @@ impl Queue {
     }
 
     fn enabled_settings(&self) -> Option<Settings> {
-        let settings = self.lock().settings;
-        settings.enabled.then_some(settings)
+        self.lock().settings.filter(|s| s.enabled)
     }
 
     #[cfg(test)]
@@ -359,7 +380,7 @@ pub(super) struct Upload {
     retained_by: Option<Arc<Queue>>,
     settings: Settings,
     policy: Option<ExecutionPolicy>,
-    lease: Option<Lease>,
+    preparation: Option<Lease>,
 }
 
 impl Upload {
@@ -387,7 +408,7 @@ impl Upload {
             retained_by: None,
             settings,
             policy: Some(policy),
-            lease: Some(lease),
+            preparation: Some(lease),
         }));
         Ok(total)
     }
@@ -436,13 +457,13 @@ impl Upload {
 
     // Convert the original preparation reservation into a wire slot. A retry
     // joins only the ready FIFO. Both paths respect the same live wire limit.
-    pub(super) async fn open(
+    pub(super) async fn reserve_send(
         &mut self,
         queue: &Arc<Queue>,
         stop: StopSignal,
         total: Deadline,
-    ) -> Result<Duration, ServiceError> {
-        let (stage, wait) = match &self.lease {
+    ) -> Result<(Lease, Duration), ServiceError> {
+        let (stage, wait) = match &self.preparation {
             Some(lease) => (Stage::FirstSend, lease.remaining),
             None => (Stage::Retry, self.settings.wait()),
         };
@@ -459,14 +480,16 @@ impl Upload {
             return Err(timeout());
         }
         let waited = wait.saturating_sub(lease.remaining);
-        self.lease = Some(lease);
-        Ok(waited)
+        // Keep preparation until the post-wait quota check passes. An unsent
+        // local skip must retain its first-send status and remaining budget.
+        if let Some(preparation) = &mut self.preparation {
+            preparation.remaining = lease.remaining;
+        }
+        Ok((lease, waited))
     }
 
-    pub(super) fn finish(&mut self, success: bool, transport_failed: bool) {
-        if let Some(lease) = self.lease.take() {
-            lease.finish(success, transport_failed);
-        }
+    pub(super) fn start_send(&mut self) {
+        self.preparation = None;
     }
 }
 
@@ -547,7 +570,9 @@ impl Drop for Lease {
                 Feedback::Healthy => {
                     s.good += 1;
                     if s.good >= 4 {
-                        s.limit = (s.limit + 1).min(s.settings.max_parallel);
+                        if let Some(settings) = s.settings {
+                            s.limit = (s.limit + 1).min(settings.max_parallel);
+                        }
                         s.good = 0;
                     }
                 }
@@ -561,38 +586,77 @@ impl Drop for Lease {
 
 fn shared() -> &'static Arc<Queue> {
     static QUEUE: OnceLock<Arc<Queue>> = OnceLock::new();
-    QUEUE.get_or_init(|| Queue::new(Settings::load()))
+    // A failed read has no active settings. Keep serving requests without
+    // queueing until a successful re-read or an explicit save.
+    QUEUE.get_or_init(|| Queue::new(None))
 }
 
-pub(super) fn for_listener() -> Arc<Queue> {
+fn apply_settings(
+    queue: &Queue,
+    path: &std::path::Path,
+    update: Option<Settings>,
+) -> Result<Status, String> {
+    let next = match update {
+        Some(settings) => {
+            let next = settings.validate()?;
+            let text = serde_json::to_string_pretty(&next).map_err(|err| err.to_string())?;
+            crate::modules::atomic_write::write_string_atomic(path, &text)?;
+            next
+        }
+        None => Settings::load(path)?,
+    };
+    queue.configure(next);
+    Ok(queue.status())
+}
+
+async fn settings_io(update: Option<Settings>) -> Result<Status, String> {
+    static IO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let queue = shared();
+    let operation = async {
+        let guard = IO.lock().await;
+        if update.is_none() && queue.lock().settings.is_some() {
+            return Ok(queue.status());
+        }
+        tokio::task::spawn_blocking(move || {
+            // Keep writes serialized even if the command times out mid-write.
+            let _guard = guard;
+            let path = crate::modules::account::get_data_dir()?.join(NAME);
+            apply_settings(queue, &path, update)
+        })
+        .await
+        .map_err(|err| err.to_string())?
+    };
+    tokio::time::timeout(Duration::from_secs(3), operation)
+        .await
+        .map_err(|_| "large_upload_settings_timeout".to_string())?
+}
+
+pub(super) async fn for_listener() -> Arc<Queue> {
     #[cfg(test)]
     {
         Queue::new(Settings::default())
     }
     #[cfg(not(test))]
     {
+        if let Err(err) = codex_large_upload_status().await {
+            tracing::warn!(target: "codex_api", "Large upload queue inactive: {err}");
+        }
         shared().clone()
     }
 }
 
 #[tauri::command]
-pub(crate) fn codex_large_upload_status() -> Status {
-    shared().status()
+pub(crate) async fn codex_large_upload_status() -> Result<Status, String> {
+    let status = shared().status();
+    if status.settings.is_some() {
+        return Ok(status);
+    }
+    settings_io(None).await
 }
 
 #[tauri::command]
-pub(crate) fn codex_large_upload_update(settings: Settings) -> Result<Status, String> {
-    static SAVE: Mutex<()> = Mutex::new(());
-    let _save = SAVE
-        .lock()
-        .map_err(|_| "Settings lock unavailable".to_string())?;
-    let next = settings.validate()?;
-    let queue = shared();
-    let path = crate::modules::account::get_data_dir()?.join(NAME);
-    let text = serde_json::to_string_pretty(&next).map_err(|err| err.to_string())?;
-    crate::modules::atomic_write::write_string_atomic(&path, &text)?;
-    queue.configure(next);
-    Ok(queue.status())
+pub(crate) async fn codex_large_upload_update(settings: Settings) -> Result<Status, String> {
+    settings_io(Some(settings)).await
 }
 
 #[cfg(test)]

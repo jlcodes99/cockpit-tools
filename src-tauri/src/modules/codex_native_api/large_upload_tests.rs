@@ -1,6 +1,13 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+fn enabled_settings() -> Settings {
+    Settings {
+        enabled: true,
+        ..Settings::default()
+    }
+}
+
 fn signal() -> (watch::Sender<bool>, StopSignal) {
     let (tx, rx) = watch::channel(false);
     (tx, StopSignal(rx))
@@ -10,19 +17,19 @@ fn signal() -> (watch::Sender<bool>, StopSignal) {
 async fn boundary_disable_and_update_are_independent_from_admitted_requests() {
     let q = Queue::new(Settings::default());
     let (_tx, stop) = signal();
+    assert!(q.admit(125 * MIB, stop.clone()).await.unwrap().is_none());
+    assert_eq!(q.status().admitted, 0);
+    q.enable_for_test();
     assert!(q.admit(20 * MIB - 1, stop.clone()).await.unwrap().is_none());
     let lease = q.admit(20 * MIB, stop.clone()).await.unwrap().unwrap();
-    assert_eq!(q.status().settings.recovery_seconds, 60);
-    q.configure(Settings {
-        enabled: false,
-        ..Settings::default()
-    });
+    assert_eq!(q.status().settings.unwrap().recovery_seconds, 60);
+    q.configure(Settings::default());
     assert!(q.admit(125 * MIB, stop.clone()).await.unwrap().is_none());
     assert_eq!(q.status().preparing, 1);
     q.configure(Settings {
         threshold_mib: 64,
         max_parallel: 1,
-        ..Settings::default()
+        ..enabled_settings()
     });
     assert!(q.admit(63 * MIB, stop.clone()).await.unwrap().is_none());
     drop(lease);
@@ -36,7 +43,7 @@ async fn boundary_disable_and_update_are_independent_from_admitted_requests() {
 async fn ready_queue_is_fifo_and_failed_readmission_never_claims_unsent() {
     let settings = Settings {
         max_parallel: 1,
-        ..Settings::default()
+        ..enabled_settings()
     };
     let q = Queue::new(settings);
     let (_tx, stop) = signal();
@@ -71,7 +78,7 @@ async fn ready_queue_is_fifo_and_failed_readmission_never_claims_unsent() {
 async fn retry_with_only_account_permit_can_send_while_next_request_prepares() {
     let settings = Settings {
         max_parallel: 1,
-        ..Settings::default()
+        ..enabled_settings()
     };
     let q = Queue::new(settings);
     let (_tx, stop) = signal();
@@ -80,16 +87,24 @@ async fn retry_with_only_account_permit_can_send_while_next_request_prepares() {
         retained_by: None,
         settings,
         policy: None,
-        lease: q.admit(50 * MIB, stop.clone()).await.unwrap(),
+        preparation: q.admit(50 * MIB, stop.clone()).await.unwrap(),
     };
-    first.open(&q, stop.clone(), Deadline::NONE).await.unwrap();
+    let (wire, _) = first
+        .reserve_send(&q, stop.clone(), Deadline::NONE)
+        .await
+        .unwrap();
+    first.start_send();
     let mut second = Box::pin(q.admit(50 * MIB, stop.clone()));
     assert!(futures_util::poll!(&mut second).is_pending());
-    first.finish(false, false);
+    wire.finish(false, false);
     // B now needs the account still owned by A. A must not need B's permit.
     let preparing = second.await.unwrap().unwrap();
     let before = Instant::now();
-    first.open(&q, stop.clone(), Deadline::NONE).await.unwrap();
+    let (wire, _) = first
+        .reserve_send(&q, stop.clone(), Deadline::NONE)
+        .await
+        .unwrap();
+    first.start_send();
     assert_eq!(Instant::now(), before);
     assert_eq!((q.status().preparing, q.status().active), (1, 1));
     let mut b = Upload {
@@ -97,13 +112,14 @@ async fn retry_with_only_account_permit_can_send_while_next_request_prepares() {
         retained_by: None,
         settings,
         policy: None,
-        lease: Some(preparing),
+        preparation: Some(preparing),
     };
-    let mut ready = Box::pin(b.open(&q, stop.clone(), Deadline::NONE));
+    let mut ready = Box::pin(b.reserve_send(&q, stop.clone(), Deadline::NONE));
     assert!(futures_util::poll!(&mut ready).is_pending());
-    first.finish(true, false);
-    ready.await.unwrap();
-    b.finish(true, false);
+    wire.finish(true, false);
+    let (wire, _) = ready.await.unwrap();
+    b.start_send();
+    wire.finish(true, false);
     assert_eq!(q.counters(), (0, 0, 3));
     assert_eq!(q.status().preparing, 0);
 }
@@ -112,7 +128,7 @@ async fn retry_with_only_account_permit_can_send_while_next_request_prepares() {
 async fn shorter_total_deadline_interrupts_each_wait_and_removes_its_ticket() {
     let settings = Settings {
         max_parallel: 1,
-        ..Settings::default()
+        ..enabled_settings()
     };
     let q = Queue::new(settings);
     let (_tx, stop) = signal();
@@ -135,10 +151,10 @@ async fn shorter_total_deadline_interrupts_each_wait_and_removes_its_ticket() {
         retained_by: None,
         settings,
         policy: None,
-        lease: None,
+        preparation: None,
     };
     let total = Deadline::after(Duration::from_secs(1));
-    let error = retry.open(&q, stop, total).await.unwrap_err();
+    let error = retry.reserve_send(&q, stop, total).await.err().unwrap();
     assert_eq!(error.code, "upstream_total_timeout");
     assert!(!error.upstream_not_sent);
     assert_eq!(before.elapsed(), Duration::from_secs(3));
@@ -151,7 +167,7 @@ async fn fifo_cancel_head_and_middle_stop_timeout_and_release() {
     let q = Queue::new(Settings {
         max_parallel: 1,
         wait_seconds: 30,
-        ..Settings::default()
+        ..enabled_settings()
     });
     let (tx, stop) = signal();
     let first = q.admit(21 * MIB, stop.clone()).await.unwrap().unwrap();
@@ -200,7 +216,7 @@ async fn fifo_cancel_head_and_middle_stop_timeout_and_release() {
 
 #[tokio::test(start_paused = true)]
 async fn feedback_reacts_once_per_wave_and_never_exceeds_user_limit() {
-    let q = Queue::new(Settings::default());
+    let q = Queue::new(enabled_settings());
     let (_tx, stop) = signal();
     let grant = || q.admit(40 * MIB, stop.clone());
     for _ in 0..8 {
@@ -228,7 +244,7 @@ async fn feedback_reacts_once_per_wave_and_never_exceeds_user_limit() {
 async fn memory_and_count_caps_only_reject_unsent_waiters() {
     let q = Queue::new(Settings {
         max_parallel: 1,
-        ..Settings::default()
+        ..enabled_settings()
     });
     let (_tx, stop) = signal();
     let _active = q.admit(21 * MIB, stop.clone()).await.unwrap().unwrap();
@@ -260,7 +276,7 @@ async fn memory_and_count_caps_only_reject_unsent_waiters() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn bursts_10_20_30_no_lost_wakes_or_duplicate_admission() {
     for n in [10usize, 20, 30] {
-        let q = Queue::new(Settings::default());
+        let q = Queue::new(enabled_settings());
         let (_tx, stop) = signal();
         let peak = Arc::new(AtomicUsize::default());
         let mut joins = tokio::task::JoinSet::new();
@@ -313,7 +329,7 @@ async fn bursts_10_20_30_no_lost_wakes_or_duplicate_admission() {
 
 #[test]
 fn settings_validation_and_camelcase_contract() {
-    let raw = serde_json::json!({"enabled":true,"thresholdMib":20,"maxParallel":3,"waitSeconds":300,"recoverySeconds":60});
+    let raw = serde_json::json!({"enabled":false,"thresholdMib":20,"maxParallel":3,"waitSeconds":300,"recoverySeconds":60});
     assert_eq!(
         serde_json::from_value::<Settings>(raw.clone())
             .unwrap()
@@ -351,7 +367,7 @@ fn settings_validation_and_camelcase_contract() {
 
 #[tokio::test(start_paused = true)]
 async fn delayed_output_pauses_only_new_preparation_and_releases_once() {
-    let settings = Settings::default();
+    let settings = enabled_settings();
     let q = Queue::new(settings);
     let (_tx, stop) = signal();
     let mut current = Upload {
@@ -359,22 +375,24 @@ async fn delayed_output_pauses_only_new_preparation_and_releases_once() {
         retained_by: None,
         settings,
         policy: None,
-        lease: q.admit(20 * MIB, stop.clone()).await.unwrap(),
+        preparation: q.admit(20 * MIB, stop.clone()).await.unwrap(),
     };
     current.received(&q, PRE_OUTPUT_WATERMARK + MIB);
-    current
-        .open(&q, stop.clone(), Deadline::NONE)
+    let (wire, _) = current
+        .reserve_send(&q, stop.clone(), Deadline::NONE)
         .await
         .unwrap();
-    current.finish(true, false);
+    current.start_send();
+    wire.finish(true, false);
     let mut queued = Box::pin(q.admit(20 * MIB, stop.clone()));
     assert!(futures_util::poll!(&mut queued).is_pending());
     assert!(q.admit(MIB, stop.clone()).await.unwrap().is_none());
-    current
-        .open(&q, stop.clone(), Deadline::NONE)
+    let (wire, _) = current
+        .reserve_send(&q, stop.clone(), Deadline::NONE)
         .await
         .unwrap();
-    current.finish(true, false);
+    current.start_send();
+    wire.finish(true, false);
     assert_eq!(q.status().pre_output_bytes, PRE_OUTPUT_WATERMARK + MIB);
     assert!(futures_util::poll!(&mut queued).is_pending());
     current.release_input();
@@ -387,7 +405,7 @@ async fn delayed_output_pauses_only_new_preparation_and_releases_once() {
         retained_by: None,
         settings,
         policy: None,
-        lease: next,
+        preparation: next,
     };
     cancelled.received(&q, PRE_OUTPUT_WATERMARK);
     let mut last = Box::pin(q.admit(20 * MIB, stop));
@@ -397,4 +415,71 @@ async fn delayed_output_pauses_only_new_preparation_and_releases_once() {
     assert_eq!(q.status().pre_output_bytes, 0);
     assert_eq!(q.status().rejected, 0);
     assert_eq!(q.counters(), (0, 0, 4));
+}
+
+#[test]
+fn settings_distinguish_first_use_failure_and_recovery() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(NAME);
+    let queue = Queue::new(None);
+    assert_eq!(Settings::load(&path).unwrap(), Settings::default());
+    assert!(!Settings::load(&path).unwrap().enabled);
+    let enabled = enabled_settings();
+    std::fs::write(&path, b"{").unwrap();
+    assert!(apply_settings(&queue, &path, None).is_err());
+    assert!(queue.status().settings.is_none());
+    assert!(queue.enabled_settings().is_none());
+    let invalid = Settings {
+        max_parallel: 0,
+        ..enabled
+    };
+    std::fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    assert!(apply_settings(&queue, &path, None).is_err());
+    std::fs::write(&path, serde_json::to_vec(&enabled).unwrap()).unwrap();
+    assert_eq!(
+        apply_settings(&queue, &path, None).unwrap().settings,
+        Some(enabled)
+    );
+    assert_eq!(queue.enabled_settings(), Some(enabled));
+    assert!(apply_settings(&queue, root.path(), Some(Settings::default())).is_err());
+    assert_eq!(queue.status().settings, Some(enabled));
+    assert!(apply_settings(&queue, root.path(), None).is_err());
+    apply_settings(&queue, &path, Some(Settings::default())).unwrap();
+    assert_eq!(Settings::load(&path).unwrap(), Settings::default());
+    assert!(queue.enabled_settings().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn unsent_quota_skip_retains_first_send_budget_and_releases_wire_slot() {
+    let settings = Settings {
+        max_parallel: 1,
+        ..enabled_settings()
+    };
+    let q = Queue::new(settings);
+    let (_tx, stop) = signal();
+    let mut upload = Upload {
+        settings,
+        bytes: 22 * MIB,
+        retained_by: None,
+        policy: None,
+        preparation: q.admit(22 * MIB, stop.clone()).await.unwrap(),
+    };
+    let active = q
+        .reserve(22 * MIB, stop.clone(), Stage::Retry, settings.wait())
+        .await
+        .unwrap();
+    let mut waiting = Box::pin(upload.reserve_send(&q, stop.clone(), Deadline::NONE));
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    tokio::time::advance(Duration::from_secs(10)).await;
+    drop(active);
+    let (slot, elapsed) = waiting.await.unwrap();
+    assert_eq!(elapsed, Duration::from_secs(10));
+    drop(slot);
+    assert_eq!((q.status().preparing, q.status().active), (1, 0));
+    let (replacement, _) = upload.reserve_send(&q, stop, Deadline::NONE).await.unwrap();
+    assert!(replacement.stage == Stage::FirstSend);
+    assert_eq!(replacement.remaining, settings.wait() - elapsed);
+    upload.start_send();
+    replacement.finish(true, false);
+    assert_eq!(q.counters(), (0, 0, 2));
 }
