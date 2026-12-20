@@ -1133,12 +1133,14 @@ test('normal, private and built-in launches share one busy guard and keep the se
 
 test('only a matching Edge launch can show setup and retry clears the alert even for the same OAuth request', async () => {
   const { ctx, choice } = savedLoginFlow();
-  let attempt: any = null;
+  type Attempt = { surface: string; missed: boolean } | null;
+  let attempt: Attempt = null;
+  const current = (): Attempt => attempt;
   let surface = 0;
   Object.assign(ctx, {
     lostSavedLogin: false, savedLoginChoice: choice, reauthTargetAccountId: choice.id,
     setOpeningChromeLoginId() {},
-    setEdgeAttempt(value: any) { attempt = typeof value === 'function' ? value(attempt) : value; },
+    setEdgeAttempt(value: Attempt | ((prior: Attempt) => Attempt)) { attempt = typeof value === 'function' ? value(attempt) : value; },
     codexService: {
       openCodexSavedLoginBrowser: async () => String(++surface),
       openCodexOAuthIncognitoWindow: async () => {},
@@ -1147,20 +1149,20 @@ test('only a matching Edge launch can show setup and retry clears the alert even
   const launch = oauth('handleOpenAuthorizationBrowser', ctx);
   const timeout = oauth('reportMissingEdge', ctx);
   timeout('1');
-  assert.equal(attempt, null);
+  assert.equal(current(), null);
   await launch('oauth', true, 'edge');
   timeout('wrong');
-  assert.equal(attempt.missed, false);
+  assert.equal(current()?.missed, false);
   timeout('1');
-  assert.equal(attempt.missed, true);
+  assert.equal(current()?.missed, true);
   await launch('oauth', false, 'edge');
   timeout('1');
-  assert.equal(attempt.missed, false);
+  assert.equal(current()?.missed, false);
   timeout('2');
-  assert.equal(attempt.missed, true);
+  assert.equal(current()?.missed, true);
   await oauth('handleOpenOauthIncognitoWindow', ctx)();
   timeout('2');
-  assert.equal(attempt, null);
+  assert.equal(current(), null);
 });
 
 test('selected browser requests carry only the current account choice and launch mode, including Edge InPrivate', async () => {
