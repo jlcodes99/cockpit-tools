@@ -113,7 +113,7 @@ test("an uninterrupted Edge launch needs no click and an expired recovery button
   assert.deepEqual(active.redirects, ["continue"]);
   const stale = launchPage();
   stale.focus(false);
-  stale.advance(26000);
+  stale.advance(181000);
   stale.focus(true);
   stale.resume.onclick();
   assert.deepEqual(stale.redirects, []);
@@ -123,7 +123,7 @@ test("an expired background launch cannot redirect when the user returns", () =>
   for (const language of ["en", "zh-CN"]) {
     const page = launchPage(language);
     page.focus(false);
-    page.advance(26000);
+    page.advance(181000);
     page.focus(true);
     page.advance(30000);
     assert.deepEqual(page.redirects, []);

@@ -13,7 +13,7 @@ use std::sync::{atomic::Ordering, Mutex};
 use url::Url;
 
 pub(super) const PREFIX: &str = "/auth/edge/";
-const TIMEOUT: Duration = Duration::from_secs(25);
+// Leave enough time for Edge to show its developer-mode notice and for the user\n// to return focus before the one-use launch is consumed.\nconst TIMEOUT: Duration = Duration::from_secs(180);
 const PAGE: &str = r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cockpit · 正在打开登录页</title>
@@ -34,7 +34,7 @@ if (!zh) {
 }
 function advance() {
   if (finished) return;
-  if (performance.now() - start >= 25000) {
+  if (performance.now() - start >= 180000) {
     finished = true;
     document.querySelector('main').textContent = zh ? '本次打开已超时，请回到 Cockpit 重新打开。' : 'This request timed out. Reopen sign-in from Cockpit.';
   } else if (document.hidden || !document.hasFocus()) {
