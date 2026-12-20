@@ -62,3 +62,30 @@ proxy modes and force-direct continue using their existing behavior.
 
 Client ENV controls appear only when using the original client settings on Windows.
 Country-check history is a separate expandable section using the existing proxy styles.
+
+## Optional CLI for the default Windows desktop
+
+If you maintain a compatible Codex CLI, you can select it for the default
+desktop instance by setting `COCKPIT_CODEX_DESKTOP_CLI_PATH` on the Cockpit
+Tools process. Only select an executable you trust. It runs with the desktop
+user's permissions and can access the current session.
+
+Quit Cockpit Tools and the default Codex desktop after any active work finishes.
+For example, run the following in a new PowerShell window, then start the default
+Codex instance from Cockpit Tools. Adjust both paths for your installation.
+
+```powershell
+$env:COCKPIT_CODEX_DESKTOP_CLI_PATH = 'C:\Tools\Codex\codex.exe'
+Start-Process -FilePath "$env:LOCALAPPDATA\Cockpit Tools\cockpit-tools.exe"
+```
+
+Use an absolute path to one existing `.exe` on a local fixed drive. Arguments,
+network paths and scripts are not supported. A missing or invalid path leaves
+CLI selection to Codex. An existing but incompatible executable can still
+prevent startup. To revert, quit both applications and start Cockpit Tools
+normally, outside that PowerShell window.
+
+Cockpit still clears an inherited `CODEX_CLI_PATH`. The override does not
+change additional instances, the wakeup CLI, the API provider, or the desktop's
+data directory. For Store installations, Cockpit uses its existing package
+launcher because Explorer activation cannot forward a custom environment.

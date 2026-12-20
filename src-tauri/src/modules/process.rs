@@ -8,6 +8,9 @@ include!("process_path_resolution.rs");
 include!("process_workbuddy_launch_path.rs");
 include!("process_codex_path_recovery.rs");
 include!("process_codex_windows_launch.rs");
+#[cfg(target_os = "windows")]
+#[path = "process_codex_desktop_cli.rs"]
+mod codex_desktop_cli;
 #[cfg(any(target_os = "windows", test))]
 #[path = "process_codex_windows_vcruntime.rs"]
 mod process_codex_windows_vcruntime;

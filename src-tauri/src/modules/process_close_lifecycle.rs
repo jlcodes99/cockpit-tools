@@ -3062,7 +3062,7 @@ fn build_windows_codex_instance_command(
     for (key, value) in extra_env {
         cmd.env(key, value);
     }
-    cmd.env_remove("CODEX_CLI_PATH");
+    codex_desktop_cli::apply(&mut cmd, None);
     cmd.env("CODEX_HOME", codex_home);
     cmd.env("CODEX_ELECTRON_USER_DATA_PATH", app_user_data_dir);
     if should_detach_child() {
