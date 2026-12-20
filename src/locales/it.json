@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Assegnazione al gruppo completata.",
       "pasteRefresh": "Alcuni passaggi non sono stati completati. Controlla l’elenco degli account prima di riprovare.",
       "edgeSetup": "Configura Edge",
+      "edgeNotConnected": "L’estensione Edge non si è connessa entro 25 secondi. Controllala in questo profilo Edge e riapri la pagina di accesso da Cockpit.",
       "edgeScope": "La compilazione automatica in Edge (anteprima) richiede l’estensione Cockpit. La configurazione attiva la connessione per l’utente Windows corrente e apre la pagina delle estensioni e la cartella di installazione. Per usare InPrivate, autorizza anche questa modalità nei dettagli dell’estensione.",
       "edgeFolder": "Configura e apri Edge",
       "edgeRegistration": "Registrazione non riuscita. Verifica i permessi di scrittura nella cartella dell’app e nel registro dell’utente, poi riprova.",

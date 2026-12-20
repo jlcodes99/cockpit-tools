@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Przypisano do grupy.",
       "pasteRefresh": "Niektóre kroki nie zostały ukończone. Przed ponowną próbą sprawdź listę kont.",
       "edgeSetup": "Skonfiguruj Edge",
+      "edgeNotConnected": "Rozszerzenie Edge nie połączyło się w ciągu 25 sekund. Sprawdź je w bieżącym profilu Edge i ponownie otwórz logowanie z poziomu Cockpit.",
       "edgeScope": "Automatyczne wypełnianie w Edge (wersja zapoznawcza) wymaga rozszerzenia Cockpit. Konfiguracja ustawia połączenie dla bieżącego użytkownika Windows i otwiera stronę rozszerzeń oraz folder instalacyjny. Tryb InPrivate wymaga dodatkowej zgody w szczegółach rozszerzenia.",
       "edgeFolder": "Skonfiguruj i otwórz Edge",
       "edgeRegistration": "Rejestracja nie powiodła się. Sprawdź uprawnienia do zapisu w folderze aplikacji użytkownika i rejestrze, a następnie spróbuj ponownie.",

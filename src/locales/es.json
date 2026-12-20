@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Grupo asignado.",
       "pasteRefresh": "Algunos pasos no se completaron. Revisa la lista de cuentas antes de volver a intentarlo.",
       "edgeSetup": "Configurar Edge",
+      "edgeNotConnected": "La extensión de Edge no se conectó en 25 segundos. Compruébala en este perfil de Edge y vuelve a abrir el inicio de sesión desde Cockpit.",
       "edgeScope": "El autorrelleno en Edge (versión preliminar) requiere la extensión de Cockpit. La configuración conecta al usuario actual de Windows y abre la página de extensiones y la carpeta de instalación. Para usar InPrivate, permite también ese modo en los detalles de la extensión.",
       "edgeFolder": "Configurar y abrir Edge",
       "edgeRegistration": "Error de registro. Comprueba los permisos de escritura en la carpeta de la aplicación y en el registro del usuario e inténtalo de nuevo.",

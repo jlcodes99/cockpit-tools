@@ -117,6 +117,26 @@ pub(crate) fn arm(
     Ok(())
 }
 
+// The existing callback loop polls this only for its own live OAuth request.
+// Retire an unused grant exactly once. A connected session may keep filling
+// after the initial connection deadline, including while waiting for a new code.
+fn take_missed_connection(slot: &mut Option<Grant>, login: &str) -> Option<u64> {
+    let grant = slot.as_ref()?;
+    if grant.login != login
+        || grant.channel.is_some()
+        || grant.created.elapsed() < CLAIM
+        || !grant.live()
+    {
+        return None;
+    }
+    slot.take().map(|grant| grant.surface)
+}
+
+pub(crate) fn missed_connection(login: &str) -> Option<u64> {
+    let mut active = ACTIVE.lock().ok()?;
+    take_missed_connection(&mut active, login)
+}
+
 pub(crate) fn revoke(surface: u64) {
     let _ = LOGIN_SURFACE.compare_exchange(
         surface,
@@ -284,6 +304,30 @@ mod tests {
         let mut old = selection();
         old.created -= CLAIM;
         assert!(!old.claim("first", "launch", true));
+    }
+
+    #[test]
+    fn missing_extension_reports_only_the_current_unclaimed_launch_once() {
+        let mut pending = Some(selection());
+        assert_eq!(take_missed_connection(&mut pending, "fixture"), None);
+        let launch = pending.as_ref().unwrap().surface;
+        pending.as_mut().unwrap().created -= CLAIM;
+        assert_eq!(take_missed_connection(&mut pending, "other"), None);
+        assert_eq!(
+            take_missed_connection(&mut pending, "fixture"),
+            Some(launch)
+        );
+        assert_eq!(take_missed_connection(&mut pending, "fixture"), None);
+        let mut connected = selection();
+        assert!(connected.claim("first", "launch", true));
+        connected.created -= CLAIM;
+        let mut pending = Some(connected);
+        assert_eq!(take_missed_connection(&mut pending, "fixture"), None);
+        assert!(pending.unwrap().next("first", Step::Email, None));
+        let mut replaced = selection();
+        replaced.surface = replaced.surface.wrapping_sub(1);
+        replaced.created -= CLAIM;
+        assert_eq!(take_missed_connection(&mut Some(replaced), "fixture"), None);
     }
 
     #[test]

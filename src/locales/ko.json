@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "그룹에 추가했습니다.",
       "pasteRefresh": "일부 작업이 완료되지 않았습니다. 다시 시도하기 전에 계정 목록을 확인하세요.",
       "edgeSetup": "Edge 설정",
+      "edgeNotConnected": "25초 안에 Edge 확장 프로그램이 연결되지 않았습니다. 현재 Edge 프로필에서 확장 프로그램을 확인한 후 Cockpit에서 로그인 페이지를 다시 여세요.",
       "edgeScope": "Edge 자동 채우기(미리 보기)를 사용하려면 Cockpit 확장을 설치하세요. 아래 버튼을 누르면 현재 Windows 사용자의 연결이 설정되고 확장 관리 페이지와 설치 폴더가 열립니다. InPrivate를 사용하려면 확장 세부 정보에서 별도로 허용하세요.",
       "edgeFolder": "설정 후 Edge 열기",
       "edgeRegistration": "등록하지 못했습니다. 사용자 앱 폴더와 레지스트리의 쓰기 권한을 확인한 후 다시 시도하세요.",

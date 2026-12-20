@@ -3784,6 +3784,7 @@
       "pasteGroupDone": "Akun berhasil ditambahkan ke grup.",
       "pasteRefresh": "Beberapa langkah belum selesai. Periksa daftar akun sebelum mencoba lagi.",
       "edgeSetup": "Siapkan Edge",
+      "edgeNotConnected": "Ekstensi Edge tidak terhubung dalam 25 detik. Periksa ekstensi di profil Edge ini, lalu buka kembali halaman masuk dari Cockpit.",
       "edgeScope": "Pengisian otomatis di Edge (pratinjau) memerlukan ekstensi Cockpit. Penyiapan mengatur koneksi untuk pengguna Windows saat ini serta membuka halaman ekstensi dan folder instalasi. Untuk InPrivate, berikan juga izin di detail ekstensi.",
       "edgeFolder": "Siapkan dan buka Edge",
       "edgeRegistration": "Pendaftaran gagal. Periksa izin tulis ke folder aplikasi dan registri pengguna, lalu coba lagi.",

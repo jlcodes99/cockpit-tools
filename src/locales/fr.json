@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Affectation au groupe terminée.",
       "pasteRefresh": "Certaines opérations n’ont pas abouti. Vérifiez la liste des comptes avant de réessayer.",
       "edgeSetup": "Configurer Edge",
+      "edgeNotConnected": "L’extension Edge ne s’est pas connectée dans les 25 secondes. Vérifiez-la dans ce profil Edge, puis relancez la connexion depuis Cockpit.",
       "edgeScope": "Le remplissage automatique dans Edge (aperçu) nécessite l’extension Cockpit. La configuration établit la connexion pour l’utilisateur Windows actuel et ouvre la page des extensions et le dossier d’installation. Pour utiliser InPrivate, autorisez aussi ce mode dans les détails de l’extension.",
       "edgeFolder": "Configurer et ouvrir Edge",
       "edgeRegistration": "Échec de l’enregistrement. Vérifiez les droits d’écriture dans le dossier de l’application et le registre de l’utilisateur, puis réessayez.",

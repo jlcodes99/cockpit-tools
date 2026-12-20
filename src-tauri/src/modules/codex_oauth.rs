@@ -1830,6 +1830,12 @@ async fn start_callback_server(
             break;
         }
 
+        #[cfg(windows)]
+        if let Some(surface) = crate::modules::edge_host::missed_connection(&expected_login_id) {
+            // Only the main window needs this launch number. Never send the
+            // selected address, the authorization URL or any form values.
+            let _ = app_handle.emit_to("main", "codex-edge-not-connected", surface.to_string());
+        }
         if let Ok(Some(request)) = server.try_recv() {
             #[cfg(windows)]
             if request.url().starts_with(edge_launch::PREFIX) {

@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Contas adicionadas ao grupo.",
       "pasteRefresh": "Algumas etapas não foram concluídas. Confira a lista de contas antes de tentar novamente.",
       "edgeSetup": "Configurar o Edge",
+      "edgeNotConnected": "A extensão do Edge não se conectou em 25 segundos. Verifique a extensão neste perfil do Edge e reabra a página de login pelo Cockpit.",
       "edgeScope": "O preenchimento automático no Edge (prévia) requer a extensão do Cockpit. A configuração conecta o usuário atual do Windows e abre a página de extensões e a pasta de instalação. Para usar o InPrivate, permita esse modo nos detalhes da extensão.",
       "edgeFolder": "Configurar e abrir o Edge",
       "edgeRegistration": "Falha no registro. Confira as permissões de gravação na pasta do aplicativo e no registro do usuário e tente novamente.",

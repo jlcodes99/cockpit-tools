@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Gruba ekleme tamamlandı.",
       "pasteRefresh": "Bazı adımlar tamamlanmadı. Yeniden denemeden önce hesap listesini kontrol edin.",
       "edgeSetup": "Edge’i ayarla",
+      "edgeNotConnected": "Edge uzantısı 25 saniye içinde bağlanmadı. Bu Edge profilindeki uzantıyı kontrol edin ve giriş sayfasını Cockpit üzerinden yeniden açın.",
       "edgeScope": "Edge’de otomatik doldurma (önizleme) için Cockpit uzantısını yükleyin. Kurulum, geçerli Windows kullanıcısının bağlantısını yapılandırır ve uzantılar sayfasıyla kurulum klasörünü açar. InPrivate için uzantı ayrıntılarında ayrıca izin verin.",
       "edgeFolder": "Edge’i ayarla ve aç",
       "edgeRegistration": "Kayıt başarısız oldu. Kullanıcının uygulama klasörüne ve kayıt defterine yazma izinlerini kontrol edip yeniden deneyin.",

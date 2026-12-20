@@ -13,7 +13,7 @@ mod session;
 #[path = "edge_stdio.rs"]
 mod stdio;
 #[cfg(windows)]
-pub(crate) use session::{arm, revoke};
+pub(crate) use session::{arm, missed_connection, revoke};
 
 const HOST: &str = "tools.cockpit.edge";
 const ORIGIN: &str = "chrome-extension://dmmiammlogakijjligamlkondmoipiab/";

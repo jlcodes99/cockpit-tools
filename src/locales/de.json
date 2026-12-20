@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Gruppe zugewiesen.",
       "pasteRefresh": "Einige Schritte wurden nicht abgeschlossen. Prüfen Sie vor einem weiteren Versuch die Kontoliste.",
       "edgeSetup": "Edge einrichten",
+      "edgeNotConnected": "Die Edge-Erweiterung hat sich innerhalb von 25 Sekunden nicht verbunden. Prüfe sie im aktuellen Edge-Profil und öffne die Anmeldung erneut in Cockpit.",
       "edgeScope": "Das automatische Ausfüllen in Edge (Vorschau) erfordert die Cockpit-Erweiterung. Die Einrichtung konfiguriert die Verbindung für den aktuellen Windows-Benutzer und öffnet die Erweiterungsseite und den Installationsordner. Erlauben Sie InPrivate bei Bedarf in den Erweiterungsdetails.",
       "edgeFolder": "Edge einrichten und öffnen",
       "edgeRegistration": "Registrierung fehlgeschlagen. Prüfen Sie die Schreibrechte für den App-Ordner des Benutzers und die Registrierung und versuchen Sie es erneut.",

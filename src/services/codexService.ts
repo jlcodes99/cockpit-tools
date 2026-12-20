@@ -637,7 +637,7 @@ export function openCodexSavedLoginBrowser(
   savedLogin: Pick<CodexAccount, 'id' | 'email'>,
   browserId: string | null,
   incognito: boolean,
-): Promise<void> {
+): Promise<string | null> {
   return invoke('codex_open_saved_login_browser', {
     loginId, savedLogin: { id: savedLogin.id, email: savedLogin.email }, browserId, incognito,
   });

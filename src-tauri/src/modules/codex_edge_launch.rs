@@ -18,7 +18,7 @@ const PAGE: &str = r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cockpit · 正在打开登录页</title>
 <style>body{color-scheme:light dark;font:1rem/1.6 system-ui,sans-serif;display:grid;place-items:center;margin:0;min-height:100vh;text-align:center}main{padding:2rem;max-width:32rem}h1{font-size:1.4rem}button{font:inherit;font-weight:600;padding:.55rem 1.4rem;border:0;border-radius:.6rem;background:#155acb;color:white;cursor:pointer}button:focus-visible{outline:3px solid CanvasText;outline-offset:4px}</style>
-<main aria-live="polite"><h1>正在打开登录页…</h1><p>请保持此标签页在前台。</p><button type="button" hidden>继续登录</button></main>
+<main aria-live="polite"><h1>正在打开登录页…</h1><p>请保持此标签页在前台。</p><small>首次使用？请在 Cockpit 中打开「配置 Edge 扩展」。无痕窗口还需允许 InPrivate。</small><br><button type="button" hidden>继续登录</button></main>
 <script>
 const start = performance.now();
 const zh = navigator.language.toLowerCase().startsWith('zh');
@@ -29,6 +29,7 @@ if (!zh) {
   document.title = 'Cockpit · Opening sign-in';
   document.querySelector('h1').textContent = 'Opening sign-in…';
   document.querySelector('p').textContent = 'Keep this tab in the foreground.';
+  document.querySelector('small').textContent = 'First time? Open Edge setup in Cockpit. For a private window, also allow InPrivate in extension details.';
   resume.textContent = 'Continue sign-in';
 }
 function advance() {

@@ -46,7 +46,7 @@ const oauth = handlers('./useCodexAccountsOAuthController.ts', [
   'completeOauthSuccess', 'launchPastedAccount', 'selectSavedLogin', 'discardOauthForProxyChoice',
   'handleOpenAuthorizationBrowser', 'openOauthBrowser', 'handleOpenOauthIncognitoWindow',
   'cancelOauthSession', 'prepareOauthUrl', 'handleRetryOauthAfterTimeout',
-  'pickedLogin', 'lostSavedLogin', 'retireMissingLogin',
+  'pickedLogin', 'lostSavedLogin', 'retireMissingLogin', 'reportMissingEdge',
 ]);
 const dialog = handlers('./CodexAddAccountDialog.tsx', ['canRetryPreparation', 'editSelectedLogin', 'showOtherImportMethods']);
 const manager = handlers('../components/InstancesManager.tsx', ['handleTransferredLaunch']);
@@ -894,7 +894,7 @@ function savedLoginFlow() {
     cancelOauthSession: (...args: unknown[]) => { calls.push(args); return cancellation.promise; },
   };
   for (const key of [
-    'ChangingSavedLogin', 'OauthCallbackInput', 'OauthUrlCopied', 'OauthRetryAction', 'OauthPrepareError',
+    'EdgeAttempt', 'ChangingSavedLogin', 'OauthCallbackInput', 'OauthUrlCopied', 'OauthRetryAction', 'OauthPrepareError',
     'OauthUrl', 'OauthTimeoutInfo', 'OauthCallbackError', 'DeviceAuthInfo', 'DeviceAuthError', 'DeviceAuthStarting',
     'OauthProxyDefaultAccountId', 'OauthProxyInput', 'OauthProxyFieldError', 'OauthProxyEnabled', 'OauthProxyReady',
     'OauthProxyUsesAccountExit', 'OauthProxyExitLabel', 'PendingOAuthEmailInput', 'PendingOAuthNoteForm',
@@ -1129,6 +1129,38 @@ test('normal, private and built-in launches share one busy guard and keep the se
   await internal();
   await assert.rejects(external('oauth', true), /sessionInvalid/);
   assert.equal(calls.length, 4);
+});
+
+test('only a matching Edge launch can show setup and retry clears the alert even for the same OAuth request', async () => {
+  const { ctx, choice } = savedLoginFlow();
+  let attempt: any = null;
+  let surface = 0;
+  Object.assign(ctx, {
+    lostSavedLogin: false, savedLoginChoice: choice, reauthTargetAccountId: choice.id,
+    setOpeningChromeLoginId() {},
+    setEdgeAttempt(value: any) { attempt = typeof value === 'function' ? value(attempt) : value; },
+    codexService: {
+      openCodexSavedLoginBrowser: async () => String(++surface),
+      openCodexOAuthIncognitoWindow: async () => {},
+    },
+  });
+  const launch = oauth('handleOpenAuthorizationBrowser', ctx);
+  const timeout = oauth('reportMissingEdge', ctx);
+  timeout('1');
+  assert.equal(attempt, null);
+  await launch('oauth', true, 'edge');
+  timeout('wrong');
+  assert.equal(attempt.missed, false);
+  timeout('1');
+  assert.equal(attempt.missed, true);
+  await launch('oauth', false, 'edge');
+  timeout('1');
+  assert.equal(attempt.missed, false);
+  timeout('2');
+  assert.equal(attempt.missed, true);
+  await oauth('handleOpenOauthIncognitoWindow', ctx)();
+  timeout('2');
+  assert.equal(attempt, null);
 });
 
 test('selected browser requests carry only the current account choice and launch mode, including Edge InPrivate', async () => {

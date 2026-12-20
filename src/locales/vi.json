@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Đã thêm vào nhóm.",
       "pasteRefresh": "Một số bước chưa hoàn tất. Hãy kiểm tra danh sách tài khoản trước khi thử lại.",
       "edgeSetup": "Thiết lập Edge",
+      "edgeNotConnected": "Tiện ích Edge không kết nối trong vòng 25 giây. Hãy kiểm tra tiện ích trong hồ sơ Edge này rồi mở lại trang đăng nhập từ Cockpit.",
       "edgeScope": "Tính năng tự động điền trên Edge (bản xem trước) cần có tiện ích Cockpit. Quá trình thiết lập sẽ cấu hình kết nối cho người dùng Windows hiện tại và mở trang tiện ích cùng thư mục cài đặt. Để dùng InPrivate, hãy cấp thêm quyền trong phần chi tiết của tiện ích.",
       "edgeFolder": "Thiết lập và mở Edge",
       "edgeRegistration": "Đăng ký không thành công. Kiểm tra quyền ghi vào thư mục ứng dụng và sổ đăng ký của người dùng rồi thử lại.",

@@ -1107,8 +1107,8 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                             </div>
                           ))}
                         {oauthMethod === "browser" && isWindows && !oauthProxyEnabled &&
-                          (!oauthSelectedBrowser.browser || oauthSelectedBrowser.browser.id === "edge") && (
-                            <CodexEdgeSetup t={t} disabled={loginBusy} />
+                          (oauthSelectedBrowser.needsEdgeSetup || !oauthSelectedBrowser.browser || oauthSelectedBrowser.browser.id === "edge") && (
+                            <CodexEdgeSetup t={t} disabled={loginBusy} missed={oauthSelectedBrowser.needsEdgeSetup} />
                         )}
                         </>}
                       </div>

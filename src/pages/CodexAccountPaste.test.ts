@@ -356,6 +356,13 @@ test("Edge setup opens only the bundled directory and reports failure without le
     t: (name: string) => name,
   }));
   const setupButton = () => controls(render())[0];
+  assert.doesNotMatch(renderToStaticMarkup(render()), /edgeNotConnected|<details[^>]* open/);
+  const missed = renderToStaticMarkup(h.render(() => h.exports.CodexEdgeSetup({
+    t: (name: string) => name, disabled: false, missed: true,
+  })));
+  assert.match(missed, /<details[^>]* open/);
+  assert.match(missed, /role="alert"[^>]*>codex.token.edgeNotConnected/);
+  assert.match(missed, /codex.token.edgeFolder/);
   assert.equal(setupButton().disabled, true);
   await setupButton().onClick();
   assert.equal(registrations, 0);

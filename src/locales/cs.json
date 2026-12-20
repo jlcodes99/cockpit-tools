@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "Přiřazení ke skupině bylo dokončeno.",
       "pasteRefresh": "Některé kroky nebyly dokončeny. Před dalším pokusem zkontrolujte seznam účtů.",
       "edgeSetup": "Nastavit Edge",
+      "edgeNotConnected": "Doplněk Edge se do 25 sekund nepřipojil. Zkontrolujte ho v tomto profilu Edge a znovu otevřete přihlášení z Cockpitu.",
       "edgeScope": "Automatické vyplňování v Edge (zkušební verze) vyžaduje rozšíření Cockpit. Nastavení připojí aktuálního uživatele Windows a otevře stránku rozšíření a instalační složku. Pro režim InPrivate povolte rozšíření také v jeho podrobnostech.",
       "edgeFolder": "Nastavit a otevřít Edge",
       "edgeRegistration": "Registrace se nezdařila. Zkontrolujte oprávnění k zápisu do složky aplikace uživatele a do registru a zkuste to znovu.",

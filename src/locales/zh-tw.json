@@ -3734,6 +3734,7 @@
       "pasteGroupDone": "已完成分組。",
       "pasteRefresh": "部分操作未完成，請先核對帳號清單，再決定是否重試。",
       "edgeSetup": "設定 Edge 擴充功能",
+      "edgeNotConnected": "25 秒內未收到 Edge 擴充功能的連線。請在目前的 Edge 設定檔中檢查擴充功能，再從 Cockpit 重新開啟登入頁面。",
       "edgeScope": "Edge 自動填入（預覽版）需要安裝 Cockpit 擴充功能。下方按鈕會為目前的 Windows 使用者設定連線，並開啟擴充功能管理頁和安裝資料夾。使用 InPrivate 前，請在擴充功能詳細資料中允許該模式。",
       "edgeFolder": "一鍵設定並開啟 Edge",
       "edgeRegistration": "註冊失敗，請檢查目前使用者的應用程式目錄與登錄寫入權限後重試。",

@@ -2705,7 +2705,7 @@ pub(crate) async fn codex_open_saved_login_browser(
     saved_login: codex_oauth::SavedLogin,
     browser_id: Option<String>,
     incognito: bool,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     const INVALID: &str = "CODEX_PRIVATE_BROWSER_SESSION_INVALID";
     if window.label() != "main" {
         return Err(INVALID.into());
@@ -2754,13 +2754,14 @@ pub(crate) async fn codex_open_saved_login_browser(
         if opened.is_err() {
             crate::modules::edge_host::revoke(generation);
         }
-        return opened;
+        return opened.map(|_| Some(generation.to_string()));
     }
     if incognito {
         codex_oauth_open_incognito_browser(auth_url, browser_id).await
     } else {
         codex_oauth_open_browser(app_handle, login_id, browser_id).await
     }
+    .map(|_| None)
 }
 
 /// OAuth：浏览器授权完成后按 loginId 完成登录

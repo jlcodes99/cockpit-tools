@@ -4047,6 +4047,7 @@
       "pasteGroupDone": "已完成分组。",
       "pasteRefresh": "部分操作未完成，请先核对账号列表，再决定是否重试。",
       "edgeSetup": "配置 Edge 扩展",
+      "edgeNotConnected": "25 秒内未收到 Edge 扩展的连接。请在本次使用的 Edge 配置中检查扩展，完成后从 Cockpit 重新打开登录页。",
       "edgeScope": "Edge 自动填充（预览）需要安装 Cockpit 扩展。下方按钮会为当前 Windows 用户配置连接，打开扩展管理页和安装目录。使用无痕窗口还需在扩展详情中允许 InPrivate。",
       "edgeFolder": "一键配置并打开 Edge",
       "edgeRegistration": "注册失败，请检查当前用户的应用目录和注册表写入权限后重试。",

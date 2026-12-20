@@ -4047,6 +4047,7 @@
       "pasteGroupDone": "Group assigned.",
       "pasteRefresh": "Some steps did not finish. Check the account list before retrying.",
       "edgeSetup": "Set up Edge",
+      "edgeNotConnected": "Edge did not connect within 25 seconds. Check the extension in this Edge profile, then reopen sign-in from Cockpit.",
       "edgeScope": "Edge autofill (preview) requires the Cockpit extension. Setup connects the current Windows user to Cockpit and opens the extensions page and installation folder. For InPrivate, also allow the extension in its details.",
       "edgeFolder": "Configure and open Edge",
       "edgeRegistration": "Registration failed. Check write access to the user application folder and registry, then retry.",

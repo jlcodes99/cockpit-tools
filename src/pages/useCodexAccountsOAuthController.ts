@@ -149,6 +149,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   }, [pendingOAuthNoteForm, setPendingOAuthFieldErrors]);
   const [oauthUrl, setOauthUrl] = useState<string | null>(null);
   const [oauthSelectedError, setOauthSelectedError] = useState<string | null>(null);
+  const [edgeAttempt, setEdgeAttempt] = useState<{ surface: string; missed: boolean } | null>(null);
   const [openingBrowserLoginId, setOpeningChromeLoginId] = useState<string | null>(null);
   const openingBrowserLogin = useRef<string | null>(null);
   const oauthSelectedActive = showAddModal && addTab === "oauth";
@@ -175,7 +176,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     reauthTargetAccountId || null,
     () => setOauthSelectedError(t("common.shared.authorizationBrowser.saveFailed")),
   );
-  useEffect(() => { setOauthSelectedError(null); }, [oauthSelectedActive, reauthTargetAccountId, oauthUrl]);
+  useEffect(() => {
+    setOauthSelectedError(null);
+    setEdgeAttempt(null);
+  }, [oauthSelectedActive, reauthTargetAccountId, oauthUrl]);
   const [oauthProxyEnabled, setOauthProxyEnabled] = useState(false);
   const [oauthProxyInput, setOauthProxyInput] = useState("");
   const [oauthProxyReady, setOauthProxyReady] = useState(false);
@@ -1545,12 +1549,28 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       resolveCompletedOauthAccount, setAddMessage, setAddStatus, t,
     ]);
   
+    // A retry can use the same OAuth login and email. Match the individual
+    // launch so a delayed notification never interrupts the next window.
+    const reportMissingEdge = useCallback((surface: string) => {
+      setEdgeAttempt(current => current && current.surface === surface && !current.missed
+        ? { ...current, missed: true } : current);
+    }, []);
+
     useEffect(() => {
+      let unlistenEdge: UnlistenFn | undefined;
       let unlistenExtension: UnlistenFn | undefined;
       let unlistenTimeout: UnlistenFn | undefined;
       let unlistenDeviceError: UnlistenFn | undefined;
       let disposed = false;
   
+      listen<string>("codex-edge-not-connected", event => {
+        if (!disposed && showAddModalRef.current && addTabRef.current === "oauth" &&
+            !oauthCompletingRef.current && !lostSavedLogin) reportMissingEdge(event.payload);
+      }).then(fn => {
+        if (disposed) fn();
+        else unlistenEdge = fn;
+      });
+
       listen<{ loginId?: string }>(
         "codex-oauth-login-completed",
         async (event) => {
@@ -1608,6 +1628,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   
       return () => {
         disposed = true;
+        unlistenEdge?.();
         unlistenExtension?.();
         unlistenTimeout?.();
         unlistenDeviceError?.();
@@ -1615,6 +1636,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     }, [
       completeOauthError,
       finishOauthLogin,
+      reportMissingEdge,
       lostSavedLogin,
       t,
       setAddStatus,
@@ -2203,8 +2225,11 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
 
     const oauthSelectedBrowser = {
       browser, remember, error: oauthSelectedError,
+      needsEdgeSetup: Boolean(edgeAttempt?.missed && savedLoginChoice && !lostSavedLogin &&
+        !changingSavedLogin && !oauthTimeoutInfo && !oauthPrepareError && addStatus !== "success"),
       opening: openingBrowserLoginId !== null && openingBrowserLoginId === oauthLoginIdRef.current,
       select(next: AuthorizationBrowser | null) {
+        setEdgeAttempt(null);
         setOauthSelectedError(null);
         select(next);
       },
@@ -2223,6 +2248,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           codexAddRevisionRef.current !== dialogRevision || oauthMethod !== "browser" ||
           selection !== reauthTargetAccountId || !showAddModalRef.current || addTabRef.current !== "oauth") return;
       openingBrowserLogin.current = loginId;
+      setEdgeAttempt(null);
       setOpeningChromeLoginId(loginId);
       setAddStatus("idle");
       setAddMessage("");
@@ -2290,11 +2316,16 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       }
       if (openingBrowserLogin.current) return;
       openingBrowserLogin.current = loginId;
+      setEdgeAttempt(null);
       setOpeningChromeLoginId(loginId);
       try {
         const chosenBrowser = incognito ? browserId ?? browser?.id ?? null : browserId;
         if (target === "oauth" && savedLoginChoice) {
-          await codexService.openCodexSavedLoginBrowser(loginId, savedLoginChoice, chosenBrowser, incognito);
+          const surface = await codexService.openCodexSavedLoginBrowser(loginId, savedLoginChoice, chosenBrowser, incognito);
+          if (surface && oauthLoginIdRef.current === loginId && showAddModalRef.current &&
+              addTabRef.current === "oauth" && codexAddRevisionRef.current === dialogRevision) {
+            setEdgeAttempt({ surface, missed: false });
+          }
         } else if (incognito) {
           await codexService.openCodexOAuthIncognitoBrowser(url, chosenBrowser);
         } else if (target === "oauth") {
