@@ -70,6 +70,112 @@ fn read_extra_session_sources(config_dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// 从 WorkBuddy 会话数据库自动发现"持有活跃本地数据"的账号 uid。
+///
+/// 被踢号或其他数据账号的身份可能已从认证链（主文件 / 登出标记 / `.bak`）中
+/// 全部消失，仅靠认证链推断 source 会漏掉它们，导致切号合并 added=0。这里
+/// 直接以 DB 中真实持有活跃 `local` 会话或工作空间的 `user_id` 作为迁移来源，
+/// 不依赖任何手工维护的清单文件，做到"切到哪个号，就把其它号的数据都带过去"。
+/// 只读打开；任何错误都降级为空列表，不影响常规切号。
+fn discover_active_source_uids(config_dir: &Path) -> Vec<String> {
+    let db_path = config_dir.join("workbuddy.db");
+    if !db_path.is_file() {
+        return Vec::new();
+    }
+    let discovered = (|| -> Result<Vec<String>, String> {
+        // 只读打开，避免与运行中的 WorkBuddy 争夺写锁。
+        let connection = Connection::open_with_flags(
+            &db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|error| format!("打开会话数据库失败: {error}"))?;
+        connection
+            .busy_timeout(SQLITE_BUSY_TIMEOUT)
+            .map_err(|error| format!("设置数据库超时失败: {error}"))?;
+
+        let columns = session_index_columns(&connection)
+            .map_err(|error| format!("检查会话表结构失败: {error}"))?;
+        let mut uids: Vec<String> = Vec::new();
+
+        if !columns.is_empty() {
+            let local_transport = if columns.contains("transport") {
+                " AND transport = 'local'"
+            } else {
+                ""
+            };
+            let mut query = format!(
+                "SELECT DISTINCT user_id FROM sessions \
+                 WHERE (deleted_at IS NULL OR deleted_at = -1){local_transport} \
+                   AND user_id IS NOT NULL AND user_id != ''"
+            );
+            let mut stmt = connection
+                .prepare(&query)
+                .map_err(|error| format!("查询活跃会话来源失败: {error}"))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|error| format!("读取活跃会话来源失败: {error}"))?;
+            for row in rows.flatten() {
+                uids.push(row);
+            }
+
+            let has_spaces: bool = connection
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'spaces')",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap_or(false);
+            if has_spaces {
+                query = "SELECT DISTINCT user_id FROM spaces \
+                         WHERE (deleted_at IS NULL OR deleted_at = -1) \
+                           AND user_id IS NOT NULL AND user_id != ''"
+                    .to_string();
+                let mut stmt = connection
+                    .prepare(&query)
+                    .map_err(|error| format!("查询活跃空间来源失败: {error}"))?;
+                let rows = stmt
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .map_err(|error| format!("读取活跃空间来源失败: {error}"))?;
+                for row in rows.flatten() {
+                    uids.push(row);
+                }
+            }
+        }
+
+        // 过滤非法 uid；非法值只跳过并记日志，不影响其他合法来源。
+        let mut result: Vec<String> = Vec::new();
+        for uid in uids {
+            let uid = uid.trim();
+            if uid.is_empty() {
+                continue;
+            }
+            match validate_uid(uid) {
+                Ok(()) => {
+                    if !result.iter().any(|existing| existing == uid) {
+                        result.push(uid.to_string());
+                    }
+                }
+                Err(error) => logger::log_warn(&format!(
+                    "[WorkBuddy Session Transfer] 跳过数据库中非法的数据来源 uid({}): {}",
+                    uid, error
+                )),
+            }
+        }
+        Ok(result)
+    })();
+
+    match discovered {
+        Ok(uids) => uids,
+        Err(error) => {
+            logger::log_warn(&format!(
+                "[WorkBuddy Session Transfer] 自动发现数据来源失败，继续按其他候选迁移: {}",
+                error
+            ));
+            Vec::new()
+        }
+    }
+}
+
 /// 显式把指定来源账号的本地会话合并进目标账号（不写认证、不改登录态）。
 /// 供主动合并入口调用；`source_uids` 中与 `target_uid` 相同者会被跳过。
 pub fn merge_sessions_into_target(
@@ -254,6 +360,12 @@ pub fn prepare_account_switch_with_explicit_sources(
         // 的 uid 都加入候选，优先级置于认证链候选之后。
         for uid in read_extra_session_sources(&config_dir) {
             candidates.push((uid, None, "显式来源清单"));
+        }
+        // 自动发现：以 DB 中真实持有活跃本地数据的账号为来源，不依赖认证链或清单。
+        // 这是"切到哪个号就把其它号数据都带过去"的关键——即使被踢号身份已从
+        // 认证链彻底消失，只要它的会话/空间还在 DB 里，就会被作为来源合并。
+        for uid in discover_active_source_uids(&config_dir) {
+            candidates.push((uid, None, "数据库自动发现"));
         }
         for uid in extra_source_uids {
             let uid = uid.trim();
@@ -1177,6 +1289,42 @@ mod tests {
         );
         fs::remove_file(&path).unwrap();
         assert!(read_extra_session_sources(temp.path()).is_empty());
+    }
+
+    #[test]
+    fn discovers_active_source_uids_from_database() {
+        let temp = tempfile::tempdir().unwrap();
+        let conn = Connection::open(temp.path().join("workbuddy.db")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (id TEXT, user_id TEXT, deleted_at INTEGER, transport TEXT);
+             CREATE TABLE spaces (id TEXT, user_id TEXT, deleted_at INTEGER);
+             INSERT INTO sessions VALUES
+                ('local-a', 'uid-alpha', NULL, 'local'),
+                ('local-b', 'uid-beta', -1, 'local'),
+                ('cloud-a', 'uid-cloud', NULL, 'cloud'),
+                ('deleted-a', 'uid-deleted', 5, 'local'),
+                ('dup-a', 'uid-alpha', NULL, 'local');
+             INSERT INTO spaces VALUES
+                ('space-a', 'uid-space', NULL),
+                ('space-del', 'uid-space-deleted', 3);",
+        ).unwrap();
+        let mut found = discover_active_source_uids(temp.path());
+        found.sort();
+        // 活跃 local session 的 uid + 活跃 space 的 uid，均去重；cloud/已删除被排除。
+        assert_eq!(
+            found,
+            vec![
+                "uid-alpha".to_string(),
+                "uid-beta".to_string(),
+                "uid-space".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn discovers_no_sources_when_database_missing() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(discover_active_source_uids(temp.path()).is_empty());
     }
 
     #[test]
