@@ -419,7 +419,7 @@ function Confirm-OfflineMenu {
   Start-Sleep -Milliseconds 250
   Add-Type -AssemblyName System.Windows.Forms
   if([PreviewKeyboard]::GetForegroundWindow() -ne $owner -or !$field[0].Current.HasKeyboardFocus){throw 'Local field lost focus'}
-  [Windows.Forms.SendKeys]::SendWait('^a^v')
+  [Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 120; [Windows.Forms.SendKeys]::SendWait('^v')
 }
 function Confirm-LocalFlow {
   $script:step='local provider'
