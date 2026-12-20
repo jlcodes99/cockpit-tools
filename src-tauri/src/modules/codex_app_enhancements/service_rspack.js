@@ -108,6 +108,10 @@
     };
     try {
       if (!allowsBlobScripts(root.document)) {
+        if (wantPredictions && state.apiKeyAuthVerified && !state.apiService
+          && state.nativePredictionPatchState !== "active" && root.__cockpitLivePredictions
+          && entries.some(url => url.endsWith("/348410.4e0e650c98.js")))
+          return await root.__cockpitLivePredictions.install(entries);
         if (wantPredictions) return state.nativePredictionPatchState === "active"
           ? { ok: true } : { ok: false, reason: state.nativePredictionPatchReason || "prediction-preload-required" };
         return { ok: false, reason: blobPolicyBlocked };
@@ -182,7 +186,7 @@
       if (!publish) throw Error("prediction-preload-required");
       const modules = root.__cockpitPredictionRspack.prepareSameOrigin(reader, state.rspackSpeedAssets);
       // The native imports resolve to the original URLs and reuse their ESM
-      // cache. Warm all four so settings still work after the bounded CDP worker exits.
+      // cache. Warm every route so settings still work after the bounded CDP worker exits.
       publish(modules);
       root.__cockpitNativeInstallStarted = true;
       finish("pending", "prediction-preloading");

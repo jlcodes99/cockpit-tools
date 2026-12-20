@@ -7,7 +7,7 @@
 (() => {
   "use strict";
   const root = typeof window === "object" ? window : globalThis;
-  const VERSION = "cockpit-native-predictions-v2";
+  const VERSION = "cockpit-native-predictions-v3";
   if (root.__cockpitNativePredictions?.version === VERSION) {
     root.__cockpitNativePredictions.runtime.update();
     const state = root.__cockpitEnhancements;
@@ -36,6 +36,7 @@
   ].join(" ");
   let ready = false;
   let managerForHost = null;
+  let sampleViaManager = false;
   let nativeEnabled = null;
   let generation = 0;
   const jobs = new Map();
@@ -83,7 +84,10 @@
 
   function register(bindings) {
     if (typeof bindings?.managerForHost !== "function" || typeof bindings.nativeEnabled !== "function") return false;
-    if (managerForHost && managerForHost !== bindings.managerForHost) cancelAll("manager-replaced");
+    const nextTransport = bindings.sampleViaManager === true;
+    if (managerForHost && (managerForHost !== bindings.managerForHost || sampleViaManager !== nextTransport))
+      cancelAll("manager-replaced");
+    sampleViaManager = nextTransport;
     managerForHost = bindings.managerForHost;
     nativeEnabled = bindings.nativeEnabled;
     diagnostic.state = allow() ? "ready" : "disabled";
@@ -129,6 +133,7 @@
     if (completed.has(key)) return Promise.resolve(completed.get(key));
     previous?.cancel("superseded");
     const epoch = generation;
+    const useManager = sampleViaManager;
     const controller = new AbortController();
     let sampleId = null, sampleAck = null, finished = false, cleaned = false, closed = false;
     const listeners = [];
@@ -232,25 +237,38 @@
           || resumed.thread?.id !== target.threadId || resumed.thread.status?.type !== "idle"
           || boundOAuth && resumed.modelProvider !== "codex_local_access"
           || !await currentSource(manager, target, wait) || !usesPredictionAdapter(auth)) return null;
-        if (typeof root.electronBridge?.sendMessageFromView !== "function") throw new Error("Prediction sample bridge unavailable");
-        sampleId = `thread/sample:${root.crypto.randomUUID()}`;
-        root.addEventListener("message", onResponse);
-        listeners.push({ [Symbol.dispose]: () => root.removeEventListener("message", onResponse) });
+        if (!current()) throw abortError();
         const params = { threadId: target.threadId, expectedTurnId: target.latestTurnId, prompt: PROMPT, effort: "low",
           turnTrigger: "composer_predictions", responsesapiClientMetadata: {
             prediction_source_thread_id: target.threadId, prediction_source_turn_id: target.latestTurnId,
             prediction_trigger: target.generationTrigger,
           }, disableMcp: true };
-        // The bridge acknowledgement only confirms enqueueing. The response
-        // listener is registered first because a result may precede that ACK.
-        sampleAck = Promise.resolve().then(() => {
-          if (!current()) throw abortError();
-          return root.electronBridge.sendMessageFromView({ type: "mcp-request", hostId: target.hostId,
-            request: { id: sampleId, method: "thread/sample", params }, priority: "background",
-            source: "composer_predictions", timeoutMs: TIMEOUT, coalesce: false });
-        });
-        sampleAck.catch(rejectCompletion);
-        const sampled = await wait(completion);
+        let sampled;
+        if (useManager) {
+          // Unified desktop assigns request IDs itself. Mirror the renderer's
+          // RPC lifetime: release the returned handle on completion or abort,
+          // never the shared manager. Never retry a sample on another transport.
+          const rpc = manager.sendRequest("thread/sample", { ...params, threadSource: "composer_predictions" }, {
+            priority: "background", source: "composer_predictions", timeoutMs: TIMEOUT, coalesce: false,
+          });
+          listeners.push(rpc);
+          sampled = await wait(rpc);
+        } else {
+          if (typeof root.electronBridge?.sendMessageFromView !== "function") throw new Error("Prediction sample bridge unavailable");
+          sampleId = `thread/sample:${root.crypto.randomUUID()}`;
+          root.addEventListener("message", onResponse);
+          listeners.push({ [Symbol.dispose]: () => root.removeEventListener("message", onResponse) });
+          // The bridge acknowledgement only confirms enqueueing. The response
+          // listener is registered first because a result may precede that ACK.
+          sampleAck = Promise.resolve().then(() => {
+            if (!current()) throw abortError();
+            return root.electronBridge.sendMessageFromView({ type: "mcp-request", hostId: target.hostId,
+              request: { id: sampleId, method: "thread/sample", params }, priority: "background",
+              source: "composer_predictions", timeoutMs: TIMEOUT, coalesce: false });
+          });
+          sampleAck.catch(rejectCompletion);
+          sampled = await wait(completion);
+        }
         if (typeof sampled?.responseId !== "string" || sampled.responseId.length === 0
           || sampled.sourceTurnId !== target.latestTurnId) throw new Error("Unsupported prediction sample");
         const finalAuth = await wait(manager.getAuthMethod());
@@ -413,7 +431,13 @@
       // Revocation stops all work immediately. Keep the inert getter reference
       // so a verified graph can be adopted after a transport-only reconnect;
       // it still needs an explicit setReady(true) from that graph's owner.
-      dispose() { cancelAll("disposed"); ready = false; diagnostic.state = "disabled"; diagnostic.reason = "disposed"; },
+      dispose() {
+        cancelAll("disposed");
+        ready = false;
+        diagnostic.state = "disabled";
+        diagnostic.reason = "disposed";
+        root.__cockpitLivePredictions?.dispose?.();
+      },
       status: () => ({ ...diagnostic, ready: allow(), inFlight: jobs.size, version: VERSION }) },
     normalizeSuggestion };
   root.__cockpitNativePredictions?.runtime?.dispose?.();

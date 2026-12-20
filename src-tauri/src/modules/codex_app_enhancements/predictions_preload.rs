@@ -42,7 +42,16 @@ fn chunk_id(url: &str) -> Option<&str> {
 impl Responses {
     pub(super) fn parse(payload: &str, token: &str, frame: &str) -> Option<Self> {
         let batch: Batch = serde_json::from_str(payload).ok()?;
-        if batch.token != token || batch.modules.len() != 4 {
+        // 26.1212 has three copies of the settings factory. Do not accept
+        // partial layouts or arbitrary extra scripts.
+        const SPLIT: [&str; 6] = ["508658", "917589", "785732", "23815", "526419", "905476"];
+        let ids = batch.modules.iter().map(|m| chunk_id(&m.url));
+        let valid = if ids.clone().any(|id| id == Some(SPLIT[0])) {
+            ids.eq(SPLIT.map(Some))
+        } else {
+            batch.modules.len() == 4
+        };
+        if batch.token != token || !valid {
             return None;
         }
         let mut bodies = HashMap::new();
@@ -124,6 +133,17 @@ mod tests {
         request["resourceType"] = json!("Script");
         request["request"]["url"] = json!("app://-/assets/async/11.a.js?other");
         assert!(responses.command(&request).is_none());
+    }
+
+    #[test]
+    fn split_settings_requires_all_three_routes() {
+        let urls = ["508658", "917589", "785732", "23815", "526419", "905476"]
+            .map(|id| format!("app://-/assets/async/{id}.abc.js"));
+        let mut refs = urls.each_ref().map(String::as_str);
+        assert!(Responses::parse(&payload(&refs), "owner", "main").is_some());
+        assert!(Responses::parse(&payload(&refs[..4]), "owner", "main").is_none());
+        refs[5] = URLS[0];
+        assert!(Responses::parse(&payload(&refs), "owner", "main").is_none());
     }
 
     #[test]
