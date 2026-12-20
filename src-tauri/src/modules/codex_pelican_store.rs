@@ -146,6 +146,7 @@ fn project(
     if batch.status == "interrupted" {
         for item in &mut batch.items {
             if matches!(item.status.as_str(), "running" | "queued") {
+                super::fingerprint::interrupt(item, "cancelled");
                 item.status = "interrupted".into();
                 item.finished_at = finished_at;
             }

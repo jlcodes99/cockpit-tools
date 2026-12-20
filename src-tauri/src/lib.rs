@@ -875,6 +875,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::codex_pelican::codex_pelican_start,
             commands::codex_pelican::codex_pelican_retry,
+            commands::codex_pelican::codex_pelican_fingerprint_data_status,
+            commands::codex_pelican::codex_pelican_fingerprint_data_refresh,
+            commands::codex_pelican::codex_pelican_fingerprint_prepare_challenges,
+            commands::codex_pelican::codex_pelican_fingerprint_stop_probe,
             commands::codex_pelican::codex_pelican_active,
             commands::codex_pelican::codex_pelican_get,
             commands::codex_pelican::codex_pelican_history,

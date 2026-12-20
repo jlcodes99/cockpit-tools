@@ -1,10 +1,24 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { CodexPelicanArtifact, CodexPelicanBatch, CodexPelicanRequest } from '../types/codexPelican';
+import type {
+  CodexPelicanArtifact,
+  CodexPelicanBatch,
+  CodexPelicanRequest,
+  FingerprintDataStatus,
+  PreparedChallenge,
+} from '../types/codexPelican';
 
 export const startPelican = (request: CodexPelicanRequest) =>
   invoke<CodexPelicanBatch>('codex_pelican_start', { request });
-export const retryPelican = (batchId: string, itemId: string) =>
-  invoke<CodexPelicanBatch>('codex_pelican_retry', { batchId, itemId });
+export const retryPelican = (
+  batchId: string,
+  itemId: string,
+  preparedChallenges?: PreparedChallenge[],
+) =>
+  invoke<CodexPelicanBatch>('codex_pelican_retry', {
+    batchId,
+    itemId,
+    ...(preparedChallenges ? { preparedChallenges } : {}),
+  });
 export const activePelican = () => invoke<CodexPelicanBatch | null>('codex_pelican_active');
 export const getPelican = (batchId: string) => invoke<CodexPelicanBatch>('codex_pelican_get', { batchId });
 export const historyPelican = (offset: number, limit = 20) =>
@@ -27,3 +41,15 @@ export const deletePelican = (batchId: string) => invoke<void>('codex_pelican_de
 
 export const browserPelican = (batchId: string, itemId: string) =>
   invoke<string>('codex_pelican_browser', { batchId, itemId });
+
+export const fingerprintDataStatusPelican = () =>
+  invoke<FingerprintDataStatus>('codex_pelican_fingerprint_data_status');
+export const fingerprintDataRefreshPelican = (force = false) =>
+  invoke<FingerprintDataStatus>('codex_pelican_fingerprint_data_refresh', { force });
+export const fingerprintPrepareChallengesPelican = (targetCount: number) =>
+  invoke<PreparedChallenge[][]>('codex_pelican_fingerprint_prepare_challenges', { targetCount });
+export const fingerprintStopProbePelican = (batchId: string, itemId?: string) =>
+  invoke<CodexPelicanBatch>('codex_pelican_fingerprint_stop_probe', {
+    batchId,
+    ...(itemId ? { itemId } : {}),
+  });
