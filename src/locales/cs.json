@@ -1981,6 +1981,7 @@
       "orcaAppPathDesc": "Ponechte prázdné pro výchozí instalační cestu"
     },
     "network": {
+      "externalTitle": "Externí síť",
       "apiTitle": "Antigravity Cockpit API​",
       "wsService": "Služba WebSocket",
       "wsServiceDesc": "Povolit připojení externím programům (např. rozšíření VS Code)",

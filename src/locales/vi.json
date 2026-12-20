@@ -1981,6 +1981,7 @@
       "orcaAppPathDesc": "Để trống để dùng đường dẫn cài đặt mặc định"
     },
     "network": {
+      "externalTitle": "Mạng bên ngoài",
       "apiTitle": "API Antigravity Cockpit",
       "wsService": "Dịch vụ WebSocket",
       "wsServiceDesc": "Cho phép các chương trình bên ngoài (như plugin VS Code) kết nối điều khiển",

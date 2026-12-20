@@ -1981,6 +1981,7 @@
       "orcaAppPathDesc": "비워 두면 기본 설치 경로를 사용합니다"
     },
     "network": {
+      "externalTitle": "외부 네트워크",
       "apiTitle": "반중력 조종석 API",
       "wsService": "WebSocket 서비스",
       "wsServiceDesc": "외부 프로그램(예: VS Code 확장 프로그램)의 연결을 허용합니다",

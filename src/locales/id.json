@@ -2028,6 +2028,7 @@
       "orcaAppPathDesc": "Kosongkan untuk memakai jalur instalasi bawaan"
     },
     "network": {
+      "externalTitle": "Jaringan eksternal",
       "apiTitle": "API Antigravity Cockpit",
       "wsService": "Layanan WebSocket",
       "wsServiceDesc": "Izinkan program eksternal (misalnya ekstensi VS Code) untuk terhubung",

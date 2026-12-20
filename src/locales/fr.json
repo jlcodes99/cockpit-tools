@@ -1981,6 +1981,7 @@
       "orcaAppPathDesc": "Laisser vide pour utiliser le chemin par défaut"
     },
     "network": {
+      "externalTitle": "Réseau externe",
       "apiTitle": "API du cockpit antigravité",
       "wsService": "Service WebSocket",
       "wsServiceDesc": "Autoriser les programmes externes (ex. extension VS Code) à se connecter",

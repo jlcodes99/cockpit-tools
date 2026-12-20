@@ -1981,6 +1981,7 @@
       "orcaAppPathDesc": "空欄の場合は既定のインストール先を使用します"
     },
     "network": {
+      "externalTitle": "外部ネットワーク",
       "apiTitle": "反重力コックピット API",
       "wsService": "WebSocket サービス",
       "wsServiceDesc": "外部プログラム（VS Code 拡張機能など）からの接続を許可する",

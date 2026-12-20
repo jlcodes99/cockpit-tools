@@ -2451,6 +2451,7 @@
       }
     },
     "network": {
+      "externalTitle": "外部网络",
       "apiTitle": "反重力驾驶舱 API",
       "wsService": "WebSocket 服务",
       "wsServiceDesc": "允许外部程序（如 VS Code 插件）连接控制",

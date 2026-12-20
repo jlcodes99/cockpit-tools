@@ -1981,6 +1981,7 @@
       "orcaAppPathDesc": "Leer lassen, um den Standardpfad zu verwenden"
     },
     "network": {
+      "externalTitle": "Externes Netzwerk",
       "apiTitle": "Antigravity-Cockpit-API",
       "wsService": "WebSocket Service​",
       "wsServiceDesc": "Externen Programmen (z. B. VS Code Erweiterung) die Verbindung erlauben",
