@@ -19,6 +19,24 @@ public static class PreviewKeyboard {
     mouse_event(4,0,0,0,UIntPtr.Zero);
     return true;
   }
+  [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr window);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetMenuStringW(IntPtr menu, uint index, System.Text.StringBuilder text, int size, uint flags);
+  [StructLayout(LayoutKind.Sequential)] struct Rect {public int left,top,right,bottom;}
+  [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint index, out Rect rect);
+  public static bool MenuAction(IntPtr owner,uint pid,bool verify) {
+    var menu=GetMenu(owner);
+    if (GetForegroundWindow()!=owner || menu==IntPtr.Zero || GetMenuItemCount(menu)!=4) return false;
+    var text=new System.Text.StringBuilder(160);
+    uint index=verify ? 3u : 1u;
+    if(GetMenuStringW(menu,index,text,160,0x400)==0)return false;
+    var caption=text.ToString().Replace("&","").Trim();
+    if(verify)return caption.StartsWith("已复制，按 Ctrl+V") || caption.StartsWith("Copied, press Ctrl+V");
+    if(caption!="复制密码" && caption!="Copy password") return false;
+    Rect rect;
+    return GetMenuItemRect(owner,menu,index,out rect) && rect.right>rect.left && rect.bottom>rect.top &&
+      ClickOffline(owner,pid,(rect.left+rect.right)/2,(rect.top+rect.bottom)/2);
+  }
   public static uint ForegroundProcess() {
     uint id;
     GetWindowThreadProcessId(GetForegroundWindow(), out id);
@@ -389,14 +407,9 @@ function Confirm-OfflineMenu {
   $owner=[IntPtr]$frame.Current.NativeWindowHandle
   if($mode -ne 'cockpit' -or $owner -eq [IntPtr]::Zero -or $frame.Current.Name -cne 'Codex OAuth' -or
      $frame.Current.ProcessId -ne $proc.Id -or [PreviewKeyboard]::GetForegroundWindow() -ne $owner){throw 'Missing local owner'}
-  $menuCondition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::MenuItem)
-  $copy=@($frame.FindAll([Windows.Automation.TreeScope]::Descendants,$menuCondition) | Where-Object {$_.Current.Name -match '^(Copy password|复制密码)$'})
-  if($copy.Count -ne 1 -or !$copy[0].Current.IsEnabled){throw 'Missing native menu item'}
-  $pos=$copy[0].GetClickablePoint()
-  if(![PreviewKeyboard]::ClickOffline($owner,$proc.Id,[int]$pos.X,[int]$pos.Y)){throw 'Menu click failed'}
-  Start-Sleep -Milliseconds 500
-  $feedback=@($frame.FindAll([Windows.Automation.TreeScope]::Descendants,$menuCondition) | Where-Object {$_.Current.Name -match '^(Copied, press Ctrl\+V|已复制，按 Ctrl\+V)'})
-  if($feedback.Count -ne 1){throw 'Native copy not acknowledged'}
+  if(![PreviewKeyboard]::MenuAction($owner,$proc.Id,$false)){throw 'Missing Win32 menu'}
+  Start-Sleep -Milliseconds 450
+  if(![PreviewKeyboard]::MenuAction($owner,$proc.Id,$true)){throw 'Native copy not acknowledged'}
   Write-Host 'Native copy acknowledged under child focus'
   $fieldCondition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::IsPasswordProperty,$true)
   $field=$frame.FindAll([Windows.Automation.TreeScope]::Descendants,$fieldCondition)

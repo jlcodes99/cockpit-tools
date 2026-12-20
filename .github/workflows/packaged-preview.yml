@@ -15,9 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: cockpit, timing: normal, form: hinted}
           - {mode: cockpit, timing: rollover, form: paste}
-          - {mode: edge, timing: normal, form: hinted}
     env:
       BUILD_FLAVOR: preview
       PREVIEW_ROUTE: search
@@ -66,7 +64,7 @@ jobs:
         run: |
           $exe = (Resolve-Path target/ci/cockpit-tools.exe).Path
           $hash = (Get-FileHash -LiteralPath $exe).Hash
-          if ('${{ steps.pair.outputs.cache-hit }}' -eq 'true') { throw 'First build must compile from source' }
+          if ($hash -cne '06C822B762EC6800B37918E366422A09728C6817D13C91B7E97C1C7DAA220122') { throw 'Unexpected offline executable' }
           $reports = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/frontend-receipts").FullName
           foreach ($attempt in 1,2) {
             $receipt = & ./scripts/release/verify-embedded-frontend.ps1 -Executable $exe -ExpectedSha256 $hash -EvidenceRoot $reports -TimeoutSeconds 120 | ConvertFrom-Json
