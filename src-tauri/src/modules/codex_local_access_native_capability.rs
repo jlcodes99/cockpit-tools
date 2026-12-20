@@ -1,3 +1,61 @@
+// Short-lived, process-local scheduling hints. They never remove a candidate.
+// A time-bounded preference avoids re-uploading video audio to the same
+// rejecting route when an equally eligible alternative is available.
+#[derive(Default)]
+struct NativeAudioHints {
+    rejected: HashMap<(String, String), Instant>,
+}
+
+impl NativeAudioHints {
+    const TTL: Duration = Duration::from_secs(5 * 60);
+    const LIMIT: usize = 1024;
+
+    fn note(&mut self, caller: &str, account: &str, now: Instant) {
+        self.rejected.retain(|_, until| *until > now);
+        let key = (caller.to_owned(), account.to_owned());
+        if self.rejected.len() < Self::LIMIT || self.rejected.contains_key(&key) {
+            self.rejected.insert(key, now + Self::TTL);
+        }
+    }
+
+    fn for_caller(&mut self, caller: &str, now: Instant) -> HashSet<String> {
+        self.rejected.retain(|_, until| *until > now);
+        self.rejected.keys().filter(|(id, _)| id == caller)
+            .map(|(_, account)| account.clone()).collect()
+    }
+}
+
+// Preserve configured priority, provider boundaries and ordering among
+// equal choices. Explicit backups and sticky/owned sessions still win later.
+fn native_order_astra_audio(
+    accounts: &mut [CodexAccount],
+    collection: &CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    deferred: &HashSet<String>,
+    is_astra: impl Fn(&CodexAccount) -> bool,
+) {
+    let tier = |a: &CodexAccount| {
+        (!a.is_api_key_auth() && !native_is_chatgpt_plan_account(a) && is_astra(a)
+            && !key.is_some_and(|k| k.priority_account_ids.contains(&a.id)))
+            .then(|| account_usage_priority(native_account_routing_rule(a, collection)))
+    };
+    let mut start = 0;
+    while start < accounts.len() {
+        let Some(rank) = tier(&accounts[start]) else {
+            start += 1;
+            continue;
+        };
+        let mut end = start + 1;
+        while end < accounts.len() && tier(&accounts[end]) == Some(rank) {
+            end += 1;
+        }
+        if end - start > 1 {
+            accounts[start..end].sort_by_key(|account| deferred.contains(&account.id));
+        }
+        start = end;
+    }
+}
+
 // Capability knowledge is deliberately three-state. Ordinary route selection
 // keeps its existing behavior; fallback excludes known unsupported targets and
 // lets an unknown target answer, within the existing bounded pre-execution retry.

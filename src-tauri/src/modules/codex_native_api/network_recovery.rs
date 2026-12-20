@@ -32,9 +32,9 @@ struct State {
 }
 
 impl State {
-    fn cap_large_request(&mut self) {
+    fn cap_large_request(&mut self, window: Duration) {
         if let (Some(started), Some(deadline)) = (self.started, self.deadline) {
-            self.deadline = Some(deadline.min(started + LARGE_REQUEST_TIMEOUT));
+            self.deadline = Some(deadline.min(started + window));
         }
         self.exhausted |= self.failures >= LARGE_REQUEST_MAX_FAILURES;
     }
@@ -44,6 +44,7 @@ impl State {
 pub(super) struct Budget {
     state: watch::Sender<State>,
     request_bytes: Arc<AtomicU64>,
+    large_window: Duration,
 }
 
 impl Default for Budget {
@@ -51,17 +52,24 @@ impl Default for Budget {
         Self {
             state: watch::channel(State::default()).0,
             request_bytes: Arc::new(AtomicU64::new(0)),
+            large_window: LARGE_REQUEST_TIMEOUT,
         }
     }
 }
 
 impl Budget {
+    // Set once before routing. Preserve any shorter outer policy deadline
+    // and the original two-failure fence. No new retry eligibility is granted.
+    pub(super) fn set_large_window(&mut self, window: Duration) {
+        self.large_window = window.clamp(LARGE_REQUEST_TIMEOUT, DEFAULT_TIMEOUT);
+    }
+
     pub(super) fn observe_request_bytes(&self, bytes: u64) {
         let previous = self.request_bytes.fetch_max(bytes, Ordering::Relaxed);
         if previous < LARGE_REQUEST_BYTES && bytes >= LARGE_REQUEST_BYTES {
             // A replacement route can serialize a larger body. Shorten an
             // already-armed window from its original start.
-            self.state.send_modify(State::cap_large_request);
+            self.state.send_modify(|s| s.cap_large_request(self.large_window));
         }
     }
 
@@ -118,7 +126,7 @@ impl Budget {
                     >= u32::from(policy.network_recovery_max_failures.max(1));
             }
             if self.is_large_request() {
-                state.cap_large_request();
+                state.cap_large_request(self.large_window);
             }
         });
     }
@@ -204,6 +212,31 @@ impl Budget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_upload_window_preserves_shorter_policy_and_failure_limit() {
+        for (outer, expected) in [(120, 60), (15, 15), (0, 60)] {
+            let mut budget = Budget::default();
+            budget.observe_request_bytes(LARGE_REQUEST_BYTES);
+            budget.set_large_window(Duration::from_secs(60));
+            let policy = ExecutionPolicy {
+                network_recovery_timeout: Duration::from_secs(outer),
+                ..Default::default()
+            };
+            let failure = ServiceError::new(504, "upstream_connect_timeout", "");
+            budget.observe(&ServiceError::new(503, "upstream_http_error", ""), &policy);
+            assert!(budget.state.borrow().started.is_none());
+            budget.observe_unsent_connect(&failure, &policy);
+            let state = *budget.state.borrow();
+            assert_eq!(state.deadline, state.started.map(|at| at + Duration::from_secs(expected)));
+            assert!(!state.exhausted);
+            budget.observe(&failure, &policy);
+            assert!(budget.state.borrow().exhausted);
+            budget.recovered();
+            assert!(budget.state.borrow().deadline.is_none());
+            assert!(budget.check().is_ok());
+        }
+    }
 
     #[test]
     fn oversized_request_shares_the_retry_cap_across_failure_kinds() {

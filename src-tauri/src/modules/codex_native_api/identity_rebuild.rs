@@ -1317,7 +1317,7 @@ impl IdentityStore {
                 .input
                 .as_ref()
                 .map(|input| {
-                    checkpoint_store::Encoded::prepare(
+                    checkpoint_store::Completed::prepare(
                         input,
                         output,
                         generation.parameters.as_ref(),

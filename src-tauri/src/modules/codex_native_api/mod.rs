@@ -62,6 +62,9 @@ mod workbuddy_delegate_runtime;
 mod http_compression;
 pub mod identity;
 mod images;
+pub(crate) mod large_upload;
+#[cfg(test)]
+mod large_upload_http_tests;
 mod lifecycle;
 mod mapping;
 mod multi_agent_compat;

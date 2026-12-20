@@ -136,6 +136,12 @@ pub struct Binding {
 }
 
 impl Binding {
+    /// Partial-history publication can fall back to the replay plan if the
+    /// active generation is missing either the input or the parameters.
+    pub(super) fn needs_partial_history_plan(&self) -> bool {
+        self.generation.as_ref().is_some_and(|g| g.input.is_none() || g.parameters.is_none())
+    }
+
     pub(super) fn session_id(&self) -> Option<&str> {
         self.session_id.as_deref()
     }
@@ -1903,6 +1909,14 @@ fn observation_shares_history_until_a_retry_repairs_it() {
         partial_content_seen: Default::default(),
     };
     let mut retry = original.clone();
+    assert!(!original.needs_partial_history_plan());
+    let mut incomplete = original.clone();
+    Arc::make_mut(incomplete.generation.as_mut().unwrap()).input = None;
+    assert!(incomplete.needs_partial_history_plan());
+    let mut missing_parameters = original.clone();
+    Arc::make_mut(missing_parameters.generation.as_mut().unwrap()).parameters = None;
+    assert!(missing_parameters.needs_partial_history_plan());
+    assert!(!original.steering_scope().needs_partial_history_plan());
     let before = original.generation.as_ref().unwrap();
     assert!(Arc::ptr_eq(before, retry.generation.as_ref().unwrap()));
 

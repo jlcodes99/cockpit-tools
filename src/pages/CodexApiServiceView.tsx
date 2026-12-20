@@ -13,6 +13,7 @@ import { countCodexServiceSourceAccounts } from "../utils/codexServiceMemberView
 import { aggregateCodexServiceAccountStats, codexServiceAccountSources } from "../utils/codexServiceAccountStats";
 import { summarizeAccountPoolHealth } from "../components/codex/codexLocalAccessModalModel";
 import { CodexPoolAccountConcurrency } from "../components/codex/CodexPoolAccountConcurrency";
+import { CodexLargeUploadQueue } from "../components/codex/CodexLargeUploadQueue";
 import { CodexPoolQuotaFloor } from "../components/codex/CodexPoolQuotaFloor";
 import { CodexLongContextRateInputs } from "../components/codex/CodexLongContextRateInputs";
 import { CodexPoolMemberSpeed } from "../components/codex/CodexPoolMemberSpeed";
@@ -2049,6 +2050,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                   />
                 </label>
               </div>
+              <CodexLargeUploadQueue active={props.active} />
             </section>
           </div>
         )}

@@ -543,7 +543,28 @@ async fn send_inner(
         let mut connect_failure = None;
         let mut request_bytes = request.body().and_then(reqwest::Body::as_bytes).map_or(0, <[u8]>::len);
         tracker.network_recovery.check()?;
-        let open_deadline = deadline.cap(attempt_execution.prepare_deadline());
+        let mut open_deadline = deadline.cap(attempt_execution.prepare_deadline());
+        // Account selection is complete. Only an attempt already authorized by
+        // the existing replay policy may enter the ready-to-send FIFO here.
+        if let Some(upload) = tracker.large_upload.as_mut() {
+            if tokio::time::Instant::now() < open_deadline {
+                let waited = match upload.open(&state.large_uploads, state.stop.clone(), deadline).await {
+                    Ok(waited) => waited,
+                    Err(error) if matches!(error.code, "large_upload_retry_busy" | "upstream_total_timeout") =>
+                        return Err(last_upstream_failure.unwrap_or(error)),
+                    Err(error) => return Err(error),
+                };
+                // Only pause the opening clock for this local wait. The total,
+                // overload and transport recovery deadlines are never renewed.
+                if !waited.is_zero() {
+                    open_deadline = deadline.cap(open_deadline + waited);
+                    tracker.network_recovery.check()?;
+                    if let Err(error) = tracker.check_quota_before_send() {
+                        return Err(last_upstream_failure.unwrap_or(error));
+                    }
+                }
+            }
+        }
         if tokio::time::Instant::now() >= open_deadline {
             return Err(if tokio::time::Instant::now() >= deadline {
                 total_timeout()
@@ -630,6 +651,9 @@ async fn send_inner(
             Ok(Ok(value)) => value,
             Ok(Err(error)) => return Err(error),
             Err(error) => {
+                if let Some(upload) = tracker.large_upload.as_mut() {
+                    upload.finish(false, error.transport_failure_kind().is_some());
+                }
                 let mut discarded = false;
                 if connect_failed {
                     // This candidate has no upstream outcome to retain, but its
@@ -764,6 +788,11 @@ async fn send_inner(
         };
         tracker.network_recovery.recovered();
         tracker.finish_connection_recovery(super::diagnostics::ConnectionRecoveryStopReason::Recovered);
+        // Header arrival ends this upload. A rejected status is neutral for
+        // bandwidth feedback, and any permitted next attempt rejoins FIFO.
+        if let Some(upload) = tracker.large_upload.as_mut() {
+            upload.finish(response.status().is_success(), false);
+        }
         if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
             tracker.upstream_http_version(response.version());
             tracker.upstream_response_headers(response.headers());
@@ -830,6 +859,7 @@ async fn send_inner(
         let mut request_scoped = false;
         let mut execution_observed = false;
         let mut capability_rejection = false;
+        let mut audio_rejection = false;
         let mut official_failure = None;
         let mut upstream_error_code = None;
         let mut explicit_capacity = false;
@@ -903,12 +933,19 @@ async fn send_inner(
             model_unavailable = !compact && inspected.4;
             request_scoped = inspected.5;
             capability_rejection = inspected.6;
+            audio_rejection = inspected.10.as_ref().is_some_and(|error| {
+                super::request_compat::audio_rejection(prepared, status.as_u16(), error)
+            });
             official_failure = inspected.7;
             upstream_error_code = inspected.8.clone();
             execution_observed = inspected.9 || prepared.image_route_request.is_some()
                 && inspected.10.as_ref().is_some_and(super::bootstrap::image_execution_observed);
             tracker.capture_request_fault(request_scoped);
-            tracker.attempt_result(status.as_u16(), false, Some(inspected.8.as_deref().unwrap_or("upstream_http_error")));
+            tracker.attempt_result(status.as_u16(), false, Some(if audio_rejection {
+                "upstream_audio_unsupported"
+            } else {
+                inspected.8.as_deref().unwrap_or("upstream_http_error")
+            }));
         }
         // A provider device refusal is terminal for this request. Preserve its
         // error and let the final report record the original request timestamp;
@@ -995,6 +1032,25 @@ async fn send_inner(
                 send_attempts = 0; status_attempts = 0; open_attempts = 1; refreshed = false;
                 continue;
             }
+        }
+        if audio_rejection && !execution_observed {
+            state.host.note_astra_audio_rejection(&prepared.caller, &prepared.route);
+            if !credential_limit_allows(policy, credential_attempts)
+                || prepared.request.excluded_account_ids.len() >= super::capabilities::MAX_REPLACEMENTS
+            {
+                return Ok(response);
+            }
+            tracker.release_route();
+            if mapping::retry_audio(state, prepared).await? {
+                drop(response);
+                credential_attempts += 1;
+                tracker.routed(&prepared.caller, &prepared.route, &prepared.request.model);
+                tracker.routing_identity(&prepared.request);
+                tracker.track_rebuild(prepared.binding.rebuild_abort_handle());
+                tracker.prepared_metadata(&prepared);
+                continue;
+            }
+            return Ok(response);
         }
         if capability_rejection
             && prepared.capability_fallback_enabled

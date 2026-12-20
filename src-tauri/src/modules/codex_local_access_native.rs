@@ -212,6 +212,7 @@ struct NativeHostBridge {
     gates: Mutex<HashMap<String, Arc<Semaphore>>>,
     account_waiters: AtomicU64,
     cooldowns: Mutex<HashMap<NativeCooldownKey, NativeCooldown>>,
+    audio_hints: Mutex<NativeAudioHints>,
     cooling_disabled: AtomicBool,
     clients: Mutex<NativeHttpClientCache>,
     tls_roots: Arc<TokioMutex<Option<(Instant, Arc<rustls::RootCertStore>)>>>,
@@ -1266,6 +1267,12 @@ impl native_contract::Host for NativeHostBridge {
                 websocket_heartbeat: Duration::from_millis(limits.websocket_heartbeat_interval_ms),
             })
         })
+    }
+
+    fn note_astra_audio_rejection(&self, caller: &native_contract::Caller, route: &native_contract::Route) {
+        if let Ok(mut hints) = self.audio_hints.lock() {
+            hints.note(&caller.id, &route.account_id, Instant::now());
+        }
     }
 
     fn capability_fallback_decision<'a>(

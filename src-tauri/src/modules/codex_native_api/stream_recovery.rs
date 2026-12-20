@@ -362,6 +362,10 @@ impl Fence {
         self.candidate = None;
     }
 
+    pub(super) fn has_candidate(&self) -> bool {
+        self.candidate.is_some()
+    }
+
     pub(super) fn take(
         &mut self,
         error: &ServiceError,
