@@ -1634,6 +1634,8 @@
     "subtitle": "Sesuaikan pengalaman Cockpit Tools Anda.",
     "tabs": {
       "general": "Umum",
+      "appearance": "Tampilan",
+      "platforms": "Platform",
       "network": "Jaringan",
       "about": "Tentang",
       "data": "Manajemen Data"

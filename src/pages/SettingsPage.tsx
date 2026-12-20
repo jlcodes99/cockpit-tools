@@ -477,7 +477,9 @@ export function useSettingsPageController() {
   const isLinux = usePlatformRuntimeSupport('linux-only');
   const sideNavLayoutMode = useSideNavLayoutStore((state) => state.mode);
   const setSideNavLayoutMode = useSideNavLayoutStore((state) => state.setMode);
-  const [activeTab, setActiveTab] = useState<'general' | 'network' | 'data' | 'about'>('general');
+  const [activeTab, setActiveTab] = useState<
+    'general' | 'appearance' | 'platforms' | 'network' | 'data' | 'about'
+  >('general');
   const [availableTerminals, setAvailableTerminals] = useState<string[]>(['system']);
 
   useEffect(() => {
@@ -939,7 +941,7 @@ export function useSettingsPageController() {
 
   useEffect(() => {
     let mounted = true;
-    if (activeTab === 'general') {
+    if (activeTab === 'general' || activeTab === 'platforms') {
       const load = <T,>(read: () => Promise<T>, apply: (items: T) => void) => {
         void read().then((items) => {
           if (mounted) apply(items);
@@ -3107,7 +3109,7 @@ export function useSettingsPageController() {
         </div>
       </div>
       {enabled && (
-        <div className="settings-row" style={{ animation: 'fadeUp 0.3s ease both' }}>
+        <div className="settings-row anim-fade-up">
           <div className="row-label">
             <div className="row-title">{t('quickSettings.quotaAlert.threshold', '预警阈值')}</div>
             <div className="row-desc">
@@ -3190,6 +3192,8 @@ export function useSettingsPageController() {
   const renderTraeVariantSettingsGroup = ({
     target,
     order,
+    active = true,
+    keepMounted = false,
     titleKey,
     titleDefault,
     appPathTitleKey,
@@ -3209,6 +3213,8 @@ export function useSettingsPageController() {
   }: {
     target: TraeAppPathTarget;
     order: number;
+    active?: boolean;
+    keepMounted?: boolean;
     titleKey: string;
     titleDefault: string;
     appPathTitleKey: string;
@@ -3229,7 +3235,7 @@ export function useSettingsPageController() {
     const displayName = getTraeAppDisplayName(target);
 
     return (
-      <PlatformSettingsSection platformId={target} order={order}>
+      <PlatformSettingsSection platformId={target} order={order} active={active} keepMounted={keepMounted}>
         <div className="group-title">{t(titleKey, titleDefault)}</div>
         <div className="settings-group">
           {renderPlatformAutoRefreshRow({

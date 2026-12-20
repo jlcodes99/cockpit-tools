@@ -16,8 +16,12 @@ import { PlatformSettingsSection } from "./settings/PlatformSettingsSection";
 import { GeneralPlatformProxySettings } from '../components/PlatformProxySettings';
 
 /** 渲染 SettingsGeneralPanel 的 jsx:platformSettingsOrder.codex 业务面板。 */
-export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
+export function SettingsCodexPlatformPanel(
+  props: SettingsPageViewProps & { active?: boolean; keepMounted?: boolean },
+) {
   const {
+    active,
+    keepMounted,
     codexAppPath,
     codexAppScanError,
     codexAppUiInjectionEnabled,
@@ -98,7 +102,7 @@ export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
   const remoteCodexOAuthAppVersion = useRemoteConfigStore(
     (state) => state.state.codexOAuthAppVersion,
   );
-  return <PlatformSettingsSection platformId={'codex'} order={platformSettingsOrder.codex}>
+  return <PlatformSettingsSection platformId={'codex'} order={platformSettingsOrder.codex} active={active} keepMounted={keepMounted}>
                 <div className="group-title">{t('settings.general.codexSettingsTitle', 'Codex 设置')}</div>
                 <div className="settings-group">
                   <GeneralPlatformProxySettings platform="codex" />

@@ -3,8 +3,12 @@ import { OrcaNativeSettingsPanel } from '../../components/orca/OrcaNativeSetting
 import type { SettingsGeneralPanelProps } from '../SettingsGeneralPanel';
 import { PlatformSettingsSection } from './PlatformSettingsSection';
 
-export function SettingsOrcaPlatformPanel(props: SettingsGeneralPanelProps) {
+export function SettingsOrcaPlatformPanel(
+  props: SettingsGeneralPanelProps & { active?: boolean; keepMounted?: boolean },
+) {
   const {
+    active,
+    keepMounted,
     getResetLabelByTarget,
     handlePickAppPath,
     handleResetAppPath,
@@ -16,7 +20,7 @@ export function SettingsOrcaPlatformPanel(props: SettingsGeneralPanelProps) {
   } = props;
 
   return (
-    <PlatformSettingsSection platformId="orca" order={platformSettingsOrder.orca}>
+    <PlatformSettingsSection platformId="orca" order={platformSettingsOrder.orca} active={active} keepMounted={keepMounted}>
       <div className="group-title">{t('settings.general.orcaTitle')}</div>
       <div className="settings-group">
         <OrcaNativeSettingsPanel />

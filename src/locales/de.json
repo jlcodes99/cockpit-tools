@@ -1587,6 +1587,8 @@
     "subtitle": "Passen Sie Ihre Cockpit Tools Erfahrung an.",
     "tabs": {
       "general": "Allgemein",
+      "appearance": "Erscheinungsbild",
+      "platforms": "Plattformen",
       "network": "Netzwerk",
       "about": "Über",
       "data": "Datenverwaltung"

@@ -1587,6 +1587,8 @@
     "subtitle": "個性化您的 Cockpit Tools 體驗。",
     "tabs": {
       "general": "通用",
+      "appearance": "外觀",
+      "platforms": "平台設定",
       "network": "網路服務",
       "about": "關於",
       "data": "數據管理"

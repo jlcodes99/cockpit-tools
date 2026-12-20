@@ -3,8 +3,12 @@ import { T3codeNativeSettingsPanel } from '../../components/t3code/T3codeNativeS
 import type { SettingsGeneralPanelProps } from '../SettingsGeneralPanel';
 import { PlatformSettingsSection } from './PlatformSettingsSection';
 
-export function SettingsT3codePlatformPanel(props: SettingsGeneralPanelProps) {
+export function SettingsT3codePlatformPanel(
+  props: SettingsGeneralPanelProps & { active?: boolean; keepMounted?: boolean },
+) {
   const {
+    active,
+    keepMounted,
     getResetLabelByTarget,
     handlePickAppPath,
     handleResetAppPath,
@@ -18,7 +22,7 @@ export function SettingsT3codePlatformPanel(props: SettingsGeneralPanelProps) {
   } = props;
 
   return (
-    <PlatformSettingsSection platformId="t3code" order={platformSettingsOrder.t3code}>
+    <PlatformSettingsSection platformId="t3code" order={platformSettingsOrder.t3code} active={active} keepMounted={keepMounted}>
       <div className="group-title">{t('settings.general.t3codeTitle', 'T3 Code 设置')}</div>
       <div className="settings-group">
         <T3codeNativeSettingsPanel />

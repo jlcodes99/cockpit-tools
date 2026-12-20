@@ -1587,6 +1587,8 @@
     "subtitle": "Dostosuj działanie narzędzi Cockpit Tools.",
     "tabs": {
       "general": "Ogólne",
+      "appearance": "Wygląd",
+      "platforms": "Platformy",
       "network": "Sieć",
       "about": "O aplikacji",
       "data": "Zarządzanie danymi"

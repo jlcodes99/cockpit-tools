@@ -1587,6 +1587,8 @@
     "subtitle": "Cockpit Tools 환경을 설정합니다.",
     "tabs": {
       "general": "일반",
+      "appearance": "모양",
+      "platforms": "플랫폼",
       "network": "네트워크",
       "about": "정보",
       "data": "데이터 관리"

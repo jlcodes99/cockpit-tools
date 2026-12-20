@@ -2219,6 +2219,8 @@
     },
     "tabs": {
       "general": "通用",
+      "appearance": "外观",
+      "platforms": "平台设置",
       "network": "网络服务",
       "data": "数据管理",
       "about": "关于"

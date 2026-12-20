@@ -1587,6 +1587,8 @@
     "subtitle": "Cockpit Tools deneyiminizi özelleştirin.",
     "tabs": {
       "general": "Genel",
+      "appearance": "Görünüm",
+      "platforms": "Platformlar",
       "network": "Ağ",
       "about": "Hakkında",
       "data": "Veri Yönetimi"

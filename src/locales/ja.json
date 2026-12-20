@@ -1587,6 +1587,8 @@
     "subtitle": "Cockpit Tools の利用体験をカスタマイズします。",
     "tabs": {
       "general": "全般",
+      "appearance": "外観",
+      "platforms": "プラットフォーム",
       "network": "ネットワーク設定",
       "about": "本アプリについて",
       "data": "データ管理"

@@ -1587,6 +1587,8 @@
     "subtitle": "Přizpůsobte si prostředí Cockpit Tools.",
     "tabs": {
       "general": "Obecné",
+      "appearance": "Vzhled",
+      "platforms": "Platformy",
       "network": "Síť",
       "about": "O aplikaci",
       "data": "Správa dat"

@@ -1587,6 +1587,8 @@
     "subtitle": "Cá nhân hóa trải nghiệm Antigravity Cockpit Tools của bạn.",
     "tabs": {
       "general": "Chung",
+      "appearance": "Giao diện",
+      "platforms": "Nền tảng",
       "network": "Dịch vụ mạng",
       "about": "Giới thiệu",
       "data": "Quản lý dữ liệu"

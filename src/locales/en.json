@@ -2219,6 +2219,8 @@
     },
     "tabs": {
       "general": "General",
+      "appearance": "Appearance",
+      "platforms": "Platforms",
       "network": "Network",
       "data": "Data",
       "about": "About"

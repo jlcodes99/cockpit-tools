@@ -1634,6 +1634,8 @@
     "subtitle": "قم بتخصيص تجربة Antigravity Cockpit Tools الخاصة بك.",
     "tabs": {
       "general": "عام",
+      "appearance": "المظهر",
+      "platforms": "المنصات",
       "network": "خدمات الشبكة",
       "about": "حول",
       "data": "إدارة البيانات"

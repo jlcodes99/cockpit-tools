@@ -1587,6 +1587,8 @@
     "subtitle": "Настройте работу Cockpit Tools под себя.",
     "tabs": {
       "general": "Общие",
+      "appearance": "Внешний вид",
+      "platforms": "Платформы",
       "network": "Сеть",
       "about": "О приложении",
       "data": "Управление данными"
