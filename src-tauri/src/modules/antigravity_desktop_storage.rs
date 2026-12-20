@@ -165,19 +165,47 @@ fn switch_selected(
         switch_unified_file(&path, account, sync)
     };
     if route.file_only {
-        return sync_files();
+        let result = sync_files();
+        if result.is_ok() {
+            clear_credential_user_scope()?;
+        }
+        return result;
     }
     let current = read_keychain(UNIFIED_USER)?;
-    if current.is_none() && mirror {
-        return sync_files();
+    let result = if current.is_none() && mirror {
+        sync_files()
+    } else {
+        switch_unified(
+            account,
+            current,
+            || read_keychain(UNIFIED_USER),
+            |_, text| write_unified(text),
+            sync_files,
+        )
+    };
+    if result.is_ok() {
+        clear_credential_user_scope()?;
     }
-    switch_unified(
-        account,
-        current,
-        || read_keychain(UNIFIED_USER),
-        |_, text| write_unified(text),
-        sync_files,
-    )
+    result
+}
+
+/// Antigravity 2.40+ uses `credential-user-scope` as a pointer into its
+/// per-login Electron credential store. Keeping the previous account's pointer
+/// after switching the unified credential makes Desktop reject the new login
+/// and clear the credential. Removing the pointer lets Desktop resolve the
+/// matching login again on startup (it recreates the file itself).
+fn clear_credential_user_scope() -> Result<(), String> {
+    let mut removed = 0u32;
+    for data_dir in crate::modules::antigravity_paths::all_antigravity_user_data_dirs() {
+        let path = data_dir.join("credential-user-scope");
+        match std::fs::remove_file(&path) {
+            Ok(()) => removed += 1,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("清理 Antigravity 凭据作用域失败: {error}")),
+        }
+    }
+    diag::event(format_args!("stage=cleanup credential_user_scope_removed={removed}"));
+    Ok(())
 }
 
 fn switch_unified_file(
