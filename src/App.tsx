@@ -722,6 +722,11 @@ function MainApp() {
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1040px)');
     const update = () => {
+      // Minimizing makes WebView2 report a tiny viewport; ignore it so restoring
+      // the window doesn't flip narrowWindow and replay the sidebar animation.
+      if (window.innerWidth < 320 || window.innerHeight < 200) {
+        return;
+      }
       setNarrowWindow(query.matches);
       setNarrowSidebarOverride(null);
     };
