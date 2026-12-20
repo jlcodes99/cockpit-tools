@@ -72,6 +72,11 @@ enum Commands {
         #[command(subcommand)]
         command: automation::ApiServiceCommand,
     },
+    /// Start and inspect Codex account tests (Pelican tests)
+    Pelican {
+        #[command(subcommand)]
+        command: automation::PelicanCommand,
+    },
     /// Serve Cockpit tools to a local MCP client over standard input and output
     Mcp,
     /// Print the Cockpit Agent Skill as a SKILL.md file
@@ -224,6 +229,9 @@ async fn main() -> anyhow::Result<()> {
         Some(Commands::T3code { command }) => automation::run_operation(command.into(), cli.json).await?,
         Some(Commands::ApiService { command }) => {
             automation::run_api_service(command, cli.json).await?
+        }
+        Some(Commands::Pelican { command }) => {
+            automation::run_operation(command.into(), cli.json).await?
         }
         Some(Commands::Mcp) => mcp::serve().await?,
         Some(Commands::Skill) if cli.json => println!("{}", serde_json::to_string(SKILL)?),

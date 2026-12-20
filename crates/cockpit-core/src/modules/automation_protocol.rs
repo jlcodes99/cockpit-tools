@@ -53,6 +53,7 @@ pub const REQUEST_TYPE: &str = "request.automation";
 pub const RESPONSE_TYPE: &str = "response.automation";
 pub const CODEBUDDY_CN_CLI_TARGET: &str = "codebuddy_cn_cli";
 pub const CLIENT_ACTIONS_FEATURE: &str = "client_actions_v1";
+pub const PELICAN_TESTS_FEATURE: &str = "pelican_tests_v1";
 
 impl AccountPlatform {
     fn requires_client_actions(self) -> bool {
@@ -119,23 +120,53 @@ pub enum Operation {
     ApiRemove {
         account_ids: Vec<String>,
     },
+    CodexPelicanStart {
+        account_ids: Vec<String>,
+        prompt: String,
+        model: String,
+        effort: String,
+        concurrency: usize,
+    },
+    CodexPelicanActive,
+    CodexPelicanGet {
+        batch_id: String,
+    },
+    CodexPelicanHistory {
+        #[serde(default)]
+        offset: usize,
+        #[serde(default = "default_pelican_history_limit")]
+        limit: usize,
+    },
+    CodexPelicanCancel {
+        batch_id: String,
+    },
+}
+
+fn default_pelican_history_limit() -> usize {
+    20
 }
 
 impl Operation {
     pub fn required_feature(&self) -> Option<&'static str> {
-        let required = match self {
+        match self {
             Self::Health
             | Self::SwitchAndStart { .. }
             | Self::CodexDefaultStatus
             | Self::T3CodeInstances
             | Self::T3CodeProviders { .. }
-            | Self::T3CodeSwitchProvider { .. } => true,
+            | Self::T3CodeSwitchProvider { .. } => Some(CLIENT_ACTIONS_FEATURE),
             Self::List { platform }
             | Self::Quota { platform, .. }
-            | Self::Switch { platform, .. } => platform.requires_client_actions(),
-            _ => false,
-        };
-        required.then_some(CLIENT_ACTIONS_FEATURE)
+            | Self::Switch { platform, .. } => platform
+                .requires_client_actions()
+                .then_some(CLIENT_ACTIONS_FEATURE),
+            Self::CodexPelicanStart { .. }
+            | Self::CodexPelicanActive
+            | Self::CodexPelicanGet { .. }
+            | Self::CodexPelicanHistory { .. }
+            | Self::CodexPelicanCancel { .. } => Some(PELICAN_TESTS_FEATURE),
+            _ => None,
+        }
     }
 }
 

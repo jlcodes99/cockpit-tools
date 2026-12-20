@@ -75,6 +75,49 @@ pub enum T3CodeCommand {
     },
 }
 
+#[derive(Subcommand)]
+pub enum PelicanCommand {
+    /// Start a Codex account test and return the new batch immediately
+    Start {
+        /// Saved Codex account IDs to test
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
+        /// Prompt sent to every tested account
+        #[arg(long)]
+        prompt: String,
+        /// Model ID for the test, for example gpt-6.3-astra
+        #[arg(long)]
+        model: String,
+        /// Reasoning effort accepted by the model
+        #[arg(long)]
+        effort: String,
+        /// Number of accounts tested at the same time
+        #[arg(long, default_value_t = 3)]
+        concurrency: usize,
+    },
+    /// Show the active test, including a finished batch until it is dismissed
+    Active,
+    /// Show a test batch by ID
+    Get {
+        /// Batch ID returned by start
+        batch_id: String,
+    },
+    /// List saved test batches
+    History {
+        /// Number of newer batches to skip
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+        /// Maximum number of batches to return (1-50)
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Stop a running test, or return a saved batch by ID
+    Cancel {
+        /// Batch ID to stop
+        batch_id: String,
+    },
+}
+
 impl From<T3CodeCommand> for Operation {
     fn from(command: T3CodeCommand) -> Self {
         match command {
@@ -94,6 +137,32 @@ impl From<T3CodeCommand> for Operation {
                 provider_instance_id: provider,
                 account_id,
             },
+        }
+    }
+}
+
+impl From<PelicanCommand> for Operation {
+    fn from(command: PelicanCommand) -> Self {
+        match command {
+            PelicanCommand::Start {
+                account_ids,
+                prompt,
+                model,
+                effort,
+                concurrency,
+            } => Self::CodexPelicanStart {
+                account_ids,
+                prompt,
+                model,
+                effort,
+                concurrency,
+            },
+            PelicanCommand::Active => Self::CodexPelicanActive,
+            PelicanCommand::Get { batch_id } => Self::CodexPelicanGet { batch_id },
+            PelicanCommand::History { offset, limit } => {
+                Self::CodexPelicanHistory { offset, limit }
+            }
+            PelicanCommand::Cancel { batch_id } => Self::CodexPelicanCancel { batch_id },
         }
     }
 }
