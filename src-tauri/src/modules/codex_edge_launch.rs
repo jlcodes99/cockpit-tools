@@ -13,13 +13,18 @@ use std::sync::{atomic::Ordering, Mutex};
 use url::Url;
 
 pub(super) const PREFIX: &str = "/auth/edge/";
-// Leave enough time for Edge to show its developer-mode notice and for the user\n// to return focus before the one-use launch is consumed.\nconst TIMEOUT: Duration = Duration::from_secs(180);
+// Leave enough time for Edge to show its developer-mode notice and for the user
+// to return focus before the one-use launch is consumed. This does not
+// extend the native host claim or the subsequent autofill session.
+const TIMEOUT: Duration = Duration::from_secs(180);
 const PAGE: &str = r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cockpit · 正在打开登录页</title>
 <style>body{color-scheme:light dark;font:1rem/1.6 system-ui,sans-serif;display:grid;place-items:center;margin:0;min-height:100vh;text-align:center}main{padding:2rem;max-width:32rem}h1{font-size:1.4rem}button{font:inherit;font-weight:600;padding:.55rem 1.4rem;border:0;border-radius:.6rem;background:#155acb;color:white;cursor:pointer}button:focus-visible{outline:3px solid CanvasText;outline-offset:4px}</style>
 <main aria-live="polite"><h1>正在打开登录页…</h1><p>请保持此标签页在前台。</p><small>首次使用？请在 Cockpit 中打开「配置 Edge 扩展」。无痕窗口还需允许 InPrivate。</small><br><button type="button" hidden>继续登录</button></main>
 <script>
+// Generated from the remaining lifetime of this ticket on the desktop.
+const remaining = __REMAINING_MS__;
 const start = performance.now();
 const zh = navigator.language.toLowerCase().startsWith('zh');
 const resume = document.querySelector('button');
@@ -34,7 +39,7 @@ if (!zh) {
 }
 function advance() {
   if (finished) return;
-  if (performance.now() - start >= 180000) {
+  if (performance.now() - start >= remaining) {
     finished = true;
     document.querySelector('main').textContent = zh ? '本次打开已超时，请回到 Cockpit 重新打开。' : 'This request timed out. Reopen sign-in from Cockpit.';
   } else if (document.hidden || !document.hasFocus()) {
@@ -149,7 +154,7 @@ fn document(request: &Request, port: u16, site: &str) -> bool {
 }
 
 enum Action {
-    Show,
+    Show(Duration),
     Continue(Ticket),
     Deny,
 }
@@ -168,7 +173,7 @@ fn take_action(
     }
     if !ticket.opened && request.url() == ticket.path && document(request, port, "none") {
         ticket.opened = true;
-        return Action::Show;
+        return Action::Show(TIMEOUT.saturating_sub(ticket.created.elapsed()));
     }
     if ticket.opened
         && request.url() == format!("{}continue", ticket.path)
@@ -218,8 +223,14 @@ pub(super) fn respond(request: Request, port: u16, login: &str) {
 }
 
 fn send(request: Request, action: Action, resolve: impl FnOnce(Ticket) -> Option<String>) {
+    let page;
     let (status, body, next) = match action {
-        Action::Show => (200, PAGE, None),
+        Action::Show(remaining) => {
+            // Leave a small margin for rendering and the loopback navigation.
+            let millis = remaining.as_millis().saturating_sub(1000);
+            page = PAGE.replace("__REMAINING_MS__", &millis.to_string());
+            (200, page.as_str(), None)
+        }
         Action::Continue(ticket) => {
             match resolve(ticket).and_then(|s| Header::from_bytes("Location", s).ok()) {
                 Some(header) => (303, "", Some(header)),
@@ -290,6 +301,10 @@ mod tests {
             socket.set_read_timeout(Some(timeout)).unwrap();
             write!(socket,"{method} {path} HTTP/1.1\r\nHost: {host}\r\nSec-Fetch-Site: {site}\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: {dest}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").unwrap();
             let req = server.recv_timeout(timeout).unwrap().unwrap();
+            if expected == 303 {
+                // A first-run browser prompt can hold focus well past 25s.
+                slot.as_mut().unwrap().created -= Duration::from_secs(90);
+            }
             let action = take_action(&mut slot, &req, port, login, generation);
             send(req, action, |ticket| {
                 assert!(ticket.private && ticket.valid("test-a", 5));
@@ -306,10 +321,12 @@ mod tests {
                 expected == 303
             );
             assert_eq!(res.contains("document.hasFocus()"), expected == 200);
+            assert!(!res.contains("__REMAINING_MS__"));
             assert!(!res.contains("test-a") && !res.contains(start));
         }
         assert_eq!(visits, 1);
         assert!(slot.is_none());
+        assert_eq!(TIMEOUT, Duration::from_secs(180));
         let mut expired = Ticket::new("test-a", 5, false);
         expired.created -= TIMEOUT;
         assert!(!expired.valid("test-a", 5));

@@ -35,7 +35,10 @@ function cockpitLoginFields() {
         !document.hasFocus() || !document.body) return null;
     const path = location.pathname.toLowerCase();
     const login = /^\/(?:log-in|login|u\/login)(?:\/(?:identifier|password))?\/?$/.test(path);
-    const mfa = /^\/(?:mfa-challenge|mfa|u\/mfa|log-in\/mfa)(?:\/(?:totp|authenticator|otp|challenge))?\/?$/.test(path);
+    // A per-challenge ID is only routing information. The form must also
+    // positively identify an authenticator challenge below.
+    const challengeById = /^\/mfa-challenge\/[a-f0-9]{32}\/?$/.test(path);
+    const mfa = challengeById || /^\/(?:mfa-challenge|mfa|u\/mfa|log-in\/mfa)(?:\/(?:totp|authenticator|otp|challenge))?\/?$/.test(path);
     if (!login && !mfa) return null;
     const all = Array.from(document.querySelectorAll("input"));
     const inputs = all.filter(i => visible(i));
@@ -67,8 +70,10 @@ function cockpitLoginFields() {
     if (fields.length === 1 && fields[0].maxLength > 0 && fields[0].maxLength < 6) return null;
     // An emailed, SMS or recovery code can also have autocomplete=one-time-code.
     const prompt = [text, ...fields.map(i => i.getAttribute("aria-label") || "")].join(" ");
-    if (/recovery code|backup code|sent (?:a |the )?code|code (?:was )?sent|check your (?:email|phone)|text message|\bsms\b|e-?mail (?:verification )?code|短信|备用码|备份码|恢复码|收件箱|发送至|已发送/i.test(prompt)) return null;
-    if (!/authenticator|authentication app|totp|身份验证器|验证器应用|身分驗證|驗證器|認証アプリ|인증 앱|应用中.*验证码/i.test(prompt) &&
+    if (/recovery code|backup code|sent (?:a |the )?code|code (?:was )?sent|check your (?:email|phone)|text message|\bsms\b|e-?mail (?:verification )?code|短信|备用码|备份码|恢复码|收件箱|发送至|已发送|邮箱验证码|邮件验证码|手机验证码/i.test(prompt)) return null;
+    const authenticator = /authenticator|authentication app|totp|身份验证器|验证器应用|身分驗證|驗證器|認証アプリ|인증 앱|应用中.*验证码/i.test(prompt);
+    if (challengeById && !authenticator) return null;
+    if (!authenticator &&
         !/\/(?:totp|authenticator)\/?$/.test(path) && fields[0].name !== "totp") return null;
     return { step: "totp", email, fields };
   }

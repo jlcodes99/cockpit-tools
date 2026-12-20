@@ -194,6 +194,33 @@ test("a one-time-code hint alone cannot authorize email, SMS or recovery challen
   }
 });
 
+test("a challenge ID requires a visible authenticator prompt, not just a numeric box", () => {
+  const route = "/mfa-challenge/" + "a123".repeat(8);
+  for (const suffix of ["", "/", "?from=login"]) {
+    const p = page(route + suffix, "查看你的身份验证器应用");
+    const field = new p.Input({ autocomplete: "one-time-code" });
+    assert.equal(p.api.inspect()?.step, "totp");
+    assert.equal(p.api.fill("totp", digits, email), true);
+    assert.equal(field.value, digits);
+  }
+  const split = page(route, "Authenticator app");
+  const boxes = split.splitCode();
+  assert.equal(split.api.fill("totp", digits, email), true);
+  assert.equal(boxes.map(box => box.value).join(""), digits);
+  for (const text of ["", "输入验证码", "邮箱验证码，改用身份验证器", "手机验证码", "SMS code. Use authenticator instead"]) {
+    const p = page(route, text);
+    const input = new p.Input({ name: "totp", autocomplete: "one-time-code" });
+    assert.equal(p.api.inspect(), null);
+    assert.equal(p.api.fill("totp", digits, email), false);
+    assert.deepEqual(input.events, []);
+  }
+  for (const path of [route + "/reset", route.slice(0, -1), route + "a", route.replace("a", "z")]) {
+    const p = page(path, "Authenticator app");
+    new p.Input({ autocomplete: "one-time-code" });
+    assert.equal(p.api.inspect(), null);
+  }
+});
+
 test("a single authenticator field rejects mismatches, malformed values and the last three seconds", () => {
   const { api, Input, state } = page("/mfa-challenge", email);
   const field = new Input({ autocomplete: "one-time-code", label: "身份验证器" });

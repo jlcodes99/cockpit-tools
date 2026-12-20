@@ -31,7 +31,7 @@ test("only the top-level OpenAI sign-in page receives the isolated helper", () =
   assert.match(host, /"allowed_origins": \[ORIGIN\]/);
 });
 
-function launchPage(language = "en") {
+function launchPage(language = "en", remainingMs = 179000) {
   const source = readFileSync(new URL("../src-tauri/src/modules/codex_edge_launch.rs", import.meta.url), "utf8");
   const script = source.match(/const PAGE: &str = r#"[\s\S]*?<script>([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script);
@@ -46,7 +46,9 @@ function launchPage(language = "en") {
     querySelector: (selector: string) => selector === "main" ? message : selector === "button" ? resume : { textContent: "" },
   };
   const timers: Array<{ at: number; fn: () => void }> = [];
-  vm.runInNewContext(script, {
+  assert.match(source, /^const TIMEOUT: Duration = Duration::from_secs\(180\);$/m);
+  assert.ok(script.includes("__REMAINING_MS__"));
+  vm.runInNewContext(script.replace("__REMAINING_MS__", String(remainingMs)), {
     document, navigator: { language }, performance: { now: () => now },
     location: { replace: (path: string) => redirects.push(path) },
     setTimeout: (fn: () => void, ms: number) => timers.push({ at: now + ms, fn }),
@@ -106,6 +108,28 @@ test("a visible but unfocused Edge launch offers recovery before the one-use red
   }
 });
 
+test("a long first-run prompt can release focus after 90 seconds without losing the launch", () => {
+  const page = launchPage("zh-CN");
+  page.focus(false);
+  page.advance(90000);
+  assert.equal(page.resume.hidden, false);
+  assert.deepEqual(page.redirects, []);
+  page.focus(true);
+  page.resume.onclick();
+  page.advance(181000);
+  assert.deepEqual(page.redirects, ["continue"]);
+});
+
+test("a slow startup uses the remaining desktop budget, not a fresh full timeout", () => {
+  const page = launchPage("en", 14000);
+  page.focus(false);
+  page.advance(15000);
+  page.focus(true);
+  page.resume.onclick();
+  assert.match(page.message.textContent, /timed out/);
+  assert.deepEqual(page.redirects, []);
+});
+
 test("an uninterrupted Edge launch needs no click and an expired recovery button does nothing", () => {
   const active = launchPage();
   active.advance(6100);
@@ -125,7 +149,7 @@ test("an expired background launch cannot redirect when the user returns", () =>
     page.focus(false);
     page.advance(181000);
     page.focus(true);
-    page.advance(30000);
+    page.advance(190000);
     assert.deepEqual(page.redirects, []);
     assert.match(page.message.textContent, language === "en" ? /timed out/ : /超时/);
   }
