@@ -11,9 +11,65 @@
   let identityEdited = false;
   let busy = false;
   let timer;
+  // A same-document route change can leave the disabled password form on
+  // screen indefinitely. A new document gets a new script, so it cannot
+  // offer the same recovery again just because the worker remembers a step.
+  let passwordDocument = false;
+  let transition, recovery;
+  function clearRecovery() {
+    recovery?.remove();
+    recovery = transition = null;
+  }
+  function stalled() {
+    if (!passwordDocument || last !== "password" || stopped || identityEdited ||
+        document.visibilityState !== "visible" || !document.hasFocus() ||
+        !/^\/mfa-challenge\/[a-f0-9]{32}\/?$/i.test(location.pathname) || location.hash ||
+        !/authenticator|authentication app|身份验证器|身分驗證器|認証アプリ|인증 앱/i.test(document.title)) return false;
+    const passwords = document.querySelectorAll('input[type="password"]');
+    if (passwords.length !== 1) return false;
+    const field = passwords[0];
+    if (!field.getClientRects().length || !field.checkVisibility?.() ||
+        !(field.matches(":disabled, [aria-disabled=true]") ||
+          field.form?.querySelector('button:disabled, [aria-busy="true"], [role="progressbar"]'))) return false;
+    return !Array.from(document.querySelectorAll('input, textarea, [contenteditable=true]')).some(input =>
+      input !== field && !input.matches(':disabled, [readonly], [type="hidden"], [aria-disabled=true]') &&
+      input.getClientRects().length && input.checkVisibility?.());
+  }
+  function checkTransition() {
+    if (!stalled()) return clearRecovery();
+    if (transition?.url !== location.href) {
+      clearRecovery();
+      transition = { url: location.href, since: Date.now() };
+    }
+    if (recovery || Date.now() - transition.since < 12000) return;
+    const current = transition;
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "closed" });
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = /^zh/i.test(navigator.language) ? "Cockpit · 重新打开验证页" : "Cockpit · Reopen verification page";
+    action.style.cssText = "all:revert;position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#155acb;color:white;padding:12px 20px;border:0;border-radius:12px;box-shadow:0 4px 16px #0003;font:600 15px/1.5 system-ui;cursor:pointer";
+    action.addEventListener("click", async event => {
+      if (!event.isTrusted || !navigator.userActivation.isActive || action.disabled ||
+          current !== transition || location.href !== current.url || !stalled()) return;
+      action.disabled = true;
+      const reply = await send({ action: "resume_challenge" });
+      if (current !== transition || location.href !== current.url || !stalled()) return clearRecovery();
+      if (!reply?.ok) return end(false);
+      // Navigate with GET to the verified current route, never replay the
+      // password form or take a destination from the page or message.
+      clearRecovery();
+      passwordDocument = false;
+      location.replace(current.url);
+    });
+    root.append(action);
+    document.documentElement.append(host);
+    recovery = host;
+  }
   function end(revoke) {
     if (stopped) return;
     stopped = true;
+    clearRecovery();
     clearTimeout(timer);
     if (revoke) void send({ action: "stop" });
   }
@@ -23,7 +79,10 @@
   async function tick() {
     if (stopped || busy) return;
     if (Date.now() - started >= 120000) return end(false);
-    if (document.visibilityState !== "visible" || !document.hasFocus()) return schedule();
+    if (document.visibilityState !== "visible" || !document.hasFocus()) {
+      clearRecovery();
+      return schedule();
+    }
     busy = true;
     try {
       if (!watching) {
@@ -34,7 +93,9 @@
         last = reply.last;
       }
       const found = fields.inspect();
-      if (!found || found.step === last) return;
+      if (!found) return checkTransition();
+      clearRecovery();
+      if (found.step === last) return;
       const url = location.href;
       const reply = await send({ action: "field", ...found });
       if (stopped || reply?.wait) return;
@@ -44,6 +105,7 @@
       last = found.step;
       const ack = await send({ action: "filled", step: last });
       if (!ack?.ok || last === "totp") end(false);
+      else if (last === "password") passwordDocument = true;
     } catch { end(true); }
     finally { busy = false; schedule(); }
   }

@@ -150,6 +150,12 @@ async function handle(flow, sender, message) {
     return { watch: true, last: flow.last };
   }
   if (!flow.email || flow.document !== page.documentId) return;
+  if (message.action === "resume_challenge") {
+    if (flow.last !== "password" || flow.pending || flow.reopened ||
+        !/^\/mfa-challenge\/[a-f0-9]{32}\/?$/i.test(new URL(page.url).pathname)) return;
+    flow.reopened = true;
+    return { ok: true };
+  }
   if (message.action === "filled") {
     const pending = flow.pending;
     if (!pending || pending.step !== message.step ||

@@ -294,3 +294,105 @@ test("the content script has no page messaging, native, storage or submission in
   assert.doesNotMatch(content, /postMessage|onMessage|connectNative|sendNativeMessage|\.storage\b|localStorage|sessionStorage/);
   assert.doesNotMatch(content, /addEventListener\(["']message|\.click\(|\.submit\(|\.requestSubmit\(/);
 });
+
+for (const incognito of [false, true]) {
+  test("a stalled challenge can be reopened once after password acknowledgement, private=" + incognito, async () => {
+    const f = fixture(incognito);
+    await f.watch();
+    const retry = () => f.send({ action: "resume_challenge" });
+    const challenge = auth + "/mfa-challenge/" + "a".repeat(32);
+    f.tab.url = challenge;
+    assert.equal(await retry(), null);
+    f.tab.url = auth + "/log-in/password";
+    assert.ok(await f.field("password", email));
+    f.tab.url = challenge;
+    assert.equal(await retry(), null);
+    assert.ok(await f.ack("password"));
+    for (const path of ["/log-in/password", "/mfa-challenge/short", "/mfa-challenge/" + "x".repeat(32)]) {
+      f.tab.url = auth + path;
+      assert.equal(await retry(), null);
+    }
+    f.tab.url = challenge;
+    assert.equal(await f.send({ action: "resume_challenge" }, { documentId: "retired" }), null);
+    assert.deepEqual({ ...await retry() }, { ok: true });
+    assert.equal(await retry(), null);
+    assert.equal(f.state.calls.length, 2);
+    f.start({ url: challenge });
+    f.sender.documentId = "fresh";
+    f.sender.url = challenge;
+    assert.equal((await f.send({ action: "watch" }))?.last, "password");
+    assert.equal(await retry(), null);
+    assert.equal((await f.field("totp"))?.value, f.values.totp);
+    assert.ok(await f.ack("totp"));
+  });
+}
+test("a stale password form offers one gesture-only recovery and never replays a submission", async () => {
+  for (const mode of ["stuck", "new-document", "normal", "sms", "hidden", "route-change", "late-field", "lost-focus", "expired"]) {
+    let now = 0, shown = false, otp = false, focused = true;
+    let tick!: () => Promise<void>;
+    let click!: (e: { isTrusted: boolean }) => Promise<void>;
+    const requests: string[] = [], navigations: string[] = [];
+    const route = auth + "/mfa-challenge/" + "a".repeat(32);
+    const location = Object.assign(new URL(auth + "/log-in/password"), {
+      replace: (url: string) => navigations.push(url),
+    });
+    const input = (disabled: boolean) => ({
+      getClientRects: () => [1], checkVisibility: () => true, matches: () => disabled,
+    });
+    const password = input(true);
+    const document = {
+      visibilityState: "visible", hasFocus: () => focused, title: "查看你的身份验证器应用",
+      addEventListener() {},
+      documentElement: { append: () => { shown = true; } },
+      querySelectorAll: (selector: string) => selector.includes("textarea") && otp ? [password, input(false)] : [password],
+      createElement: () => ({
+        style: {}, attachShadow: () => ({ append() {} }), remove: () => { shown = false; },
+        addEventListener: (_type: string, listener: typeof click) => { click = listener; },
+      }),
+    };
+    const navigator = { language: "zh", userActivation: { isActive: true } };
+    vm.runInNewContext(script("content.js"), {
+      Date: { now: () => now }, location, document, navigator, window: { addEventListener() {} },
+      setTimeout: (fn: typeof tick) => { tick = fn; }, clearTimeout() {},
+      cockpitLoginFields: () => ({
+        inspect: () => location.href === route ? null : { step: "password", email },
+        fill: () => true,
+      }),
+      chrome: { runtime: { sendMessage: async ({ action }: Message) => {
+        requests.push(action);
+        if (action === "watch") return { watch: true, last: mode === "new-document" ? "password" : null };
+        if (action === "field") return { step: "password" };
+        if (action === "resume_challenge" && mode === "late-field") otp = true;
+        return { ok: true };
+      } } },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    location.href = route;
+    if (mode === "sms") document.title = "Check your phone";
+    if (mode === "hidden") document.visibilityState = "hidden";
+    await tick();
+    now = 11999;
+    await tick();
+    assert.equal(shown, false);
+    if (mode === "normal") otp = true;
+    now = 12001;
+    await tick();
+    if (["normal", "sms", "hidden", "new-document"].includes(mode)) {
+      assert.equal(shown, false, mode);
+      continue;
+    }
+    assert.equal(shown, true, mode);
+    await click({ isTrusted: false });
+    navigator.userActivation.isActive = false;
+    await click({ isTrusted: true });
+    assert.ok(!requests.includes("resume_challenge"));
+    navigator.userActivation.isActive = true;
+    if (mode === "route-change") location.pathname = "/log-in";
+    if (mode === "lost-focus") focused = false;
+    if (mode === "expired") { now = 120000; await tick(); }
+    await click({ isTrusted: true });
+    await click({ isTrusted: true });
+    assert.deepEqual(navigations, mode === "stuck" ? [route] : [], mode);
+    assert.equal(requests.filter(s => s === "field").length, 1);
+  }
+});
