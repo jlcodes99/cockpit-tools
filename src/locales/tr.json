@@ -3217,6 +3217,16 @@
     "other_group": "Diğer modeller"
   },
   "codex": {
+    "skydive": {
+      "enabled": "Kullanılabilir",
+      "disabled": "Kullanılamıyor",
+      "unknown": "Durum bilinmiyor",
+      "promoLimit": "60 dk/hafta · kalan süre bilinmiyor",
+      "trialRemaining": "Yaklaşık {{minutes}} / 60 dk kaldı",
+      "resetAt": "Sıfırlama {{date}}",
+      "shared": "Codex ve ChatGPT Work ile ortak kota",
+      "limitUnknown": "Limit bilinmiyor"
+    },
     "acpLaunch": {
       "effortManagedByModel": "Model belirler",
       "instanceUnavailable": "Bu örnek artık kullanılamıyor. Başka bir örnek seçmek için önizlemeyi yeniden açın.",

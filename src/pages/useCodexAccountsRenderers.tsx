@@ -529,7 +529,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   </span>
                 )))
               ) : !isChatCompletionsApiKey && (
-                <>{account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={compactOfficialQuotaItems} t={t} />}<CodexTeamQuotaHistory account={account} /></>
+                <>{account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={compactOfficialQuotaItems} account={account} t={t} />}<CodexTeamQuotaHistory account={account} /></>
               )}
               {showCompactExpiry && (
                 <span className="codex-compact-expiry-wrap">
@@ -974,7 +974,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                         onReauthorize: () =>
                           openCodexAddModal("tempLogin", account),
                       })}
-                    {account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={quotaItems} t={t} />}
+                    {account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={quotaItems} account={account} t={t} />}
                     <CodexTeamQuotaHistory account={account} />
                     {quotaItems.length === 0 && (
                       <div className="quota-empty">
@@ -2214,7 +2214,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               ) : (
                 <>
                   <div className="quota-grid">
-                    {account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={quotaItems} t={t} />}
+                    {account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={quotaItems} account={account} t={t} />}
                     <CodexTeamQuotaHistory account={account} />
                     {quotaItems.length === 0 && (
                       <span style={{ color: "var(--text-muted)", fontSize: 13 }}>

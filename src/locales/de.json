@@ -3217,6 +3217,16 @@
     "other_group": "Andere Modelle"
   },
   "codex": {
+    "skydive": {
+      "enabled": "Verfügbar",
+      "disabled": "Nicht verfügbar",
+      "unknown": "Status unbekannt",
+      "promoLimit": "60 Min./Woche · Rest unbekannt",
+      "trialRemaining": "≈{{minutes}} / 60 Min. übrig",
+      "resetAt": "Zurücksetzung {{date}}",
+      "shared": "Gemeinsames Kontingent mit Codex und ChatGPT Work",
+      "limitUnknown": "Limit unbekannt"
+    },
     "acpLaunch": {
       "effortManagedByModel": "Vom Modell festgelegt",
       "instanceUnavailable": "Diese Instanz ist nicht mehr verfügbar. Öffne die Vorschau erneut, um eine andere zu wählen.",

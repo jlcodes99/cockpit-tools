@@ -3264,6 +3264,16 @@
     "other_group": "Model Lainnya"
   },
   "codex": {
+    "skydive": {
+      "enabled": "Tersedia",
+      "disabled": "Tidak tersedia",
+      "unknown": "Status tidak diketahui",
+      "promoLimit": "60 mnt/minggu · sisa tidak diketahui",
+      "trialRemaining": "Tersisa ≈{{minutes}} / 60 mnt",
+      "resetAt": "Reset pada {{date}}",
+      "shared": "Kuota bersama Codex dan ChatGPT Work",
+      "limitUnknown": "Batas tidak diketahui"
+    },
     "acpLaunch": {
       "effortManagedByModel": "Diatur oleh model",
       "instanceUnavailable": "Instans ini tidak lagi tersedia. Buka kembali pratinjau untuk memilih instans lain.",

@@ -3264,6 +3264,16 @@
     "other_group": "نماذج أخرى"
   },
   "codex": {
+    "skydive": {
+      "enabled": "متاح",
+      "disabled": "غير متاح",
+      "unknown": "الحالة غير معروفة",
+      "promoLimit": "60 دقيقة أسبوعيًا · المتبقي غير معروف",
+      "trialRemaining": "المتبقي ≈{{minutes}} / 60 دقيقة",
+      "resetAt": "إعادة التعيين {{date}}",
+      "shared": "مشترك مع Codex وChatGPT Work",
+      "limitUnknown": "الحد غير معروف"
+    },
     "acpLaunch": {
       "effortManagedByModel": "يحدده النموذج",
       "instanceUnavailable": "هذا المثيل غير متاح الآن. أعد فتح المعاينة لاختيار مثيل آخر.",

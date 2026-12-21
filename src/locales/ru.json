@@ -3217,6 +3217,16 @@
     "other_group": "Другие модели"
   },
   "codex": {
+    "skydive": {
+      "enabled": "Доступен",
+      "disabled": "Недоступен",
+      "unknown": "Статус неизвестен",
+      "promoLimit": "60 мин/нед. · остаток неизвестен",
+      "trialRemaining": "Осталось ≈{{minutes}} / 60 мин",
+      "resetAt": "Сброс {{date}}",
+      "shared": "Общая квота с Codex и ChatGPT Work",
+      "limitUnknown": "Лимит неизвестен"
+    },
     "acpLaunch": {
       "effortManagedByModel": "Задаётся моделью",
       "instanceUnavailable": "Этот экземпляр больше недоступен. Откройте предпросмотр и выберите другой.",
