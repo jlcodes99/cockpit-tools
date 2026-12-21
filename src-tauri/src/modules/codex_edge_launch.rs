@@ -20,46 +20,84 @@ const TIMEOUT: Duration = Duration::from_secs(180);
 const PAGE: &str = r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cockpit · 正在打开登录页</title>
-<style>body{color-scheme:light dark;font:1rem/1.6 system-ui,sans-serif;display:grid;place-items:center;margin:0;min-height:100vh;text-align:center}main{padding:2rem;max-width:32rem}h1{font-size:1.4rem}button{font:inherit;font-weight:600;padding:.55rem 1.4rem;border:0;border-radius:.6rem;background:#155acb;color:white;cursor:pointer}button:focus-visible{outline:3px solid CanvasText;outline-offset:4px}</style>
-<main aria-live="polite"><h1>正在打开登录页…</h1><p>请保持此标签页在前台。</p><small>首次使用？请在 Cockpit 中打开「配置 Edge 扩展」。无痕窗口还需允许 InPrivate。</small><br><button type="button" hidden>继续登录</button></main>
+<style>
+:root{color-scheme:light dark;font:1rem/1.6 system-ui,sans-serif}
+body{display:grid;place-items:center;margin:0;min-height:100vh;text-align:center}
+main{padding:2rem;max-width:32rem}h1{font-size:1.4rem}p{margin:1rem auto}
+button{font:inherit;font-weight:600;padding:.55rem 1.4rem;border:0;border-radius:.6rem;background:#155acb;color:white;cursor:pointer}
+button:focus-visible{outline:3px solid CanvasText;outline-offset:4px}
+small{display:block;margin-top:1rem;font-variant-numeric:tabular-nums}
+</style>
+<main><h1>正在打开登录页…</h1><p role="status">请保持此标签页在前台。如果 Edge 显示提示，请先处理提示，再回到此页。</p>
+<button type="button" hidden>继续登录</button><small></small></main>
 <script>
-// Generated from the remaining lifetime of this ticket on the desktop.
+// The desktop supplies the unused part of the original ticket lifetime.
 const remaining = __REMAINING_MS__;
 const start = performance.now();
 const zh = navigator.language.toLowerCase().startsWith('zh');
+const title = document.querySelector('h1');
+const statusText = document.querySelector('p');
+const budget = document.querySelector('small');
 const resume = document.querySelector('button');
 let finished = false;
+let timer, focusedSince, lastSecond;
 if (!zh) {
   document.documentElement.lang = 'en';
   document.title = 'Cockpit · Opening sign-in';
-  document.querySelector('h1').textContent = 'Opening sign-in…';
-  document.querySelector('p').textContent = 'Keep this tab in the foreground.';
-  document.querySelector('small').textContent = 'First time? Open Edge setup in Cockpit. For a private window, also allow InPrivate in extension details.';
+  title.textContent = 'Opening sign-in…';
+  statusText.textContent = 'Keep this tab in front. If Edge shows a prompt, handle it and return here.';
   resume.textContent = 'Continue sign-in';
 }
-function advance() {
+function advance(explicit = false) {
   if (finished) return;
-  if (performance.now() - start >= remaining) {
+  clearTimeout(timer);
+  const now = performance.now();
+  const elapsed = now - start;
+  const left = remaining - elapsed;
+  if (left <= 0) {
     finished = true;
     document.querySelector('main').textContent = zh ? '本次打开已超时，请回到 Cockpit 重新打开。' : 'This request timed out. Reopen sign-in from Cockpit.';
-  } else if (document.hidden || !document.hasFocus()) {
-    if (resume.hidden && !document.hidden) {
-      document.querySelector('h1').textContent = zh ? '回到此页面继续登录' : 'Return to this page to continue';
-      document.querySelector('p').textContent = zh ? 'Edge 暂时移开了焦点。点击下方按钮后，将使用你在 Cockpit 中选择的账号。' : 'Edge moved focus away from this page. Continue with the account you selected in Cockpit.';
-      resume.hidden = false;
-    }
-    setTimeout(advance, 150);
-  } else {
-    finished = true;
-    location.replace('continue');
+    return;
   }
+  const visible = !document.hidden;
+  const focused = visible && document.hasFocus();
+  if (!focused) focusedSince = undefined;
+  else if (focusedSince === undefined) focusedSince = now;
+
+  // Edge chrome can take focus several seconds after a cold start. After a
+  // prompt, allow focus to settle before spending the one-use launch.
+  if (visible && elapsed >= 6000 && (explicit || (focused && now - focusedSince >= 400))) {
+    finished = true;
+    resume.hidden = true;
+    title.textContent = zh ? '正在打开登录页…' : 'Opening sign-in…';
+    statusText.textContent = zh ? '请保持此标签页在前台。' : 'Keep this tab in front.';
+    budget.textContent = '';
+    location.replace('continue');
+    return;
+  }
+  if (visible && !focused && elapsed >= 6000 && resume.hidden) {
+    title.textContent = zh ? '请先处理 Edge 的提示' : 'Return to the page after any Edge prompt';
+    statusText.textContent = zh ? '回到此页会自动继续。如果提示已消失但页面仍在等待，请点「继续登录」。无需刷新或重选账号。' : 'Sign-in resumes when you return. If the prompt is gone and you are still here, select Continue sign-in. No refresh is needed.';
+    resume.hidden = false;
+  }
+  const seconds = Math.ceil(left / 1000);
+  if (!resume.hidden && seconds !== lastSecond) {
+    lastSecond = seconds;
+    budget.textContent = zh ? '本次请求剩余 ' + seconds + ' 秒' : 'Request expires in ' + seconds + ' s';
+  }
+  timer = setTimeout(advance, Math.min(200, left));
 }
-resume.onclick = () => {
-  if (!resume.hidden && !document.hidden && document.hasFocus()) advance();
+// A real click or keyboard activation can arrive before Edge reports document
+// focus again. It only opens the fixed continuation. The extension still checks
+// foreground, window, tab, account and origin separately before any fill.
+resume.onclick = event => {
+  if (!resume.hidden && !document.hidden && event.isTrusted && navigator.userActivation.isActive) advance(true);
 };
-// On cold launches Edge can move focus into browser chrome around five
-// seconds in. Check focus before arming the one-use grant, never after a fill.
-setTimeout(advance, 6000);
+window.addEventListener('blur', () => { focusedSince = undefined; });
+window.addEventListener('focus', () => advance());
+window.addEventListener('pageshow', () => advance());
+document.addEventListener('visibilitychange', () => advance());
+advance();
 </script></html>"#;
 const EXPIRED: &str = "<!doctype html><meta charset=utf-8><p>本次打开已失效，请回到 Cockpit 重新打开。</p><p>This request expired. Reopen sign-in from Cockpit.</p>";
 

@@ -39,22 +39,40 @@ function launchPage(language = "en", remainingMs = 179000) {
   let focused = true;
   const redirects: string[] = [];
   const message = { textContent: "" };
-  const resume = { hidden: true, textContent: "继续登录", onclick: () => {} };
+  const resume = { hidden: true, textContent: "继续登录", onclick: (_event: { isTrusted: boolean }) => {} };
+  const budget = { textContent: "" };
+  const events = new Map<string, () => void>();
+  const addEventListener = (event: string, fn: () => void) => events.set(event, fn);
+  const userActivation = { isActive: false };
   const document = {
-    hidden: false, documentElement: { lang: "" }, title: "",
+    addEventListener, hidden: false, documentElement: { lang: "" }, title: "",
     hasFocus: () => focused,
-    querySelector: (selector: string) => selector === "main" ? message : selector === "button" ? resume : { textContent: "" },
+    querySelector: (selector: string) => selector === "main" ? message : selector === "button" ? resume : selector === "small" ? budget : { textContent: "" },
   };
   const timers: Array<{ at: number; fn: () => void }> = [];
   assert.match(source, /^const TIMEOUT: Duration = Duration::from_secs\(180\);$/m);
   assert.ok(script.includes("__REMAINING_MS__"));
   vm.runInNewContext(script.replace("__REMAINING_MS__", String(remainingMs)), {
-    document, navigator: { language }, performance: { now: () => now },
+    document, window: { addEventListener }, navigator: { language, userActivation }, performance: { now: () => now },
     location: { replace: (path: string) => redirects.push(path) },
-    setTimeout: (fn: () => void, ms: number) => timers.push({ at: now + ms, fn }),
+    setTimeout: (fn: () => void, ms: number) => {
+      const timer = { at: now + ms, fn };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeout: (timer: typeof timers[number]) => {
+      const index = timers.indexOf(timer);
+      if (index !== -1) timers.splice(index, 1);
+    },
   });
   return {
-    redirects, message, document, resume,
+    redirects, message, document, resume, budget,
+    click(trusted = true, active = true) {
+      userActivation.isActive = active;
+      resume.onclick({ isTrusted: trusted });
+      userActivation.isActive = false;
+    },
+    event: (name: string) => events.get(name)!(),
     focus: (value: boolean) => { focused = value; },
     advance(until: number) {
       while (timers.length && timers[0].at <= until) {
@@ -94,18 +112,68 @@ test("a visible but unfocused Edge launch offers recovery before the one-use red
     page.advance(6100);
     assert.equal(page.resume.hidden, false);
     assert.equal(page.resume.textContent, language === "en" ? "Continue sign-in" : "继续登录");
-    page.resume.onclick();
+    page.click(false);
     page.document.hidden = true;
     page.focus(true);
-    page.resume.onclick();
+    page.click();
     page.advance(7000);
     assert.deepEqual(page.redirects, []);
     page.document.hidden = false;
-    page.resume.onclick();
-    page.resume.onclick();
+    page.click();
+    page.click();
     page.advance(30000);
     assert.deepEqual(page.redirects, ["continue"]);
   }
+});
+
+test("a visible, explicitly activated button works even if Edge still reports stale focus", () => {
+  const page = launchPage("zh-CN");
+  page.focus(false);
+  page.advance(6400);
+  assert.match(page.budget.textContent, /173 秒/);
+  page.click(false, true);
+  page.click(true, false);
+  assert.deepEqual(page.redirects, []);
+  page.click();
+  assert.deepEqual(page.redirects, ["continue"]);
+  page.click();
+  page.event("focus");
+  page.advance(180000);
+  assert.deepEqual(page.redirects, ["continue"]);
+});
+
+test("transient prompt focus cannot spend the ticket and foreground recovery needs no click", () => {
+  const page = launchPage();
+  page.focus(false);
+  page.advance(8000);
+  page.focus(true);
+  page.event("focus");
+  page.advance(8200);
+  page.focus(false);
+  page.event("blur");
+  page.advance(11200);
+  assert.deepEqual(page.redirects, []);
+  page.focus(true);
+  page.event("focus");
+  page.advance(11599);
+  assert.deepEqual(page.redirects, []);
+  page.advance(11600);
+  assert.deepEqual(page.redirects, ["continue"]);
+});
+
+test("hidden and expired launches reject activation even with a trusted gesture", () => {
+  const page = launchPage("en", 8100);
+  page.focus(false);
+  page.advance(6500);
+  page.document.hidden = true;
+  page.event("visibilitychange");
+  page.click();
+  page.advance(8100);
+  page.document.hidden = false;
+  page.event("pageshow");
+  page.click();
+  assert.deepEqual(page.redirects, []);
+  assert.match(page.message.textContent, /timed out/);
 });
 
 test("a long first-run prompt can release focus after 90 seconds without losing the launch", () => {
@@ -115,7 +183,7 @@ test("a long first-run prompt can release focus after 90 seconds without losing 
   assert.equal(page.resume.hidden, false);
   assert.deepEqual(page.redirects, []);
   page.focus(true);
-  page.resume.onclick();
+  page.click();
   page.advance(181000);
   assert.deepEqual(page.redirects, ["continue"]);
 });
@@ -125,7 +193,7 @@ test("a slow startup uses the remaining desktop budget, not a fresh full timeout
   page.focus(false);
   page.advance(15000);
   page.focus(true);
-  page.resume.onclick();
+  page.click();
   assert.match(page.message.textContent, /timed out/);
   assert.deepEqual(page.redirects, []);
 });
@@ -139,7 +207,7 @@ test("an uninterrupted Edge launch needs no click and an expired recovery button
   stale.focus(false);
   stale.advance(181000);
   stale.focus(true);
-  stale.resume.onclick();
+  stale.click();
   assert.deepEqual(stale.redirects, []);
 });
 
