@@ -10,11 +10,11 @@ use serde::Deserialize;
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
-use tauri::WebviewWindow;
+use tauri::{menu::MenuItem, WebviewWindow, Wry};
 use tokio::{
     sync::oneshot,
     time::{sleep, timeout},
@@ -61,6 +61,105 @@ fn write_action(reply: Option<Evaluation>, rejected: u8, crossed_period: bool) -
     }
 }
 
+// A menu choice is bound to an already observed step in one document.
+// Never queue a generic "fill the next field" command across a navigation.
+const CLICK_LIMIT: Duration = Duration::from_millis(1500);
+
+#[derive(PartialEq)]
+struct Offer {
+    page: Url,
+    generation: u64,
+    document: String,
+    field: Field,
+    has_email: bool,
+}
+
+impl Offer {
+    fn authorized(&self, request: Option<(Self, Instant)>, now: Instant) -> Option<Instant> {
+        let (original, clicked) = request?;
+        (original == *self && now.duration_since(clicked) < CLICK_LIMIT).then_some(clicked)
+    }
+}
+
+#[derive(Default)]
+struct ClickSlot {
+    offered: Option<Offer>,
+    clicked: Option<Instant>,
+}
+
+impl ClickSlot {
+    fn show(&mut self, offer: Option<Offer>) -> bool {
+        if self.offered == offer {
+            return false;
+        }
+        self.offered = offer;
+        self.clicked = None;
+        true
+    }
+
+    fn click(&mut self, page: &Url, generation: u64, now: Instant) {
+        if self.clicked.is_none()
+            && self
+                .offered
+                .as_ref()
+                .is_some_and(|offer| offer.page == *page && offer.generation == generation)
+        {
+            self.clicked = Some(now);
+        }
+    }
+
+    // Consume before inspecting again, so even a failed read spends the click.
+    fn take(&mut self) -> Option<(Offer, Instant)> {
+        let clicked = self.clicked.take()?;
+        Some((self.offered.take()?, clicked))
+    }
+}
+
+struct Button {
+    item: MenuItem<Wry>,
+    labels: [&'static str; 4],
+}
+
+impl Button {
+    fn display(&self, field: Option<Field>) {
+        let index = match field {
+            None => 0,
+            Some(Field::Email) => 1,
+            Some(Field::Password) => 2,
+            Some(Field::Code) => 3,
+        };
+        let _ = self.item.set_enabled(false);
+        if self.item.set_text(self.labels[index]).is_ok() && field.is_some() {
+            let _ = self.item.set_enabled(true);
+        }
+    }
+}
+
+pub(super) struct FillControl(Arc<Run>);
+
+impl FillControl {
+    // Only the native menu handler can create this single-use request.
+    pub(super) fn click(&self, window: &WebviewWindow) {
+        let run = &self.0;
+        if !run.current()
+            || super::foreground() != run.handle
+            || !window
+                .hwnd()
+                .is_ok_and(|handle| handle.0 as usize == run.handle)
+        {
+            return;
+        }
+        let Ok(page) = window.url() else { return };
+        if let Ok(mut slot) = run.slot.lock() {
+            slot.click(
+                &page,
+                run.navigation.load(Ordering::Acquire),
+                Instant::now(),
+            );
+        }
+    }
+}
+
 struct Run {
     selection: Selection,
     handle: usize,
@@ -68,9 +167,19 @@ struct Run {
     stopped: AtomicBool,
     on_auth: AtomicBool,
     navigation: AtomicU64,
+    slot: Mutex<ClickSlot>,
 }
 
 impl Run {
+    // Do not call the UI dispatcher with the shared slot locked.
+    fn show(&self, button: &Button, offer: Option<Offer>) {
+        let field = offer.as_ref().map(|offer| offer.field);
+        let changed = self.slot.lock().is_ok_and(|mut slot| slot.show(offer));
+        if changed {
+            button.display(field);
+        }
+    }
+
     fn live(&self) -> bool {
         !self.stopped.load(Ordering::Acquire)
             && self.selection.surface == LOGIN_SURFACE.load(Ordering::Acquire)
@@ -133,6 +242,7 @@ impl Run {
         generation: u64,
         script: Zeroizing<String>,
         code_time: Option<i64>,
+        clicked: Option<Instant>,
     ) -> Option<Evaluation> {
         let (send, receive) = oneshot::channel();
         let run = self.clone();
@@ -157,6 +267,7 @@ impl Run {
                         || !run.current()
                         || GetForegroundWindow().0 as usize != run.handle
                         || code_time.is_some_and(|at| !fresh_code(at, now_timestamp()))
+                        || clicked.is_some_and(|time| time.elapsed() >= CLICK_LIMIT)
                         || send.is_closed()
                     {
                         let _ = send.send(Evaluation::Deferred);
@@ -179,7 +290,7 @@ impl Run {
         timeout(Duration::from_secs(2), receive).await.ok()?.ok()
     }
 
-    async fn follow(self: Arc<Self>, window: WebviewWindow) {
+    async fn follow(self: &Arc<Self>, window: WebviewWindow, button: &Button) {
         let mut previous = None;
         let mut rejected = 0;
         let inspect = format!(
@@ -187,10 +298,17 @@ impl Run {
              return target && {{...target, documentId: String(performance.timeOrigin)}};}})()"
         );
         loop {
-            sleep(Duration::from_millis(350)).await;
+            sleep(Duration::from_millis(250)).await;
+            let request = self.slot.lock().ok().and_then(|mut slot| slot.take());
+            if request.is_some() {
+                button.display(None);
+            }
             match self.session_matches() {
                 Some(false) => return,
-                None => continue,
+                None => {
+                    self.show(button, None);
+                    continue;
+                }
                 Some(true) => {}
             }
             if !window
@@ -205,7 +323,8 @@ impl Run {
             // WebView2's child control can hold keyboard focus while Tauri's
             // parent is_focused() is false. evaluate checks the foreground
             // HWND, and the page checks visibility and document.hasFocus().
-            if !eligible_page(&page) {
+            if !eligible_page(&page) || super::foreground() != self.handle {
+                self.show(button, None);
                 continue;
             }
             self.on_auth.store(true, Ordering::Release);
@@ -217,12 +336,15 @@ impl Run {
                     generation,
                     Zeroizing::new(inspect.clone()),
                     None,
+                    None,
                 )
                 .await
             else {
+                self.show(button, None);
                 continue;
             };
             let Ok(target) = serde_json::from_str::<Target>(&reply) else {
+                self.show(button, None);
                 continue;
             };
             let selected = &self.selection;
@@ -233,13 +355,32 @@ impl Run {
                 &selected.email,
             ) {
                 Ok(Some(field)) => field,
-                Ok(None) => continue,
+                Ok(None) => {
+                    self.show(button, None);
+                    continue;
+                }
                 Err(_) => return,
             };
-            if !self.current() || generation != self.navigation.load(Ordering::Acquire) {
+            let at = now_timestamp();
+            if !self.current()
+                || generation != self.navigation.load(Ordering::Acquire)
+                || super::foreground() != self.handle
+                || (field == Field::Code && !fresh_code(at, at))
+            {
+                self.show(button, None);
                 continue;
             }
-            let at = now_timestamp();
+            let offer = Offer {
+                page: page.clone(),
+                generation,
+                document: target.document_id.clone(),
+                field,
+                has_email: target.email.is_some(),
+            };
+            let Some(clicked) = offer.authorized(request, Instant::now()) else {
+                self.show(button, Some(offer));
+                continue;
+            };
             let value = match Selection::value(&selected.id, &selected.email, field, at) {
                 Ok((value, _)) => value,
                 Err(Problem::Rollover) => continue,
@@ -254,7 +395,7 @@ impl Run {
             };
             drop(value);
             let reply = self
-                .evaluate(&window, page, generation, script, code_time)
+                .evaluate(&window, page, generation, script, code_time, Some(clicked))
                 .await;
             let expired = code_time.is_some_and(|at| !fresh_code(at, now_timestamp()));
             match write_action(reply, rejected, expired) {
@@ -304,10 +445,14 @@ impl Target {
     }
 }
 
-pub(super) fn start(window: &WebviewWindow, selection: Selection) -> bool {
-    let Ok(handle) = window.hwnd() else {
-        return false;
-    };
+pub(super) fn start(
+    window: &WebviewWindow,
+    selection: Selection,
+    item: MenuItem<Wry>,
+    labels: [&'static str; 4],
+) -> Option<FillControl> {
+    let handle = window.hwnd().ok()?;
+    let button = Button { item, labels };
     let run = Arc::new(Run {
         selection,
         handle: handle.0 as usize,
@@ -315,10 +460,12 @@ pub(super) fn start(window: &WebviewWindow, selection: Selection) -> bool {
         stopped: AtomicBool::new(false),
         on_auth: AtomicBool::new(false),
         navigation: AtomicU64::new(0),
+        slot: Mutex::default(),
     });
     if window.label() != OAUTH_WINDOW_LABEL || !run.current() {
-        return false;
+        return None;
     }
+    let control = FillControl(run.clone());
     let lifetime = run.clone();
     window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
@@ -352,16 +499,87 @@ pub(super) fn start(window: &WebviewWindow, selection: Selection) -> bool {
                     }));
                 let mut token = 0;
                 if core.add_NavigationStarting(&navigation, &mut token).is_ok() {
-                    tauri::async_runtime::spawn(run.follow(live));
+                    tauri::async_runtime::spawn(async move {
+                        run.follow(live, &button).await;
+                        run.show(&button, None);
+                    });
                 }
             }
         })
-        .is_ok()
+        .ok()?;
+    Some(control)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn offer() -> Offer {
+        Offer {
+            page: Url::parse("https://example.invalid/log-in").unwrap(),
+            generation: 7,
+            document: "one".into(),
+            field: Field::Email,
+            has_email: false,
+        }
+    }
+
+    #[test]
+    fn each_field_requires_a_fresh_explicit_menu_click() {
+        let now = Instant::now();
+        let mut slot = ClickSlot::default();
+        slot.click(&offer().page, 7, now);
+        slot.show(Some(offer()));
+        assert!(offer().authorized(slot.take(), now).is_none());
+        slot.click(&offer().page, 7, now);
+        slot.click(&offer().page, 7, now);
+        assert_eq!(offer().authorized(slot.take(), now), Some(now));
+        assert!(offer().authorized(slot.take(), now).is_none());
+        slot.show(Some(offer()));
+        slot.click(&offer().page, 7, now);
+        assert!(offer().authorized(slot.take(), now + CLICK_LIMIT).is_none());
+    }
+
+    #[test]
+    fn navigation_identity_and_step_changes_cancel_a_click() {
+        let now = Instant::now();
+        let mut slot = ClickSlot::default();
+        slot.show(Some(offer()));
+        let next_page = offer().page.join("/password").unwrap();
+        slot.click(&next_page, 7, now);
+        slot.click(&offer().page, 8, now);
+        assert!(slot.take().is_none());
+        for changed in [
+            Offer {
+                page: next_page,
+                ..offer()
+            },
+            Offer {
+                generation: 8,
+                ..offer()
+            },
+            Offer {
+                document: "two".into(),
+                ..offer()
+            },
+            Offer {
+                field: Field::Password,
+                ..offer()
+            },
+            Offer {
+                has_email: true,
+                ..offer()
+            },
+        ] {
+            slot.show(Some(offer()));
+            slot.click(&offer().page, 7, now);
+            assert!(changed.authorized(slot.take(), now).is_none());
+        }
+        slot.show(Some(offer()));
+        slot.click(&offer().page, 7, now);
+        slot.show(None);
+        assert!(slot.take().is_none());
+    }
 
     #[test]
     fn foreground_loss_before_dispatch_can_resume_without_replaying_an_unknown_write() {

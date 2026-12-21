@@ -70,7 +70,7 @@ fn sign_in_focus_stays_with_the_current_window_and_selection() {
 
 // WebView2's child control can own keyboard focus while the Tauri
 // parent reports is_focused() == false. Require the top-level foreground
-// HWND, just as the automatic path does, even during native menu dispatch.
+// HWND even during native menu dispatch.
 fn foreground_login(handle: usize, active: usize, surface: u64, current: u64) -> bool {
     handle != 0 && handle == active && surface == current
 }
@@ -251,9 +251,6 @@ pub(super) fn install(
         surface,
         last: last.clone(),
     };
-    // Legacy reauthorization may nominate a menu entry without an explicit
-    // saved-login choice. Only the latter grants one automatic sign-in.
-    let automatic = autofill::start(window, selection.clone());
     let language = crate::modules::config::get_user_config()
         .language
         .to_ascii_lowercase();
@@ -269,14 +266,24 @@ pub(super) fn install(
         }
     };
     let item = |label: &str, enabled| MenuItem::new(window, label, enabled, None::<&str>);
+    // Only an explicit saved-login choice offers click-to-fill. Legacy
+    // reauthorization keeps its original copy and context menu commands.
+    let steps = [
+        tr("填入当前项", "填入目前欄位", "Fill current field"),
+        tr("填入邮箱", "填入信箱", "Fill email"),
+        tr("填入密码", "填入密碼", "Fill password"),
+        tr("填入动态码", "填入驗證碼", "Fill code"),
+    ];
+    let fill = item(steps[0], false)?;
+    let control = autofill::start(window, selection.clone(), fill.clone(), steps);
     let address = item(tr("复制邮箱", "複製信箱", "Copy email"), true)?;
     let password = item(tr("复制密码", "複製密碼", "Copy password"), true)?;
     let code = item(tr("复制动态码", "複製驗證碼", "Copy code"), true)?;
-    let ready = if automatic {
+    let ready = if control.is_some() {
         tr(
-            "请逐步核对，未填入时可右键选择",
-            "請逐步核對，未填入時可按右鍵選擇",
-            "Review each step. Right-click an empty field for more options.",
+            "每步点左侧填入，核对后继续",
+            "每步按左側填入，確認後繼續",
+            "Click Fill for each step, then review and continue.",
         )
     } else {
         tr(
@@ -286,7 +293,11 @@ pub(super) fn install(
         )
     };
     let status = item(ready, false)?;
-    let menu = Menu::with_items(window, &[&address, &password, &code, &status])?;
+    let menu = if control.is_some() {
+        Menu::with_items(window, &[&fill, &address, &password, &code, &status])?
+    } else {
+        Menu::with_items(window, &[&address, &password, &code, &status])?
+    };
     window.set_menu(menu)?;
     window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
@@ -368,6 +379,14 @@ pub(super) fn install(
     ];
     editor::install(window, selection.clone(), labels, feedback.clone());
     window.on_menu_event(move |owner, event| {
+        if event.id() == fill.id() {
+            if let (Some(control), Some(live)) =
+                (&control, owner.get_webview_window(OAUTH_WINDOW_LABEL))
+            {
+                control.click(&live);
+            }
+            return;
+        }
         let field = if event.id() == address.id() {
             Field::Email
         } else if event.id() == password.id() {

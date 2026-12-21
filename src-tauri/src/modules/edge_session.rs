@@ -19,7 +19,8 @@ static ACTIVE: Mutex<Option<Grant>> = Mutex::new(None);
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Request {
-    SessionStatus {
+    // Older workers requested fields on detection. Do not let one claim a click-only launch.
+    BeginClickSession {
         digest: String,
         incognito: bool,
     },
@@ -197,7 +198,7 @@ fn handle(bytes: &[u8]) -> Option<Vec<u8>> {
     drop(slot);
     let mut keep = true;
     let result = match request {
-        Request::SessionStatus { digest, incognito } => {
+        Request::BeginClickSession { digest, incognito } => {
             if !grant.claim(channel, &digest, incognito) {
                 None
             } else if grant.current() {
@@ -353,7 +354,8 @@ mod tests {
             r#"{"action":"get_field","step":"secret"}"#,
             r#"{"action":"get_field","step":"password","id":"other"}"#,
             r#"{"action":"get_field","step":"password","channel":"x"}"#,
-            r#"{"action":"session_status","digest":"abc"}"#,
+            r#"{"action":"session_status","digest":"abc","incognito":false}"#,
+            r#"{"action":"begin_click_session","digest":"abc"}"#,
         ] {
             assert!(serde_json::from_str::<Request>(request).is_err());
         }

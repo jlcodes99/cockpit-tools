@@ -311,7 +311,7 @@ test("an account edit revokes the selection even while the initial check is pend
       chrome: { runtime: { sendMessage: async ({ action }: { action: string }) => {
         calls.push(action);
         if (action === "watch") return watch;
-        if (action === "field") return { wait: true };
+        if (action === "fill_click") return { wait: true };
         return null;
       } } },
     });
@@ -353,7 +353,7 @@ async function clickPage() {
     chrome: { runtime: { sendMessage: async (message: Record<string, string>) => {
       calls.push(message.action);
       if (message.action === "watch") return { watch: true, last: null };
-      if (message.action === "field") {
+      if (message.action === "fill_click") {
         assert.deepEqual(Object.keys(message).sort(), ["action", "email", "step"]);
         hooks.onRequest();
         const step = message.step;
@@ -404,7 +404,7 @@ test("each field waits for its own trusted click, including after rollover", asy
   assert.ok(boxes.every(box => box.value === ""));
   await p.click()({ isTrusted: true });
   assert.equal(boxes.map(box => box.value).join(""), digits);
-  assert.deepEqual(p.calls, ["watch", "field", "filled", "field", "filled", "field", "filled"]);
+  assert.deepEqual(p.calls, ["watch", "fill_click", "filled", "fill_click", "filled", "fill_click", "filled"]);
 });
 
 test("a click cannot transfer to a replacement input, a different route or a late response", async () => {
@@ -420,6 +420,6 @@ test("a click cannot transfer to a replacement input, a different route or a lat
     };
     await p.click()({ isTrusted: true });
     assert.ok(p.inputs.every(input => input.value === ""), mode);
-    assert.deepEqual(p.calls, mode === "before" ? ["watch"] : ["watch", "field", "stop"], mode);
+    assert.deepEqual(p.calls, mode === "before" ? ["watch"] : ["watch", "fill_click", "stop"], mode);
   }
 });

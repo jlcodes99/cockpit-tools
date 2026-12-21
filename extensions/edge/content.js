@@ -105,7 +105,7 @@
     if (item !== offer || !matches(item, current) || !available(current)) return dismiss();
     const { step, email } = item;
     const clickTime = Date.now();
-    const reply = await send({ action: "field", step, email });
+    const reply = await send({ action: "fill_click", step, email });
     if (stopped) return;
     if (reply?.wait) return dismiss();
     const now = Date.now();

@@ -140,7 +140,7 @@ async function handle(flow, sender, message) {
       const host = flow.host = openHost();
       const digest = await flow.digest;
       if (flow !== active) return;
-      const reply = await host.request({ action: "session_status", digest, incognito: page.incognito });
+      const reply = await host.request({ action: "begin_click_session", digest, incognito: page.incognito });
       await context(flow, sender, generation);
       if (!reply?.ok || reply.protocol !== 2 || typeof reply.email !== "string" || !reply.email ||
           flow !== active || !flow.guard.select(page, crypto.randomUUID())) return stop(flow);
@@ -165,7 +165,7 @@ async function handle(flow, sender, message) {
     if (flow.last === "totp") stop(flow);
     return { ok: true };
   }
-  if (message.action !== "field" || flow.pending) return;
+  if (message.action !== "fill_click" || flow.pending) return;
   // A login hint can advance straight to the password screen. In that case
   // require a visible account identity, never the link hint on its own.
   const {step, email} = message;

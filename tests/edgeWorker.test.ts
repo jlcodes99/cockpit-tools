@@ -46,7 +46,7 @@ function fixture(incognito = false) {
       postMessage(request: Native) {
         state.calls.push(structuredClone(request));
         if (state.pause) return notifyPaused();
-        if (request.action === "session_status") {
+        if (request.action === "begin_click_session") {
           events.reply({ ok: request.digest === digest && request.incognito === incognito, protocol: 2, email });
         } else if (request.step === "totp" && state.rollover) {
           state.rollover = false;
@@ -95,9 +95,9 @@ function fixture(incognito = false) {
   async function watch() {
     start();
     assert.equal((await send({ action: "watch" }))?.watch, true);
-    assert.deepEqual(state.calls, [{ action: "session_status", digest, incognito }]);
+    assert.deepEqual(state.calls, [{ action: "begin_click_session", digest, incognito }]);
   }
-  const field = (step: Step, identity: string | null = null) => send({ action: "field", step, email: identity });
+  const field = (step: Step, identity: string | null = null) => send({ action: "fill_click", step, email: identity });
   const ack = (step: Step) => send({ action: "filled", step });
   return { state, sender, events, tab, win, values, start, send, watch, field, ack, paused };
 }
@@ -166,7 +166,7 @@ for (const incognito of [false, true]) {
     f.sender.url = f.tab.url;
     assert.equal((await f.send({ action: "watch" }))?.last, "password");
     await f.send({ action: "stop" }, { documentId: "first" });
-    assert.equal(await f.send({ action: "field", step: "totp", email }, { documentId: "first" }), null);
+    assert.equal(await f.send({ action: "fill_click", step: "totp", email }, { documentId: "first" }), null);
     f.state.now = 87000;
     assert.equal((await f.field("totp"))?.wait, true);
     assert.equal(f.state.calls.length, 3);
@@ -262,7 +262,7 @@ test("a slow initial authorization cannot reattach the document retired by navig
   f.state.pause = true;
   const watch = f.send({ action: "watch" });
   await f.paused;
-  assert.equal(f.state.calls[0]?.action, "session_status");
+  assert.equal(f.state.calls[0]?.action, "begin_click_session");
   f.start({ url: auth + "/log-in/password" });
   f.events.reply({ ok: true, protocol: 2, email });
   assert.equal(await watch, null);
@@ -361,7 +361,7 @@ test("a stale password form offers one gesture-only recovery and never replays a
       chrome: { runtime: { sendMessage: async ({ action }: Message) => {
         requests.push(action);
         if (action === "watch") return { watch: true, last: mode === "new-document" ? "password" : null };
-        if (action === "field") return { step: "password" };
+        if (action === "fill_click") return { step: "password" };
         if (action === "resume_challenge" && mode === "late-field") otp = true;
         return { ok: true };
       } } },
@@ -371,7 +371,7 @@ test("a stale password form offers one gesture-only recovery and never replays a
     if (mode !== "new-document") {
       assert.ok(shown);
       await click({ isTrusted: true });
-      assert.deepEqual(requests, ["watch", "field", "filled"]);
+      assert.deepEqual(requests, ["watch", "fill_click", "filled"]);
     }
     location.href = route;
     if (mode === "sms") document.title = "Check your phone";
@@ -399,6 +399,14 @@ test("a stale password form offers one gesture-only recovery and never replays a
     await click({ isTrusted: true });
     await click({ isTrusted: true });
     assert.deepEqual(navigations, mode === "stuck" ? [route] : [], mode);
-    assert.equal(requests.filter(s => s === "field").length, 1);
+    assert.equal(requests.filter(s => s === "fill_click").length, 1);
   }
+});
+
+test("legacy automatic field requests cannot use a click-only session", async () => {
+  const f = fixture();
+  await f.watch();
+  assert.equal(await f.send({ action: "field", step: "email", email: null }), null);
+  assert.equal(f.state.calls.length, 1);
+  assert.equal((await f.field("email"))?.value, email);
 });

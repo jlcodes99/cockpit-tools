@@ -788,7 +788,7 @@ fn verify_saved_login(choice: &SavedLogin) -> Result<(), String> {
 
 fn browser_login_link(link: Url, choice: Option<&SavedLogin>) -> Result<Url, String> {
     if let Some(choice) = choice {
-        return hinted_window_url(&link, &choice.email);
+        return selected_window_url(&link, &choice.email);
     }
     Ok(link)
 }
@@ -862,8 +862,8 @@ fn authorize_url_matches_pending(url: &Url, pending: &OAuthState) -> bool {
     Url::parse(&pending.auth_url).is_ok_and(|expected| expected == *url)
 }
 
-// Keep the hint out of persisted OAuth state and links copied from the desktop.
-fn hinted_window_url(hosted: &Url, email: &str) -> Result<Url, String> {
+// Validate both endpoints without sending the selected address before a click.
+fn selected_window_url(hosted: &Url, email: &str) -> Result<Url, String> {
     let invalid = "CODEX_PRIVATE_BROWSER_SESSION_INVALID";
     let endpoint = |url: &Url, expected: &str| {
         let mut base = url.clone();
@@ -871,6 +871,7 @@ fn hinted_window_url(hosted: &Url, email: &str) -> Result<Url, String> {
         base.as_str() == expected
     };
     if !endpoint(hosted, OFFICIAL_HOSTED_AUTH_ENDPOINT)
+        || hosted.query_pairs().any(|(key, _)| key == "login_hint")
         || email.matches('@').count() != 1 || email.contains("----")
         || email.chars().any(|c| c.is_control() || c.is_whitespace())
     {
@@ -878,35 +879,33 @@ fn hinted_window_url(hosted: &Url, email: &str) -> Result<Url, String> {
     }
     let mut links = hosted.query_pairs().filter(|(key, _)| key == "authorize_url");
     let (_, inner) = links.next().ok_or(invalid)?;
-    let mut url = Url::parse(&inner).map_err(|_| invalid)?;
+    let url = Url::parse(&inner).map_err(|_| invalid)?;
     if links.next().is_some() || !endpoint(&url, AUTH_ENDPOINT)
         || url.query_pairs().any(|(key, _)| key == "login_hint")
     {
         return Err(invalid.into());
     }
-    url.query_pairs_mut().append_pair("login_hint", email);
-    Url::parse(&hosted_auth_url(url.as_str())).map_err(|_| invalid.into())
+    Ok(hosted.clone())
 }
 
 #[cfg(test)]
 #[test]
-fn internal_window_hints_only_the_selected_email_on_the_official_endpoint() {
+fn selected_login_keeps_the_email_out_of_both_authorization_urls() {
     let hosted = |url: &str| Url::parse(&hosted_auth_url(url)).unwrap();
     let base = hosted(&format!("{AUTH_ENDPOINT}?state=test%2Bvalue&scope=openid"));
-    let hinted = hinted_window_url(&base, "demo+tag@example.invalid").unwrap();
-    let inner = Url::parse(&hinted.query_pairs().next().unwrap().1).unwrap();
-    let pairs: std::collections::HashMap<_, _> = inner.query_pairs().collect();
-    assert_eq!(pairs["state"], "test+value");
-    assert_eq!(pairs["login_hint"], "demo+tag@example.invalid");
-    assert_eq!(pairs["scope"], "openid");
-    assert_eq!(pairs.len(), 3);
-    assert!(!base.as_str().contains("login_hint"));
-    assert!(hinted_window_url(&hinted, "other@example.invalid").is_err());
-    assert!(hinted_window_url(&base, "demo@example.invalid----fixture").is_err());
-    assert!(hinted_window_url(&hosted("https://example.invalid/"), "a@example.invalid").is_err());
+    let selected = selected_window_url(&base, "demo+tag@example.invalid").unwrap();
+    assert_eq!(selected, base);
+    assert!(!selected.as_str().contains("login_hint"));
+    let inner_hint = hosted(&format!("{AUTH_ENDPOINT}?login_hint=other"));
+    assert!(selected_window_url(&inner_hint, "demo@example.invalid").is_err());
+    let mut outer_hint = base.clone();
+    outer_hint.query_pairs_mut().append_pair("login_hint", "other");
+    assert!(selected_window_url(&outer_hint, "demo@example.invalid").is_err());
+    assert!(selected_window_url(&base, "demo@example.invalid----fixture").is_err());
+    assert!(selected_window_url(&hosted("https://example.invalid/"), "a@example.invalid").is_err());
     let mut wrong_host = base.clone();
     wrong_host.set_host(Some("example.invalid")).unwrap();
-    assert!(hinted_window_url(&wrong_host, "a@example.invalid").is_err());
+    assert!(selected_window_url(&wrong_host, "a@example.invalid").is_err());
 }
 
 pub fn open_incognito_oauth_window(
@@ -951,7 +950,7 @@ pub fn open_incognito_oauth_window(
         None
     };
     let parsed = match selected.as_ref() {
-        Some(entry) => hinted_window_url(&parsed, &entry.email)?,
+        Some(entry) => selected_window_url(&parsed, &entry.email)?,
         None => parsed,
     };
     let browser_proxy = if pending.proxy_required {
