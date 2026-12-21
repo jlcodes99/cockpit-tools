@@ -91,6 +91,8 @@ import {
   normalizeAntigravitySortDirection,
 } from '../utils/antigravityAccountSort'
 import { scheduleNextAntigravityQuotaReset } from '../utils/antigravityQuotaReset'
+import { useStaticCountdownNow } from '../hooks/useStaticCountdownNow'
+import { collectAntigravityResetTargetMs } from '../utils/staticCountdownClock'
 import {
   mergeIdListsPreferExisting,
   subscribeUserMemory,
@@ -220,6 +222,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const proxyAccountIds = accounts.map((account) => account.id).sort().join(',')
   useEffect(() => { void useAntigravityProxyStore.getState().reload() }, [proxyAccountIds])
   const [quotaResetTick, setQuotaResetTick] = useState(0)
+  const countdownNowMs = useStaticCountdownNow(collectAntigravityResetTargetMs(accounts))
   useEffect(
     () => scheduleNextAntigravityQuotaReset(accounts, () => setQuotaResetTick((tick) => tick + 1)),
     [accounts, quotaResetTick],
@@ -715,7 +718,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }, [antigravitySeamlessSwitchUnlocked, showSwitchHistoryModal, switchHistoryClearConfirmOpen])
 
   const getQuotaDisplayItems = (account: Account) =>
-    getAntigravityQuotaDisplayItems(account, displayGroups)
+    getAntigravityQuotaDisplayItems(account, displayGroups, { nowMs: countdownNowMs })
 
   const compactQuotas = useMemo(
     () => buildAntigravityCompactQuotas(viewMode === 'compact' ? accounts : [], displayGroups),
@@ -2601,9 +2604,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const renderCustomQuotaSection = (account: Account, isList: boolean = false) => (
     <AntigravityQuotaSection
       items={getQuotaDisplayItems(account)}
-      modelItems={isList ? getAntigravityModelQuotaDisplayItems(account) : undefined}
+      modelItems={isList ? getAntigravityModelQuotaDisplayItems(account, countdownNowMs) : undefined}
       isList={isList}
       isNeedsReauth={isAccountNeedsReauth(account, verificationStatusMap)}
+      nowMs={countdownNowMs}
       t={t}
     />
   );
@@ -3623,6 +3627,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     formatSwitchHistoryStage,
     formatSwitchHistoryTrigger,
     getQuotaDisplayItems,
+    countdownNowMs,
     getVerificationBadge,
     groupByTag,
     handleBatchDelete,

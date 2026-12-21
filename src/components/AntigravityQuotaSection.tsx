@@ -2,12 +2,15 @@ import { useModernAccounts } from './platform/AccountAppearance';
 import type { TFunction } from 'i18next';
 import type { AgQuotaDisplayItem } from '../presentation/platformAccountPresentation';
 import { formatResetTimeDisplay, getQuotaClass } from '../utils/account';
+import { useStaticCountdownNow } from '../hooks/useStaticCountdownNow';
+import { parseStaticCountdownTargetMs } from '../utils/staticCountdownClock';
 
 interface Props {
   items: AgQuotaDisplayItem[];
   modelItems?: AgQuotaDisplayItem[];
   isList?: boolean;
   isNeedsReauth?: boolean;
+  nowMs?: number;
   t: TFunction;
 }
 
@@ -28,9 +31,15 @@ export function AntigravityQuotaSection({
   modelItems = [],
   isList = false,
   isNeedsReauth = false,
+  nowMs,
   t,
 }: Props) {
   const modern = useModernAccounts();
+  const fallbackTargets = nowMs == null
+    ? [...items, ...modelItems].map((item) => parseStaticCountdownTargetMs(item.resetTime))
+    : [];
+  const fallbackNowMs = useStaticCountdownNow(fallbackTargets);
+  const effectiveNowMs = nowMs ?? fallbackNowMs;
   if (items.length === 0 && modelItems.length === 0) {
     return (
       <div className="quota-empty" style={{ gridColumn: '1 / -1', textAlign: 'center' }}>
@@ -48,7 +57,7 @@ export function AntigravityQuotaSection({
     const blockedReason = item?.blockedByWeekly ? t('common.shared.quota.weeklyLimitReached') : '';
     const percentage = item?.blockedByWeekly ? undefined : item?.percentage;
     const quotaClass = percentage == null ? 'neutral' : getQuotaClass(percentage);
-    const fullReset = blockedReason || (item?.resetTime ? formatResetTimeDisplay(item.resetTime, t) : '');
+    const fullReset = blockedReason || (item?.resetTime ? formatResetTimeDisplay(item.resetTime, t, effectiveNowMs) : '');
     const shortReset = blockedReason || (fullReset ? compactResetText(fullReset) : '');
 
     return (

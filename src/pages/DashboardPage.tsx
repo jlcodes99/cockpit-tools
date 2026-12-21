@@ -54,6 +54,11 @@ import {
   resolveEffectiveAntigravityQuota,
   scheduleNextAntigravityQuotaReset,
 } from '../utils/antigravityQuotaReset';
+import { useStaticCountdownNow } from '../hooks/useStaticCountdownNow';
+import {
+  collectAntigravityResetTargetMs,
+  collectCodexResetTargetMs,
+} from '../utils/staticCountdownClock';
 import {
   CodebuddyAccount,
   getCodebuddyQuotaCategoryGroups,
@@ -1506,6 +1511,10 @@ export function DashboardPage({
   }, [codexCurrentAccount, codexRecommended, getCodexBalance]);
 
   const canRefreshCodexCard = codexCardRefreshTargets.length > 0;
+  const countdownNowMs = useStaticCountdownNow([
+    ...collectAntigravityResetTargetMs([agCurrentAccount, agRecommended]),
+    ...collectCodexResetTargetMs([codexCurrentAccount, codexRecommended]),
+  ]);
 
   const handleRefreshCodexCard = () => refreshCardTargets('codex', codexCardRefreshTargets, (targets) => {
     const store = useCodexAccountStore.getState();
@@ -2055,7 +2064,7 @@ export function DashboardPage({
   const renderAgAccountContent = (account: Account | null) => {
     if (!account) return emptyAccount(fetchAgAccounts);
 
-    const presentation = buildAntigravityAccountPresentation(account, agDisplayGroups, t);
+    const presentation = buildAntigravityAccountPresentation(account, agDisplayGroups, t, countdownNowMs);
     const maskedEmail = maskAccountText(presentation.displayName);
     const displayName = /@gmail\.com$/i.test(presentation.displayName.trim())
       ? maskedEmail.slice(0, maskedEmail.lastIndexOf('@'))
@@ -2258,7 +2267,7 @@ export function DashboardPage({
       );
     }
 
-    const presentation = buildCodexAccountPresentation(account, t);
+    const presentation = buildCodexAccountPresentation(account, t, countdownNowMs);
     return renderUnifiedAccountCard({
       presentation,
       sublineText: wakeupLabel,

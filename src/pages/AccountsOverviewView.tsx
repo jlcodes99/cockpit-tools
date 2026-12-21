@@ -109,6 +109,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     formatSwitchHistoryOrigin,
     formatSwitchHistoryStage,
     formatSwitchHistoryTrigger,
+    countdownNowMs,
     getQuotaDisplayItems,
     groupByTag,
     handleBatchDelete,
@@ -1574,7 +1575,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                               {item.stale && <p>{t('common.shared.quota.cachedRefreshFailed')}</p>}
                               <p>
                                 <strong>{t('modals.quota.resetTime')}:</strong>{' '}
-                                {formatResetTimeDisplay(item.resetTime, t)}
+                                {formatResetTimeDisplay(item.resetTime, t, countdownNowMs)}
                               </p>
                             </div>
                           </div>

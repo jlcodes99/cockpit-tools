@@ -119,6 +119,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
     },
     '../components/ModalErrorMessage': { useModalErrorState: () => ({ set: noop }) },
     '../hooks/useMfaCountdown': { useMfaCountdown: noop },
+    '../hooks/useStaticCountdownNow': { useStaticCountdownNow: () => Date.now() },
     '../hooks/useAccountNoteMailPreview': { useAccountNoteMailPreview: () => ({}) },
     '../hooks/useRememberMfaQuery': { useRememberMfaQuery: () => noop },
     '../hooks/useAccountFormLoad': { useAccountFormLoad: () => ({}) },
