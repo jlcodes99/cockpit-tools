@@ -29,49 +29,49 @@ export function useStaticCountdownNow(
     };
     const isHidden = () =>
       typeof document !== 'undefined' && document.hidden;
-    const schedule = () => {
+    const sync = () => {
       clearTimer();
-      if (isHidden()) {
+      if (isHidden()) return;
+      const current = Date.now();
+      // An empty list has no timer. A later import or cached response must not
+      // start its countdown from the time the empty page was first mounted.
+      if (current !== nowMs) {
+        setNowMs(current);
+        return;
+      }
+      schedule();
+    };
+
+    const schedule = () => {
+      if (isHidden()) return;
+      const current = Date.now();
+      if (current >= earliestUpcomingMs || Math.abs(current - nowMs) >= maxIntervalMs) {
+        setNowMs(current);
         return;
       }
       cancelTimer = scheduleStaticCountdownTick(
         [earliestUpcomingMs],
         () => setNowMs(Date.now()),
-        { nowMs, maxIntervalMs },
+        { nowMs: current, maxIntervalMs },
       );
-    };
-
-    const handleVisibilityChange = () => {
-      if (isHidden()) {
-        clearTimer();
-      } else {
-        clearTimer();
-        setNowMs(Date.now());
-      }
-    };
-    const handleFocus = () => {
-      if (!isHidden()) {
-        clearTimer();
-        setNowMs(Date.now());
-      }
     };
 
     schedule();
 
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibilityChange);
+      document.addEventListener('visibilitychange', sync);
     }
     if (typeof window !== 'undefined') {
-      window.addEventListener('focus', handleFocus);
+      window.addEventListener('focus', sync);
     }
 
     return () => {
       clearTimer();
       if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        document.removeEventListener('visibilitychange', sync);
       }
       if (typeof window !== 'undefined') {
-        window.removeEventListener('focus', handleFocus);
+        window.removeEventListener('focus', sync);
       }
     };
   }, [earliestUpcomingMs, maxIntervalMs, nowMs]);

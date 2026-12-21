@@ -8,7 +8,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [1.6.5] - 2026-12-21
+
+### Added
+
+- **Codex wake-ups** now refresh each account’s quota before scheduled, startup, and manual runs. Accounts with exhausted quota and no usable credits are marked as skipped in both the results and wake-up history, without counting as failures. [#3782](https://github.com/jlcodes99/cockpit-tools/pull/3782) [#3721](https://github.com/jlcodes99/cockpit-tools/issues/3721)
+- **Antigravity usage** includes isolated Orca sessions and cross-volume storage, counting migrated copies only once. [#3829](https://github.com/jlcodes99/cockpit-tools/pull/3829) [#3805](https://github.com/jlcodes99/cockpit-tools/issues/3805)
+- **Antigravity** model groups, usage tracking and quota estimates now recognize Gemini Helium. [#3797](https://github.com/jlcodes99/cockpit-tools/pull/3797) [#3798](https://github.com/jlcodes99/cockpit-tools/pull/3798) [#3799](https://github.com/jlcodes99/cockpit-tools/pull/3799)
+- **Codex API Service** supports remote context compaction V2 when the active key routes exclusively to compatible native ChatGPT OAuth accounts. [#3859](https://github.com/jlcodes99/cockpit-tools/pull/3859)
+- **Antigravity error details and links.** View and copy the original agy error when sign-in, account switching, quota checks or wake-up tasks fail. If agy provides a verification or appeal link, copy it separately or open it in your preferred browser. [#3870](https://github.com/jlcodes99/cockpit-tools/issues/3870) [#3871](https://github.com/jlcodes99/cockpit-tools/issues/3871)
+- **Antigravity reauthorization.** If switching accounts, launching a client, refreshing quota or running a manual wake-up requires you to sign in again, use the original Google account to resume the action automatically.
+
+### Changed
+
+- The Antigravity usage chart supports keyboard navigation. Switching usage directories keeps valid filters and resets both details and conversations to the first page. [#3830](https://github.com/jlcodes99/cockpit-tools/pull/3830)
+- Release notes can expand to 640 pixels and scroll in smaller windows. [#3835](https://github.com/jlcodes99/cockpit-tools/issues/3835)
+- Settings paths and logs follow the app’s typography. [#3850](https://github.com/jlcodes99/cockpit-tools/pull/3850)
+- Windows portable builds link directly to the new portable ZIP so updating no longer installs a separate copy in the local apps directory. [#3868](https://github.com/jlcodes99/cockpit-tools/issues/3868)
+- **WorkBuddy in Codex and T3 Code.** Credit polling no longer triggers scheduled token rotation. Cockpit defers renewal to the running default WorkBuddy client for its signed-in account and syncs updated access tokens to existing T3 Code bindings. Busy ACP sessions finish their turn before reloading.
+- **WorkBuddy session renewal.** Fixed a timestamp mismatch that could skip renewal. Credit checks reuse valid sessions, concurrent requests share one refresh, and Cockpit checks for newer credentials from the same account in the default desktop client before renewing.
+- WorkBuddy now shows “Sign-in expired” alongside a Reauthorize button that lets you copy the link or open it in a browser. Cached credits are labeled separately.
+- You can now add more than 10 tags to an account. Each tag still allows up to 20 characters.
+- macOS releases can now build Apple Silicon and Intel versions in parallel on a local Mac. Each version becomes available once it passes signing, notarization and verification.
+
+### Fixed
+
+- **Antigravity sign-in and switching** distinguish slow agy startup and failed version checks from an outdated CLI. Cancelling or timing out cleans up the login process, and code submission uses the same agy installation. JSON imports with just an email and refresh token now go through agy account verification. [#3865](https://github.com/jlcodes99/cockpit-tools/issues/3865) [#3862](https://github.com/jlcodes99/cockpit-tools/issues/3862) [#3870](https://github.com/jlcodes99/cockpit-tools/issues/3870)
+- **Antigravity** no longer shows a premature 100% reset of the five-hour window when weekly quota is exhausted. [#3828](https://github.com/jlcodes99/cockpit-tools/pull/3828)
+- Refreshing **Antigravity** usage picks up usage recorded later in conversation logs. [#3829](https://github.com/jlcodes99/cockpit-tools/pull/3829)
+- **Codex and Antigravity** quota countdowns keep updating offline or with automatic refresh disabled. [#3818](https://github.com/jlcodes99/cockpit-tools/pull/3818)
+- Codex quota-reset wake-ups wait for other exhausted windows on the account to recover. [#3838](https://github.com/jlcodes99/cockpit-tools/pull/3838)
+- **Codex API Service** preserves the pool’s model list, default model and per-model settings across mixed routing changes. [#3820](https://github.com/jlcodes99/cockpit-tools/pull/3820) [#3796](https://github.com/jlcodes99/cockpit-tools/issues/3796)
+- **Codex API Service** restores Tool Search on eligible official routes after overlapping third-party models are excluded. [#3807](https://github.com/jlcodes99/cockpit-tools/pull/3807) [#3806](https://github.com/jlcodes99/cockpit-tools/issues/3806)
+- ACP tool description errors identify the field and its length or type. [#3790](https://github.com/jlcodes99/cockpit-tools/pull/3790) [#3784](https://github.com/jlcodes99/cockpit-tools/issues/3784)
+- **Codex Desktop** restores native Tab suggestions on affected recent builds when predictions are enabled in API key mode. [#3843](https://github.com/jlcodes99/cockpit-tools/pull/3843)
+- **CodeBuddy CN** recognizes the renamed WorkBuddy Code CN app on macOS. Background renewal now respects desktop expiration times. Quota checks reuse valid sessions and concurrent refreshes share a single renewal per account. [#3852](https://github.com/jlcodes99/cockpit-tools/issues/3852) [#3864](https://github.com/jlcodes99/cockpit-tools/issues/3864)
+- **Windows** can now start Cockpit Tools without the VC++ runtime installed. [#3788](https://github.com/jlcodes99/cockpit-tools/pull/3788)
+- **Windows** no longer opens duplicate instances during simultaneous launches. [#3812](https://github.com/jlcodes99/cockpit-tools/pull/3812) [#3810](https://github.com/jlcodes99/cockpit-tools/issues/3810)
+- **Windows** no longer replays the sidebar animation when restoring the window. [#3849](https://github.com/jlcodes99/cockpit-tools/pull/3849)
+- Fixed occasional crashes during **Windows** shutdown. [#3811](https://github.com/jlcodes99/cockpit-tools/pull/3811) [#3809](https://github.com/jlcodes99/cockpit-tools/issues/3809)
+- **Windows** in-app updates wait for the previous process to release its files. [#3847](https://github.com/jlcodes99/cockpit-tools/pull/3847)
+- **Linux** unmanaged installations use manual downloads to avoid an AppImage overwrite. Failed update installations allow a fresh download and clear the stale ready status. [#3867](https://github.com/jlcodes99/cockpit-tools/pull/3867) [#3866](https://github.com/jlcodes99/cockpit-tools/issues/3866)
+- Turning off the WebSocket service in Settings now keeps the local listener disabled after a restart and clears stale server status files. [#3861](https://github.com/jlcodes99/cockpit-tools/issues/3861)
+- **Codex API Service** preserves Codex's built-in image generation tool under the default managed provider configuration when image generation is enabled. [#3840](https://github.com/jlcodes99/cockpit-tools/issues/3840)
+- **Codex API Service** keeps image generation and image edit requests within the account pool bound to each non-inheriting API key instead of routing to accounts in other pools. [#3791](https://github.com/jlcodes99/cockpit-tools/issues/3791)
+- **Codex API Service** returns explicit upstream input rejections such as oversized audio directly during WebSocket preloading instead of reporting a generic 502 that triggers client reconnects. [#3855](https://github.com/jlcodes99/cockpit-tools/issues/3855)
+- **Codex** restores pre-selecting an account from the status bar quota capsule before sending the first message in a new conversation on recent desktop builds. [#3824](https://github.com/jlcodes99/cockpit-tools/issues/3824)
 
 ## [1.6.4] - 2026-12-21
 
@@ -1140,7 +1185,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Codex device restrictions**: Show explicit official device-limit errors by operation, pause affected retries, and provide local records, manual retry controls and official help links. Clearing local records does not release server-side device slots.
 - **Kiro enterprise credentials**: Import and refresh existing Microsoft External IdP credentials through their matching authentication service.
-- **APIKEY.FAN 11.11 offer**: Show a seasonal promotion header, navigation badge and activity links during November 1–11, then restore the regular content automatically.
+- **APIKEY.FUN 11.11 offer**: Show a seasonal promotion header, navigation badge and activity links during November 1–11, then restore the regular content automatically.
 
 ### Fixed
 

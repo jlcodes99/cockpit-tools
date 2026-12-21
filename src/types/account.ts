@@ -83,6 +83,8 @@ export interface AgyQuotaCheck {
 
 interface AgyQuotaError {
     reason: string;
+    validation_url?: string;
+    appeal_url?: string;
     detail?: string;
     exit_code?: number;
     cli?: AgyCliDiagnostic;

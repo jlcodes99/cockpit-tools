@@ -1109,9 +1109,6 @@ fn quota_for_model<'a>(account: &'a Account, model: &str) -> Option<&'a ModelQuo
     if !quota.quota_summary_stale {
         let family = if model == "gemini-4-neon"
             || model.starts_with("gemini-4-neon-")
-            || model == "gemini-4-helium"
-            || model.starts_with("gemini-4-helium-")
-            || model.starts_with("gemini-helium-")
         {
             Some(SummaryBucketFamily::Gemini)
         } else {
@@ -1199,9 +1196,6 @@ fn observe_weekly_resets(
         .filter_map(|model| {
             let family = if model == "gemini-4-neon"
                 || model.starts_with("gemini-4-neon-")
-                || model == "gemini-4-helium"
-                || model.starts_with("gemini-4-helium-")
-                || model.starts_with("gemini-helium-")
             {
                 Some(SummaryBucketFamily::Gemini)
             } else {

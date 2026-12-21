@@ -1,3 +1,4 @@
+import { workbuddyNeedsReauthorization } from '../utils/workbuddyAuth';
 import { useTranslation } from 'react-i18next';
 import { PlatformInstancesContent } from '../components/platform/PlatformInstancesContent';
 import { useWorkbuddyInstanceStore } from '../stores/useWorkbuddyInstanceStore';
@@ -26,6 +27,9 @@ export function WorkbuddyInstancesContent({
   const isSupportedPlatform = usePlatformRuntimeSupport('desktop');
 
   const renderWorkbuddyQuotaPreview = (account: WorkbuddyAccount) => {
+    if (workbuddyNeedsReauthorization(account)) {
+      return <span className="quota-text critical">{t('common.shared.quota.authExpired')}</span>;
+    }
     const usage = getWorkbuddyUsage(account);
     return (
       <DosageNotifyQuotaPreview

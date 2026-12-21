@@ -207,7 +207,7 @@ export function AntigravityUsageTrend({
     >
       <div className="codex-usage-trend__header">
         <div className="ag-usage-trend__heading">
-          <h2 id={chartId}>{chartTitle}</h2>
+          <h2 id={chartId} title={chartTitle}>{chartTitle}</h2>
           <strong className="codex-usage-trend__total">
             {formatMetricValue(total, metric, lang)}
           </strong>

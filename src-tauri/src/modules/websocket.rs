@@ -519,8 +519,29 @@ async fn bind_plugin_listener(preferred_port: u16) -> std::io::Result<(TcpListen
     }
 }
 
+fn prepare_ws_startup(
+    ws_enabled: bool,
+    clear_status: impl FnOnce() -> Result<(), String>,
+) -> bool {
+    if !ws_enabled {
+        if let Err(e) = clear_status() {
+            crate::modules::logger::log_warn(&format!("[WS] 清理残留服务状态失败: {}", e));
+        }
+        crate::modules::logger::log_info("[WS] WebSocket 服务已在配置中禁用，跳过启动");
+        return false;
+    }
+    true
+}
+
 /// 启动 WebSocket 服务（支持动态端口尝试）
 pub async fn start_server() {
+    if !prepare_ws_startup(
+        super::config::get_user_config().ws_enabled,
+        super::config::clear_server_status,
+    ) {
+        return;
+    }
+
     // 从用户配置获取首选端口
     let preferred_port = get_preferred_port();
 
@@ -567,9 +588,27 @@ pub async fn start_server() {
 
 #[cfg(test)]
 mod websocket_tests {
-    use super::{bind_plugin_listener, PORT_RANGE};
+    use super::{bind_plugin_listener, prepare_ws_startup, PORT_RANGE};
     use std::net::Ipv4Addr;
     use tokio::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn disabled_ws_skips_startup_and_clears_stale_status() {
+        let mut cleared = 0;
+        let should_start = prepare_ws_startup(false, || {
+            cleared += 1;
+            Ok(())
+        });
+        assert!(!should_start);
+        assert_eq!(cleared, 1);
+
+        let mut cleared_when_enabled = 0;
+        assert!(prepare_ws_startup(true, || {
+            cleared_when_enabled += 1;
+            Ok(())
+        }));
+        assert_eq!(cleared_when_enabled, 0);
+    }
 
     #[tokio::test]
     async fn plugin_listener_accepts_loopback_connections() {

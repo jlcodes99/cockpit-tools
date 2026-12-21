@@ -459,6 +459,52 @@ pub(crate) fn apply_attached_catalog_route_capabilities(
     Ok(())
 }
 
+// A profile can spend up to 30 seconds loading accounts. Saving a rule should
+// not wait on every attached profile. Coalesce saves and read the latest rules
+// again if a change arrives while the current pass is writing.
+fn schedule_account_rule_catalog_refresh() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static PENDING: AtomicUsize = AtomicUsize::new(0);
+    if PENDING.fetch_add(1, Ordering::AcqRel) != 0 {
+        return;
+    }
+    tauri::async_runtime::spawn(async {
+        loop {
+            let batch = PENDING.load(Ordering::Acquire);
+            let result = tokio::task::spawn_blocking(move || {
+                let Some(collection) = gateway_runtime().blocking_lock().collection.clone() else {
+                    return;
+                };
+                if !collection.enabled
+                    || collection.gateway_mode != CodexLocalAccessGatewayMode::Native
+                {
+                    return;
+                }
+                for profile in collect_local_access_routing_sync_dirs(&collection) {
+                    if PENDING.load(Ordering::Acquire) != batch {
+                        break;
+                    }
+                    if let Err(error) = refresh_account_rule_catalog(&profile, &collection) {
+                        logger::log_codex_api_warn(&format!(
+                            "[CodexLocalAccess] 刷新账号模型规则目录失败: {}: {error}",
+                            profile.display()
+                        ));
+                    }
+                }
+            })
+            .await;
+            if let Err(error) = result {
+                logger::log_codex_api_warn(&format!(
+                    "[CodexLocalAccess] 模型目录刷新任务失败: {error}"
+                ));
+            }
+            if PENDING.fetch_sub(batch, Ordering::AcqRel) == batch {
+                break;
+            }
+        }
+    });
+}
+
 // A rule save must not rebind the profile to the service's default key.
 fn refresh_account_rule_catalog(
     profile: &Path,
@@ -721,4 +767,103 @@ fn regression_mixed_vision_and_disabled_image_tools() {
             assert_eq!(row["input_modalities"].as_array().unwrap().iter().any(|v| v == "image"), vision, "excluded={excluded}");
         }
     }
+}
+
+#[test]
+fn native_prepare_image_body_preserves_client_image_function_for_chat_images_only_and_lite() {
+    let mut pool: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled": true, "port": 1455, "apiKey": "fixture-key",
+        "accountIds": ["oauth"], "createdAt": 1, "updatedAt": 1
+    }))
+    .unwrap();
+    let mut account = CodexAccount::new(
+        "oauth".into(),
+        "fixture@example.invalid".into(),
+        crate::models::codex::CodexTokens {
+            access_token: "fixture".into(),
+            refresh_token: None,
+            id_token: "fixture".into(),
+        },
+    );
+    account.plan_type = Some("plus".into());
+    pool.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
+
+    let body = json!({
+        "model": "gpt-6.3-astra",
+        "tools": [
+            {"type": "image_generation", "output_format": "png"},
+            {"type": "namespace", "name": "image_gen", "tools": [{"name": "imagegen"}, {"name": "inspect"}]},
+            {"type": "function", "name": "shell"}
+        ],
+        "input": [
+            {"type": "additional_tools", "tools": [{"name": "image_gen.imagegen"}, {"name": "helper"}]},
+            {"type": "input_text", "text": "edit image"}
+        ],
+        "tool_choice": {"type": "function", "namespace": "image_gen", "name": "imagegen"}
+    });
+
+    // 1. Default x-agtools-disable-image-generation: chat strips hosted tool but keeps client image_gen.imagegen
+    let mut chat_headers = axum::http::HeaderMap::new();
+    chat_headers.insert(
+        axum::http::HeaderName::from_static("x-agtools-disable-image-generation"),
+        axum::http::HeaderValue::from_static("chat"),
+    );
+    let result = native_prepare_image_body(&pool, &account, &chat_headers, body.clone(), false, false);
+    assert_eq!(result["tools"], json!([
+        {"type": "namespace", "name": "image_gen", "tools": [{"name": "imagegen"}, {"name": "inspect"}]},
+        {"type": "function", "name": "shell"}
+    ]));
+    assert_eq!(result["input"][0]["tools"], json!([{"name": "image_gen.imagegen"}, {"name": "helper"}]));
+    assert_eq!(result["tool_choice"], body["tool_choice"]);
+
+    // 2. ImagesOnly mode & Responses Lite header also keep client image_gen.imagegen
+    let mut images_only_pool = pool.clone();
+    images_only_pool.image_generation_mode = CodexLocalAccessImageGenerationMode::ImagesOnly;
+    let res_only = native_prepare_image_body(&images_only_pool, &account, &Default::default(), body.clone(), false, false);
+    assert!(res_only["tools"].as_array().unwrap().iter().all(|t| t["type"] != "image_generation"));
+    assert_eq!(res_only["tools"][0]["tools"], json!([{"name": "imagegen"}, {"name": "inspect"}]));
+    assert_eq!(res_only["tool_choice"], body["tool_choice"]);
+
+    let mut lite_headers = axum::http::HeaderMap::new();
+    lite_headers.insert(
+        axum::http::HeaderName::from_static("x-openai-internal-codex-responses-lite"),
+        axum::http::HeaderValue::from_static("true"),
+    );
+    let res_lite = native_prepare_image_body(&pool, &account, &lite_headers, body.clone(), false, false);
+    assert!(res_lite["tools"].as_array().unwrap().iter().all(|t| t["type"] != "image_generation"));
+    assert_eq!(res_lite["tools"][0]["tools"], json!([{"name": "imagegen"}, {"name": "inspect"}]));
+    assert_eq!(res_lite["tool_choice"], body["tool_choice"]);
+
+    // 3. Global disabled (mode or header) strips both hosted and client image functions + tool_choice
+    let mut disabled_pool = pool.clone();
+    disabled_pool.image_generation_mode = CodexLocalAccessImageGenerationMode::Disabled;
+    let res_disabled = native_prepare_image_body(&disabled_pool, &account, &Default::default(), body.clone(), false, false);
+    assert_eq!(res_disabled["tools"], json!([
+        {"type": "namespace", "name": "image_gen", "tools": [{"name": "inspect"}]},
+        {"type": "function", "name": "shell"}
+    ]));
+    assert_eq!(res_disabled["input"][0]["tools"], json!([{"name": "helper"}]));
+    assert!(res_disabled.get("tool_choice").is_none());
+
+    let mut disable_headers = axum::http::HeaderMap::new();
+    disable_headers.insert(
+        axum::http::HeaderName::from_static("x-agtools-disable-image-generation"),
+        axum::http::HeaderValue::from_static("true"),
+    );
+    let res_header_disabled = native_prepare_image_body(&pool, &account, &disable_headers, body.clone(), false, false);
+    assert_eq!(res_header_disabled["tools"][0]["tools"], json!([{"name": "inspect"}]));
+    assert!(res_header_disabled.get("tool_choice").is_none());
+
+    // 4. Chat account Disabled with separate dedicated image source keeps client image_gen.imagegen on chat turn
+    let mut split_pool = pool.clone();
+    split_pool.account_ids = vec!["chat".into(), "oauth".into()];
+    split_pool.image_generation_account_ids = vec!["oauth".into()];
+    split_pool.image_generation_account_policies.insert("chat".into(), CodexLocalAccessImageGenerationPolicy::Disabled);
+    split_pool.image_generation_account_policies.insert("oauth".into(), CodexLocalAccessImageGenerationPolicy::Enabled);
+    let mut chat_account = account.clone();
+    chat_account.id = "chat".into();
+    let res_split = native_prepare_image_body(&split_pool, &chat_account, &chat_headers, body.clone(), false, false);
+    assert!(res_split["tools"].as_array().unwrap().iter().all(|t| t["type"] != "image_generation"));
+    assert_eq!(res_split["tools"][0]["tools"], json!([{"name": "imagegen"}, {"name": "inspect"}]));
+    assert_eq!(res_split["tool_choice"], body["tool_choice"]);
 }

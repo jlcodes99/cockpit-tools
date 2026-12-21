@@ -113,13 +113,7 @@ fn token_expiry_at(data: &Value) -> Option<i64> {
         })
     };
     parse(data.get("expiresAt").or_else(|| data.get("expires_at")))
-        .map(|value| {
-            if value > 0 && value < 100_000_000_000 {
-                value.saturating_mul(1000)
-            } else {
-                value
-            }
-        })
+        .map(super::codebuddy_cn_account::expiry_millis)
         .or_else(|| {
             parse(data.get("expiresIn").or_else(|| data.get("expires_in")))
                 .map(|seconds| chrono::Utc::now().timestamp_millis() + seconds.saturating_mul(1000))
@@ -223,9 +217,9 @@ async fn start_login_with_platform(platform: &str) -> Result<CodebuddyOAuthStart
     let configured_path = crate::modules::config::get_user_config().codebuddy_cn_app_path;
     let version = tokio::task::spawn_blocking(move || {
         crate::modules::client_version::detect_client_version(
-            "CodeBuddy CN",
+            "WorkBuddy Code CN",
             Some(&configured_path),
-        )
+        ).or_else(|| crate::modules::client_version::detect_client_version("CodeBuddy CN", None))
     })
     .await
     .ok()
@@ -963,16 +957,16 @@ async fn fetch_quota_resource_for_account(
     }
 }
 
-async fn refresh_payload_for_account_inner(
+pub(super) async fn refresh_payload_for_account(
     account: &crate::models::codebuddy::CodebuddyAccount,
-    require_user_resource: bool,
+    renew: bool,
 ) -> Result<(CodebuddyOAuthCompletePayload, Option<String>), String> {
     let mut new_access_token = account.access_token.clone();
     let mut new_refresh_token = account.refresh_token.clone();
     let mut new_expires_at = account.expires_at;
     let mut new_domain = account.domain.clone();
 
-    if let Some(refresh_tk) = account.refresh_token.as_deref() {
+    if let Some(refresh_tk) = account.refresh_token.as_deref().filter(|token| renew && !token.is_empty()) {
         match refresh_token(&account.access_token, refresh_tk, account.domain.as_deref()).await {
             Ok(token_data) => {
                 new_access_token = token_data
@@ -1057,11 +1051,6 @@ async fn refresh_payload_for_account_inner(
                 err
             ));
             quota_refresh_error = Some(err.clone());
-            if require_user_resource {
-                return Err(
-                    "使用 IDE token 刷新 user_resource 失败，无法获取资源包配额".to_string()
-                );
-            }
             None
         }
     };
@@ -1150,12 +1139,6 @@ async fn refresh_payload_for_account_inner(
         },
         quota_refresh_error,
     ))
-}
-
-pub async fn refresh_payload_for_account(
-    account: &crate::models::codebuddy::CodebuddyAccount,
-) -> Result<(CodebuddyOAuthCompletePayload, Option<String>), String> {
-    refresh_payload_for_account_inner(account, false).await
 }
 
 pub(crate) async fn build_login_from_token(

@@ -47,7 +47,7 @@ function stageInputs(options, run = lipo) {
   if (JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'))).version !== info.version) {
     throw new Error('Input version differs from package.json');
   }
-  const sources = FILES.map((name) => path.join(repoRoot, 'target', target, 'release', name));
+  const sources = FILES.map((name) => path.join(options.targetDir || path.join(repoRoot, 'target'), target, 'release', name));
   for (const source of sources) requireArchitectures(source, [TARGETS[target]], run);
   fs.mkdirSync(outputDir, { recursive: true });
   if (fs.readdirSync(outputDir).length) throw new Error(`Input directory is not empty: ${outputDir}`);
@@ -61,26 +61,30 @@ function stageInputs(options, run = lipo) {
   fs.writeFileSync(path.join(outputDir, 'manifest.json'), JSON.stringify({ ...info, target, files }, null, 2));
 }
 
+function verifyInputs(options, directory, target, run = lipo) {
+  const architecture = TARGETS[target];
+  if (!architecture) throw new Error(`Unsupported target: ${target}`);
+  const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json')));
+  for (const [key, value] of Object.entries({ ...identity(options), target })) {
+    if (manifest[key] !== value) throw new Error(`Input ${target} has mismatched ${key}`);
+  }
+  for (const name of FILES) {
+    const file = path.join(directory, name);
+    if (!fs.lstatSync(file).isFile() || sha256(file) !== manifest.files?.[name]) {
+      throw new Error(`Input checksum mismatch: ${file}`);
+    }
+    requireArchitectures(file, [architecture], run);
+  }
+}
+
 function mergeInputs(options, run = lipo) {
   const { repoRoot, inputsDir } = options;
-  const expected = identity(options);
   const targetDir = options.targetDir || path.join(repoRoot, 'target');
-  const inputs = [];
-  for (const [target, architecture] of Object.entries(TARGETS)) {
+  const inputs = Object.entries(TARGETS).map(([target, architecture]) => {
     const directory = path.join(inputsDir, target);
-    const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json')));
-    for (const [key, value] of Object.entries({ ...expected, target })) {
-      if (manifest[key] !== value) throw new Error(`Input ${target} has mismatched ${key}`);
-    }
-    for (const name of FILES) {
-      const file = path.join(directory, name);
-      if (fs.lstatSync(file).isSymbolicLink() || sha256(file) !== manifest.files?.[name]) {
-        throw new Error(`Input checksum mismatch: ${file}`);
-      }
-      requireArchitectures(file, [architecture], run);
-    }
-    inputs.push({ directory, architecture });
-  }
+    verifyInputs(options, directory, target, run);
+    return { directory, architecture };
+  });
   const releaseDir = path.join(targetDir, 'universal-apple-darwin/release');
   fs.mkdirSync(releaseDir, { recursive: true });
   const work = fs.mkdtempSync(path.join(releaseDir, '.merge-'));
@@ -121,4 +125,4 @@ if (require.main === module) {
   } catch (error) { console.error(error); process.exitCode = 1; }
 }
 
-module.exports = { stageInputs, mergeInputs };
+module.exports = { stageInputs, mergeInputs, verifyInputs, TARGETS, FILES, sha256 };

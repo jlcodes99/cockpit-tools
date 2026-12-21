@@ -78,8 +78,9 @@
   margin-bottom: 10px;
 }
 
-.release-notes-content {
-  max-height: 200px;
+.update-modal .release-notes-content {
+  max-height: min(640px, 60vh);
+  overflow-wrap: anywhere;
   overflow-y: auto;
   padding-right: 8px;
 }

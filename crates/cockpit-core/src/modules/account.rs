@@ -354,11 +354,16 @@ fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
         }
     }
 
-    if result.len() > 10 {
-        return Err("标签数量不能超过 10 个".to_string());
-    }
-
     Ok(result)
+}
+
+#[test]
+fn account_tags_accept_more_than_ten_unique_values() {
+    let tags: Vec<_> = (0..25).map(|i| format!("tag{i}")).collect();
+    let mut input = tags.clone();
+    input.push(" TAG0 ".into());
+    assert_eq!(normalize_tags(input).unwrap(), tags);
+    assert!(normalize_tags(vec!["x".repeat(21)]).is_err());
 }
 
 /// 更新账号标签

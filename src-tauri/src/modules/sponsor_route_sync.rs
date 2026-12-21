@@ -58,7 +58,11 @@ pub(crate) fn resolve_sponsor_base_url(
     current: Option<&str>,
     rules: &[SponsorRouteRule],
 ) -> Option<String> {
-    let current = normalize_route_url(current?)?;
+    let raw = current?;
+    if let Some(next) = super::apikey_fun_links::resolve(raw) {
+        return (next != raw.trim().trim_end_matches('/')).then_some(next);
+    }
+    let current = normalize_route_url(raw)?;
     rules
         .iter()
         .find(|rule| rule.aliases.iter().any(|alias| alias == &current))
@@ -78,6 +82,7 @@ fn normalized_aliases(aliases: &[String]) -> Vec<String> {
 fn build_sponsor_route_state(sponsors: &[Sponsor]) -> SponsorRouteState {
     let mut state = SponsorRouteState::new();
     for sponsor in sponsors {
+        if sponsor.id == "apikey-fun" { continue; }
         let Some(integration) = sponsor.integration.as_ref() else {
             continue;
         };
@@ -176,9 +181,11 @@ fn sync_codex_model_provider_routes(rules: &[SponsorRouteRule]) -> Result<usize,
         .map_err(|error| format!("解析 Codex 模型供应商失败 ({}): {}", path.display(), error))?;
     let changed = rewrite_codex_model_provider_base_urls(&mut value, rules);
     if changed > 0 {
-        let content = serde_json::to_string_pretty(&value)
+        let updated = serde_json::to_string_pretty(&value)
             .map_err(|error| format!("序列化 Codex 模型供应商失败: {}", error))?;
-        atomic_write::write_string_atomic(&path, &content)?;
+        if !atomic_write::replace_private_string_if_matches(&path, Some(&content), Some(&updated))? {
+            return Err("Codex providers changed during route migration".into());
+        }
     }
     Ok(changed)
 }
@@ -224,4 +231,11 @@ pub fn sync_sponsor_routes(sponsors: &[Sponsor]) -> Result<SponsorRouteSyncSumma
         ));
     }
     Ok(summary)
+}
+
+pub(super) fn sync_apikey_fun_routes() -> Result<(), String> {
+    sync_codex_model_provider_routes(&[])?;
+    codex_account::sync_sponsor_base_urls(&[])?;
+    claude_account::sync_sponsor_base_urls(&[])?;
+    Ok(())
 }

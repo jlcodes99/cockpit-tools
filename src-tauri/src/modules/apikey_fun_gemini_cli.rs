@@ -20,16 +20,13 @@ use serde_json::{json, Value};
 
 use super::atomic_write::replace_private_string_if_matches;
 
-/// 官方记录的 Gemini CLI 根地址（不带 /v1）。
-pub const GOOGLE_GEMINI_BASE_URL: &str = "https://api.apikey.fan";
-
 const GEMINI_API_KEY_AUTH: &str = "gemini-api-key";
 const MAX_ENV_BYTES: u64 = 64 * 1024;
 const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 
 static WRITES: Mutex<()> = Mutex::new(());
 
-fn gemini_dir() -> Result<PathBuf, String> {
+pub(super) fn gemini_dir() -> Result<PathBuf, String> {
     dirs::home_dir()
         .ok_or_else(|| "无法定位用户主目录".to_string())
         .map(|home| home.join(".gemini"))
@@ -65,7 +62,12 @@ static ENV_RECORD: LazyLock<regex::Regex> = LazyLock::new(|| {
     )?(?:\#[^\r\n]*)?(?:\r?\n|\z)"#).expect("valid dotenv record pattern")
 });
 
-fn build_env(existing: Option<&str>, api_key: &str, model: &str) -> Result<String, String> {
+fn build_env(
+    existing: Option<&str>,
+    api_key: &str,
+    model: &str,
+    mainland: bool,
+) -> Result<String, String> {
     let mut kept = String::new();
     let mut remaining = existing.unwrap_or("");
     if let Some(rest) = remaining.strip_prefix('\u{feff}') {
@@ -90,7 +92,7 @@ fn build_env(existing: Option<&str>, api_key: &str, model: &str) -> Result<Strin
     }
     kept.push_str(&format!(
         "GOOGLE_GEMINI_BASE_URL=\"{}\"\n",
-        GOOGLE_GEMINI_BASE_URL
+        super::apikey_fun_links::endpoint(mainland)
     ));
     kept.push_str(&format!("GEMINI_API_KEY=\"{}\"\n", escape(api_key)?));
     kept.push_str(&format!("GEMINI_MODEL=\"{}\"\n", escape(model)?));
@@ -128,11 +130,11 @@ fn build_settings(existing: Option<&str>) -> Result<Option<String>, String> {
 }
 
 /// 合并配置。认证设置写入失败时，尝试恢复本次修改的 .env。
-pub fn apply(api_key: &str, model: &str) -> Result<(), String> {
-    apply_at(&gemini_dir()?, api_key, model)
+pub fn apply(api_key: &str, model: &str, mainland: bool) -> Result<(), String> {
+    apply_at(&gemini_dir()?, api_key, model, mainland)
 }
 
-fn apply_at(gemini_dir: &Path, api_key: &str, model: &str) -> Result<(), String> {
+fn apply_at(gemini_dir: &Path, api_key: &str, model: &str, mainland: bool) -> Result<(), String> {
     let _lock = WRITES
         .lock()
         .map_err(|_| "Gemini CLI 配置写入锁已损坏".to_string())?;
@@ -140,7 +142,7 @@ fn apply_at(gemini_dir: &Path, api_key: &str, model: &str) -> Result<(), String>
     let settings_file = gemini_dir.join("settings.json");
     let old_env = read_bounded(&env_file, MAX_ENV_BYTES)?;
     let old_settings = read_bounded(&settings_file, MAX_SETTINGS_BYTES)?;
-    let env = build_env(old_env.as_deref(), api_key, model)?;
+    let env = build_env(old_env.as_deref(), api_key, model, mainland)?;
     let settings = build_settings(old_settings.as_deref())?;
     if env.len() as u64 > MAX_ENV_BYTES
         || settings

@@ -353,7 +353,7 @@ fn maintain_local_access_profile(
     let accounts = profile_model_accounts(collection);
     reconcile_profile_remote_compaction(
         provider,
-        profile_supports_remote_compaction(collection, &collection.api_key, &accounts),
+        profile_supports_remote_compaction(collection, &collection.api_key, Some(&accounts)),
     );
     // Preserve the existing migration for the historically mislabelled provider.
     if provider.get("name").and_then(|item| item.as_str()) == Some("OpenAI") {

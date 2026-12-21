@@ -19,17 +19,18 @@ struct OAuthFlow {
 #[derive(Default)]
 struct Coordinator {
     generation: u64,
+    preparing: Option<oneshot::Sender<()>>,
     active: Option<OAuthFlow>,
 }
 
 impl Coordinator {
     fn cancel(&mut self) {
         self.generation = self.generation.wrapping_add(1);
+        if let Some(stop) = self.preparing.take() {
+            let _ = stop.send(());
+        }
         if let Some(flow) = self.active.take() {
             let _ = flow.cancel.send(true);
-            if let Some(session) = flow.session {
-                session.abort();
-            }
         }
     }
 
@@ -56,22 +57,28 @@ pub async fn prepare_oauth_url(app: AppHandle) -> Result<String, String> {
     static PREPARING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let generation = coordinator().generation;
     let _preparing = PREPARING.lock().await;
+    let (stop, cancelled) = oneshot::channel();
     {
-        let state = coordinator();
+        let mut state = coordinator();
         if state.generation != generation {
             return Err("OAuth 流程已取消".into());
         }
         if let Some(flow) = &state.active {
             return Ok(flow.url.clone());
         }
+        state.preparing = Some(stop);
     }
-    let session = agy::start_session().await?;
-    let url = session.auth_url.clone();
+    let result = tokio::select! {
+        result = agy::start_session() => result,
+        _ = cancelled => return Err("OAuth 流程已取消".into()),
+    };
     let mut state = coordinator();
     if generation != state.generation {
-        session.abort();
         return Err("OAuth 流程已取消".into());
     }
+    state.preparing = None;
+    let session = result?;
+    let url = session.auth_url.clone();
     let (sender, receiver) = oneshot::channel();
     state.active = Some(OAuthFlow {
         url: url.clone(),
@@ -166,6 +173,25 @@ pub(crate) async fn authorize(app: &AppHandle, browser: Option<Option<String>>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancel_interrupts_preparation_without_cancelling_the_next_generation() {
+        let (sender, receiver) = oneshot::channel();
+        let mut state = Coordinator {
+            preparing: Some(sender),
+            ..Default::default()
+        };
+        let old = state.generation;
+        state.cancel();
+        assert!(receiver.await.is_ok());
+        let (next, mut waiting) = oneshot::channel();
+        state.preparing = Some(next);
+        state.clear(old);
+        assert!(matches!(
+            waiting.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+    }
 
     #[test]
     fn late_waiter_cannot_cancel_a_new_login() {

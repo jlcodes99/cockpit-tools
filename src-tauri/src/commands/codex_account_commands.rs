@@ -3287,7 +3287,6 @@ pub async fn codex_wakeup_test(
             model_reasoning_effort,
         },
         codex_wakeup::TaskRunContext {
-            skip_exhausted_accounts: false,
             trigger_type: "test".to_string(),
             task_id: None,
             task_name: None,

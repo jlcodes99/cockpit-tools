@@ -103,6 +103,7 @@ impl Default for GroupSettings {
         group_mappings.insert("gemini-4-helium-medium".into(), "g3_flash".into());
         group_mappings.insert("gemini-4-helium-high".into(), "g3_flash".into());
         group_mappings.insert("gemini-4-helium-xhigh".into(), "g3_flash".into());
+        group_mappings.insert("gemini-helium".into(), "g3_flash".into());
         group_mappings.insert("gemini-helium-low".into(), "g3_flash".into());
         group_mappings.insert("gemini-helium-medium".into(), "g3_flash".into());
         group_mappings.insert("gemini-helium-high".into(), "g3_flash".into());

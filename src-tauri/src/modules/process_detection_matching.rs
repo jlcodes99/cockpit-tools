@@ -2735,7 +2735,7 @@ fn collect_workbuddy_process_entries_from_powershell(
             Err(_) => continue,
         };
         let lower = cmdline.to_lowercase();
-        if is_helper_command_line(&lower) || lower.contains("crashpad_handler") {
+        if workbuddy_acp_launcher(&lower) || is_helper_command_line(&lower) || lower.contains("crashpad_handler") {
             continue;
         }
         let dir = extract_user_data_dir_from_command_line(cmdline).and_then(|value| {
@@ -2791,7 +2791,7 @@ fn collect_workbuddy_process_entries_from_sysinfo(
             .map(|arg| arg.to_string_lossy().to_lowercase())
             .collect::<Vec<String>>()
             .join(" ");
-        if is_helper_command_line(&args_line) || args_line.contains("crashpad_handler") {
+        if workbuddy_acp_launcher(&args_line) || is_helper_command_line(&args_line) || args_line.contains("crashpad_handler") {
             continue;
         }
 
@@ -3086,15 +3086,10 @@ pub fn collect_codebuddy_process_entries() -> Vec<(u32, Option<String>)> {
 
 pub fn collect_codebuddy_cn_process_entries() -> Vec<(u32, Option<String>)> {
     let expected_launch = resolve_expected_codebuddy_cn_launch_path_for_match();
-    if expected_launch.is_none() {
-        return Vec::new();
-    }
+    let Some(expected) = expected_launch.as_deref() else { return Vec::new() };
 
     #[cfg(target_os = "windows")]
     {
-        let expected = expected_launch
-            .as_deref()
-            .expect("expected launch path must exist");
         return resolve_windows_probe_with_sysinfo_first(
             "CodeBuddy CN",
             strict_process_detect_enabled(),
@@ -3121,13 +3116,7 @@ pub fn collect_codebuddy_cn_process_entries() -> Vec<(u32, Option<String>)> {
                     Ok(value) => value,
                     Err(_) => continue,
                 };
-                let lower = cmdline.to_lowercase();
-                let is_codebuddy = lower.contains("codebuddy cn.app/contents/macos/")
-                    || lower.contains("codebuddy.app/contents/macos/");
-                if !is_codebuddy {
-                    continue;
-                }
-                if lower.contains("crashpad_handler") || is_helper_command_line(&lower) {
+                if !codebuddy_cn_main_matches(cmdline, expected) {
                     continue;
                 }
                 let dir = extract_user_data_dir_from_command_line(cmdline);
@@ -3412,7 +3401,7 @@ pub fn collect_workbuddy_process_entries() -> Vec<(u32, Option<String>)> {
                 if !cmd_lower.contains("workbuddy") && !exe_path.contains("/workbuddy") {
                     continue;
                 }
-                if is_helper_command_line(&cmd_lower) {
+                if workbuddy_acp_launcher(&cmd_lower) || is_helper_command_line(&cmd_lower) {
                     continue;
                 }
                 let dir = extract_user_data_dir_from_command_line(&cmdline_str);

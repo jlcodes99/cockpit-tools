@@ -1,74 +1,46 @@
 use super::*;
-use crate::models::codex::{CodexQuotaErrorInfo, CodexTokens};
+use crate::models::codex::CodexQuota;
 use codex_local_access::wakeup_quota_exhausted;
 use serde_json::json;
 
-fn account() -> CodexAccount {
+fn quota() -> CodexQuota {
     let now = now_ts();
-    let mut account = CodexAccount::new(
-        "quota-wakeup-test".into(),
-        "quota@example.invalid".into(),
-        CodexTokens {
-            id_token: String::new(),
-            access_token: String::new(),
-            refresh_token: None,
-        },
-    );
-    account.usage_updated_at = Some(now);
-    account.quota = Some(
-        serde_json::from_value(json!({
-            "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now + 600,
-            "weekly_percentage": 50, "weekly_window_present": true, "weekly_reset_time": now + 900,
-            "raw_data": {"rate_limit": {
-                "primary_window": {"used_percent": 100},
-                "secondary_window": {"used_percent": 50}
-            }}
-        }))
-        .unwrap(),
-    );
-    account
+    serde_json::from_value(json!({
+        "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now + 600,
+        "weekly_percentage": 50, "weekly_window_present": true, "weekly_reset_time": now + 900,
+        "raw_data": {"rate_limit": {
+            "primary_window": {"used_percent": 100},
+            "secondary_window": {"used_percent": 50}
+        }}
+    }))
+    .unwrap()
 }
 
 #[test]
 fn either_window_can_skip_but_only_before_its_own_reset() {
-    let mut a = account();
+    let mut a = quota();
     assert!(wakeup_quota_exhausted(&a));
-    a.quota.as_mut().unwrap().hourly_reset_time = Some(now_ts());
+    a.hourly_reset_time = Some(now_ts());
     assert!(!wakeup_quota_exhausted(&a));
-    let q = a.quota.as_mut().unwrap();
+    let q = &mut a;
     q.weekly_percentage = 0;
     q.raw_data.as_mut().unwrap()["rate_limit"]["secondary_window"]["used_percent"] = json!(100);
     assert!(wakeup_quota_exhausted(&a));
-    a.quota.as_mut().unwrap().weekly_reset_time = None;
+    a.weekly_reset_time = None;
     assert!(!wakeup_quota_exhausted(&a));
 }
 
 #[test]
-fn uncertain_or_stale_zero_does_not_suppress_wakeups() {
-    for updated in [None, Some(now_ts() - 3600), Some(now_ts() + 3600)] {
-        let mut a = account();
-        a.usage_updated_at = updated;
-        assert!(!wakeup_quota_exhausted(&a));
-    }
-    let mut a = account();
-    a.quota_error = Some(CodexQuotaErrorInfo {
-        code: None,
-        message: "refresh failed".into(),
-        timestamp: now_ts(),
-    });
-    assert!(!wakeup_quota_exhausted(&a));
+fn uncertain_zero_does_not_suppress_wakeups() {
     for present in [None, Some(false)] {
-        let mut a = account();
-        a.quota.as_mut().unwrap().hourly_window_present = present;
+        let mut a = quota();
+        a.hourly_window_present = present;
         assert!(!wakeup_quota_exhausted(&a));
     }
-    let mut a = account();
-    a.quota.as_mut().unwrap().raw_data.as_mut().unwrap()["rate_limit"]["primary_window"]
-        ["used_percent"] = json!(99.9);
+    let mut a = quota();
+    a.raw_data.as_mut().unwrap()["rate_limit"]["primary_window"]["used_percent"] = json!(99.9);
     assert!(!wakeup_quota_exhausted(&a));
-    a.quota.as_mut().unwrap().raw_data = None;
-    assert!(!wakeup_quota_exhausted(&a));
-    a.quota = None;
+    a.raw_data = None;
     assert!(!wakeup_quota_exhausted(&a));
 }
 
@@ -79,26 +51,24 @@ fn usable_credits_preserve_scheduled_wakeups() {
         json!({"unlimited": true}),
         json!({"has_credits": true}),
     ] {
-        let mut a = account();
-        a.quota.as_mut().unwrap().raw_data.as_mut().unwrap()["credits"] = credits;
+        let mut a = quota();
+        a.raw_data.as_mut().unwrap()["credits"] = credits;
         assert!(!wakeup_quota_exhausted(&a));
     }
-    let mut a = account();
-    a.quota.as_mut().unwrap().raw_data.as_mut().unwrap()["spend_control"] =
-        json!({"individual_limit": {"remaining": 1}});
+    let mut a = quota();
+    a.raw_data.as_mut().unwrap()["spend_control"] = json!({"individual_limit": {"remaining": 1}});
     assert!(!wakeup_quota_exhausted(&a));
 }
 
 #[test]
-fn old_schedules_default_off_and_opt_in_round_trips() {
-    let mut schedule: CodexWakeupSchedule =
-        serde_json::from_value(json!({"kind":"daily"})).unwrap();
-    assert!(!normalize_schedule(&schedule).skip_exhausted_accounts);
-    schedule.skip_exhausted_accounts = true;
-    let saved = serde_json::to_value(normalize_schedule(&schedule)).unwrap();
-    assert_eq!(saved["skipExhaustedAccounts"], true);
-    schedule.kind = "startup".into();
-    assert!(!normalize_schedule(&schedule).skip_exhausted_accounts);
+fn legacy_quota_switch_is_ignored_and_removed_when_saving() {
+    for enabled in [false, true] {
+        let schedule: CodexWakeupSchedule =
+            serde_json::from_value(json!({"kind":"daily", "skipExhaustedAccounts":enabled}))
+                .unwrap();
+        let saved = serde_json::to_value(normalize_schedule(&schedule)).unwrap();
+        assert!(saved.get("skipExhaustedAccounts").is_none());
+    }
 }
 
 #[test]

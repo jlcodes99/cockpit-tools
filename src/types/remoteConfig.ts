@@ -8,6 +8,8 @@ export interface RemoteConfigAppliedRule {
 }
 
 export interface RemoteConfigState {
+  relayRoutes?: import('../utils/apikeyFunLinks').RelayRoutes;
+  relayMigrated?: boolean;
   version: string;
   codexOAuthAppVersion: string;
   updatedAt: number;

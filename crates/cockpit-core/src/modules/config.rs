@@ -1867,3 +1867,17 @@ pub fn init_server_status(actual_port: u16) -> Result<(), String> {
 
     Ok(())
 }
+
+/// 清理服务状态（WebSocket 服务禁用或停止时调用）
+pub fn clear_server_status() -> Result<(), String> {
+    if let Ok(mut state) = get_runtime_state().write() {
+        state.actual_port = None;
+    }
+
+    let status_path = get_server_status_path()?;
+    match fs::remove_file(&status_path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("清理服务状态文件失败: {}", e)),
+    }
+}

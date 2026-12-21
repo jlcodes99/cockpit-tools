@@ -4,12 +4,23 @@
 }
 
 .ag-usage-trend__heading {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: baseline;
   gap: 12px;
 }
 
+.ag-usage-trend__heading h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ag-usage-trend .codex-usage-trend__metrics {
+  min-width: 0;
+  flex-wrap: wrap;
   justify-content: flex-start;
 }
 
@@ -65,7 +76,7 @@
 
 .ag-usage-trend .codex-usage-trend__tooltip .is-active {
   background: var(--primary-light);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   margin-inline: -6px;
   padding: 2px 6px;
 }

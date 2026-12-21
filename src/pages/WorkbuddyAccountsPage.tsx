@@ -4,6 +4,7 @@ import { ChevronRight, Crosshair, Sparkles } from 'lucide-react';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
 import { WorkbuddyInstancesContent } from './WorkbuddyInstancesPage';
 import { useWorkbuddyAccountStore } from '../stores/useWorkbuddyAccountStore';
+import { isWorkbuddyAuthError, workbuddyNeedsReauthorization } from '../utils/workbuddyAuth';
 import * as workbuddyService from '../services/workbuddyService';
 import { syncWorkbuddyToCodebuddyCn } from '../services/codebuddyCnService';
 import {
@@ -86,7 +87,8 @@ const workbuddyPlatformConfig: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAcc
   },
   getDisplayEmail: (account) => getWorkbuddyAccountDisplayEmail(account),
   getPlanBadge: (account) => getCodebuddySuitePlanBadge('workbuddy', account),
-  getUsage: (account) => getWorkbuddyUsage(account),
+  getUsage: getWorkbuddyUsage,
+  isAuthExpired: workbuddyNeedsReauthorization,
   getQuotaGroups: (account, t) => getWorkbuddyQuotaCategoryGroups(account, t),
   hasQuotaData: (_account, groups) => groups.some((g) => g.items.length > 0),
   usagePrefix: 'workbuddy',
@@ -126,6 +128,7 @@ export function WorkbuddyAccountsPage() {
     flowNoticeCollapsedKey: WORKBUDDY_FLOW_NOTICE_COLLAPSED_KEY,
     exportFilePrefix: 'workbuddy_accounts',
     oauthTabKeys: ['oauth'],
+    isAuthExpiredError: isWorkbuddyAuthError,
     store: {
       accounts: store.accounts,
       currentAccountId: store.currentAccountId,
@@ -134,7 +137,7 @@ export function WorkbuddyAccountsPage() {
       fetchAccounts: store.fetchAccounts,
       fetchCurrentAccountId: store.fetchCurrentAccountId,
       deleteAccounts: store.deleteAccounts,
-      refreshToken: (id) => store.refreshToken(id).catch(workbuddyService.workbuddyAuthError),
+      refreshToken: store.refreshToken,
       refreshAllTokens: store.refreshAllTokens,
       setCurrentAccountId: store.setCurrentAccountId,
       updateAccountTags: store.updateAccountTags,
@@ -174,10 +177,10 @@ export function WorkbuddyAccountsPage() {
 
   const platformConfig = useMemo<CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount>>(() => ({
     ...workbuddyPlatformConfig,
-    getReauthorizationReason: (account) => workbuddyService.workbuddyNeedsReauthorization(account)
-      ? page.t('common.shared.oauth.reauthorizationRequired') : null,
+    allowOauthRestartOnError: !!reauthTarget,
     reauthorizingAccount: reauthTarget,
     onReauthorize: (account) => {
+      page.setMessage(null);
       setReauthTarget(account);
       page.openAddModal('oauth');
     },
@@ -234,7 +237,7 @@ export function WorkbuddyAccountsPage() {
     },
     // 卡片内的模型受限标识（切号前一眼确认）：可点 × 关闭
     renderCardNotice: (account) => <WorkbuddyProbeNotice accountId={account.id} />,
-  }), [page.openAddModal, page.t, probeVersion, reauthTarget]);
+  }), [page.openAddModal, page.setMessage, page.t, probeVersion, reauthTarget]);
   const creditAccount = store.accounts.find((account) => account.id === creditAccountId);
   const launchAccount = store.accounts.find((account) => account.id === launchAccountId);
   const launchPlan = launchAccount && getCodebuddySuitePlanBadge('workbuddy', launchAccount);

@@ -1,3 +1,4 @@
+import { RelayRouteSelect } from "../components/apiKeyFun/RelayRouteSelect";
 import { OpenAIUsageKeyField } from "../components/codex/OpenAIUsageSettingsDialog";
 import { isOpenAIOfficialUsageUrl, OPENAI_OFFICIAL_USAGE_BASE_URL } from "../utils/openaiOfficialUsage";
 import { createPortal } from "react-dom";
@@ -1290,7 +1291,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                         </div>
                         <div className="oauth-link">
                           <label>{t("codex.api.baseUrl", "Base URL")}</label>
-                          <div className="oauth-url-box oauth-manual-input">
+                          <div className="ak-route-field oauth-url-box oauth-manual-input">
                             <input
                               type="text"
                               value={apiBaseUrlInput}
@@ -1302,6 +1303,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                 "不填写则是官方默认",
                               )}
                             />
+                            <RelayRouteSelect value={apiBaseUrlInput} partner={apiProviderPresetId === "relay:apikey-fun"} onChange={handleApiBaseUrlInputChange} />
                           </div>
                         </div>
                         {apiProviderPresetId !== COCKPIT_API_PROVIDER_ID && (

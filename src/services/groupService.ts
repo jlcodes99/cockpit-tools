@@ -89,6 +89,7 @@ const FIXED_DISPLAY_GROUPS: DisplayGroup[] = [
         'gemini-4-helium-medium',
         'gemini-4-helium-high',
         'gemini-4-helium-xhigh',
+        'gemini-helium',
         'gemini-helium-low',
         'gemini-helium-medium',
         'gemini-helium-high',

@@ -2139,11 +2139,7 @@ fn write_local_access_profile_transport_config_with_retry_preservation(
         }
         if selected_local {
             let remote_compaction = api_service_profile
-                && profile_supports_remote_compaction(
-                    collection,
-                    api_key,
-                    &profile_model_accounts(collection),
-                );
+                && profile_supports_remote_compaction(collection, api_key, None);
             changed |= reconcile_profile_remote_compaction(provider, remote_compaction);
             // Instance headers are diagnostic labels. Only the locally installed,
             // bearer-bound grant can authorize recovery from this Codex home.
@@ -2682,11 +2678,7 @@ fn local_access_profile_takeover_needs_sync(
     config_provider_name != Some(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_NAME)
         || config_supports_websockets != Some(expected)
         || config_provider.is_some_and(|provider| {
-            let supported = profile_supports_remote_compaction(
-                collection,
-                &collection.api_key,
-                &profile_model_accounts(collection),
-            );
+            let supported = profile_supports_remote_compaction(collection, &collection.api_key, None);
             profile_remote_compaction_needs_sync(provider, supported)
         })
         || !profile_model_catalog_matches(profile_dir, catalog_file, collection, expected)

@@ -37,7 +37,6 @@ export interface CodexWakeupSchedule {
   quota_reset_window?: CodexWakeupQuotaResetWindow;
   quota_reset_delay_minutes?: number;
   startup_delay_minutes?: number;
-  skip_exhausted_accounts?: boolean;
 }
 
 export interface CodexWakeupTask {

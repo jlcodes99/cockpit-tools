@@ -55,7 +55,8 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
   const currentAccount = currentAccountsByTarget[runtimeTarget] ?? null;
   const [displayGroups, setDisplayGroups] = useState<DisplayGroup[]>([]);
   const [agQuotaResetTick, setAgQuotaResetTick] = useState(0);
-  const countdownNowMs = useStaticCountdownNow(collectAntigravityResetTargetMs(accounts));
+  const countdownTargets = useMemo(() => collectAntigravityResetTargetMs(accounts), [accounts]);
+  const countdownNowMs = useStaticCountdownNow(countdownTargets);
 
   useEffect(
     () => scheduleNextAntigravityQuotaReset(accounts, () => setAgQuotaResetTick((tick) => tick + 1)),

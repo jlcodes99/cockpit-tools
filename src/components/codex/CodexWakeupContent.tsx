@@ -83,7 +83,7 @@ import {
 } from '../../utils/privacy';
 import { useWakeupModalFocus } from './useWakeupModalFocus';
 import { useWakeupTaskValidation } from './useWakeupTaskValidation';
-import { getCodexWakeupTaskResult } from './codexWakeupTaskResult';
+import { getCodexWakeupNotice, getCodexWakeupTaskResult } from './codexWakeupTaskResult';
 import { isReducedMotionEnabled } from '../../utils/reducedMotion';
 
 const WAKEUP_ACCOUNT_PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
@@ -103,7 +103,6 @@ interface TaskDraft {
   enabled: boolean;
   accountIds: string[];
   useApiServicePool: boolean;
-  skipExhaustedAccounts: boolean;
   prompt: string;
   modelPresetId: string;
   model: string;
@@ -356,7 +355,6 @@ function createEmptyTaskDraft(defaultPreset?: CodexWakeupModelPreset | null): Ta
     enabled: true,
     accountIds: [],
     useApiServicePool: false,
-    skipExhaustedAccounts: false,
     prompt: '',
     modelPresetId: defaultPreset?.id ?? '',
     model: defaultPreset?.model ?? '',
@@ -446,7 +444,6 @@ function buildTaskDraft(
     name: task.name,
     enabled: task.enabled,
     useApiServicePool: task.use_api_service_pool ?? false,
-    skipExhaustedAccounts: task.schedule.skip_exhausted_accounts ?? false,
     accountIds: existingAccountIds
       ? filterExistingWakeupAccountIds(task.account_ids, existingAccountIds)
       : [...task.account_ids],
@@ -2366,7 +2363,6 @@ export function CodexWakeupContent({
           taskDraft.scheduleKind === 'quota_reset' ? taskDraft.quotaResetWindow : undefined,
         quota_reset_delay_minutes: quotaResetDelay,
         startup_delay_minutes: startupDelayMinutes,
-        skip_exhausted_accounts: taskDraft.scheduleKind !== 'startup' && taskDraft.skipExhaustedAccounts,
       },
       created_at: existingTask?.created_at ?? taskDraft.createdAt ?? now,
       updated_at: now,
@@ -2482,13 +2478,7 @@ export function CodexWakeupContent({
         );
         setNotice({
           tone: result.failure_count > 0 ? 'error' : 'success',
-          text:
-            result.failure_count > 0
-              ? t('codex.wakeup.noticeTaskFinishedWithError', {
-                  success: result.success_count,
-                  failed: result.failure_count,
-                })
-              : t('codex.wakeup.noticeTaskFinished', { count: result.success_count }),
+          text: getCodexWakeupNotice(result, 'Task', t),
         });
       } catch (error) {
         const text = String(error);
@@ -2604,13 +2594,7 @@ export function CodexWakeupContent({
       setTestModelReasoningEffort(resolvedModelSelection.modelReasoningEffort);
       setNotice({
         tone: result.failure_count > 0 ? 'error' : 'success',
-        text:
-          result.failure_count > 0
-            ? t('codex.wakeup.noticeTestFinishedWithError', {
-                success: result.success_count,
-                failed: result.failure_count,
-              })
-            : t('codex.wakeup.noticeTestFinished', { count: result.success_count }),
+        text: getCodexWakeupNotice(result, 'Test', t),
       });
     } catch (error) {
       if (activeTestRunTokenRef.current !== runToken) {
@@ -3481,23 +3465,6 @@ export function CodexWakeupContent({
                       setTaskDraft((current) => ({ ...current, intervalHours: event.target.value }))
                     }
                   />
-                </div>
-              )}
-
-              {taskDraft.scheduleKind !== 'startup' && (
-                <div className="wakeup-form-group">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={taskDraft.skipExhaustedAccounts}
-                      onChange={(event) => {
-                        const checked = event.currentTarget.checked;
-                        setTaskDraft((current) => ({ ...current, skipExhaustedAccounts: checked }));
-                      }}
-                    />{' '}
-                    {t('codex.wakeup.skipExhaustedAccounts')}
-                  </label>
-                  <span className="wakeup-hint">{t('codex.wakeup.skipExhaustedHint')}</span>
                 </div>
               )}
 

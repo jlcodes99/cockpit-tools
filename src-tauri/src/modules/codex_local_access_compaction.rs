@@ -3,7 +3,7 @@
 fn profile_supports_remote_compaction(
     collection: &CodexLocalAccessCollection,
     api_key: &str,
-    accounts: &[CodexAccount],
+    accounts: Option<&[CodexAccount]>,
 ) -> bool {
     if collection.gateway_mode != CodexLocalAccessGatewayMode::Native {
         return false;
@@ -26,6 +26,24 @@ fn profile_supports_remote_compaction(
     // Check configured membership, including paused accounts that may resume.
     // A missing account must not silently turn a mixed pool into an OAuth pool.
     let ids = effective_api_key_account_ids(collection, key);
+    if ids.is_empty()
+        || ids.iter().any(|id| {
+            id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)
+                || id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX)
+        })
+    {
+        return false;
+    }
+    // Maintenance already has the catalog snapshot. During a transport-only
+    // rewrite, avoid loading unrelated keys' accounts or image-only sources.
+    let loaded: Vec<CodexAccount>;
+    let accounts = match accounts {
+        Some(accounts) => accounts,
+        None => {
+            loaded = codex_account::load_accounts_for_routing(&ids).collect();
+            &loaded
+        }
+    };
     let compatible: HashSet<_> = accounts
         .iter()
         .filter(|account| {
@@ -35,7 +53,7 @@ fn profile_supports_remote_compaction(
         })
         .map(|account| account.id.as_str())
         .collect();
-    !ids.is_empty() && ids.iter().all(|id| compatible.contains(id.as_str()))
+    ids.iter().all(|id| compatible.contains(id.as_str()))
 }
 
 fn profile_remote_compaction_needs_sync(provider: &toml_edit::Table, supported: bool) -> bool {
@@ -112,13 +130,18 @@ mod codex_remote_compaction_v2 {
         assert!(!profile_supports_remote_compaction(
             &pool,
             &pool.api_key,
-            &[web]
+            Some(&[web])
         ));
         let supports = |pool: &CodexLocalAccessCollection| {
-            profile_supports_remote_compaction(pool, &pool.api_key, &accounts)
+            profile_supports_remote_compaction(pool, &pool.api_key, Some(&accounts))
         };
         pool.image_generation_account_ids.push("third-party".into());
         assert!(supports(&pool));
+        for prefix in [ANTIGRAVITY_ACP_SOURCE_PREFIX, WORKBUDDY_ACP_SOURCE_PREFIX] {
+            pool.account_ids.push(format!("{prefix}fixture"));
+            assert!(!supports(&pool));
+            pool.account_ids.pop();
+        }
         pool.account_ids.push("missing".into());
         assert!(!supports(&pool));
         pool.account_ids[1] = "third-party".into();
@@ -134,12 +157,12 @@ mod codex_remote_compaction_v2 {
     fn rejects_unknown_keys_other_transports_and_provider_routes() {
         let mut pool = pool();
         let supports = |pool: &CodexLocalAccessCollection| {
-            profile_supports_remote_compaction(pool, &pool.api_key, &[oauth()])
+            profile_supports_remote_compaction(pool, &pool.api_key, Some(&[oauth()]))
         };
         assert!(!profile_supports_remote_compaction(
             &pool,
             "unknown",
-            &[oauth()]
+            Some(&[oauth()])
         ));
         pool.gateway_mode = CodexLocalAccessGatewayMode::Sidecar;
         assert!(!supports(&pool));

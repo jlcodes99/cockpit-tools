@@ -14,6 +14,8 @@ type RemoteConfigAppliedRuleRaw = {
 };
 
 type RemoteConfigStateRaw = {
+  relayRoutes?: RemoteConfigState['relayRoutes'];
+  relayMigrated?: boolean;
   version?: unknown;
   codexOAuthAppVersion?: unknown;
   codex_oauth_app_version?: unknown;
@@ -85,6 +87,8 @@ function normalizeRemoteConfigState(raw: RemoteConfigStateRaw): RemoteConfigStat
     }))
     .filter((rule) => rule.platformIds.length > 0);
   return {
+    relayRoutes: raw.relayRoutes,
+    relayMigrated: raw.relayMigrated,
     version: typeof raw.version === 'string' ? raw.version : '',
     codexOAuthAppVersion:
       typeof (raw.codexOAuthAppVersion ?? raw.codex_oauth_app_version) === 'string'

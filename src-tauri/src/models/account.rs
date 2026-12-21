@@ -111,8 +111,11 @@ impl Account {
     }
 
     pub(crate) fn require_saved_login(&self) -> Result<(), String> {
-        if self.pending_oauth || self.token.refresh_token.trim().is_empty() || self.token.lacks_aicode_scope() {
+        if self.pending_oauth || self.token.refresh_token.trim().is_empty() {
             return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
+        }
+        if self.token.lacks_aicode_scope() {
+            return Err("ANTIGRAVITY_INSUFFICIENT_SCOPE".into());
         }
         Ok(())
     }
@@ -242,7 +245,7 @@ mod antigravity_login_tests {
         assert!(account.require_saved_login().is_err());
         account.pending_oauth = false;
         account.token.granted_scopes = Some("openid email".into());
-        assert!(account.require_saved_login().is_err());
+        assert_eq!(account.require_saved_login().unwrap_err(), "ANTIGRAVITY_INSUFFICIENT_SCOPE");
         account.token.granted_scopes = None;
         assert_eq!(account.token.refresh_token, "old");
 

@@ -122,7 +122,12 @@ function getStringFromRawJson(raw: Record<string, unknown>, key: string): string
 export function resolveUpdaterDownloadUrl(
   version: string,
   rawJson?: Record<string, unknown>,
+  windowsPortable = false,
 ): string {
+  if (windowsPortable) {
+    const tag = encodeURIComponent(version.trim().replace(/^v/, ''));
+    return `https://github.com/jlcodes99/cockpit-tools/releases/download/v${tag}/Cockpit.Tools_${tag}_x64-portable.zip`;
+  }
   const raw = rawJson ?? {};
   const preferredKeys = ['html_url', 'download_url', 'url', 'details_url'];
   for (const key of preferredKeys) {

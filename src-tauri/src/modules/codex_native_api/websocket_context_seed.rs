@@ -121,6 +121,80 @@ fn message_limit_fallback() -> ServiceError {
     unavailable().with_error_details(json!({ "preload_failure": "message_too_big" }))
 }
 
+fn explicit_input_rejection(event: &Value) -> Option<ServiceError> {
+    let kind = event["type"].as_str()?;
+    if !matches!(kind, "error" | "response.error" | "response.failed") {
+        return None;
+    }
+    let no_execution = if kind == "response.failed" {
+        let response = &event["response"];
+        response["output"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+            && ["executed", "execution_started"].iter().all(|key| {
+                [event, response, &response["error"]].into_iter().all(|obj| {
+                    obj.get(*key).is_none_or(|value| value == false)
+                })
+            })
+    } else {
+        rejection_has_no_execution(event)
+    };
+    if !no_execution {
+        return None;
+    }
+    let details = super::super::diagnostics::error_object(event);
+    if !details.is_object() {
+        return None;
+    }
+    let code = details
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let param = details
+        .get("param")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    if matches!(param, "generate" | "previous_response_id")
+        || matches!(code.as_str(), "previous_response_not_found" | "message_too_big")
+    {
+        return None;
+    }
+    let known_input_code = matches!(
+        code.as_str(),
+        "audio_too_large"
+            | "context_length_exceeded"
+            | "string_above_max_length"
+            | "invalid_prompt"
+            | "invalid_value"
+            | "unsupported_value"
+            | "invalid_image"
+            | "invalid_image_format"
+            | "image_too_large"
+            | "file_too_large"
+            | "invalid_base64"
+    );
+    let explicit_invalid_request = super::super::upstream_errors::explicit_error_status(event)
+        .is_some_and(|status| matches!(status, 400 | 413 | 422))
+        && !code.is_empty()
+        && details
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|kind| {
+                matches!(
+                    kind,
+                    "invalid_request_error" | "invalid_request" | "bad_request_error"
+                )
+            });
+    if !known_input_code && !explicit_invalid_request {
+        return None;
+    }
+    let failure = super::super::output_error::event_failure(event, 400);
+    ((400..500).contains(&failure.status) && !failure.credential_scope).then_some(failure)
+}
+
 fn json_bytes(value: &Value) -> usize {
     struct Counter(usize);
     impl Write for Counter {
@@ -491,7 +565,26 @@ where
                                         continue;
                                     }
                                 }
-                                tracing::info!(target:"codex_api",reason="upstream_rejected",event_type=event["type"].as_str().unwrap_or(""),error_code=event.pointer("/error/code").or_else(|| event.pointer("/response/error/code")).and_then(|value| value.as_str()).filter(|code|code.len()<=64 && code.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'_')).unwrap_or(""),"[NativeAPI][websocket] bootstrap=seed_unconfirmed");
+                                let error_code = event
+                                    .pointer("/error/code")
+                                    .or_else(|| event.pointer("/response/error/code"))
+                                    .and_then(|value| value.as_str())
+                                    .filter(|code| {
+                                        code.len() <= 64
+                                            && code
+                                                .bytes()
+                                                .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                                    })
+                                    .unwrap_or("");
+                                if rejection.is_none() {
+                                    if let Some(failure) = explicit_input_rejection(&event) {
+                                        tracing::info!(target:"codex_api",reason="upstream_input_rejected",event_type=event["type"].as_str().unwrap_or(""),error_code=error_code,"[NativeAPI][websocket] bootstrap=seed_rejected");
+                                        tracker.capture_upstream_error(failure.status, &event);
+                                        rejection = Some(failure);
+                                        continue;
+                                    }
+                                }
+                                tracing::info!(target:"codex_api",reason="upstream_rejected",event_type=event["type"].as_str().unwrap_or(""),error_code=error_code,"[NativeAPI][websocket] bootstrap=seed_unconfirmed");
                                 return Err(outcome_unknown("upstream_rejection"));
                             }
                             _ if super::super::bootstrap::handshake(&event)
@@ -535,4 +628,75 @@ where
     // The final, generating chunk has the same reserve fence as every preload.
     check_quota(state, tracker, deadline).await?;
     Ok(seed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_input_rejection_preserves_audio_too_large_error_event() {
+        let event = json!({
+            "type": "error",
+            "status": 400,
+            "error": {
+                "type": "invalid_request_error",
+                "code": "audio_too_large",
+                "message": "The combined audio input is too large."
+            }
+        });
+        assert!(super::super::super::bootstrap::pre_execution(&event));
+        let err = explicit_input_rejection(&event).expect("should surface audio_too_large");
+        assert_eq!(err.status, 400);
+        assert_eq!(err.code, super::super::super::upstream_errors::REQUEST_SCOPED);
+        let public = super::super::super::output_error::json_error(&err);
+        assert_eq!(public["error"]["code"], "audio_too_large");
+        assert_eq!(
+            public["error"]["message"],
+            "The combined audio input is too large."
+        );
+    }
+
+    #[test]
+    fn explicit_input_rejection_preserves_audio_too_large_response_failed() {
+        let event = json!({
+            "type": "response.failed",
+            "response": {
+                "id": "resp_1",
+                "status": "failed",
+                "output": [],
+                "error": {
+                    "code": "audio_too_large",
+                    "message": "The combined audio input is too large."
+                }
+            }
+        });
+        assert!(super::super::super::bootstrap::pre_execution(&event));
+        let err = explicit_input_rejection(&event).expect("should surface response.failed audio_too_large");
+        assert_eq!(err.status, 400);
+        assert_eq!(err.code, super::super::super::upstream_errors::REQUEST_SCOPED);
+        let public = super::super::super::output_error::json_error(&err);
+        assert_eq!(public["error"]["code"], "audio_too_large");
+        assert_eq!(
+            public["error"]["message"],
+            "The combined audio input is too large."
+        );
+    }
+
+    #[test]
+    fn explicit_input_rejection_keeps_unknown_and_preload_errors_protected() {
+        for event in [
+            json!({"type": "error", "status": 400, "error": {"type": "invalid_request_error", "code": "unsupported_parameter", "param": "generate"}}),
+            json!({"type": "error", "status": 400, "error": {"type": "invalid_request_error", "code": "invalid_value", "param": "previous_response_id"}}),
+            json!({"type": "error", "status": 400, "error": {"code": "previous_response_not_found"}}),
+            json!({"type": "error", "status": 413, "error": {"code": "message_too_big"}}),
+            json!({"type": "response.failed", "response": {"output": [{"type": "message"}], "error": {"code": "audio_too_large"}}}),
+            json!({"type": "error", "status": 400, "executed": true, "error": {"code": "audio_too_large"}}),
+            json!({"type": "error", "status": 500, "error": {"code": "server_error"}}),
+            json!({"type": "error", "status": 429, "error": {"code": "rate_limit_exceeded"}}),
+            json!({"type": "error", "status": 401, "error": {"code": "invalid_api_key"}}),
+        ] {
+            assert!(explicit_input_rejection(&event).is_none(), "event should remain protected: {event}");
+        }
+    }
 }

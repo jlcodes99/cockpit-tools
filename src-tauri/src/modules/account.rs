@@ -574,11 +574,16 @@ fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
         }
     }
 
-    if result.len() > 10 {
-        return Err("标签数量不能超过 10 个".to_string());
-    }
-
     Ok(result)
+}
+
+#[test]
+fn account_tags_accept_more_than_ten_unique_values() {
+    let tags: Vec<_> = (0..25).map(|i| format!("tag{i}")).collect();
+    let mut input = tags.clone();
+    input.push(" TAG0 ".into());
+    assert_eq!(normalize_tags(input).unwrap(), tags);
+    assert!(normalize_tags(vec!["x".repeat(21)]).is_err());
 }
 
 /// 更新账号标签
@@ -1529,6 +1534,7 @@ fn default_auto_switch_groups() -> Vec<AutoSwitchGroupDefinition> {
                 "gemini-4-helium-medium".into(),
                 "gemini-4-helium-high".into(),
                 "gemini-4-helium-xhigh".into(),
+                "gemini-helium".into(),
                 "gemini-helium-low".into(),
                 "gemini-helium-medium".into(),
                 "gemini-helium-high".into(),
@@ -3344,6 +3350,9 @@ mod new_antigravity_model_tests {
             normalize_model_for_group_match("gemini-3.8-flash-high"),
             normalize_model_for_group_match("gemini-4-hydrogen-xhigh")
         );
+        for model in ["gemini-helium", "gemini-helium-xhigh", "gemini-4-helium-high", "MODEL_PLACEHOLDER_M556"] {
+            assert!(matches!(model_summary_family(model), Some(SummaryBucketFamily::Gemini)));
+        }
         assert!(flash.models.contains(&"gemini-4-helium-high".into()));
         assert!(flash.models.contains(&"gemini-4-helium-low".into()));
         assert!(flash.models.contains(&"gemini-4-helium-medium".into()));

@@ -1,9 +1,24 @@
 export const APIKEY_FUN_REGISTER_URL = 'https://apikey.fan/register?aff=cockpit';
 export const APIKEY_FUN_DOCS_URL = 'https://apikey.fan/docs';
-export const APIKEY_FUN_GLOBAL_ENDPOINT = 'https://api.apikey.fan';
-export const APIKEY_FUN_DIRECT_ENDPOINT = 'https://slb.apikey.fan';
+export let APIKEY_FUN_GLOBAL_ENDPOINT = 'https://ai.api.tm';
+export let APIKEY_FUN_DIRECT_ENDPOINT = 'https://slb.api.tm';
 export const APIKEY_FUN_SOURCE_TAG = 'apikey_fun';
-const APIKEY_FUN_LEGACY_PROVIDER_BASE_URL = 'https://api.apikey.fun/v1';
+export interface RelayRoutes { revision: number; global: string[]; mainland: string[] }
+let routes: RelayRoutes = {
+  revision: 1,
+  global: [APIKEY_FUN_GLOBAL_ENDPOINT, 'https://api.apikey.fan', 'https://api.apikey.fun'],
+  mainland: [APIKEY_FUN_DIRECT_ENDPOINT, 'https://slb.apikey.fan', 'https://slb.apikey.fun'],
+};
+
+// Only called with the verified state returned by the native client.
+export function applyRelayRoutes(next: RelayRoutes) {
+  if (next.revision <= routes.revision) return false;
+  routes = next;
+  APIKEY_FUN_GLOBAL_ENDPOINT = next.global[0];
+  APIKEY_FUN_DIRECT_ENDPOINT = next.mainland[0];
+  APIKEY_FUN_PROVIDER_BASE_URL = buildApiKeyFunProviderBaseUrl(next.global[0]);
+  return true;
+}
 export const APIKEY_FUN_DEFAULT_MODEL_CATALOG = [
   'gpt-6.1-sol',
   'gpt-5.6-sol',
@@ -14,7 +29,7 @@ export const APIKEY_FUN_DEFAULT_MODEL_CATALOG = [
   'gemini-3-flash-preview',
   'gemini-3.5-flash',
 ] as const;
-export const APIKEY_FUN_PROVIDER_BASE_URL = buildApiKeyFunProviderBaseUrl(
+export let APIKEY_FUN_PROVIDER_BASE_URL = buildApiKeyFunProviderBaseUrl(
   APIKEY_FUN_GLOBAL_ENDPOINT,
 );
 
@@ -41,38 +56,24 @@ export function normalizeApiKeyFunOfficialUrl(value?: string | null): string {
   return raw;
 }
 
+export function relayRoute(value?: string | null): 'global' | 'mainland' | undefined {
+  try {
+    const url = new URL(value?.trim() ?? '');
+    if (url.username || url.password || url.search || url.hash || !['/', '/v1', '/v1/'].includes(url.pathname)) return;
+    if (routes.global.includes(url.origin)) return 'global';
+    if (routes.mainland.includes(url.origin)) return 'mainland';
+  } catch { return; }
+}
+
 export function isApiKeyFunProviderBaseUrl(value?: string | null): boolean {
   const raw = value?.trim() ?? '';
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw);
-    return [APIKEY_FUN_PROVIDER_BASE_URL, APIKEY_FUN_LEGACY_PROVIDER_BASE_URL].some(
-      (candidate) => {
-        const expected = new URL(candidate);
-        return (
-          parsed.protocol === expected.protocol &&
-          parsed.hostname.toLowerCase() === expected.hostname.toLowerCase() &&
-          parsed.pathname.replace(/\/+$/, '') === expected.pathname.replace(/\/+$/, '')
-        );
-      },
-    );
-  } catch {
-    return false;
-  }
+  return Boolean(relayRoute(raw) && /\/v1\/?$/.test(raw));
 }
 
 export function normalizeApiKeyFunProviderBaseUrl(value?: string | null): string {
   const raw = value?.trim() ?? '';
-  if (!raw) return raw;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.hostname.toLowerCase() === 'api.apikey.fun') {
-      parsed.hostname = 'api.apikey.fan';
-    }
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
-  } catch {
-    return raw;
-  }
+  const route = relayRoute(raw);
+  return route ? routes[route][0] + (isApiKeyFunProviderBaseUrl(raw) ? '/v1' : '') : raw;
 }
 
 export function resolveApiKeyFunWireApi(

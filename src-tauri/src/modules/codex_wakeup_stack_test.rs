@@ -153,7 +153,6 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
             quota_reset_window: None,
             quota_reset_delay_minutes: None,
             startup_delay_minutes: None,
-            skip_exhausted_accounts: true,
         },
         created_at: now - 7200,
         updated_at: now - 7200,
@@ -171,23 +170,30 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     let mut reset_task = task.clone();
     reset_task.id = "reset".into();
     reset_task.schedule.kind = "quota_reset".into();
-    account.quota = Some(
+    // The reset event and the interval task need different window histories.
+    codex_account::save_account(&account).unwrap();
+    let mut blocked = account.clone();
+    blocked.id = "blocked".into();
+    blocked.email = "blocked@example.invalid".into();
+    reset_task.account_ids = vec![blocked.id.clone()];
+    blocked.quota = Some(
         serde_json::from_value(serde_json::json!({
             "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now - 60,
             "weekly_percentage": 0, "weekly_window_present": true, "weekly_reset_time": now + 3600
         }))
         .unwrap(),
     );
-    codex_account::save_account(&account).unwrap();
-    let mut ready = account.clone();
+    let mut ready = blocked.clone();
     ready.id = "ready".into();
     ready.email = "ready@example.invalid".into();
     ready.quota.as_mut().unwrap().weekly_percentage = 50;
-    codex_account::save_account(&ready).unwrap();
-    let mut summary = index.accounts.last().unwrap().clone();
-    summary.id = ready.id.clone();
-    summary.email = ready.email.clone();
-    index.accounts.push(summary);
+    for extra in [&blocked, &ready] {
+        codex_account::save_account(extra).unwrap();
+        let mut summary = index.accounts.last().unwrap().clone();
+        summary.id = extra.id.clone();
+        summary.email = extra.email.clone();
+        index.accounts.push(summary);
+    }
     codex_account::save_account_index(&index).unwrap();
     let timing = quota_reset_timing(&reset_task, now);
     assert_eq!(timing.due, None);
@@ -214,26 +220,15 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     tauri::async_runtime::set(rt.handle().clone());
 
     rt.block_on(async {
-        // A real due event is consumed without an HTTP attempt or failure.
-        // Run-now calls below still exercise the transport with the same account.
-        let skipped = run_task(
-            None,
-            "task-wakeup-stack-test",
-            "scheduled",
-            None,
-            Some(now - 3600),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!((skipped.success_count, skipped.failure_count), (0, 0));
-        assert_eq!(skipped.records.len(), 1);
-        assert_eq!(attempts.load(Ordering::Relaxed), 0);
-        assert_eq!(skipped.records[0].status.as_deref(), Some("skipped_quota"));
-        let saved = codex_wakeup::get_task("task-wakeup-stack-test")
-            .unwrap()
-            .unwrap();
-        assert_eq!(saved.last_status.as_deref(), Some("skipped_quota"));
+        // The proxy rejects the live quota request. A cached zero must not
+        // suppress the actual wakeup or turn a transport failure into a skip.
+        let due = run_task(
+            None, "task-wakeup-stack-test", "scheduled", None, Some(now - 3600),
+        ).await.unwrap().unwrap();
+        assert_eq!(due.failure_count, 1);
+        assert!(due.records[0].quota_refresh_error.is_some());
+        assert!(attempts.load(Ordering::Relaxed) > 0);
+        let saved = codex_wakeup::get_task("task-wakeup-stack-test").unwrap().unwrap();
         assert_eq!(current_due_at(&saved, Local::now()), None);
 
         let scheduled = tokio::spawn(async {
@@ -255,6 +250,7 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
         .unwrap();
         assert_eq!(manual.records.len(), 1);
         assert_eq!(manual.failure_count, 1);
+        assert!(manual.records[0].quota_refresh_error.is_some());
     });
 
     let saved_task = codex_wakeup::get_task("task-wakeup-stack-test")

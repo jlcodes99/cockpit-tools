@@ -163,6 +163,9 @@ pub fn lookup_response_model(response_model: &str) -> Option<&'static str> {
         | "gemini 4 hydrogen high"
         | "gemini 4 hydrogen (high)" => Some("gemini-4-hydrogen-high"),
         "gemini-4-helium"
+        | "gemini-helium"
+        | "gemini helium"
+        | "gemini 4 helium"
         | "gemini-helium-high"
         | "gemini helium high"
         | "gemini helium (high)"
@@ -337,6 +340,11 @@ pub fn format_model_display_name(model_id: &str) -> String {
         (&parts[..], None)
     };
 
+    // Keep the historic telemetry ID, but use the product name shown by agy.
+    let body_parts = match body_parts {
+        ["gemini", "4", "helium"] => &["gemini", "helium"][..],
+        parts => parts,
+    };
     let mut formatted_tokens: Vec<String> = Vec::with_capacity(body_parts.len());
     let mut i = 0;
     while i < body_parts.len() {
@@ -503,6 +511,7 @@ mod tests {
             canonicalize_model_id("gemini-helium-low"),
             "gemini-4-helium-low"
         );
+        assert_eq!(canonicalize_model_id("gemini-helium"), "gemini-4-helium-high");
         assert_eq!(canonicalize_model_id("gemini-4-helium"), "gemini-4-helium-high");
 
         let info = resolve_model_info(ModelResolutionInput {
@@ -510,7 +519,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(info.model_id, "gemini-4-helium-high");
-        assert_eq!(info.display_name, "Gemini 4 Helium (High)");
+        assert_eq!(info.display_name, "Gemini Helium (High)");
         assert_eq!(info.api_provider, "Google Gemini");
 
         let xhigh_info = resolve_model_info(ModelResolutionInput {
@@ -518,6 +527,6 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(xhigh_info.model_id, "gemini-4-helium-xhigh");
-        assert_eq!(xhigh_info.display_name, "Gemini 4 Helium (XHigh)");
+        assert_eq!(xhigh_info.display_name, "Gemini Helium (XHigh)");
     }
 }

@@ -123,7 +123,22 @@ fn workbuddy_macos_main_command_matches(cmdline: &str, expected: &str) -> bool {
         return false;
     }
     let arguments = &cmdline[executable.len()..];
+    if workbuddy_acp_launcher(arguments) { return false; }
     !arguments
         .split_whitespace()
         .any(|arg| arg.starts_with("--type="))
+}
+
+// ELECTRON_RUN_AS_NODE uses the same executable as the desktop, without --type.
+fn workbuddy_acp_launcher(command: &str) -> bool {
+    let path = command.replace('\\', "/").to_ascii_lowercase();
+    (path.contains("/providers/cockpit/workbuddy/") && path.contains("/launch.cjs"))
+        || path.contains("/launcher.cjs")
+}
+
+#[test]
+fn workbuddy_acp_children_are_not_desktop_sessions() {
+    assert!(workbuddy_acp_launcher(r#"WorkBuddy.exe "C:\User Data\providers\cockpit\workbuddy\id\launch.cjs""#));
+    assert!(workbuddy_acp_launcher("/Applications/WorkBuddy /tmp/profile/launcher.cjs"));
+    assert!(!workbuddy_acp_launcher("/Applications/WorkBuddy --user-data-dir=/tmp/desktop"));
 }

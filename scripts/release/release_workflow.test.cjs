@@ -29,7 +29,7 @@ function shellScripts(job) {
 
 test("first publication is independent of slower builds but finalization waits for every platform", () => {
   const prepare = jobBody("prepare-release", "publish-first");
-  const first = jobBody("publish-first", "prepare-frontend");
+  const first = jobBody("publish-first", "prepare-macos");
   const finalize = jobBody("finalize-legacy-latest", "publish-release");
   assert.match(prepare, /gh release create "\$\{TAG\}" --draft/);
   assert.match(prepare, /staged_release\.cjs prepare/);
@@ -244,4 +244,25 @@ test("Linux AppImage builds exclude host-graphics libwayland libraries", () => {
     major > 2 || (major === 2 && minor >= 12),
     `@tauri-apps/cli ${cliVersion} is too old to honor LINUXDEPLOY_EXCLUDED_LIBRARIES`,
   );
+});
+
+test('local macOS inputs are checked before Apple credentials; normal builds retain the remote path', () => {
+  const prepare = jobBody('prepare-macos', 'prepare-frontend');
+  assert.match(prepare, /mac_draft: .*steps.mac_transfer.outputs.mac_draft/);
+  assert.match(prepare, /id: mac_transfer\s+if: github.event_name == 'push'/);
+  for (const [job, next, arch] of [
+    ['build-macos-aarch64', 'build-macos-x86_64', 'aarch64'],
+    ['build-macos-x86_64', 'build-macos-universal', 'x86_64'],
+  ]) {
+    const body = jobBody(job, next);
+    assert.match(body, /MAC_DRAFT: .*needs.prepare-macos.outputs.mac_draft/);
+    assert.match(body, /if: env.MAC_DRAFT == ''\s+uses: .*macos-release-cache/);
+    const verify = body.indexOf('macos-transfer.cjs receive ' + arch + '-apple-darwin');
+    assert.ok(verify > 0 && verify < body.indexOf('APPLE_CERTIFICATE:'));
+    assert.match(body, /if \[\[ -n "\$MAC_DRAFT" \]\]; then\s+COCKPIT_PREBUILT_MAC_CLI=1 node scripts\/tauri.cjs bundle .*\s+else\s+node scripts\/tauri.cjs build /);
+  }
+  assert.doesNotMatch(jobBody('build-windows', 'build-macos-aarch64'), /MAC_DRAFT/);
+  assert.doesNotMatch(jobBody('build-linux', 'finalize-legacy-latest'), /MAC_DRAFT/);
+  assert.match(jobBody('cleanup-macos', 'update-homebrew-cask'), /needs: \[prepare-macos, publish-release\][\s\S]+macos-transfer\.cjs cleanup/);
+  assert.doesNotMatch(jobBody('update-homebrew-cask'), /needs:.*cleanup-macos/);
 });

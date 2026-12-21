@@ -197,6 +197,103 @@ async fn api_oauth_pool_valid_access_keeps_catalog_chat_and_image_routing() {
     assert!(native_image_route(&host, &caller(), request).await.is_err());
 }
 
+#[tokio::test]
+async fn api_key_image_routing_stays_isolated_to_bound_account_pool() {
+    let (_root, mut host, _request) = fixture(None);
+    set_owner_usable(&mut host);
+    host.account_overrides
+        .get_mut("pool-a")
+        .unwrap()
+        .tokens
+        .refresh_token = Some("fixture-refresh".into());
+    let mut pool_b_account = host.account_overrides["pool-a"].clone();
+    pool_b_account.id = "pool-b".into();
+    pool_b_account.email = "pool-b@example.invalid".into();
+    host.account_overrides.insert("pool-b".into(), pool_b_account);
+
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.account_ids = vec!["pool-a".into(), "pool-b".into()];
+    collection.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
+    collection.image_generation_model = "gpt-image-2".into();
+    collection.image_generation_account_ids = vec!["pool-a".into(), "pool-b".into()];
+    collection.api_keys = serde_json::from_value(json!([
+        {
+            "id": "key-a",
+            "key": "fixture-key-a",
+            "label": "Key A",
+            "enabled": true,
+            "inheritAccountPool": false,
+            "accountIds": ["pool-a"]
+        },
+        {
+            "id": "key-b",
+            "key": "fixture-key-b",
+            "label": "Key B",
+            "enabled": true,
+            "inheritAccountPool": false,
+            "accountIds": ["pool-b"]
+        }
+    ]))
+    .unwrap();
+    // Shared gateway mode (not a single-instance profile gateway)
+    let profile_dir = host.profile_dir.take();
+
+    let caller_a = native_contract::Caller {
+        id: "key-a".into(),
+        label: "Key A".into(),
+    };
+    let caller_b = native_contract::Caller {
+        id: "key-b".into(),
+        label: "Key B".into(),
+    };
+    let image_req = native_contract::ImageRouteRequest {
+        model: Some("gpt-image-2".into()),
+        responses_model: None,
+        edit: true,
+        target_account_id: None,
+        force_refresh: false,
+        preferred_account_id: None,
+        excluded_account_ids: vec![],
+    };
+
+    for _ in 0..4 {
+        let route_a = native_image_route(&host, &caller_a, image_req.clone())
+            .await
+            .unwrap();
+        assert_eq!(route_a.route.account_id, "pool-a");
+        drop(route_a);
+
+        let route_b = native_image_route(&host, &caller_b, image_req.clone())
+            .await
+            .unwrap();
+        assert_eq!(route_b.route.account_id, "pool-b");
+        drop(route_b);
+    }
+
+    // Pausing pool-a must fail key-a rather than borrowing pool-b
+    host.collection_override.as_mut().unwrap().paused_account_ids = vec!["pool-a".into()];
+    let err = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .expect("key-a must not borrow pool-b");
+    assert_eq!(err.code, "image_source_unavailable");
+    // key-b still routes to pool-b
+    let route_b = native_image_route(&host, &caller_b, image_req.clone())
+        .await
+        .unwrap();
+    assert_eq!(route_b.route.account_id, "pool-b");
+    drop(route_b);
+
+    // Single-instance profile gateway with an external image source keeps working
+    host.profile_dir = profile_dir;
+    host.collection_override.as_mut().unwrap().paused_account_ids.clear();
+    host.collection_override.as_mut().unwrap().image_generation_account_ids = vec!["pool-b".into()];
+    let route_profile = native_image_route(&host, &caller_a, image_req)
+        .await
+        .unwrap();
+    assert_eq!(route_profile.route.account_id, "pool-b");
+}
+
 fn assert_terminal_owner(error: &native_contract::ServiceError, known_reset: Option<i64>) {
     assert_eq!((error.status, error.code), (429, "usage_limit_reached"));
     let details = error

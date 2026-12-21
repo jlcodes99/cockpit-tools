@@ -317,6 +317,7 @@ fn attach_running_instance(instance_id: &str, state_dir: &Path, port: u16) -> bo
     let signals = Arc::new(InjectionSignals::default());
     let task_signals = Arc::clone(&signals);
     let task = tauri::async_runtime::spawn(async move {
+        t3code_provider_bindings::schedule_workbuddy_sync();
         run_injection_loop(id, dir, port, task_signals).await;
     });
     map.insert(

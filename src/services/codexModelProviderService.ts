@@ -247,19 +247,6 @@ function migrateApiKeyFunProvider(
         updatedAt: Date.now(),
       };
     }
-    if (
-      isApiKeyFunProviderBaseUrl(provider.baseUrl) &&
-      provider.wireApi === 'chat_completions'
-    ) {
-      changed = true;
-      return {
-        ...provider,
-        wireApi: 'responses' as CodexProviderWireApi,
-        enableModePreference:
-          provider.enableModePreference === 'gateway' ? 'direct' : provider.enableModePreference,
-        updatedAt: Date.now(),
-      };
-    }
     return provider;
   });
   return { providers: next, changed };

@@ -1,3 +1,4 @@
+import * as recovery from '../services/antigravityRecovery';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Children, isValidElement, type ReactNode } from 'react';
@@ -28,6 +29,7 @@ function hasDesktopSignInNotice(node: ReactNode): boolean {
 function loadLaunchDialog(invoke = async (_command: string, _args: Record<string, unknown>) => {}) {
   const noop = () => {};
   return loadHookModule(new URL('./AntigravityLaunchDialog.tsx', import.meta.url), {
+    '../services/antigravityRecovery': recovery,
     '@tauri-apps/api/core': { invoke },
     'react-dom': { createPortal: (node: ReactNode) => node },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
@@ -40,7 +42,7 @@ function loadLaunchDialog(invoke = async (_command: string, _args: Record<string
     './AntigravityClientIcon': { AntigravityClientIcon: () => null },
     './ClientInitializationStatus': { ClientInitializationStatus: () => null },
     './CliLaunchFields': { CliLaunchFields: 'cli-fields' },
-    './DiagnosticDialog': { OperationErrorDialog: () => null },
+    './antigravity/AntigravityErrorDialog': { AntigravityErrorDialog: () => null },
     './ModalErrorMessage': { useModalErrorState: () => ({ clear: noop, report: noop }) },
     './PlatformLaunchPathField': { PlatformLaunchPathField: 'path-field' },
     '../utils/platformMeta': { renderPlatformIcon: () => null },
@@ -309,4 +311,29 @@ test('outdated desktop offers the official download and keeps the switch dialog 
   await settlePromises();
   assert.ok(findControls(fixture.flush(), 'button').some(({ children }) =>
     Children.toArray(children).includes('settings.about.download')));
+});
+
+test('resume only the operation for the selected desktop instance after authorization', async (t) => {
+  const fixture = loadLaunchDialog();
+  t.after(fixture.unmount);
+  const calls: string[] = [];
+  const render = () => fixture.render(() => fixture.exports.AntigravityLaunchDialog({
+    initialClient: 'antigravity_ide',
+    accountId: 'cli',
+    resolveAccountId: (client: string) => client === 'antigravity_ide' ? 'ide' : 'cli',
+    onClose: () => calls.push('closed'),
+    onLaunch: async (client: string) => {
+      calls.push(client);
+      if (calls.length === 1) throw Error('ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED');
+    },
+  }));
+  findControls(render(), 'button').find(({ children }) =>
+    Children.toArray(children).includes('instances.actions.start'))!.onClick!();
+  await settlePromises();
+  const request = recovery.useAntigravityRecovery.getState()[0];
+  assert.equal(request.accountId, 'ide');
+  assert.deepEqual(calls, ['antigravity_ide']);
+  request.finish(true);
+  await settlePromises();
+  assert.deepEqual(calls, ['antigravity_ide', 'antigravity_ide', 'closed']);
 });

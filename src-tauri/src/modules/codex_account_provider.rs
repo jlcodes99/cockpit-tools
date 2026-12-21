@@ -5,10 +5,7 @@ use crate::models::codex::{
     CodexApiProviderMode, CodexAppSpeed, CodexAuthFile, CodexAuthMode, CodexAuthTokens,
     CodexExperimentalModelDefinition, CodexJwtPayload, CodexQuickConfig, CodexTokens,
 };
-use crate::modules::apikey_fun_links::{
-    normalize_legacy_apikey_fun_url, APIKEY_FUN_LEGACY_PROVIDER_BASE_URL,
-    APIKEY_FUN_PROVIDER_BASE_URL,
-};
+use crate::modules::apikey_fun_links::normalize_legacy_apikey_fun_url;
 use crate::modules::{account, codex_oauth, logger};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use ed25519_dalek::pkcs8::DecodePrivateKey;
@@ -662,20 +659,7 @@ fn normalize_api_wire_api(value: Option<String>) -> Option<String> {
         .filter(|item| item == "responses" || item == "chat_completions" || item == "anthropic")
 }
 
-fn is_apikey_fun_base_url(raw: Option<&str>) -> bool {
-    let Some(actual) = normalize_api_base_url_for_match(raw) else {
-        return false;
-    };
-    [
-        APIKEY_FUN_PROVIDER_BASE_URL,
-        APIKEY_FUN_LEGACY_PROVIDER_BASE_URL,
-    ]
-    .iter()
-    .filter_map(|candidate| normalize_api_base_url_for_match(Some(*candidate)))
-    .any(|expected| actual == expected)
-}
-
-fn migrate_apikey_fun_base_url(account: &mut CodexAccount) -> bool {
+fn migrate_apikey_fun_account(account: &mut CodexAccount) -> bool {
     if !account.is_api_key_auth() {
         return false;
     }
@@ -690,23 +674,6 @@ fn migrate_apikey_fun_base_url(account: &mut CodexAccount) -> bool {
     }
     account.api_base_url = Some(next);
     true
-}
-
-fn migrate_apikey_fun_wire_api(account: &mut CodexAccount) -> bool {
-    if !account.is_api_key_auth() || !is_apikey_fun_base_url(account.api_base_url.as_deref()) {
-        return false;
-    }
-    if account.api_wire_api.as_deref() != Some("chat_completions") {
-        return false;
-    }
-    account.api_wire_api = Some("responses".to_string());
-    true
-}
-
-fn migrate_apikey_fun_account(account: &mut CodexAccount) -> bool {
-    let migrated_base_url = migrate_apikey_fun_base_url(account);
-    let migrated_wire_api = migrate_apikey_fun_wire_api(account);
-    migrated_base_url || migrated_wire_api
 }
 
 pub(crate) fn sync_sponsor_base_urls(

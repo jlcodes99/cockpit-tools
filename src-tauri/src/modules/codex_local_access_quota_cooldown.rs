@@ -116,12 +116,8 @@ fn quota_has_usable_credits(quota: &CodexQuota) -> bool {
         || (workspace && quota_has_usable_workspace_credits(raw, credits))
 }
 
-/// A skipped wakeup cannot be recovered until the next scheduled run. Require
-/// a fresh, successful snapshot and a known future reset for the same window.
-pub(super) fn wakeup_quota_exhausted(account: &CodexAccount) -> bool {
-    let Some(quota) = fresh_quota_for_bound_oauth_reserve(account) else {
-        return false;
-    };
+/// Only inspect the live response obtained for this wakeup.
+pub(super) fn wakeup_quota_exhausted(quota: &crate::models::codex::CodexQuota) -> bool {
     let Some(raw) = quota.raw_data.as_ref().and_then(serde_json::Value::as_object) else {
         return false;
     };

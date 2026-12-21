@@ -54,3 +54,24 @@ test('keeps Linux, developer startup and unbundled builds on their existing path
     assert.equal(prepareCockpitCliBundle({ args, platform }), args);
   }
 });
+
+test('verified macOS bundle uses the supplied CLI and never silently rebuilds a missing one', t => {
+  const repoRoot = fixture(t);
+  for (const target of ['aarch64-apple-darwin', 'x86_64-apple-darwin']) {
+    const input = { args: ['bundle', '--target', target], repoRoot, platform: 'darwin',
+      toolchainOptions: { env: { COCKPIT_PREBUILT_MAC_CLI: '1' } },
+      run: () => assert.fail('unexpected Cargo invocation') };
+    assert.throws(() => prepareCockpitCliBundle(input), /ENOENT/);
+    const dir = path.join(repoRoot, 'target', target, 'release');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'cockpit-cli'), target);
+    prepareCockpitCliBundle(input);
+    const staged = path.join(repoRoot, '.tmp/cockpit-cli/release', 'cockpit-cli-bundled-' + target);
+    assert.equal(fs.readFileSync(staged, 'utf8'), target);
+    let builds = 0;
+    const run = () => { builds++; };
+    prepareCockpitCliBundle({ ...input, run, toolchainOptions: {} });
+    prepareCockpitCliBundle({ ...input, run, args: ['build', '--target', target] });
+    assert.equal(builds, 2);
+  }
+});

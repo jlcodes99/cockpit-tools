@@ -1,3 +1,4 @@
+import { AntigravityRecoveryCancelled, withAntigravityRecovery } from '../services/antigravityRecovery';
 import { refreshAccountBatch, refreshCodexCardAccounts } from '../utils/accountRefreshBatch';
 import { AntigravityLaunchDialog } from '../components/AntigravityLaunchDialog';
 import { AntigravityQuotaForecast } from '../components/antigravity/AntigravityQuotaForecast';
@@ -752,8 +753,9 @@ export function DashboardPage({
     if (refreshing.has(accountId)) return;
     setRefreshing(prev => new Set(prev).add(accountId));
     try {
-      await useAccountStore.getState().refreshQuota(accountId, antigravityRuntimeTarget);
+      await withAntigravityRecovery(accountId, () => useAccountStore.getState().refreshQuota(accountId, antigravityRuntimeTarget));
     } catch (error) {
+      if (error instanceof AntigravityRecoveryCancelled) return;
       console.error('Refresh failed:', error);
     } finally {
       setRefreshing(prev => {
@@ -991,7 +993,14 @@ export function DashboardPage({
   const handleRefreshAgCard = () => {
     const idsToRefresh = Array.from(new Set([agCurrentAccount?.id, agRecommended?.id].filter(Boolean))) as string[];
     return refreshCardTargets('ag', idsToRefresh, (ids) =>
-      refreshAccountBatch(ids, (id) => useAccountStore.getState().refreshQuota(id, antigravityRuntimeTarget)));
+      refreshAccountBatch(ids, async (id) => {
+        try {
+          await withAntigravityRecovery(id, () => useAccountStore.getState().refreshQuota(id, antigravityRuntimeTarget));
+        } catch (error) {
+          if (error instanceof AntigravityRecoveryCancelled) return 'skipped';
+          throw error;
+        }
+      }));
   };
 
   const handleRefreshZedCard = () => {

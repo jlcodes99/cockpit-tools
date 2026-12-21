@@ -471,8 +471,29 @@ async fn bind_plugin_listener(preferred_port: u16) -> std::io::Result<(TcpListen
     }
 }
 
+fn prepare_ws_startup(
+    ws_enabled: bool,
+    clear_status: impl FnOnce() -> Result<(), String>,
+) -> bool {
+    if !ws_enabled {
+        if let Err(e) = clear_status() {
+            crate::modules::logger::log_warn(&format!("[WS] 清理残留服务状态失败: {}", e));
+        }
+        crate::modules::logger::log_info("[WS] WebSocket 服务已在配置中禁用，跳过启动");
+        return false;
+    }
+    true
+}
+
 /// 启动 WebSocket 服务（支持动态端口尝试）
 pub async fn start_server() {
+    if !prepare_ws_startup(
+        super::config::get_user_config().ws_enabled,
+        super::config::clear_server_status,
+    ) {
+        return;
+    }
+
     // 从用户配置获取首选端口
     let preferred_port = get_preferred_port();
 

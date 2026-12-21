@@ -1,3 +1,4 @@
+import { relayRoute } from '../utils/apikeyFunLinks';
 import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { AccountCard } from '../components/platform/AccountAppearance';
@@ -481,6 +482,7 @@ function isClaudeApiKeyFunAccount(account: ClaudeAccount): boolean {
   return (
     providerId === CLAUDE_APIKEY_FUN_PROVIDER_ID ||
     sourceTag === 'apikey_fun' ||
+    Boolean(relayRoute(baseUrl)) ||
     providerName === 'apikey.fan' ||
     providerName === 'apikey.fun' ||
     Boolean(baseUrl && /(^https?:\/\/)?([^/]+\.)?apikey\.(?:fan|fun)(\/|$)/i.test(baseUrl))
@@ -3153,6 +3155,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                         {selectedFormProviderPreset.baseUrls.map((baseUrl) => (
                           <button
                             key={baseUrl || 'official'}
+                            title={relayRoute(baseUrl) ? baseUrl : undefined}
                             type="button"
                             className={`claude-provider-endpoint-chip ${apiBaseUrlInput === applyClaudeApiProviderTemplateValue(baseUrl, apiProviderTemplateValues) ? 'active' : ''}`}
                             onClick={() => {
@@ -3162,11 +3165,16 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                               }
                             }}
                           >
-                            {applyClaudeApiProviderTemplateValue(baseUrl, apiProviderTemplateValues) ||
+                            {relayRoute(baseUrl) === 'mainland' ? t('apiKeyFun.route.mainland')
+                              : relayRoute(baseUrl) === 'global' ? t('apiKeyFun.route.global')
+                              : applyClaudeApiProviderTemplateValue(baseUrl, apiProviderTemplateValues) ||
                               t('claude.apiKey.officialEndpoint', '官方默认')}
                           </button>
                         ))}
                       </div>
+                      {relayRoute(apiBaseUrlInput) === 'mainland' && (
+                        <span className="form-hint">{t('apiKeyFun.route.limit')}</span>
+                      )}
                     </div>
                   )}
                   {addTab !== 'desktopGateway' && selectedApiProviderPreset?.templateValues &&

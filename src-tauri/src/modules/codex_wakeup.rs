@@ -166,8 +166,6 @@ pub struct CodexWakeupSchedule {
     pub quota_reset_delay_minutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_delay_minutes: Option<i32>,
-    #[serde(default)]
-    pub skip_exhausted_accounts: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,7 +317,6 @@ pub struct CodexWakeupOverview {
 
 #[derive(Debug, Clone)]
 pub struct TaskRunContext {
-    pub skip_exhausted_accounts: bool,
     pub trigger_type: String,
     pub task_id: Option<String>,
     pub task_name: Option<String>,
@@ -2049,7 +2046,6 @@ fn normalize_schedule(raw: &CodexWakeupSchedule) -> CodexWakeupSchedule {
 
     CodexWakeupSchedule {
         kind: normalized_kind.clone(),
-        skip_exhausted_accounts: raw.skip_exhausted_accounts && normalized_kind != "startup",
         daily_time: raw
             .daily_time
             .as_ref()
@@ -2948,9 +2944,19 @@ async fn run_api_single_account(
         );
     }
 
-    // Check the just-loaded account after any confirmation delay, immediately
-    // before dispatch. Manual runs and tests never enable this policy.
-    if context.skip_exhausted_accounts && codex_local_access::wakeup_quota_exhausted(&existing) {
+    // Refresh after confirmation, immediately before each account's turn.
+    // Never infer exhaustion from a cached snapshot after a failed refresh.
+    let refreshed = Box::pin(task_state::await_with_cancel(
+        cancel_flag,
+        Box::pin(crate::modules::codex_quota::refresh_account_quota(account_id)),
+    ))
+    .await;
+    if is_scope_cancelled(cancel_flag) {
+        return create_cancelled_record(
+            run_id, context, account_id, prompt_value, execution_config, None,
+        );
+    }
+    if refreshed.as_ref().is_ok_and(codex_local_access::wakeup_quota_exhausted) {
         return CodexWakeupHistoryItem {
             id: uuid::Uuid::new_v4().to_string(),
             run_id: run_id.to_string(),
@@ -2979,7 +2985,7 @@ async fn run_api_single_account(
     }
 
     let started_at = std::time::Instant::now();
-    match Box::pin(task_state::await_with_cancel(
+    let mut record = match Box::pin(task_state::await_with_cancel(
         cancel_flag,
         Box::pin(codex_local_access::run_official_wakeup_chat(
             account_id,
@@ -3046,7 +3052,9 @@ async fn run_api_single_account(
             record.duration_ms = Some(started_at.elapsed().as_millis() as u64);
             record
         }
-    }
+    };
+    record.quota_refresh_error = refreshed.err();
+    record
 }
 
 /// CLI 唤醒：在受管 `CODEX_HOME` 中写入所选账号后执行 `codex exec`。
@@ -3471,7 +3479,6 @@ mod wakeup_stack_tests {
             model_reasoning_effort: None,
         };
         let context = TaskRunContext {
-            skip_exhausted_accounts: false,
             trigger_type: "scheduled".to_string(),
             task_id: Some("task-1".to_string()),
             task_name: Some("test".to_string()),

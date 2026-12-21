@@ -550,6 +550,7 @@ pub fn run() {
             tauri::async_runtime::spawn(modules::codex_proxy_catalog::auto_refresh_loop());
             tauri::async_runtime::spawn(commands::account::auto_refresh::run(app.handle().clone()));
             tauri::async_runtime::spawn(modules::account_usage_attribution::run());
+            tauri::async_runtime::spawn(modules::t3code_provider_bindings::workbuddy_sync::run());
             modules::codex_reset_automation::schedule_migration();
             tauri::async_runtime::spawn(modules::codex_subscription_refresh::run());
             tauri::async_runtime::spawn(async {
@@ -1248,6 +1249,7 @@ pub fn run() {
             commands::announcement::announcement_get_sponsor_module,
             commands::announcement::announcement_force_refresh_sponsor_module,
             commands::announcement::announcement_sync_sponsor_routes,
+            commands::remote_config::remote_config_cached_routes,
             commands::remote_config::remote_config_get_state,
             commands::remote_config::remote_config_force_refresh,
             // Group Commands

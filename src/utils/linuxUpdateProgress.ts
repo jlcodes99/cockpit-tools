@@ -7,6 +7,7 @@ import type {
 export function isInAppUpdateSupported(
   info: UpdateRuntimeInfo | null | undefined,
 ): boolean {
+  if (info?.platform === 'windows') return !info.windows_portable;
   if (!info || info.platform !== 'linux') {
     return true;
   }
@@ -15,10 +16,10 @@ export function isInAppUpdateSupported(
 
 export function canInstallUpdateInAppForRuntime(
   info: UpdateRuntimeInfo | null | undefined,
-  isLinuxHost: boolean,
+  requiresInstallDetection: boolean,
 ): boolean {
   if (!info) {
-    return !isLinuxHost;
+    return !requiresInstallDetection;
   }
   return isInAppUpdateSupported(info);
 }

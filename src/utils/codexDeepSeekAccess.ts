@@ -1,3 +1,4 @@
+import { relayRoute } from './apikeyFunLinks';
 import { isOpenAIOfficialUsageAccount, isOpenAIOfficialUsageUrl } from './openaiOfficialUsage';
 import type { ModelProviderUsageIntegrationType, ModelProviderUsageSummary } from '../services/modelProviderUsageService';
 import { codexProviderNeedsProtocolGateway } from './codexLocalAccessAccounts';
@@ -131,14 +132,7 @@ export function isDeepSeekAccount(
 }
 
 export function isApiKeyFunUsageAccount(account: Pick<CodexAccount, "api_base_url">): boolean {
-  try {
-    const url = new URL((account.api_base_url || "").trim());
-    return url.protocol === "https:" && !url.port && !url.username && !url.password &&
-      ["api.apikey.fan", "api.apikey.fun"].includes(url.hostname.toLowerCase()) &&
-      ["", "/", "/v1", "/v1/"].includes(url.pathname);
-  } catch {
-    return false;
-  }
+  return Boolean(relayRoute(account.api_base_url));
 }
 
 export function isMoonshotBalanceUrl(baseUrl?: string | null): boolean {

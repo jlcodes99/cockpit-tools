@@ -789,7 +789,7 @@ pub(crate) fn analyze_window(
 
     let model_capacities = [
         ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
-        ("gemini-4-helium", "Gemini 4 Helium"),
+        ("gemini-4-helium", "Gemini Helium"),
         ("gemini-4-neon", "Gemini 4 Neon"),
         ("gemini-4-carbon", "Gemini 4 Carbon"),
     ]

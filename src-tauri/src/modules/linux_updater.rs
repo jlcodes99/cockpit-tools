@@ -62,6 +62,7 @@ pub struct UpdateRuntimeInfo {
     pub linux_managed_install_supported: bool,
     pub updater_target: Option<String>,
     pub macos_translocated: bool,
+    pub windows_portable: bool,
 }
 
 /// Gatekeeper App Translocation runs quarantined apps from a read-only mount whose path
@@ -70,6 +71,36 @@ pub struct UpdateRuntimeInfo {
 fn is_translocated_path(path: &std::path::Path) -> bool {
     path.components()
         .any(|component| component.as_os_str() == "AppTranslocation")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_portable_directory(dir: &std::path::Path) -> bool {
+    use std::io::Read;
+    if dir.join("cockpit-portable").is_file() {
+        return true;
+    }
+    // Old portable archives only shipped this distinctive README next to the exe.
+    const HEADER: &[u8] = b"Cockpit Tools portable edition\r\n";
+    let mut bytes = [0; HEADER.len()];
+    std::fs::File::open(dir.join("README.txt"))
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .is_ok()
+        && bytes == HEADER
+}
+
+#[test]
+fn portable_install_is_identified_by_its_files_not_directory_permissions() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    assert!(!is_portable_directory(dir));
+    let readme = dir.join("README.txt");
+    std::fs::write(&readme, "Other application").unwrap();
+    assert!(!is_portable_directory(dir));
+    std::fs::write(&readme, "Cockpit Tools portable edition\r\n\r\nExtract").unwrap();
+    assert!(is_portable_directory(dir));
+    std::fs::remove_file(&readme).unwrap();
+    std::fs::write(dir.join("cockpit-portable"), []).unwrap();
+    assert!(is_portable_directory(dir));
 }
 
 #[cfg(target_os = "windows")]
@@ -202,6 +233,7 @@ mod imp {
             ),
             updater_target: current_platform_key(install_kind).ok(),
             macos_translocated: false,
+            windows_portable: false,
         }
     }
 
@@ -705,6 +737,13 @@ mod imp {
             linux_managed_install_supported: false,
             updater_target: desktop_updater_target(),
             macos_translocated: macos_translocated(),
+            #[cfg(target_os = "windows")]
+            windows_portable: std::env::current_exe()
+                .ok()
+                .and_then(|path| path.parent().map(super::is_portable_directory))
+                .unwrap_or(false),
+            #[cfg(not(target_os = "windows"))]
+            windows_portable: false,
         }
     }
 

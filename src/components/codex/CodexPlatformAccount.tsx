@@ -9,7 +9,7 @@ import { getWorkbuddyAccountDisplayName, getAccountQuotaUpdatedAtMs, type Workbu
 import type { Account } from '../../types/account';
 import { getCodebuddySuitePlanBadge, getCodebuddySuiteSnapshotPlanBadge } from '../../presentation/codebuddyPlanBadge';
 import { getAntigravityTierBadge } from '../../utils/account';
-import { getAntigravityQuotaDisplayItems, formatAntigravityAvailableCredits, isAccountNeedsReauth } from '../../presentation/platformAccountPresentation';
+import { getAntigravityQuotaDisplayItems, formatAntigravityAvailableCredits, antigravityAuthAction } from '../../presentation/platformAccountPresentation';
 import { getWorkbuddyCredits } from '../../utils/workbuddyCredits';
 import { getPlatformLabel, renderPlatformIcon } from '../../utils/platformMeta';
 import { WorkbuddyCreditsSummary } from '../codebuddy-suite/WorkbuddyCredits';
@@ -72,7 +72,7 @@ export function usePlatformSummary(source?: AcpSource, savedPlan?: string | null
       : <div className="quota-empty">{t('overview.noQuotaData')}</div>)}
     {ag && <>
       {ag.quota?.is_forbidden ? <div className="quota-forbidden">{t('accounts.status.forbidden_msg')}</div>
-        : <AntigravityQuotaSection items={getAntigravityQuotaDisplayItems(ag, [])} isNeedsReauth={isAccountNeedsReauth(ag)} t={t} />}
+        : <AntigravityQuotaSection items={getAntigravityQuotaDisplayItems(ag, [])} isNeedsReauth={antigravityAuthAction(ag) === 'verify'} t={t} />}
       {agCreditsText && <div className="quota-credits-field">
         <span className="quota-credits-label" title={agCreditsText}>{agCreditsText}</span>
       </div>}

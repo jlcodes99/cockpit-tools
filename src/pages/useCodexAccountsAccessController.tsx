@@ -45,7 +45,7 @@ import { findCodexWebSessionImports, splitCodexImportPayloads } from "../utils/c
 import { emitAccountsChanged } from "../utils/accountSyncEvents";
 import { resolveCodexProviderCapabilityProfile } from "../utils/codexProviderGateway";
 import { CODEX_API_PROVIDER_CUSTOM_ID, findCodexApiProviderPresetById, resolveCodexApiProviderPresetId, resolveOllamaLocalPlaceholderKey } from "../utils/codexProviderPresets";
-import { APIKEY_FUN_PROVIDER_BASE_URL } from "../utils/apikeyFunLinks";
+import { APIKEY_FUN_PROVIDER_BASE_URL, relayRoute } from "../utils/apikeyFunLinks";
 import { APIKEY_FUN_PREFILL_EVENT, consumeApiKeyFunPrefill, type ApiKeyFunPrefillPayload } from "../utils/apiKeyFunPrefill";
 import { OPENAI_USAGE_CONFIG_CHANGED_EVENT, findCodexModelProviderForAccount, queryCodexModelProviderUsage, saveCodexModelProviderDetectedIntegrationType, type CodexModelProvider, syncImportedCodexModelProviders, upsertCodexModelProviderFromCredential } from "../services/codexModelProviderService";
 import { customProviderUsageBinding, customProviderUsageForRequest } from "../utils/codexCustomProviderUsage";
@@ -2284,8 +2284,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
             normalizedTemplateBaseUrl === normalizedRequestBaseUrl ||
             searchable.includes("apikey.fan") ||
             searchable.includes("apikey.fun") ||
-            searchable.includes("api.apikey.fan") ||
-            searchable.includes("api.apikey.fun")
+            Boolean(relayRoute(template.baseUrl))
           );
         }) ?? null;
 
@@ -2294,7 +2293,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       apiKeyFunPrefillModelCatalogRef.current = request.modelCatalog ?? null;
       setApiKeyInput(apiKey);
       setApiKeyInputVisible(false);
-      setApiBaseUrlInput(sponsorTemplate?.baseUrl ?? requestBaseUrl);
+      setApiBaseUrlInput(requestBaseUrl);
       setManagedProviderId("");
       setManagedProviderApiKeyId("");
       setApiProviderPresetId(sponsorTemplate?.id ?? CODEX_API_PROVIDER_CUSTOM_ID);

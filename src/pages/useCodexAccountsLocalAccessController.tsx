@@ -487,7 +487,8 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
       };
     }, []);
   
-    const countdownNowMs = useStaticCountdownNow(collectCodexResetTargetMs(accounts));
+    const countdownTargets = useMemo(() => collectCodexResetTargetMs(accounts), [accounts]);
+    const countdownNowMs = useStaticCountdownNow(countdownTargets);
 
     const accountPresentations = useMemo(() => {
       const map = new Map<

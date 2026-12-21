@@ -390,8 +390,6 @@ async fn run_task(
         return Ok(None);
     };
     let context = codex_wakeup::TaskRunContext {
-        // Only the scheduler supplies a due time. Run now, startup and tests bypass the guard.
-        skip_exhausted_accounts: due_at.is_some() && task.schedule.skip_exhausted_accounts,
         trigger_type: trigger_type.to_string(),
         task_id: Some(task.id.clone()),
         task_name: Some(task.name.clone()),
