@@ -1754,6 +1754,10 @@ pub(crate) fn global_proxy_applies(config: &UserConfig, platform: Option<&str>) 
 }
 
 impl UserConfig {
+    pub(crate) fn ws_bind_port(&self) -> Option<u16> {
+        self.ws_enabled.then_some(self.ws_port)
+    }
+
     pub(crate) fn allows_codex_active_switch(&self) -> bool {
         self.codex_auto_switch_enabled
             && self.codex_auto_switch_while_running
@@ -2949,17 +2953,41 @@ pub fn set_grok_cli_path(path: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
-/// 获取用户配置的首选端口
-pub fn get_preferred_port() -> u16 {
-    get_user_config().ws_port
-}
-
 /// 获取当前实际使用的端口
 pub fn get_actual_port() -> Option<u16> {
     get_runtime_state()
         .read()
         .ok()
         .and_then(|state| state.actual_port)
+}
+
+pub(crate) fn clear_stale_server_status() -> Result<(), String> {
+    clear_stale_server_status_at(&get_server_status_path()?, super::process::is_pid_running)
+}
+
+fn clear_stale_server_status_at(
+    path: &Path,
+    is_running: impl FnOnce(u32) -> bool,
+) -> Result<(), String> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    // Serialize the owner check and removal with publication by another desktop instance.
+    let _guard = acquire_config_file_lock(&path.with_extension("json.lock"))?;
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(format!("读取服务状态失败: {err}")),
+    };
+    let Ok(status) =
+        serde_json::from_reader::<_, ServerStatus>(std::io::Read::take(file, 16 * 1024))
+    else {
+        return Ok(());
+    };
+    if status.pid != 0 && !is_running(status.pid) {
+        fs::remove_file(path).map_err(|err| format!("清理服务状态失败: {err}"))?;
+    }
+    Ok(())
 }
 
 /// 保存服务状态到共享文件
@@ -2976,6 +3004,7 @@ pub fn save_server_status(status: &ServerStatus) -> Result<(), String> {
     let json =
         serde_json::to_string_pretty(status).map_err(|e| format!("序列化状态失败: {}", e))?;
 
+    let _guard = acquire_config_file_lock(&status_path.with_extension("json.lock"))?;
     crate::modules::atomic_write::write_secret_string_atomic(&status_path, &json)
         .map_err(|e| format!("写入状态文件失败: {}", e))?;
 
@@ -3009,4 +3038,35 @@ pub fn init_server_status(actual_port: u16, auth_token: String) -> Result<(), St
     save_server_status(&status)?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod ws_status_tests {
+    use super::*;
+
+    #[test]
+    fn disabled_service_has_no_bind_port() {
+        let mut config = UserConfig::default();
+        assert_eq!(config.ws_bind_port(), Some(DEFAULT_WS_PORT));
+        config.ws_port = 0;
+        assert_eq!(config.ws_bind_port(), Some(0));
+        config.ws_enabled = false;
+        assert_eq!(config.ws_bind_port(), None);
+    }
+
+    #[test]
+    fn cleanup_only_removes_status_owned_by_an_exited_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SERVER_STATUS_FILE);
+        let status = r#"{"ws_port":19528,"version":"test","pid":42,"started_at":1}"#;
+        fs::write(&path, status).unwrap();
+        clear_stale_server_status_at(&path, |pid| pid == 42).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), status);
+        clear_stale_server_status_at(&path, |_| false).unwrap();
+        assert!(!path.exists());
+        clear_stale_server_status_at(&path, |_| unreachable!()).unwrap();
+        fs::write(&path, b"unknown").unwrap();
+        clear_stale_server_status_at(&path, |_| unreachable!()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"unknown");
+    }
 }

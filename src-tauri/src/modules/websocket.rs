@@ -14,8 +14,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, oneshot, Mutex, RwLock};
 use tokio_tungstenite::tungstenite::Message;
 
-use super::config::{get_preferred_port, init_server_status, PORT_RANGE};
 use super::automation_protocol;
+use super::config::{self, init_server_status, PORT_RANGE};
 
 const WS_AUTH_TOKEN_BYTES: usize = 32;
 
@@ -521,8 +521,12 @@ async fn bind_plugin_listener(preferred_port: u16) -> std::io::Result<(TcpListen
 
 /// 启动 WebSocket 服务（支持动态端口尝试）
 pub async fn start_server() {
-    // 从用户配置获取首选端口
-    let preferred_port = get_preferred_port();
+    let Some(preferred_port) = config::get_user_config().ws_bind_port() else {
+        if let Err(e) = config::clear_stale_server_status() {
+            crate::modules::logger::log_warn(&format!("[WS] 清理服务状态失败: {e}"));
+        }
+        return;
+    };
 
     let (listener, port) = match bind_plugin_listener(preferred_port).await {
         Ok(bound) => bound,
