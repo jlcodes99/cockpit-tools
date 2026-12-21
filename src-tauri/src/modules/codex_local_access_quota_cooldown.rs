@@ -161,6 +161,12 @@ fn account_quota_cooldown(account: &CodexAccount, now: i64) -> Option<AccountQuo
     })
 }
 
+pub(super) fn known_quota_reset_at(account: &CodexAccount, now: i64) -> Option<i64> {
+    account_quota_cooldown(account, now.saturating_mul(1000))?
+        .reset_at_ms
+        .map(|reset| reset / 1000)
+}
+
 fn prune_account_quota_floors(collection: &mut CodexLocalAccessCollection) -> bool {
     let len = collection.account_quota_floors.len();
     let mut changed = false;
