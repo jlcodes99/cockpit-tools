@@ -45,6 +45,8 @@ struct PersistedConvEntry {
     retry_source: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     skipped_jsonl: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sqlite_needs_transcript: Option<bool>,
     g: Vec<CompactGroupTuple>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     t: Vec<CompactExactTurnTuple>,
@@ -211,9 +213,15 @@ fn unpack_telemetry(p_entry: PersistedConvEntry, pool: &[String]) -> CachedConve
         db_step_count: p_entry.steps,
         created_at_ms: p_entry.cat,
         is_native_swarm_worker: p_entry.sw,
+        sqlite_needs_transcript: p_entry.sqlite_needs_transcript.unwrap_or(false),
         // Older caches could persist a partial fallback with the primary
         // source's fingerprint. Revisit it even when metadata is unchanged.
         retry_source: p_entry.retry_source
+            // A transcript fallback or estimate always produces an unkeyed group.
+            // Recheck ambiguous legacy rows once, even if the transcript is gone.
+            || (p_entry.src == DataSourceKind::SqliteDb
+                && p_entry.sqlite_needs_transcript.is_none()
+                && !groups.is_empty())
             || (p_entry.fp.db_size > 0 && p_entry.src != DataSourceKind::SqliteDb)
             || (p_entry.fp.rpc_size > 0 && matches!(
                 p_entry.src, DataSourceKind::TranscriptJsonl | DataSourceKind::SummaryOnly
@@ -283,6 +291,8 @@ fn pack_telemetry(
         sw: tel.is_native_swarm_worker,
         retry_source: tel.retry_source,
         skipped_jsonl: tel.skipped_jsonl,
+        sqlite_needs_transcript: (tel.data_source == DataSourceKind::SqliteDb)
+            .then_some(tel.sqlite_needs_transcript),
         g: g_tuples,
         t: t_tuples,
     }

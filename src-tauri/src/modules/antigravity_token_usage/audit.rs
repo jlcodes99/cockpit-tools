@@ -292,7 +292,6 @@ pub(super) fn merge_companion_scan(
         primary.dynamic_enum_map.entry(k).or_insert(v);
     }
 
-    let mut added = 0usize;
     for mut conv in companion.conversations {
         let existing_index = primary
             .index_by_id
@@ -345,10 +344,15 @@ pub(super) fn merge_companion_scan(
         primary
             .companion_data_dirs
             .insert(conv.summary.conversation_id.clone(), data_dir.clone());
-        added += 1;
         if let Some(index) = existing_index {
             primary.conversations[index] = conv;
         } else {
+            // One slot per chat can mean hundreds of roots. Only the ID lookup
+            // is needed between merges; sort and link children once at the end.
+            primary.index_by_id.insert(
+                conv.summary.conversation_id.clone(),
+                primary.conversations.len(),
+            );
             primary.conversations.push(conv);
         }
     }
@@ -359,7 +363,7 @@ pub(super) fn merge_companion_scan(
             .instance_data_dirs
             .push(data_dir.to_string_lossy().into_owned());
     }
-    // A CLI/T3-only installation is still a usable source even when the desktop
+    // A CLI-only installation is still a usable source even when the desktop
     // root is missing. Diagnostics describe every scanned root, not just rows added.
     if primary.scan.discovery_error.is_none() {
         primary.scan.discovery_error = companion.scan.discovery_error.clone();
@@ -378,20 +382,16 @@ pub(super) fn merge_companion_scan(
             .into_iter()
             .map(|warning| format!("{}: {warning}", data_dir.display())),
     );
-    primary.scan.cli_sessions_found = primary
-        .conversations
-        .iter()
-        .filter(|conv| conv.summary.client_source == ClientSourceKind::Cli)
-        .count();
-
-    if added > 0 {
-        rebuild_conversation_index(primary);
-    }
 }
 
 /// Select all source copies first, then assign each response to exactly one
 /// conversation. This also recomputes ownership after a source disappears.
 pub(super) fn finalize_companion_scan(primary: &mut ScanResult) {
+    primary.scan.cli_sessions_found = primary
+        .conversations
+        .iter()
+        .filter(|conv| conv.summary.client_source == ClientSourceKind::Cli)
+        .count();
     primary.conversations.sort_by(|a, b| {
         let key = |conv: &ScannedConversation| {
             let has_parent = !conv.summary.parent_conversation_id.is_empty();

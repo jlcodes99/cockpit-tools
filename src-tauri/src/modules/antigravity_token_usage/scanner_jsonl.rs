@@ -30,6 +30,7 @@ enum JsonlKind {
 
 struct JsonlScan {
     usage: ParsedTranscriptTelemetry,
+    size_mtime: (u64, u64),
     checkpoint: Option<Vec<u8>>,
     skipped_records: bool,
 }
@@ -218,6 +219,7 @@ fn scan_jsonl(
     }
     Ok(JsonlScan {
         usage,
+        size_mtime: metadata_to_size_mtime(&before),
         checkpoint: checkpoint_out,
         skipped_records: progress.skipped_records,
     })
@@ -666,10 +668,10 @@ impl TranscriptUsage {
     }
 }
 
-fn read_transcript_jsonl(path: &Path) -> io::Result<ParsedTranscriptTelemetry> {
+fn read_transcript_jsonl(path: &Path) -> io::Result<JsonlScan> {
     let scan = scan_jsonl(path, JsonlKind::Transcript, None, false)?;
     log_skipped_jsonl(path, scan.skipped_records);
-    Ok(scan.usage)
+    Ok(scan)
 }
 
 #[cfg(test)]
