@@ -1,4 +1,9 @@
-use super::{settings, windows, DiscoveredTarget, Outcome, SshTarget, SwitchResult, SyncConfig};
+use super::common::{self, ActiveTarget};
+#[cfg(target_os = "macos")]
+use super::macos as platform;
+#[cfg(target_os = "windows")]
+use super::windows as platform;
+use super::{settings, DiscoveredTarget, Outcome, SshTarget, SwitchResult, SyncConfig};
 use crate::modules::{account, antigravity_credential, codex_ssh};
 use futures::stream::{self, StreamExt};
 use serde::Deserialize;
@@ -10,7 +15,6 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::time::{sleep, timeout, Instant};
-use windows::ActiveTarget;
 
 const REMOTE_HELPER: &str = include_str!("remote.py");
 const WIRE_PREFIX: &[u8] = b"cockpit-antigravity-ssh ";
@@ -58,8 +62,8 @@ struct RemoteHelper {
 impl RemoteHelper {
     async fn spawn(target: &ActiveTarget, apply: bool) -> Result<Self, Outcome> {
         let proof = tempfile::Builder::new()
-            .prefix(windows::PROOF_PREFIX)
-            .rand_bytes(windows::PROOF_NONCE_LEN)
+            .prefix(common::PROOF_PREFIX)
+            .rand_bytes(common::PROOF_NONCE_LEN)
             .tempfile()
             .map_err(|_| Outcome::Unavailable)?
             .into_temp_path();
@@ -222,7 +226,7 @@ async fn wait_for_target(
     deadline: Instant,
 ) -> Option<ActiveTarget> {
     loop {
-        if let Some(target) = tokio::task::spawn_blocking(windows::active_targets)
+        if let Some(target) = tokio::task::spawn_blocking(platform::active_targets)
             .await
             .ok()?
             .into_iter()
@@ -351,7 +355,7 @@ async fn current_account_is(account_id: &str) -> bool {
 }
 
 async fn active_targets() -> Result<Vec<ActiveTarget>, String> {
-    tokio::task::spawn_blocking(windows::active_targets)
+    tokio::task::spawn_blocking(platform::active_targets)
         .await
         .map_err(|_| "ANTIGRAVITY_SSH_DISCOVERY_FAILED".into())
 }
@@ -500,5 +504,76 @@ mod tests {
             .await
             .unwrap();
         assert!(!pending.authorizes(&saved).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn multi_target_authorization_and_reconnect_timeout_behave_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sync.json");
+        let first = SshTarget {
+            id: "1".repeat(64),
+            label: "dev-a".into(),
+            identity: "a".repeat(64),
+        };
+        let second = SshTarget {
+            id: "2".repeat(64),
+            label: "dev-b".into(),
+            identity: "b".repeat(64),
+        };
+        let unselected = SshTarget {
+            id: "3".repeat(64),
+            label: "dev-c".into(),
+            identity: "c".repeat(64),
+        };
+        let config = SyncConfig {
+            enabled: true,
+            targets: vec![first.clone(), second.clone()],
+            revision: "rev-multi".into(),
+        };
+        std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+        let pending = PendingSync {
+            path: path.clone(),
+            config,
+            connected_at_start: HashSet::from([first.id.clone()]),
+        };
+
+        assert!(pending.authorizes(&first).await.unwrap());
+        assert!(pending.authorizes(&second).await.unwrap());
+        assert!(!pending.authorizes(&unselected).await.unwrap());
+        assert!(pending.connected_at_start.contains(&first.id));
+        assert!(!pending.connected_at_start.contains(&second.id));
+
+        let timed_out = wait_for_target(&"f".repeat(64), None, Instant::now()).await;
+        assert!(timed_out.is_none());
+
+        #[cfg(target_os = "windows")]
+        let custom_config = r"C:\ssh\custom-ssh.conf";
+        #[cfg(not(target_os = "windows"))]
+        let custom_config = "/tmp/custom-ssh.conf";
+        let custom_route = common::ssh_route(
+            &[
+                "ssh",
+                "-F",
+                custom_config,
+                "-T",
+                "-D",
+                "127.0.0.1:4100",
+                "--",
+                "dev-a",
+                "sh",
+                "-s",
+            ]
+            .map(std::ffi::OsString::from),
+        )
+        .unwrap();
+        let custom_target = ActiveTarget::new(
+            first.id,
+            first.label,
+            custom_route.socks_port,
+            PathBuf::from("/usr/bin/ssh"),
+            PathBuf::from("/Applications/Antigravity.app/Contents/MacOS/Antigravity"),
+            custom_route,
+        );
+        assert!(!custom_target.reopen());
     }
 }

@@ -688,13 +688,13 @@ async fn switch_account_inner(
     inline_path_recovery: bool,
     sync_ssh: bool,
 ) -> Result<AntigravitySwitchReport, String> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     let pending_sync = if sync_ssh {
         modules::antigravity_ssh::prepare_for_switch(&app).await
     } else {
         Ok(None)
     };
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = sync_ssh;
 
     let user_config = modules::config::get_user_config();
@@ -786,13 +786,13 @@ async fn switch_account_inner(
         after_switch_launch_error(runtime_target, error)
     });
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     let ssh = match pending_sync {
         Ok(Some(sync)) => sync.run(&account, permit).await,
         Ok(None) => Ok(Vec::new()),
         Err(error) => Err(error),
     };
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let ssh: Result<Vec<_>, String> = {
         drop(permit);
         Ok(Vec::new())

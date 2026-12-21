@@ -14,7 +14,7 @@ fn main() {
     if let Some(code) = antigravity_cockpit_tools_lib::try_run_antigravity_background_worker() {
         std::process::exit(code);
     }
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     if let Some(code) = antigravity_cockpit_tools_lib::try_record_antigravity_ssh_host_key_proof() {
         std::process::exit(code);
     }
