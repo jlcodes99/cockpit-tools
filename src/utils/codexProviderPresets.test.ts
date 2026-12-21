@@ -307,3 +307,13 @@ test("presets without a declared vision catalog report no image support", () => 
   assert.deepEqual(codexApiProviderPresetVisionSupport(preset), {});
   assert.deepEqual(codexApiProviderPresetVisionSupport(null), {});
 });
+
+test("Fluence preset uses its native Responses endpoint directly", () => {
+  const preset = findCodexApiProviderPresetByBaseUrl("https://api.fluence.cloud/v1/");
+  assert.equal(preset?.id, "fluence");
+  assert.equal(preset.modelCatalog?.[0], "deepseek/deepseek-v4-pro");
+  const profile = resolveCodexProviderCapabilityProfile({ baseUrl: preset.baseUrls[0] });
+  assert.equal(profile.wireApi, "responses");
+  assert.equal(profile.supportsDirect, true);
+  assert.equal(profile.requiresGateway, false);
+});

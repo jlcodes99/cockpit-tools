@@ -502,6 +502,19 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     apiKeyUrl: "https://llmtr.com/dashboard/keys",
   },
   {
+    id: "fluence",
+    name: "Fluence",
+    baseUrls: ["https://api.fluence.cloud/v1"],
+    modelCatalog: [
+      "deepseek/deepseek-v4-pro",
+      "qwen/qwen3.8-max",
+      "deepseek/deepseek-v4.1-flash",
+      "openai/gpt-oss-120b",
+    ],
+    website: "https://inference.fluence.cloud/",
+    apiKeyUrl: "https://inference.fluence.cloud/app/keys",
+  },
+  {
     id: "morse",
     name: "Morse",
     baseUrls: ["https://inference.trymorse.ai/v1"],
