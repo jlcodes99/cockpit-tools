@@ -406,6 +406,8 @@ Grok CLI 默认实例通常直接沿用官方 `~/.grok` 目录，启动时不设
 *   **Windows ARM64**：`_arm64-setup.exe`
 
 Windows 便携包解压后直接运行其中的 `Cockpit Tools.exe`（或同名主程序）。系统需要 Windows 10/11 的 Microsoft Edge WebView2 Runtime；账号和配置仍按当前 Windows 用户目录保存，不会随 ZIP 文件夹自动迁移。
+
+更新便携版时，请下载新版 `x64-portable.zip`，退出应用后将压缩包内的文件解压到原目录，保留主程序旁的 `cockpit-tools.portable` 标记。旧版若仍提示安装，请到 [Releases](https://github.com/jlcodes99/cockpit-tools/releases/latest) 手动下载便携包，避免另装一份应用。
 *   **Linux**: `.deb` (Debian/Ubuntu)、`.rpm` 或 `.AppImage`
 
 Ubuntu 20.04 无法安装当前 `.deb`，其软件源缺少 `libwebkit2gtk-4.1-0`。当前 x64 AppImage 的主程序需要 glibc 2.34，Ubuntu 20.04 提供 glibc 2.31。可使用 Ubuntu 24.04 LTS，源码构建见 [Ubuntu 24.04 编译指南](docs/build-wsl2-ubuntu24.md)。

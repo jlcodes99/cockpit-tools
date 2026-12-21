@@ -37,5 +37,7 @@ test('builds a portable archive with the executable, resources and loader DLL', 
   assert.match(archive, /Cockpit\.Tools_1\.2\.3_x64-portable\/cockpit-cli-bundled\.exe/);
   assert.match(archive, /Cockpit\.Tools_1\.2\.3_x64-portable\/resources\/sidecar\.exe/);
   assert.match(archive, /Cockpit\.Tools_1\.2\.3_x64-portable\/README\.txt/);
+  assert.match(archive, /Cockpit\.Tools_1\.2\.3_x64-portable\/cockpit-tools\.portable/);
+  assert.equal(fs.existsSync(path.join(releaseDir, 'cockpit-tools.portable')), false);
   assert.doesNotMatch(archive, /cockpit-cliproxy/);
 });

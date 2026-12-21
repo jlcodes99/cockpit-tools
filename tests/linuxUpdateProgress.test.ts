@@ -9,6 +9,7 @@ import {
   linuxUpdateProgress,
 } from '../src/utils/linuxUpdateProgress';
 import { loadHookModule } from './helpers/reactHookHarness';
+import { resolveUpdaterDownloadUrl } from '../src/utils/updaterReleaseNotes';
 
 const version = '1.5.10';
 const downloaded = '/home/app/.local/share/cockpit-tools/updates/1.5.10/Cockpit Tools.deb';
@@ -170,7 +171,7 @@ test('isInAppUpdateSupported gates out Linux unknown installs while keeping supp
     }),
     false,
   );
-  // Startup / IPC failure fail-closed check: unresolved runtime info blocks in-app download on Linux only.
+  // Linux and Windows both need install detection before an in-app download.
   assert.equal(canInstallUpdateInAppForRuntime(null, true), false);
   assert.equal(canInstallUpdateInAppForRuntime(undefined, true), false);
   assert.equal(canInstallUpdateInAppForRuntime(null, false), true);
@@ -200,6 +201,28 @@ test('isInAppUpdateSupported gates out Linux unknown installs while keeping supp
     ),
     false,
   );
+});
+
+test('Windows portable checks offer the versioned ZIP instead of staging an installer', () => {
+  const runtime = {
+    platform: 'windows',
+    linux_install_kind: 'unknown',
+    linux_managed_install_supported: false,
+    windows_portable: true,
+    updater_target: 'windows-x86_64-msi',
+  };
+  const manifest = { url: 'https://example.org/setup.exe', html_url: 'https://example.org/installer' };
+  assert.equal(canInstallUpdateInAppForRuntime(runtime, true), false);
+  assert.equal(canInstallUpdateInAppForRuntime(runtime, false), false);
+  const zip = 'https://github.com/jlcodes99/cockpit-tools/releases/download/v1.6.4/Cockpit.Tools_1.6.4_x64-portable.zip';
+  assert.equal(resolveUpdaterDownloadUrl('1.6.4', manifest, runtime), zip);
+  assert.equal(resolveUpdaterDownloadUrl('v1.6.4', undefined, runtime), zip);
+
+  for (const target of ['windows-x86_64-msi', 'windows-x86_64-nsis', 'windows-aarch64-nsis']) {
+    const installed = { ...runtime, windows_portable: false, updater_target: target };
+    assert.equal(canInstallUpdateInAppForRuntime(installed, true), true);
+    assert.equal(resolveUpdaterDownloadUrl('1.6.4', manifest, installed), manifest.html_url);
+  }
 });
 
 test('UpdateNotification renders manual download CTA when manualDownloadOnly is true', () => {

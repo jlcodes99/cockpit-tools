@@ -61,6 +61,8 @@ pub struct UpdateRuntimeInfo {
     pub linux_install_kind: String,
     pub linux_managed_install_supported: bool,
     pub updater_target: Option<String>,
+    #[cfg(target_os = "windows")]
+    pub windows_portable: bool,
     pub macos_translocated: bool,
 }
 
@@ -115,6 +117,9 @@ fn windows_updater_target_for_bundle(
 
 #[cfg(any(target_os = "linux", test))]
 mod deb;
+
+#[cfg(any(target_os = "windows", test))]
+mod windows_portable;
 
 #[cfg(any(target_os = "linux", test))]
 fn format_command_output(output: &std::process::Output) -> String {
@@ -629,7 +634,7 @@ mod imp {
     use tauri::AppHandle;
 
     #[cfg(target_os = "windows")]
-    fn desktop_updater_target() -> Option<String> {
+    fn windows_update_info() -> (Option<String>, bool) {
         use tauri::utils::config::BundleType;
         use tauri::utils::platform::bundle_type;
 
@@ -639,18 +644,20 @@ mod imp {
             Some(BundleType::Msi) => Some("msi"),
             _ => None,
         };
-        let current_exe_dir_writable = bundle
-            .is_none()
-            .then(super::is_current_exe_dir_writable)
-            .unwrap_or(false);
+        let portable = std::env::current_exe()
+            .is_ok_and(|exe| super::windows_portable::is_portable(&exe, bundle));
+        // ZIPs have no signed updater target. Use the existing manifest for
+        // version discovery only, without probing write access or staging it.
+        let current_exe_dir_writable =
+            bundle.is_none() && !portable && super::is_current_exe_dir_writable();
         let target =
             super::windows_updater_target_for_bundle(arch, bundle, current_exe_dir_writable);
 
         tracing::info!(
             "[Updater] Windows updater target resolved: arch={}, bundle={}, exe_dir_writable={}, target={}",
             arch,
-            bundle.unwrap_or("unknown"),
-            if bundle.is_some() {
+            if portable { "portable" } else { bundle.unwrap_or("unknown") },
+            if bundle.is_some() || portable {
                 "not_checked"
             } else if current_exe_dir_writable {
                 "true"
@@ -660,7 +667,7 @@ mod imp {
             target
         );
 
-        Some(target)
+        (Some(target), portable)
     }
 
     #[cfg(target_os = "macos")]
@@ -699,11 +706,17 @@ mod imp {
             "unknown"
         };
 
+        #[cfg(target_os = "windows")]
+        let (updater_target, windows_portable) = windows_update_info();
+        #[cfg(not(target_os = "windows"))]
+        let updater_target = desktop_updater_target();
         UpdateRuntimeInfo {
             platform: platform.to_string(),
             linux_install_kind: "unknown".to_string(),
             linux_managed_install_supported: false,
-            updater_target: desktop_updater_target(),
+            updater_target,
+            #[cfg(target_os = "windows")]
+            windows_portable,
             macos_translocated: macos_translocated(),
         }
     }

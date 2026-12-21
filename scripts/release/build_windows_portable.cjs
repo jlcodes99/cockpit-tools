@@ -205,12 +205,19 @@ function buildWindowsPortableArchive({ releaseDir, outputDir, version, executabl
     sourcePath: file.sourcePath,
     archivePath: path.join(archiveRoot, file.archivePath),
   }));
+  // Only the ZIP gets this marker. The same build also produces installed bundles.
+  entries.push({
+    archivePath: path.join(archiveRoot, 'cockpit-tools.portable'),
+    content: Buffer.alloc(0),
+  });
   entries.push({
     archivePath: path.join(archiveRoot, 'README.txt'),
     content: Buffer.from(
       'Cockpit Tools portable edition\r\n\r\n' +
       `Extract this folder and run ${path.basename(executablePath)}.\r\n` +
         'Windows 10/11 with Microsoft Edge WebView2 Runtime is required.\r\n' +
+        'To update, exit Cockpit Tools and extract the new portable ZIP into this folder. Keep cockpit-tools.portable beside the executable.\r\n' +
+        '更新前请退出 Cockpit Tools，将新版便携 ZIP 解压到此目录，并保留主程序旁的 cockpit-tools.portable 文件。\r\n' +
         '账号和配置仍按当前 Windows 用户目录保存，不会随 ZIP 文件夹自动迁移。\r\n',
       'utf8',
     ),

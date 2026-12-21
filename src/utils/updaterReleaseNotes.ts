@@ -1,3 +1,5 @@
+import type { UpdateRuntimeInfo } from '../types/updater';
+
 const ZH_SECTION_HEADER = '## 更新日志（中文）';
 const EN_SECTION_HEADER = '## Changelog (English)';
 const GITHUB_RELEASE_TAG_BASE_URL =
@@ -122,7 +124,15 @@ function getStringFromRawJson(raw: Record<string, unknown>, key: string): string
 export function resolveUpdaterDownloadUrl(
   version: string,
   rawJson?: Record<string, unknown>,
+  runtime?: UpdateRuntimeInfo | null,
 ): string {
+  // The updater manifest describes installer assets, never the portable ZIP.
+  if (runtime?.platform === 'windows' && runtime.windows_portable) {
+    const release = encodeURIComponent(normalizeVersion(version));
+    return release
+      ? `https://github.com/jlcodes99/cockpit-tools/releases/download/v${release}/Cockpit.Tools_${release}_x64-portable.zip`
+      : 'https://github.com/jlcodes99/cockpit-tools/releases/latest';
+  }
   const raw = rawJson ?? {};
   const preferredKeys = ['html_url', 'download_url', 'url', 'details_url'];
   for (const key of preferredKeys) {

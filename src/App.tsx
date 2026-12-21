@@ -719,6 +719,7 @@ function isWindowsPlatform(): boolean {
 function MainApp() {
   const { t } = useTranslation();
   const isLinux = /^linux\b/i.test(navigator.platform);
+  const requiresInstallDetection = isLinux || isWindowsPlatform();
   const sideNavLayoutMode = useSideNavLayoutStore((state) => state.mode);
   const savedSidebarCollapsed = useSideNavLayoutStore((state) => state.classicCollapsed);
   const toggleSavedSidebar = useSideNavLayoutStore((state) => state.toggleClassicCollapsed);
@@ -1433,7 +1434,11 @@ function MainApp() {
     return {
       current_version: currentVersion,
       latest_version: update.version,
-      download_url: resolveUpdaterDownloadUrl(update.version, update.rawJson),
+      download_url: resolveUpdaterDownloadUrl(
+        update.version,
+        !updateRuntimeInfoRef.current && isWindowsPlatform() ? undefined : update.rawJson,
+        updateRuntimeInfoRef.current,
+      ),
       release_notes: releaseNotes, release_notes_zh: releaseNotesZh,
     };
   }, []);
@@ -1547,7 +1552,7 @@ function MainApp() {
 
   const isLinuxManagedUpdate = updateRuntimeInfo?.platform === 'linux'
     && updateRuntimeInfo.linux_managed_install_supported;
-  const canInstallUpdateInApp = canInstallUpdateInAppForRuntime(updateRuntimeInfo, isLinux);
+  const canInstallUpdateInApp = canInstallUpdateInAppForRuntime(updateRuntimeInfo, requiresInstallDetection);
 
   const getUpdaterCheckTarget = useCallback(
     (runtimeInfo: UpdateRuntimeInfo | null = updateRuntimeInfoRef.current): string | undefined => {
@@ -2098,17 +2103,17 @@ function MainApp() {
     const runtimeInfo = await loadUpdateRuntimeInfo();
     const linuxManagedUpdate = runtimeInfo?.platform === 'linux'
       && runtimeInfo.linux_managed_install_supported;
-    const inAppUpdateSupported = canInstallUpdateInAppForRuntime(runtimeInfo, isLinux);
+    const inAppUpdateSupported = canInstallUpdateInAppForRuntime(runtimeInfo, requiresInstallDetection);
 
     if (!inAppUpdateSupported) {
       const downloadUrl =
         (updateNotificationInfo?.latest_version === expectedVersion
           ? updateNotificationInfo.download_url
           : '')
-        || resolveUpdaterDownloadUrl(expectedVersion);
+        || resolveUpdaterDownloadUrl(expectedVersion, undefined, runtimeInfo);
       writeUpdateLog(
         'info',
-        `Linux 非托管安装(${runtimeInfo?.linux_install_kind || 'unknown'})不支持应用内更新，改为打开手动下载链接: version=${expectedVersion}`,
+        `当前安装方式不支持应用内更新，改为打开手动下载链接: version=${expectedVersion}`,
       );
       try {
         await openUrl(downloadUrl);
@@ -2133,7 +2138,7 @@ function MainApp() {
   }, [
     closeUpdateNotification,
     handleApplyPendingUpdate,
-    isLinux,
+    requiresInstallDetection,
     loadUpdateRuntimeInfo,
     openUpdateNotificationDetails,
     runLinuxManagedUpdate,
@@ -2428,7 +2433,7 @@ function MainApp() {
         const runtimeInfo = await loadUpdateRuntimeInfo();
         const linuxManagedUpdate = runtimeInfo?.platform === 'linux'
           && runtimeInfo.linux_managed_install_supported;
-        const inAppUpdateSupported = canInstallUpdateInAppForRuntime(runtimeInfo, isLinux);
+        const inAppUpdateSupported = canInstallUpdateInAppForRuntime(runtimeInfo, requiresInstallDetection);
 
         if (autoInstall && inAppUpdateSupported && !linuxManagedUpdate) {
           // Silent update: check and download in background, install on restart
@@ -2566,7 +2571,7 @@ function MainApp() {
           } else if (autoInstall && !inAppUpdateSupported) {
             writeUpdateLog(
               'info',
-              `Linux 非托管安装(${runtimeInfo?.linux_install_kind || 'unknown'})跳过静默下载，仅展示手动下载入口`,
+              '当前安装方式跳过静默下载，仅展示手动下载入口',
             );
           } else {
             writeUpdateLog('info', '后台自动更新关闭，先执行无弹窗检查，仅在发现新版本时显示左上角入口');
@@ -2699,7 +2704,7 @@ function MainApp() {
     closeUpdaterHandle,
     fetchRemoteConfigState,
     handleUpdateCheckResult,
-    isLinux,
+    requiresInstallDetection,
     loadUpdateRuntimeInfo,
     openAutomaticUpdatePrompt,
     prepareUpdateNotificationInfo,
