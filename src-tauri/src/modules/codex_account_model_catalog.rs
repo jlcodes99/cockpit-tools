@@ -1432,7 +1432,7 @@ pub(crate) fn read_enabled_profile_model_definitions(base_dir: &Path) -> Vec<Cod
     }
 }
 
-fn apply_model_reasoning_config_to_catalog(
+pub(crate) fn apply_model_reasoning_config_to_catalog(
     catalog: &mut serde_json::Value,
     definitions: &[CodexExperimentalModelDefinition],
 ) -> Result<(), String> {

@@ -1429,7 +1429,7 @@ fn switch_route_draft_is_applied_to_the_target_and_preserves_later_edits() {
     })).unwrap();
     pending.previous_routing = settings.model_routing.clone();
     let mut changed = settings.clone();
-    changed.model_routing = Some(CodexInstanceModelRouting { enabled: false, version: 2, routes: vec![] });
+    changed.model_routing = Some(CodexInstanceModelRouting { version: 2, ..Default::default() });
     let newer = changed.model_routing.clone();
     pending.apply_to_default(&mut settings).unwrap();
     assert_eq!(settings.model_routing, pending.model_routing);

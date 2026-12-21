@@ -50,6 +50,7 @@ import {
   buildCodexProviderGatewayBindId,
   CodexInstanceApiRoute,
   CodexInstanceModelRouting,
+  type CodexRoutingCatalog,
   InstanceInitMode,
   InstanceLaunchMode,
   InstanceProfile,
@@ -82,7 +83,7 @@ import {
   eligibleCodexModelRoutingAccounts,
   createCodexModelSourceResolver,
   shortCodexRouteAccountLabel,
-  syncExperimentalModelsWithRouting,
+  projectRoutingCatalog,
   toggleRouteModelInRoutes,
 } from "./codex/CodexModelRoutingFields";
 import type { InstanceStoreState } from "../stores/createInstanceStore";
@@ -710,6 +711,7 @@ export function InstancesManager<TAccount extends AccountLike>({
   const [formModelRoutes, setFormModelRoutes] = useState<
     CodexInstanceApiRoute[]
   >([]);
+  const [formMixedCatalog, setFormMixedCatalog] = useState<CodexRoutingCatalog>();
   const [formCodexQuickConfig, setFormCodexQuickConfig] =
     useState<CodexQuickConfig | null>(null);
   const [
@@ -721,6 +723,10 @@ export function InstancesManager<TAccount extends AccountLike>({
   >([]);
   const [formExperimentalDefaultModelId, setFormExperimentalDefaultModelId] =
     useState<string | null>(null);
+  const formPicker = useMemo(() => projectRoutingCatalog(
+    { models: formExperimentalModels, defaultModelId: formExperimentalDefaultModelId },
+    formMixedCatalog, formModelRoutes, accounts, formModelRoutingEnabled,
+  ), [formExperimentalModels, formExperimentalDefaultModelId, formMixedCatalog, formModelRoutes, accounts, formModelRoutingEnabled]);
   const [formExperimentalModelsError, setFormExperimentalModelsError] =
     useState<string | null>(null);
   const [formCodexQuickConfigLoading, setFormCodexQuickConfigLoading] =
@@ -1116,6 +1122,7 @@ export function InstancesManager<TAccount extends AccountLike>({
     setFormBindAccountId("");
     setFormModelRoutingEnabled(false);
     setFormModelRoutes([]);
+    setFormMixedCatalog(undefined);
     setFormCodexQuickConfig(null);
     setFormExperimentalModelCatalogEnabled(false);
     setFormExperimentalModels([]);
@@ -1193,6 +1200,7 @@ export function InstancesManager<TAccount extends AccountLike>({
     setFormAppSpeed(instance.appSpeed ?? "standard");
     setFormBindAccountId(instance.bindAccountId || "");
     setFormModelRoutingEnabled(Boolean(instance.modelRouting?.enabled));
+    setFormMixedCatalog(instance.modelRouting?.catalog);
     setFormModelRoutes(
       instance.modelRouting?.routes?.map((route) => ({ ...route })) ?? [],
     );
@@ -1391,7 +1399,7 @@ export function InstancesManager<TAccount extends AccountLike>({
       isCodexApp &&
       formExperimentalModelCatalogEnabled &&
       formExperimentalModelsError &&
-      formExperimentalModels.length > 0
+      formPicker.models.length > 0
     ) {
       setFormError(formExperimentalModelsError);
       setFormErrorTick((prev) => prev + 1);
@@ -1399,9 +1407,6 @@ export function InstancesManager<TAccount extends AccountLike>({
     }
 
     let nextModelRouting: CodexInstanceModelRouting | null = null;
-    let nextExperimentalModels = formExperimentalModels;
-    let nextExperimentalModelCatalogEnabled =
-      formExperimentalModelCatalogEnabled;
     let routingEnabledForSave = formModelRoutingEnabled;
     if (isCodexApp && formModelRoutingEnabled) {
       if (
@@ -1439,83 +1444,77 @@ export function InstancesManager<TAccount extends AccountLike>({
         routingEnabledForSave = false;
       }
       if (routingEnabledForSave) {
-      // 仍然启用路由时才校验路由配置；绑定账号不支持路由时只保存关闭状态。
-      if (formModelRoutes.length === 0) {
-        setFormError(
-          t("instances.form.modelRouting.routeRequired"),
-        );
-        setFormErrorTick((prev) => prev + 1);
-        return;
-      }
+        // 仍然启用路由时才校验路由配置；绑定账号不支持路由时只保存关闭状态。
+        if (formModelRoutes.length === 0) {
+          setFormError(
+            t("instances.form.modelRouting.routeRequired"),
+          );
+          setFormErrorTick((prev) => prev + 1);
+          return;
+        }
 
-      const namespaces = new Set<string>();
-      const normalizedRoutes: CodexInstanceApiRoute[] = [];
-      for (const route of formModelRoutes) {
-        const namespace = route.namespace.trim().toLowerCase();
-        if (
-          !CODEX_MODEL_ROUTE_NAMESPACE_PATTERN.test(namespace) ||
-          CODEX_RESERVED_MODEL_ROUTE_NAMESPACES.has(namespace)
-        ) {
+        const namespaces = new Set<string>();
+        const normalizedRoutes: CodexInstanceApiRoute[] = [];
+        for (const route of formModelRoutes) {
+          const namespace = route.namespace.trim().toLowerCase();
+          if (
+            !CODEX_MODEL_ROUTE_NAMESPACE_PATTERN.test(namespace) ||
+            CODEX_RESERVED_MODEL_ROUTE_NAMESPACES.has(namespace)
+          ) {
+            setFormError(
+              t("instances.form.modelRouting.invalidNamespace"),
+            );
+            setFormErrorTick((prev) => prev + 1);
+            return;
+          }
+          if (namespaces.has(namespace)) {
+            setFormError(
+              t("instances.form.modelRouting.duplicateNamespace"),
+            );
+            setFormErrorTick((prev) => prev + 1);
+            return;
+          }
+          namespaces.add(namespace);
+          const provider = modelRoutingProviderAccounts.find(
+            (account) => account.id === route.providerAccountId,
+          );
+          if (!provider) {
+            setFormError(
+              t("instances.form.modelRouting.providerRequired"),
+            );
+            setFormErrorTick((prev) => prev + 1);
+            return;
+          }
+          normalizedRoutes.push({
+            ...route,
+            namespace,
+            providerAccountId: provider.id,
+          });
+        }
+        if (!normalizedRoutes.some((route) => route.enabled)) {
           setFormError(
-            t("instances.form.modelRouting.invalidNamespace"),
+            t("instances.form.modelRouting.enabledRouteRequired"),
           );
           setFormErrorTick((prev) => prev + 1);
           return;
         }
-        if (namespaces.has(namespace)) {
-          setFormError(
-            t("instances.form.modelRouting.duplicateNamespace"),
-          );
-          setFormErrorTick((prev) => prev + 1);
-          return;
-        }
-        namespaces.add(namespace);
-        const provider = modelRoutingProviderAccounts.find(
-          (account) => account.id === route.providerAccountId,
-        );
-        if (!provider) {
-          setFormError(
-            t("instances.form.modelRouting.providerRequired"),
-          );
-          setFormErrorTick((prev) => prev + 1);
-          return;
-        }
-        normalizedRoutes.push({
-          ...route,
-          namespace,
-          providerAccountId: provider.id,
-        });
-      }
-      if (!normalizedRoutes.some((route) => route.enabled)) {
-        setFormError(
-          t("instances.form.modelRouting.enabledRouteRequired"),
-        );
-        setFormErrorTick((prev) => prev + 1);
-        return;
-      }
 
-      nextModelRouting = buildCodexModelRoutingValue(true, normalizedRoutes);
-      nextExperimentalModels = syncExperimentalModelsWithRouting(
-        formExperimentalModels,
-        normalizedRoutes,
-        accounts,
-        true,
-      );
+        nextModelRouting = buildCodexModelRoutingValue(
+          true,
+          normalizedRoutes,
+          formMixedCatalog,
+        );
       }
-    } else if (editing && isCodexApp && editing.modelRouting?.enabled) {
-      nextModelRouting = buildCodexModelRoutingValue(false, formModelRoutes);
-      nextExperimentalModels = syncExperimentalModelsWithRouting(
-        formExperimentalModels,
-        [],
-        accounts,
-        false,
-      );
     }
     if (editing && isCodexApp && !routingEnabledForSave) {
-      nextModelRouting = buildCodexModelRoutingValue(false, formModelRoutes);
+      nextModelRouting = buildCodexModelRoutingValue(
+        false,
+        formModelRoutes,
+        formMixedCatalog,
+      );
     }
     const nextCatalog = resolveRoutingCatalog(
-      nextExperimentalModels, nextExperimentalModelCatalogEnabled, formExperimentalDefaultModelId,
+      formExperimentalModels, formExperimentalModelCatalogEnabled, formExperimentalDefaultModelId,
     );
     const modelRoutingChanged = Boolean(
       editing &&
@@ -1590,16 +1589,13 @@ export function InstancesManager<TAccount extends AccountLike>({
           updatePayload.followLocalAccount = false;
         }
 
-        const shouldSaveQuickConfig =
-          isCodexApp && (formCodexQuickConfigDirty || modelRoutingChanged);
-        if (shouldSaveQuickConfig) {
+        // A route-only save belongs to the instance, not the pending profile catalog.
+        if (isCodexApp && formCodexQuickConfigDirty) {
           await saveCodexInstanceConfiguration({
             ...updatePayload,
-            experimentalModelCatalogEnabled:
-              nextCatalog.enabled,
+            experimentalModelCatalogEnabled: nextCatalog.enabled,
             experimentalModelCatalogModels: nextCatalog.models,
-            experimentalModelCatalogDefaultModelId:
-              nextCatalog.defaultModelId,
+            experimentalModelCatalogDefaultModelId: nextCatalog.defaultModelId,
           });
           await refreshInstances();
         } else {
@@ -1612,21 +1608,24 @@ export function InstancesManager<TAccount extends AccountLike>({
             await stopInstance(editing.id);
             await startInstance(editing.id);
           } catch (restartError) {
-            if (!formCodexQuickConfig) throw restartError;
             try {
-              await saveCodexInstanceConfiguration({
+              const previousRouting = {
                 instanceId: editing.id,
                 bindAccountId: editing.bindAccountId ?? null,
                 modelRouting: editing.modelRouting ?? buildCodexModelRoutingValue(false, []),
                 deferBindAccountApplication: true,
-                experimentalModelCatalogEnabled:
-                  formCodexQuickConfig.experimental_model_catalog_enabled,
-                experimentalModelCatalogModels:
-                  formCodexQuickConfig.experimental_model_catalog_models,
-                experimentalModelCatalogDefaultModelId:
-                  formCodexQuickConfig.experimental_model_catalog_default_model_id ??
-                  null,
-              });
+              };
+              if (formCodexQuickConfigDirty && formCodexQuickConfig) {
+                await saveCodexInstanceConfiguration({
+                  ...previousRouting,
+                  experimentalModelCatalogEnabled: formCodexQuickConfig.experimental_model_catalog_enabled,
+                  experimentalModelCatalogModels: formCodexQuickConfig.experimental_model_catalog_models,
+                  experimentalModelCatalogDefaultModelId:
+                    formCodexQuickConfig.experimental_model_catalog_default_model_id ?? null,
+                });
+              } else {
+                await updateInstance(previousRouting);
+              }
               await startInstance(editing.id);
             } catch (rollbackError) {
               throw new Error(
@@ -1667,12 +1666,12 @@ export function InstancesManager<TAccount extends AccountLike>({
         if (
           created?.id &&
           nextModelRouting &&
-          nextExperimentalModelCatalogEnabled
+          nextCatalog.enabled
         ) {
           await saveCodexInstanceModelCatalog(
             created.id,
             true,
-            nextExperimentalModels,
+            nextCatalog.models,
             formExperimentalDefaultModelId,
           );
         }
@@ -2192,6 +2191,7 @@ export function InstancesManager<TAccount extends AccountLike>({
       setFormWorkingDir(source.workingDir || "");
       setFormBindAccountId(source.bindAccountId || "");
       setFormModelRoutingEnabled(Boolean(source.modelRouting?.enabled));
+      setFormMixedCatalog(source.modelRouting?.catalog);
       setFormModelRoutes(
         source.modelRouting?.routes?.map((route) => ({ ...route })) ?? [],
       );
@@ -2297,16 +2297,6 @@ export function InstancesManager<TAccount extends AccountLike>({
       .then((quickConfig) => {
         if (!active) return;
         applyFormCodexQuickConfig(quickConfig);
-        if (editing.modelRouting?.enabled && editing.modelRouting.routes?.length) {
-          setFormExperimentalModels(
-            syncExperimentalModelsWithRouting(
-              quickConfig.experimental_model_catalog_models,
-              editing.modelRouting?.routes ?? [],
-              accounts,
-              true,
-            ),
-          );
-        }
       })
       .catch((error) => {
         if (!active) return;
@@ -3425,13 +3415,6 @@ export function InstancesManager<TAccount extends AccountLike>({
                     }
                     onEnabledChange={(enabled) => {
                       setFormModelRoutingEnabled(enabled);
-                      const catalog = resolveRoutingCatalog(
-                        syncExperimentalModelsWithRouting(formExperimentalModels, formModelRoutes, accounts, enabled),
-                        formExperimentalModelCatalogEnabled,
-                        formExperimentalDefaultModelId,
-                      );
-                      setFormExperimentalModelCatalogEnabled(catalog.enabled);
-                      setFormExperimentalDefaultModelId(catalog.defaultModelId);
                       if (
                         !editing &&
                         enabled &&
@@ -3441,26 +3424,8 @@ export function InstancesManager<TAccount extends AccountLike>({
                           t("instances.form.modelRouting.statusBadge"),
                         );
                       }
-                      setFormExperimentalModels((prevModels) =>
-                        syncExperimentalModelsWithRouting(
-                          prevModels,
-                          formModelRoutes,
-                          accounts,
-                          enabled,
-                        ),
-                      );
                     }}
-                    onRoutesChange={(nextRoutes) => {
-                      setFormModelRoutes(nextRoutes);
-                      setFormExperimentalModels((prevModels) =>
-                        syncExperimentalModelsWithRouting(
-                          prevModels,
-                          nextRoutes,
-                          accounts,
-                          formModelRoutingEnabled,
-                        ),
-                      );
-                    }}
+                    onRoutesChange={setFormModelRoutes}
                     onAccountsRefresh={fetchAccounts}
                     getAccountDisplayText={
                       getAccountDisplayText
@@ -3563,28 +3528,34 @@ export function InstancesManager<TAccount extends AccountLike>({
                       {(formExperimentalModelCatalogEnabled || formModelRoutingEnabled) && (
                         <CodexExperimentalModelEditor
                           instanceId={editing.id}
-                          models={formExperimentalModels}
-                          defaultModelId={formExperimentalDefaultModelId}
+                          models={formPicker.models}
+                          defaultModelId={formPicker.defaultModelId}
                           mode="summary"
                           availableChannels={formAvailableChannels}
                           resolveModelSource={resolveFormModelSource}
                           onChange={(models) => {
-                            setFormExperimentalModels(models);
+                            if (formModelRoutingEnabled) {
+                              setFormMixedCatalog((prev) => ({ ...(prev ?? formPicker), models }));
+                            } else setFormExperimentalModels(models);
                             setFormCodexQuickConfigError(null);
                           }}
                           onDefaultModelChange={(modelId) => {
-                            setFormExperimentalDefaultModelId(modelId);
+                            if (formModelRoutingEnabled) {
+                              setFormMixedCatalog((prev) => ({ ...(prev ?? formPicker), defaultModelId: modelId }));
+                            } else setFormExperimentalDefaultModelId(modelId);
                             setFormCodexQuickConfigError(null);
                           }}
                           onValidationChange={setFormExperimentalModelsError}
                           onModelRemoved={(removedId) => {
+                            if (!formModelRoutingEnabled) return;
                             setFormModelRoutes((prevRoutes) =>
                               toggleRouteModelInRoutes(prevRoutes, removedId, accounts, "remove"),
                             );
                           }}
-                          onModelAdded={(addedId) => {
+                          onModelAdded={(addedId, discoveredRouteId) => {
+                            if (!formModelRoutingEnabled) return;
                             setFormModelRoutes((prevRoutes) =>
-                              toggleRouteModelInRoutes(prevRoutes, addedId, accounts, "add"),
+                              toggleRouteModelInRoutes(prevRoutes, addedId, accounts, "add", discoveredRouteId),
                             );
                           }}
                           disabled={actionLoading === editing.id || !formExperimentalModelCatalogEnabled}

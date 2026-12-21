@@ -2090,10 +2090,13 @@ async fn account_model_blocks_refresh_astra_tools_without_removing_the_provider(
         pool.api_key
     );
     fs::write(profile_config_path(&profile), config).unwrap();
-    write_local_access_profile_model_catalog_with_definitions(
+    write_local_access_profile_client_models(
         &profile,
         true,
-        Some(vec![(model.into(), model.into())]),
+        codex_protocol::build_codex_client_models_response_with_model_definitions(&[(
+            model.into(),
+            model.into(),
+        )]),
     )
     .unwrap();
     let config = fs::read(profile_config_path(&profile)).unwrap();
