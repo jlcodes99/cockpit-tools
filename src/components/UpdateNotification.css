@@ -66,6 +66,10 @@
 
 /* Release Notes Section */
 .release-notes {
+  display: flex;
+  flex-direction: column;
+  /* Keep the heading and a line of notes reachable even with expanded error details. */
+  min-height: 4rem;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border-light);
@@ -79,7 +83,7 @@
 }
 
 .release-notes-content {
-  max-height: 200px;
+  max-height: 640px;
   overflow-y: auto;
   padding-right: 8px;
 }
