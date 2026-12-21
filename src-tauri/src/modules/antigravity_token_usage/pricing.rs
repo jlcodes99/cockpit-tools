@@ -102,6 +102,9 @@ pub fn resolve_model_pricing_at(model_id: &str, ts_ms: Option<i64>) -> ModelPric
             0.0
         };
         ModelPricingRate::new(1.50, 7.50, 0.075, cache_write)
+    } else if lower.contains("helium") {
+        // Gemini 4 Helium reference API rate ($1.50 / $7.50, 5% implicit cache read)
+        ModelPricingRate::new(1.50, 7.50, 0.075, 0.0)
     } else if lower.contains("pro-orchestrator") {
         if ts_ms.is_some_and(|ts| ts < TS_DEC_1_2026_MS) {
             ModelPricingRate::new(2.00, 10.00, 0.10, 0.0)
@@ -233,5 +236,17 @@ mod tests {
         let hydro_after =
             resolve_model_pricing_at("gemini-4-hydrogen-high", Some(TS_JAN_12_2027_MS));
         assert_eq!(hydro_after.cache_write_usd_per_million, 1.875);
+    }
+
+    #[test]
+    fn helium_uses_reference_api_rate_not_default_fallback() {
+        assert_eq!(
+            resolve_model_pricing("gemini-4-helium-high"),
+            ModelPricingRate::new(1.50, 7.50, 0.075, 0.0)
+        );
+        assert_eq!(
+            resolve_model_pricing_at("gemini-4-helium-xhigh", Some(TS_JAN_12_2027_MS)),
+            ModelPricingRate::new(1.50, 7.50, 0.075, 0.0)
+        );
     }
 }
