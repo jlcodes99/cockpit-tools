@@ -2670,6 +2670,8 @@
       "unifiedCallbackPlaceholder": "Google の認証コードを貼り付け",
       "unifiedCliRequired": "統合認証 / Team OAuth には公式 agy CLI（v1.5.28+）が必要です。先にインストールまたは設定してください。",
       "unifiedCliOutdated": "インストール済みの agy CLI が古いため、v1.5.28+ に更新してください。",
+      "cliProbeTimeout": "agy のバージョン確認がタイムアウトしました。もう一度お試しください。",
+      "cliProbeFailed": "agy のバージョンを確認できませんでした。CLI のパスを確認してから、もう一度お試しください。",
       "googleCallbackError": "Google から OAuth エラーが返されました（{{error}}）。Team / Enterprise アカウントの場合は「統合認証 (agy)」モードに切り替えて再試行してください。"
     },
     "token": {

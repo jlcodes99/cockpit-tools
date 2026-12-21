@@ -2753,6 +2753,8 @@
       "unifiedCallbackPlaceholder": "Tempel kode dari Google",
       "unifiedCliRequired": "OAuth Terpadu / Team memerlukan CLI resmi agy (v1.5.28+). Instal atau atur jalurnya terlebih dahulu.",
       "unifiedCliOutdated": "Versi agy CLI yang terpasang terlalu lama untuk OAuth Terpadu / Team. Harap tingkatkan ke v1.5.28+.",
+      "cliProbeTimeout": "Waktu pemeriksaan versi agy habis. Silakan coba lagi.",
+      "cliProbeFailed": "Versi agy tidak dapat diverifikasi. Periksa jalur CLI lalu coba lagi.",
       "googleCallbackError": "Google mengembalikan kesalahan OAuth ({{error}}). Untuk akun Workspace / Team / Enterprise, beralihlah ke mode \"Terpadu (agy)\" dan coba lagi."
     },
     "token": {

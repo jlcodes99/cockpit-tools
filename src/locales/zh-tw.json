@@ -2670,6 +2670,8 @@
       "unifiedCallbackPlaceholder": "貼上 Google 授權碼",
       "unifiedCliRequired": "統一授權 登入需要安裝官方 agy CLI（v1.5.28+），請先安裝或設定路徑。",
       "unifiedCliOutdated": "目前 agy CLI 版本過舊，不支援統一授權 登入，請升級至 v1.5.28+。",
+      "cliProbeTimeout": "檢查 agy 版本逾時，請重試。",
+      "cliProbeFailed": "無法確認 agy 版本，請檢查 CLI 路徑後重試。",
       "googleCallbackError": "Google 授權失敗（{{error}}），請確認授權方式後重試。"
     },
     "token": {

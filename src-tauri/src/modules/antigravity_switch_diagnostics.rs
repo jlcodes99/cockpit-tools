@@ -35,6 +35,11 @@ fn reason(error: &str) -> &'static str {
         "ANTIGRAVITY_DESKTOP_OUTDATED" | "ANTIGRAVITY_IDE_OUTDATED"
         | "ANTIGRAVITY_VERSION_UNKNOWN" => "client_version",
         "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT" => "prepare_timeout",
+        "ANTIGRAVITY_CLI_PROBE_TIMEOUT" => "cli_probe_timeout",
+        "ANTIGRAVITY_CLI_PROBE_FAILED" | "ANTIGRAVITY_CLI_PROBE_INVALID_VERSION" => {
+            "cli_probe_failed"
+        }
+        "ANTIGRAVITY_UNIFIED_CLI_OUTDATED" => "cli_outdated",
         "ANTIGRAVITY_WINDOWS_CREDENTIAL_STORE_CAPACITY" => "store_capacity",
         "ANTIGRAVITY_WINDOWS_CREDENTIAL_TOO_LARGE" => "credential_size",
         "ANTIGRAVITY_IDE_INITIALIZATION_REQUIRED" => "ide_uninitialized",
@@ -200,6 +205,9 @@ mod tests {
             reason("ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED: /Users/private/token"),
             "state_save"
         );
+        assert_eq!(reason("ANTIGRAVITY_CLI_PROBE_TIMEOUT"), "cli_probe_timeout");
+        assert_eq!(reason("ANTIGRAVITY_CLI_PROBE_FAILED"), "cli_probe_failed");
+        assert_eq!(reason("ANTIGRAVITY_UNIFIED_CLI_OUTDATED"), "cli_outdated");
         assert_eq!(reason("Bearer secret"), "other");
     }
 

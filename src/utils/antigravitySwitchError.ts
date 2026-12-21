@@ -21,6 +21,10 @@ export function formatAntigravitySwitchError(t: TFunction, error: unknown): stri
   if (raw === 'ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT') return t('messages.antigravitySwitchPrepareTimeout');
   if (raw.endsWith('ANTIGRAVITY_UNIFIED_CLI_REQUIRED')) return t('accounts.oauth.unifiedCliRequired');
   if (raw.endsWith('ANTIGRAVITY_UNIFIED_CLI_OUTDATED')) return t('accounts.oauth.unifiedCliOutdated');
+  if (raw.endsWith('ANTIGRAVITY_CLI_PROBE_TIMEOUT')) return t('accounts.oauth.cliProbeTimeout');
+  if (raw.endsWith('ANTIGRAVITY_CLI_PROBE_FAILED') || raw.endsWith('ANTIGRAVITY_CLI_PROBE_INVALID_VERSION')) {
+    return t('accounts.oauth.cliProbeFailed');
+  }
   if (raw === 'ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH') return t('common.shared.oauth.reauthorizationAccountMismatch');
   if (raw === 'ANTIGRAVITY_DESKTOP_OUTDATED') return t('accounts.oauth.updateClient', { client: 'Antigravity', version: '2.42.0' });
   if (raw === 'ANTIGRAVITY_IDE_OUTDATED') return t('accounts.oauth.updateClient', { client: 'Antigravity IDE', version: '2.7.0' });

@@ -2670,6 +2670,8 @@
       "unifiedCallbackPlaceholder": "Dán mã từ Google",
       "unifiedCliRequired": "OAuth Hợp nhất / Team cần agy CLI chính thức (v1.5.28+). Vui lòng cài đặt hoặc cấu hình trước.",
       "unifiedCliOutdated": "Phiên bản agy CLI hiện tại quá cũ cho OAuth Hợp nhất / Team. Vui lòng nâng cấp lên v1.5.28+.",
+      "cliProbeTimeout": "Đã hết thời gian chờ kiểm tra phiên bản agy. Vui lòng thử lại.",
+      "cliProbeFailed": "Không thể xác minh phiên bản agy. Hãy kiểm tra đường dẫn CLI rồi thử lại.",
       "googleCallbackError": "Google trả về lỗi OAuth ({{error}}). Với tài khoản Workspace / Team / Enterprise, hãy chuyển sang chế độ \"Hợp nhất (agy)\" và thử lại."
     },
     "token": {

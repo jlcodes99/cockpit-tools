@@ -23,6 +23,9 @@ use super::antigravity_proxy::LaunchProxy;
 use super::t3code_provider_bindings::antigravity_identity::{parse_identity, FORCE_PROFILE_TOKEN};
 
 pub(crate) const MINIMUM_VERSION: (u32, u32, u32) = (1, 5, 22);
+// A cold agy --version can take over five seconds on Windows. Keep a
+// single bounded budget for installation checks, quota and unified login.
+pub(super) const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 const OUTPUT_LIMIT: u64 = 256 * 1024;
 const INSTALLATION_ID_FILE: &str = "installation_id";
 const REGION_REJECTION: &str = "your current account is not eligible for antigravity, because it is not currently available in your location";
@@ -617,7 +620,7 @@ async fn fetch_with_cli(
         .get_or_try_init(|| async {
             let mut probe = command(binary, home.path())?;
             probe.arg("--version");
-            let (status, stdout, stderr) = run(probe, Duration::from_secs(4)).await?;
+            let (status, stdout, stderr) = run(probe, VERSION_PROBE_TIMEOUT).await?;
             let parsed = parse_cli_version(&stdout);
             if !status.success() {
                 *cli_version = parsed.map(|(text, _)| text);

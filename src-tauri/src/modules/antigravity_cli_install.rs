@@ -26,7 +26,9 @@ use tokio::process::Command;
 
 use crate::commands::account::cli_launch::{detect_cli, find_cli};
 use crate::commands::cli_launch_path::executable_file;
-use crate::modules::antigravity_cli_quota::{parse_cli_version, MINIMUM_VERSION};
+use crate::modules::antigravity_cli_quota::{
+    parse_cli_version, MINIMUM_VERSION, VERSION_PROBE_TIMEOUT,
+};
 use crate::modules::{account, config, logger};
 use super::antigravity_unified_oauth::UNIFIED_LOGIN_MIN_VERSION;
 
@@ -36,7 +38,6 @@ const ALLOWED_HOSTS: [&str; 2] = [
     "antigravity-cli-auto-updater-974169037036.us-central1.run.app",
     "storage.googleapis.com",
 ];
-const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(15);
 const CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -1368,6 +1369,6 @@ mod tests {
         let started = Instant::now();
         let err = probe_binary_version(&hung).await.unwrap_err();
         assert_eq!(err, "ANTIGRAVITY_CLI_PROBE_TIMEOUT");
-        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(started.elapsed() < VERSION_PROBE_TIMEOUT + Duration::from_secs(6));
     }
 }

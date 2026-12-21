@@ -2670,6 +2670,8 @@
       "unifiedCallbackPlaceholder": "Vložte kód od Googlu",
       "unifiedCliRequired": "Sjednocené / Team OAuth vyžaduje oficiální agy CLI (v1.5.28+). Nejprve jej nainstalujte nebo nastavte cestu.",
       "unifiedCliOutdated": "Nainstalovaná verze agy CLI je pro sjednocené / Team OAuth příliš stará. Aktualizujte na v1.5.28+.",
+      "cliProbeTimeout": "Vypršel časový limit pro kontrolu verze agy. Zkuste to znovu.",
+      "cliProbeFailed": "Verzi agy se nepodařilo ověřit. Zkontrolujte cestu k rozhraní CLI a zkuste to znovu.",
       "googleCallbackError": "Google vrátil chybu OAuth ({{error}}). U účtů Workspace / Team / Enterprise přepněte na režim „Jednotné (agy)“ a zkuste to znovu."
     },
     "token": {

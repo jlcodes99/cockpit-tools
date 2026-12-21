@@ -2717,6 +2717,8 @@
       "unifiedCallbackPlaceholder": "الصق الرمز من Google",
       "unifiedCliRequired": "يتطلب تسجيل الدخول الموحد / Team تثبيت أداة agy CLI الرسمية (v1.5.28+). يُرجى التثبيت أو ضبط المسار أولًا.",
       "unifiedCliOutdated": "إصدار agy CLI المثبت قديم جدًا لتسجيل الدخول الموحد / Team. يُرجى الترقية إلى v1.5.28+.",
+      "cliProbeTimeout": "انتهت مهلة التحقق من إصدار agy. يُرجى المحاولة مرة أخرى.",
+      "cliProbeFailed": "تعذّر التحقق من إصدار agy. تحقّق من مسار أداة سطر الأوامر وحاول مرة أخرى.",
       "googleCallbackError": "أعاد Google خطأ OAuth ({{error}}). لحسابات Workspace / Team / Enterprise، بدّل إلى وضع \"موحّد (agy)\" وأعد المحاولة."
     },
     "token": {

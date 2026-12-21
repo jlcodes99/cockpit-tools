@@ -3,6 +3,20 @@ import test from 'node:test';
 import type { TFunction } from 'i18next';
 import { AntigravityPostSwitchLaunchError, formatAntigravitySwitchError } from './antigravitySwitchError.ts';
 
+test('a failed agy version check never recommends upgrading a current CLI', () => {
+  const t = ((key: string) => key) as TFunction;
+  for (const [code, key] of [
+    ['ANTIGRAVITY_CLI_PROBE_TIMEOUT', 'cliProbeTimeout'],
+    ['ANTIGRAVITY_CLI_PROBE_FAILED', 'cliProbeFailed'],
+    ['ANTIGRAVITY_CLI_PROBE_INVALID_VERSION', 'cliProbeFailed'],
+    ['ANTIGRAVITY_UNIFIED_CLI_OUTDATED', 'unifiedCliOutdated'],
+    ['ANTIGRAVITY_UNIFIED_CLI_REQUIRED', 'unifiedCliRequired'],
+  ]) {
+    assert.equal(formatAntigravitySwitchError(t, code), `accounts.oauth.${key}`);
+    assert.equal(formatAntigravitySwitchError(t, new Error(`Token: ${code}`)), `accounts.oauth.${key}`);
+  }
+});
+
 test('desktop switch errors use localized keys while path recovery remains intact', () => {
   const t = ((key: string, options?: { error: string }) => `localized:${key}${options ? ':' + options.error : ''}`) as TFunction;
   assert.equal(formatAntigravitySwitchError(t, new Error('ANTIGRAVITY_SWITCH_BUSY')), 'localized:messages.antigravitySwitchBusy');

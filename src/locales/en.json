@@ -2961,6 +2961,8 @@
       "unifiedCallbackPlaceholder": "Paste the code from Google",
       "unifiedCliRequired": "Official agy CLI (v1.5.28+) is required for unified OAuth. Install or configure agy first.",
       "unifiedCliOutdated": "The installed agy CLI is too old for unified OAuth. Please upgrade to v1.5.28+.",
+      "cliProbeTimeout": "The agy version check timed out. Please try again.",
+      "cliProbeFailed": "Could not verify the agy version. Check the CLI path and try again.",
       "googleCallbackError": "Google authorization failed ({{error}}). Check the sign-in method and try again."
     },
     "token": {

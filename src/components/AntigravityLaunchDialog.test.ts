@@ -25,7 +25,10 @@ function hasDesktopSignInNotice(node: ReactNode): boolean {
   return findControls(node, 'p').some(({ children }) => children === 'antigravityLaunch.desktopSignInHint');
 }
 
-function loadLaunchDialog(invoke = async (_command: string, _args: Record<string, unknown>) => {}) {
+function loadLaunchDialog(
+  invoke = async (_command: string, _args: Record<string, unknown>) => {},
+  report = (_message: string) => {},
+) {
   const noop = () => {};
   return loadHookModule(new URL('./AntigravityLaunchDialog.tsx', import.meta.url), {
     '@tauri-apps/api/core': { invoke },
@@ -41,7 +44,7 @@ function loadLaunchDialog(invoke = async (_command: string, _args: Record<string
     './ClientInitializationStatus': { ClientInitializationStatus: () => null },
     './CliLaunchFields': { CliLaunchFields: 'cli-fields' },
     './DiagnosticDialog': { OperationErrorDialog: () => null },
-    './ModalErrorMessage': { useModalErrorState: () => ({ clear: noop, report: noop }) },
+    './ModalErrorMessage': { useModalErrorState: () => ({ clear: noop, report }) },
     './PlatformLaunchPathField': { PlatformLaunchPathField: 'path-field' },
     '../utils/platformMeta': { renderPlatformIcon: () => null },
   }, { document: { body: {} } });
@@ -268,6 +271,23 @@ test('shared CLI remains the default and an unbound instance cannot silently fal
   actionButton(fixture.flush(), 'instances.launchDialog.runInTerminal')?.onClick?.();
   await settlePromises();
   assert.deepEqual(calls, ['shared', 'close']);
+});
+
+test('an agy version timeout keeps the switch dialog open without offering an upgrade', async (t) => {
+  const errors: string[] = [];
+  const fixture = loadLaunchDialog(undefined, (message) => { errors.push(message); });
+  t.after(fixture.unmount);
+  fixture.render(() => fixture.exports.AntigravityLaunchDialog({
+    initialClient: 'antigravity',
+    accountId: 'a',
+    onLaunch: async () => assert.fail('unexpected launch'),
+    onSwitchOnly: async () => { throw new Error('Token: ANTIGRAVITY_CLI_PROBE_TIMEOUT'); },
+    onClose: () => assert.fail('unexpected close'),
+  }));
+  actionButton(fixture.flush(), 'antigravityLaunch.switchOnly')!.onClick!();
+  await settlePromises();
+  assert.deepEqual(errors, ['accounts.oauth.cliProbeTimeout']);
+  assert.equal(findControls(fixture.flush(), 'upgrade-action').length, 0);
 });
 
 test('upgrading agy retries only the requested switch without launching the desktop', async (t) => {

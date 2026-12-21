@@ -2961,6 +2961,8 @@
       "unifiedCallbackPlaceholder": "粘贴 Google 授权码",
       "unifiedCliRequired": "统一授权登录需要安装官方 agy CLI（v1.5.28+），请先安装或配置路径。",
       "unifiedCliOutdated": "当前 agy CLI 版本过旧，不支持统一授权登录，请升级至 v1.5.28+。",
+      "cliProbeTimeout": "检查 agy 版本超时，请重试。",
+      "cliProbeFailed": "无法确认 agy 版本，请检查 CLI 路径后重试。",
       "googleCallbackError": "Google 授权失败（{{error}}），请检查所选授权方式后重试。"
     },
     "token": {

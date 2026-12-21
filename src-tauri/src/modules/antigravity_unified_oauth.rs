@@ -12,7 +12,7 @@ use crate::commands::account::cli_launch::{antigravity_cli_proxy_pairs, find_cli
 use crate::models::TokenData;
 
 use super::antigravity_background::{self, Child, Input};
-use super::antigravity_cli_quota::parse_cli_version;
+use super::antigravity_cli_quota::{self, parse_cli_version, QuotaError, VERSION_PROBE_TIMEOUT};
 use super::antigravity_credential::{
     CLI_TOKEN_FILE, CLI_UNIFIED_SESSION_FILE, CLI_UNIFIED_TOKEN_FILE,
 };
@@ -107,37 +107,31 @@ pub(crate) async fn resolve_unified_cli() -> Result<PathBuf, String> {
         .map_err(|error| format!("创建 agy 临时目录失败: {error}"))?;
     let mut probe = build_isolated_agy_command(&binary, home.path(), None)?;
     probe.arg("--version");
-    let output = tokio::time::timeout(Duration::from_secs(4), async {
-        let mut child = antigravity_background::spawn(probe, Input::Null)
-            .await
-            .map_err(|error| format!("执行 agy --version 失败: {error}"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| "无法读取 agy 版本输出".to_string())?;
-        let (status, bytes) = tokio::try_join!(
-            async { child.wait().await.map_err(|error| error.to_string()) },
-            async {
-                read_bounded(stdout)
-                    .await
-                    .map_err(|error| error.to_string())
-            }
-        )?;
-        if !status.success() {
-            return Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED".to_string());
-        }
-        Ok::<_, String>(bytes)
-    })
-    .await
-    .map_err(|_| "ANTIGRAVITY_UNIFIED_CLI_OUTDATED".to_string())??;
-
-    let Some((_, version)) = parse_cli_version(&output) else {
-        return Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED".to_string());
-    };
-    if version < UNIFIED_LOGIN_MIN_VERSION {
-        return Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED".to_string());
-    }
+    probe_unified_cli(probe).await?;
     Ok(binary)
+}
+
+async fn probe_unified_cli(probe: Command) -> Result<(), &'static str> {
+    check_unified_cli_probe(antigravity_cli_quota::run(probe, VERSION_PROBE_TIMEOUT).await)
+}
+
+fn check_unified_cli_probe(
+    result: Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), QuotaError>,
+) -> Result<(), &'static str> {
+    // Only a successful version probe can establish that agy is too old.
+    // Never include untrusted stdout or stderr in the user-facing error.
+    let (status, stdout, _) = result.map_err(|error| match error {
+        QuotaError::Timeout => "ANTIGRAVITY_CLI_PROBE_TIMEOUT",
+        _ => "ANTIGRAVITY_CLI_PROBE_FAILED",
+    })?;
+    if !status.success() {
+        return Err("ANTIGRAVITY_CLI_PROBE_FAILED");
+    }
+    let (_, version) = parse_cli_version(&stdout).ok_or("ANTIGRAVITY_CLI_PROBE_INVALID_VERSION")?;
+    if version < UNIFIED_LOGIN_MIN_VERSION {
+        return Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED");
+    }
+    Ok(())
 }
 
 pub(crate) fn extract_auth_url(output: &str) -> Option<String> {
@@ -783,6 +777,41 @@ fn merge_renewal(
 mod tests {
     use super::*;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    #[test]
+    fn unified_cli_probe_only_reports_verified_old_versions_as_outdated() {
+        let check = |text: &[u8]| {
+            check_unified_cli_probe(Ok((Default::default(), text.to_vec(), b"private".to_vec())))
+        };
+        assert_eq!(check(b"agy v1.5.28"), Ok(()));
+        assert_eq!(check(b"1.6.1"), Ok(()));
+        assert_eq!(check(b"1.5.27"), Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED"));
+        assert_eq!(
+            check(b"private"),
+            Err("ANTIGRAVITY_CLI_PROBE_INVALID_VERSION")
+        );
+        assert_eq!(
+            check_unified_cli_probe(Err(QuotaError::Timeout)),
+            Err("ANTIGRAVITY_CLI_PROBE_TIMEOUT")
+        );
+        assert_eq!(
+            check_unified_cli_probe(Err(QuotaError::Io)),
+            Err("ANTIGRAVITY_CLI_PROBE_FAILED")
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unified_cli_probe_allows_slow_start_and_rejects_failed_commands() {
+        let probe = |script: &str| {
+            let mut command = antigravity_background::command(Path::new("/bin/sh")).unwrap();
+            command.args(["-c", script]);
+            probe_unified_cli(command)
+        };
+        assert_eq!(probe("sleep 5; echo 'agy v1.6.1'").await, Ok(()));
+        let failed = probe("echo 'agy v1.5.27'; echo private >&2; exit 1").await;
+        assert_eq!(failed, Err("ANTIGRAVITY_CLI_PROBE_FAILED"));
+    }
 
     #[test]
     fn status_requires_one_signed_in_identity() {

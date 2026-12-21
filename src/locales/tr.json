@@ -2670,6 +2670,8 @@
       "unifiedCallbackPlaceholder": "Google kodunu yapıştırın",
       "unifiedCliRequired": "Birleşik / Team OAuth için resmi agy CLI (v1.5.28+) gereklidir. Önce agy’yi kurun veya yapılandırın.",
       "unifiedCliOutdated": "Kurulu agy CLI sürümü Birleşik / Team OAuth için eski. Lütfen v1.5.28+ sürümüne yükseltin.",
+      "cliProbeTimeout": "agy sürüm kontrolü zaman aşımına uğradı. Lütfen tekrar deneyin.",
+      "cliProbeFailed": "agy sürümü doğrulanamadı. CLI yolunu kontrol edip tekrar deneyin.",
       "googleCallbackError": "Google bir OAuth hatası döndürdü ({{error}}). Workspace / Team / Enterprise hesapları için \"Birleşik (agy)\" moduna geçip tekrar deneyin."
     },
     "token": {

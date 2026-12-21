@@ -2670,6 +2670,8 @@
       "unifiedCallbackPlaceholder": "Вставьте код от Google",
       "unifiedCliRequired": "Для единого / Team OAuth требуется официальный agy CLI (v1.5.28+). Сначала установите или укажите путь.",
       "unifiedCliOutdated": "Установленный agy CLI устарел для единого / Team OAuth. Обновитесь до v1.5.28+.",
+      "cliProbeTimeout": "Время ожидания проверки версии agy истекло. Повторите попытку.",
+      "cliProbeFailed": "Не удалось проверить версию agy. Проверьте путь к CLI и повторите попытку.",
       "googleCallbackError": "Google вернул ошибку OAuth ({{error}}). Для аккаунтов Workspace / Team / Enterprise переключитесь в режим «Единая (agy)» и повторите попытку."
     },
     "token": {
