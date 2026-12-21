@@ -122,5 +122,6 @@ function cockpitLoginFields() {
     }
     return true;
   }
-  return { inspect, fill, isAddress };
+  // Keep DOM references in the isolated world. Only inspect() is serialized by WebView2.
+  return { inspect, fill, isAddress, snapshot: () => target() };
 }

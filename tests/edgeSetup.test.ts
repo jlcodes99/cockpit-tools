@@ -288,6 +288,7 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
     },
   });
   await callbacks.focus();
+  assert.match(fields.scope.textContent ?? "", /每一步都要点击.*顶部的 Cockpit 按钮.*当前项/);
   assert.equal(fields.state.dataset.state, "error");
   assert.equal(fields.connection.dataset.state, "error");
   protocol = -1;

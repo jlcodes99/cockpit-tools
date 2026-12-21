@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Cockpit · Edge",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "minimum_chrome_version": "106",
-  "description": "Fill the account you select in Cockpit on the official OpenAI sign-in page. Review and confirm each step yourself.",
+  "description": "Choose an account in Cockpit, then click to fill one field at a time on the official OpenAI sign-in page.",
   "incognito": "spanning",
   "action": {
     "default_title": "Cockpit · Edge",

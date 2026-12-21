@@ -346,7 +346,7 @@ test("a stale password form offers one gesture-only recovery and never replays a
       documentElement: { append: () => { shown = true; } },
       querySelectorAll: (selector: string) => selector.includes("textarea") && otp ? [password, input(false)] : [password],
       createElement: () => ({
-        style: {}, attachShadow: () => ({ append() {} }), remove: () => { shown = false; },
+        isConnected: true, style: {}, attachShadow: () => ({ append() {} }), remove: () => { shown = false; },
         addEventListener: (_type: string, listener: typeof click) => { click = listener; },
       }),
     };
@@ -355,7 +355,7 @@ test("a stale password form offers one gesture-only recovery and never replays a
       Date: { now: () => now }, location, document, navigator, window: { addEventListener() {} },
       setTimeout: (fn: typeof tick) => { tick = fn; }, clearTimeout() {},
       cockpitLoginFields: () => ({
-        inspect: () => location.href === route ? null : { step: "password", email },
+        snapshot: () => location.href === route ? null : { step: "password", email, fields: [password] },
         fill: () => true,
       }),
       chrome: { runtime: { sendMessage: async ({ action }: Message) => {
@@ -367,6 +367,12 @@ test("a stale password form offers one gesture-only recovery and never replays a
       } } },
     });
     await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests, ["watch"]);
+    if (mode !== "new-document") {
+      assert.ok(shown);
+      await click({ isTrusted: true });
+      assert.deepEqual(requests, ["watch", "field", "filled"]);
+    }
     location.href = route;
     if (mode === "sms") document.title = "Check your phone";
     if (mode === "hidden") document.visibilityState = "hidden";

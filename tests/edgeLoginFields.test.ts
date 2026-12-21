@@ -299,11 +299,14 @@ test("an account edit revokes the selection even while the initial check is pend
     let edit!: (event: { target: object; isTrusted: boolean }) => void;
     let ready!: (value: { watch: boolean }) => void;
     const watch = new Promise(resolve => { ready = resolve; });
-    const document = { ...p.document, addEventListener: (name: string, listener: typeof edit) => {
+    const document = { ...p.document, documentElement: { append() {} },
+      createElement: () => ({ style: {}, isConnected: true, attachShadow: () => ({ append() {} }),
+        addEventListener() {}, remove() {} }),
+      addEventListener: (name: string, listener: typeof edit) => {
       if (name === "input") edit = listener;
     } };
     vm.runInNewContext(content, {
-      cockpitLoginFields: () => p.api, document, HTMLInputElement: p.Input, location: p.location,
+      cockpitLoginFields: () => p.api, document, HTMLInputElement: p.Input, location: p.location, navigator: { language: "en" },
       window: { addEventListener() {} }, setTimeout: () => 1, clearTimeout() {},
       chrome: { runtime: { sendMessage: async ({ action }: { action: string }) => {
         calls.push(action);
@@ -320,6 +323,103 @@ test("an account edit revokes the selection even while the initial check is pend
     edit({ target: identity, isTrusted: true });
     if (pending) ready({ watch: true });
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(calls, pending ? ["watch", "stop"] : ["watch", "field", "stop"]);
+    assert.deepEqual(calls, ["watch", "stop"]);
+    assert.equal(identity.value, "");
+  }
+});
+
+async function clickPage() {
+  const p = page("/log-in");
+  const input = new p.Input({ type: "email" });
+  const activation = { isActive: true };
+  const calls: string[] = [];
+  type Click = (event: { isTrusted: boolean; detail?: number }) => Promise<void>;
+  let click!: Click, tick!: () => Promise<void>;
+  let button: { textContent?: string } | null = null;
+  const hooks = { onRequest() {} };
+  const document = {
+    ...p.document, addEventListener() {}, documentElement: { append() {} },
+    createElement: () => ({
+      style: {}, isConnected: true,
+      attachShadow: () => ({ append(child: object) { button = child; } }),
+      remove() { this.isConnected = false; button = null; },
+      addEventListener(_type: string, handler: Click) { click = handler; },
+    }),
+  };
+  vm.runInNewContext(readFileSync(new URL("../extensions/edge/content.js", import.meta.url), "utf8"), {
+    cockpitLoginFields: () => p.api, document, HTMLInputElement: p.Input, location: p.location,
+    navigator: { language: "en", userActivation: activation }, Date: { now: () => p.state.now },
+    window: { addEventListener() {} }, clearTimeout() {}, setTimeout(fn: typeof tick) { tick = fn; },
+    chrome: { runtime: { sendMessage: async (message: Record<string, string>) => {
+      calls.push(message.action);
+      if (message.action === "watch") return { watch: true, last: null };
+      if (message.action === "field") {
+        assert.deepEqual(Object.keys(message).sort(), ["action", "email", "step"]);
+        hooks.onRequest();
+        const step = message.step;
+        return { step, email, issued: p.state.now, value: step === "email" ? email : step === "totp" ? digits : "fixture" };
+      }
+      return { ok: true };
+    } } },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  return { ...p, input, calls, hooks, activation, tick: () => tick(), click: () => click,
+    label: () => button?.textContent };
+}
+
+test("each field waits for its own trusted click, including after rollover", async () => {
+  const p = await clickPage();
+  const first = p.click();
+  await p.tick();
+  await first({ isTrusted: false });
+  await first({ isTrusted: true, detail: 2 });
+  p.activation.isActive = false;
+  await first({ isTrusted: true });
+  assert.equal(p.label(), "Cockpit · Fill email");
+  assert.equal(p.input.value, "");
+  assert.deepEqual(p.calls, ["watch"]);
+  p.activation.isActive = true;
+  await Promise.all([first({ isTrusted: true }), first({ isTrusted: true })]);
+  assert.equal(p.input.value, email);
+  assert.equal(p.label(), undefined);
+  p.input.readOnly = true;
+  p.location.pathname = "/log-in/password";
+  const password = new p.Input({ type: "password" });
+  await p.tick();
+  await first({ isTrusted: true });
+  assert.equal(password.value, "");
+  assert.equal(p.label(), "Cockpit · Fill password");
+  await p.click()({ isTrusted: true });
+  assert.equal(password.value, "fixture");
+  password.hidden = true;
+  p.location.pathname = "/mfa-challenge";
+  p.document.body.innerText = "Authenticator app";
+  const boxes = p.splitCode();
+  p.state.now = 88000;
+  await p.tick();
+  assert.equal(p.label(), undefined);
+  p.state.now = 90000;
+  await p.tick();
+  assert.equal(p.label(), "Cockpit · Fill verification code");
+  assert.ok(boxes.every(box => box.value === ""));
+  await p.click()({ isTrusted: true });
+  assert.equal(boxes.map(box => box.value).join(""), digits);
+  assert.deepEqual(p.calls, ["watch", "field", "filled", "field", "filled", "field", "filled"]);
+});
+
+test("a click cannot transfer to a replacement input, a different route or a late response", async () => {
+  for (const mode of ["before", "during", "route", "late", "blur"]) {
+    const p = await clickPage();
+    const replace = () => { p.input.hidden = true; new p.Input({ type: "email" }); };
+    if (mode === "before") replace();
+    p.hooks.onRequest = () => {
+      if (mode === "during") replace();
+      if (mode === "route") p.location.pathname = "/login";
+      if (mode === "late") p.state.now += 2100;
+      if (mode === "blur") p.state.focused = false;
+    };
+    await p.click()({ isTrusted: true });
+    assert.ok(p.inputs.every(input => input.value === ""), mode);
+    assert.deepEqual(p.calls, mode === "before" ? ["watch"] : ["watch", "field", "stop"], mode);
   }
 });

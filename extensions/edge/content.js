@@ -43,16 +43,8 @@
     }
     if (recovery || Date.now() - transition.since < 12000) return;
     const current = transition;
-    const host = document.createElement("div");
-    const root = host.attachShadow({ mode: "closed" });
-    const action = document.createElement("button");
-    action.type = "button";
-    action.textContent = /^zh/i.test(navigator.language) ? "Cockpit · 重新打开验证页" : "Cockpit · Reopen verification page";
-    action.style.cssText = "all:revert;position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#155acb;color:white;padding:12px 20px;border:0;border-radius:12px;box-shadow:0 4px 16px #0003;font:600 15px/1.5 system-ui;cursor:pointer";
-    action.addEventListener("click", async event => {
-      if (!event.isTrusted || !navigator.userActivation.isActive || action.disabled ||
-          current !== transition || location.href !== current.url || !stalled()) return;
-      action.disabled = true;
+    recovery = button(zh ? "重新打开验证页" : "Reopen verification page", async () => {
+      if (current !== transition || location.href !== current.url || !stalled()) return;
       const reply = await send({ action: "resume_challenge" });
       if (current !== transition || location.href !== current.url || !stalled()) return clearRecovery();
       if (!reply?.ok) return end(false);
@@ -62,13 +54,75 @@
       passwordDocument = false;
       location.replace(current.url);
     });
+  }
+  const zh = /^zh/i.test(navigator.language);
+  const labels = zh
+    ? { email: "填入邮箱", password: "填入密码", totp: "填入动态码" }
+    : { email: "Fill email", password: "Fill password", totp: "Fill verification code" };
+
+  function button(label, activate) {
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "closed" });
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = "Cockpit · " + label;
+    action.style.cssText = "all:revert;position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#155acb;color:white;padding:12px 20px;border:0;border-radius:12px;box-shadow:0 4px 16px #0003;font:600 15px/1.5 system-ui;cursor:pointer";
+    action.addEventListener("click", async event => {
+      if (!event.isTrusted || !navigator.userActivation.isActive || event.detail > 1 ||
+          action.disabled || stopped || busy || !host.isConnected) return;
+      if (Date.now() - started >= 120000) return end(false);
+      action.disabled = true;
+      busy = true;
+      clearTimeout(timer);
+      try { await activate(); }
+      catch { end(true); }
+      finally { busy = false; schedule(); }
+    });
     root.append(action);
     document.documentElement.append(host);
-    recovery = host;
+    return host;
+  }
+
+  let offer;
+  function dismiss() {
+    offer?.host.remove();
+    offer = null;
+  }
+  function matches(item, found) {
+    return item && item.host.isConnected && item.url === location.href &&
+      item.step === found?.step && item.email === found.email &&
+      item.fields.length === found.fields.length &&
+      item.fields.every((input, i) => input === found.fields[i]);
+  }
+  function available(found) {
+    if (!found) return false;
+    if (found.step === "email") return !last && !found.fields[0].value;
+    if (found.step === "password") return last === "email" || (!last && !!found.email);
+    return found.step === "totp" && last === "password" && Date.now() % 30000 < 27000;
+  }
+  async function fillOne(item) {
+    const current = fields.snapshot();
+    if (item !== offer || !matches(item, current) || !available(current)) return dismiss();
+    const { step, email } = item;
+    const clickTime = Date.now();
+    const reply = await send({ action: "field", step, email });
+    if (stopped) return;
+    if (reply?.wait) return dismiss();
+    const now = Date.now();
+    if (item !== offer || reply?.step !== step || now < clickTime || now - clickTime > 2000 ||
+        !matches(item, fields.snapshot()) ||
+        (step === "totp" && Math.floor(reply.issued / 30000) !== Math.floor(now / 30000)) ||
+        !fields.fill(step, reply.value, reply.email, !!email)) return end(true);
+    dismiss();
+    last = step;
+    const ack = await send({ action: "filled", step });
+    if (!ack?.ok || step === "totp") end(false);
+    else if (step === "password") passwordDocument = true;
   }
   function end(revoke) {
     if (stopped) return;
     stopped = true;
+    dismiss();
     clearRecovery();
     clearTimeout(timer);
     if (revoke) void send({ action: "stop" });
@@ -80,6 +134,7 @@
     if (stopped || busy) return;
     if (Date.now() - started >= 120000) return end(false);
     if (document.visibilityState !== "visible" || !document.hasFocus()) {
+      dismiss();
       clearRecovery();
       return schedule();
     }
@@ -92,20 +147,17 @@
         watching = true;
         last = reply.last;
       }
-      const found = fields.inspect();
-      if (!found) return checkTransition();
+      const found = fields.snapshot();
+      if (!available(found)) {
+        dismiss();
+        return checkTransition();
+      }
       clearRecovery();
-      if (found.step === last) return;
-      const url = location.href;
-      const reply = await send({ action: "field", ...found });
-      if (stopped || reply?.wait) return;
-      if (reply?.step !== found.step || url !== location.href ||
-          (found.step === "totp" && Math.floor(reply.issued / 30000) !== Math.floor(Date.now() / 30000)) ||
-          !fields.fill(found.step, reply.value, reply.email, !!found.email)) return end(true);
-      last = found.step;
-      const ack = await send({ action: "filled", step: last });
-      if (!ack?.ok || last === "totp") end(false);
-      else if (last === "password") passwordDocument = true;
+      if (matches(offer, found)) return;
+      dismiss();
+      const item = { ...found, url: location.href };
+      item.host = button(labels[item.step], () => fillOne(item));
+      offer = item;
     } catch { end(true); }
     finally { busy = false; schedule(); }
   }
@@ -117,6 +169,7 @@
     identityEdited = true;
     if (watching) end(true);
   }, true);
+  window.addEventListener("blur", () => { dismiss(); clearRecovery(); });
   window.addEventListener("pagehide", () => end(false), { once: true });
   void tick();
 })();

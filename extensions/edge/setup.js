@@ -12,8 +12,8 @@ reload.textContent = tr("重新加载扩展", "Reload extension");
 el("installed").textContent = tr("自动填充组件", "Autofill component") + " · " + chrome.runtime.getManifest().version;
 el("desktop").textContent = tr("本机连接程序", "Native messaging host");
 el("scope").textContent = tr(
-  "在 Cockpit 中选择一个账号并打开 Edge。扩展仅在本次 OpenAI 官方登录页逐步填入邮箱、密码和动态码。请核对后自行点击继续或确认登录。",
-  "Select one account in Cockpit and open Edge. Autofill is limited to that OpenAI sign-in. Review the email, password and verification code as you go, then confirm each step yourself.",
+  "在 Cockpit 选好账号并打开 Edge。每一步都要点击 OpenAI 登录页顶部的 Cockpit 按钮，才会填入当前项。请核对后自行点「继续」或确认登录。",
+  "Choose an account in Cockpit and open Edge. At each step, click the Cockpit button at the top of the OpenAI sign-in page to fill just that field. Check it, then click Continue or confirm sign-in yourself.",
 );
 el("heading").textContent = tr("检查 Edge 扩展", "Check the Edge extension");
 const timeout = Symbol("timeout");
