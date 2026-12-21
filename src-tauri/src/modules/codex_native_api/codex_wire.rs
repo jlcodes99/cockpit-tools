@@ -34,6 +34,28 @@ pub(super) fn add_compaction_trigger(body: &mut Value) -> Result<(), ServiceErro
     Ok(())
 }
 
+/// A completed compaction item replaces the history before it. Some clients
+/// keep that old prefix in the next request as well, defeating compaction and
+/// causing an otherwise valid continuation to be rejected as malformed.
+/// Pending tool receipts are intentionally left untouched.
+pub(super) fn trim_redundant_compacted_history(body: &mut Value) -> bool {
+    let Some(items) = body.get_mut("input").and_then(Value::as_array_mut) else { return false; };
+    let Some(index) = items.iter().rposition(|item| {
+        item["type"] == "compaction"
+            && item["encrypted_content"].as_str().is_some_and(|value| !value.trim().is_empty())
+    }) else { return false; };
+    if index == 0 || index + 1 >= items.len() { return false; }
+    let tail = &items[index + 1..];
+    if tail.iter().any(|item| matches!(item["type"].as_str(), Some("function_call_output" | "computer_call_output" | "custom_tool_call_output"))) {
+        return false;
+    }
+    if !tail.iter().any(|item| item["role"] == "user" || (item["type"] == "message" && item["role"] == "user")) {
+        return false;
+    }
+    items.drain(..index);
+    true
+}
+
 pub(super) fn adapt_compaction_response(response: &mut Value) -> Result<(), ServiceError> {
     if !response["output"].as_array().is_some_and(|items| {
         items.iter().any(|item| {
@@ -284,5 +306,44 @@ fn normalize_builtin_tools(body: &mut Value) {
                 tool(entry);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod compact_history_tests {
+    use super::*;
+
+    #[test]
+    fn trims_prefix_only_for_a_new_user_turn() {
+        let mut body = json!({"input":[
+            {"type":"message","role":"user","content":"old"},
+            {"type":"compaction","encrypted_content":"cipher"},
+            {"type":"message","role":"user","content":"new"}
+        ]});
+        assert!(trim_redundant_compacted_history(&mut body));
+        assert_eq!(body["input"].as_array().unwrap().len(), 2);
+        assert_eq!(body["input"][0]["type"], "compaction");
+    }
+
+    #[test]
+    fn keeps_terminal_or_unavailable_compaction() {
+        for input in [
+            json!([{ "type":"message","role":"user","content":"old" }, { "type":"compaction","encrypted_content":"cipher" }]),
+            json!([{ "type":"message","role":"user","content":"old" }, { "type":"compaction","encrypted_content":"" }, { "type":"message","role":"user","content":"new" }]),
+        ] {
+            let mut body = json!({"input":input.clone()});
+            assert!(!trim_redundant_compacted_history(&mut body));
+            assert_eq!(body["input"], input);
+        }
+    }
+
+    #[test]
+    fn does_not_trim_pending_tool_receipt() {
+        let mut body = json!({"input":[
+            {"type":"message","role":"user","content":"old"},
+            {"type":"compaction","encrypted_content":"cipher"},
+            {"type":"function_call_output","call_id":"call_1","output":"done"}
+        ]});
+        assert!(!trim_redundant_compacted_history(&mut body));
     }
 }

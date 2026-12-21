@@ -330,6 +330,14 @@ async fn send_inner(
                 )?);
         } else {
             prepared.plan_tools_context = None;
+            if !compact
+                && prepared.route.chatgpt
+                && !super::grok_errors::applies(&prepared.route)
+                && prepared.raw_chat.is_none()
+                && prepared.image_route_request.is_none()
+            {
+                super::codex_wire::trim_redundant_compacted_history(&mut body);
+            }
             super::codex_wire::normalize(
                 &mut headers,
                 &mut body,
