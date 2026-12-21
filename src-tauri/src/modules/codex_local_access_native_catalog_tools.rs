@@ -348,6 +348,18 @@ fn retain_custom_profile_acp_models(
     }
 }
 
+fn attached_catalog_connection(doc: &Document) -> Option<(&str, &str)> {
+    let provider = doc
+        .get("model_providers")?
+        .as_table()?
+        .get(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID)?
+        .as_table()?;
+    Some((
+        provider.get("base_url")?.as_str()?,
+        provider.get("experimental_bearer_token")?.as_str()?,
+    ))
+}
+
 /// Apply the actual key's route capabilities when the user saves model management
 /// or the versioned catalog is rebuilt. Never borrow another profile/key's scope.
 /// Runs in the existing blocking catalog writer, without starting a gateway.
@@ -370,18 +382,7 @@ pub(crate) fn apply_attached_catalog_route_capabilities(
     // The active scoped route may establish support below. Without a matching
     // listener and key, do not inherit a private protocol from a model slug.
     codex_protocol::project_public_responses_catalog(catalog);
-    let Some(provider) = doc
-        .get("model_providers")
-        .and_then(|item| item.as_table())
-        .and_then(|providers| providers.get(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID))
-        .and_then(|provider| provider.as_table())
-    else {
-        return Ok(());
-    };
-    let Some(token) = provider
-        .get("experimental_bearer_token")
-        .and_then(|item| item.as_str())
-    else {
+    let Some((base_url, token)) = attached_catalog_connection(doc) else {
         return Ok(());
     };
     let Some(content) = read_optional_profile_file(&local_access_file_path()?)? else {
@@ -389,10 +390,7 @@ pub(crate) fn apply_attached_catalog_route_capabilities(
     };
     let collection: CodexLocalAccessCollection =
         serde_json::from_str(&content).map_err(|error| error.to_string())?;
-    if !profile_base_url_matches(
-        provider.get("base_url").and_then(|item| item.as_str()),
-        &build_collection_base_url(&collection),
-    ) {
+    if !profile_base_url_matches(Some(base_url), &build_collection_base_url(&collection)) {
         return Ok(());
     }
     let Some(resolved_key) = resolve_collection_api_key(&collection, token) else {
@@ -456,6 +454,47 @@ pub(crate) fn apply_attached_catalog_route_capabilities(
         }
     }
     Ok(())
+}
+
+// A rule save must not rebind the profile to the service's default key.
+fn refresh_account_rule_catalog(
+    profile: &Path,
+    collection: &CodexLocalAccessCollection,
+) -> Result<(), String> {
+    if !collection.enabled || !profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE).is_file() {
+        return Ok(());
+    }
+    let _lease = codex_account::try_acquire_profile_mutation_lease(profile, "api-model-rules")?;
+    let Some(text) = read_optional_profile_file(&profile_config_path(profile))? else {
+        return Ok(());
+    };
+    let doc = crate::modules::codex_config_format::read_codex_config_doc_from_str(&text)?;
+    if doc.get("model_provider").and_then(|v| v.as_str())
+        != Some(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID)
+        || !doc
+            .get("model_catalog_json")
+            .and_then(|v| v.as_str())
+            .is_some_and(|path| {
+                codex_account::catalog_ref_targets_profile_file(
+                    path,
+                    profile,
+                    CODEX_MANAGED_MODEL_CATALOG_FILE,
+                )
+            })
+    {
+        return Ok(());
+    }
+    let Some((base_url, token)) = attached_catalog_connection(&doc) else {
+        return Ok(());
+    };
+    if !profile_base_url_matches(Some(base_url), &build_collection_base_url(collection))
+        || resolve_collection_api_key(collection, token).is_none()
+    {
+        return Ok(());
+    }
+    tokio::runtime::Handle::current().block_on(native_sync_profile_catalog_tool_capabilities(
+        profile, collection, token, &[],
+    ))
 }
 
 /// Runs after existing catalog/experimental writers. Reading credentials uses
