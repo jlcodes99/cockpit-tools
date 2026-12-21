@@ -35,11 +35,13 @@ function cockpitLoginFields() {
         !document.hasFocus() || !document.body) return null;
     const path = location.pathname.toLowerCase();
     const login = /^\/(?:log-in|login|u\/login)(?:\/(?:identifier|password))?\/?$/.test(path);
+    // The shared login/signup screen is an email entry point only.
+    const emailEntry = login || /^\/log-in-or-create-account\/?$/.test(path);
     // A per-challenge ID is only routing information. The form must also
     // positively identify an authenticator challenge below.
     const challengeById = /^\/mfa-challenge\/[a-f0-9]{32}\/?$/.test(path);
     const mfa = challengeById || /^\/(?:mfa-challenge|mfa|u\/mfa|log-in\/mfa)(?:\/(?:totp|authenticator|otp|challenge))?\/?$/.test(path);
-    if (!login && !mfa) return null;
+    if (!emailEntry && !mfa) return null;
     const all = Array.from(document.querySelectorAll("input"));
     const inputs = all.filter(i => visible(i));
     if (inputs.some(i => i.autocomplete === "new-password")) return null;
@@ -58,7 +60,7 @@ function cockpitLoginFields() {
           /(?:confirm|create|new|reset|repeat)/i.test(input.name + " " + input.id)) return null;
       return { step: "password", email, fields: [input] };
     }
-    if (login && !passwords.length && addresses.length === 1 && inputs.includes(addresses[0]) && writable(addresses[0])) {
+    if (emailEntry && !passwords.length && addresses.length === 1 && inputs.includes(addresses[0]) && writable(addresses[0])) {
       return { step: "email", email, fields: addresses };
     }
     if (!mfa || passwords.length) return null;

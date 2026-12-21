@@ -328,8 +328,8 @@ test("an account edit revokes the selection even while the initial check is pend
   }
 });
 
-async function clickPage() {
-  const p = page("/log-in");
+async function clickPage(path = "/log-in") {
+  const p = page(path);
   const input = new p.Input({ type: "email" });
   const activation = { isActive: true };
   const calls: string[] = [];
@@ -366,6 +366,41 @@ async function clickPage() {
   return { ...p, input, calls, hooks, activation, tick: () => tick(), click: () => click,
     label: () => button?.textContent };
 }
+
+test("the combined login and signup entry offers email only after a trusted click", async () => {
+  for (const path of ["/log-in-or-create-account", "/log-in-or-create-account/?locale=zh-CN"]) {
+    const p = await clickPage(path);
+    p.document.body.innerText = "登录或注册 电子邮件地址 继续 使用 Google 账号继续";
+    await p.tick();
+    assert.equal(p.label(), "Cockpit · Fill email");
+    await p.click()({ isTrusted: false });
+    assert.equal(p.input.value, "");
+    assert.deepEqual(p.calls, ["watch"]);
+    await p.click()({ isTrusted: true });
+    assert.equal(p.input.value, email);
+    assert.deepEqual(p.calls, ["watch", "fill_click", "filled"]);
+    assert.equal(p.label(), undefined);
+  }
+});
+
+test("the combined entry cannot authorize other paths, ambiguous fields, passwords or codes", () => {
+  const entry = "/log-in-or-create-account";
+  for (const path of ["/create-account", entry + "/password", entry + "-other", "https://example.invalid" + entry]) {
+    const p = page(path);
+    new p.Input({ type: "email" });
+    assert.equal(p.api.inspect(), null, path);
+  }
+  const p = page(entry, "Authenticator app");
+  const first = new p.Input({ name: "username" });
+  const second = new p.Input({ type: "email" });
+  assert.equal(p.api.inspect(), null);
+  first.hidden = second.hidden = true;
+  const password = new p.Input({ type: "password" });
+  assert.equal(p.api.inspect(), null);
+  password.hidden = true;
+  new p.Input({ name: "totp", autocomplete: "one-time-code" });
+  assert.equal(p.api.inspect(), null);
+});
 
 test("each field waits for its own trusted click, including after rollover", async () => {
   const p = await clickPage();
