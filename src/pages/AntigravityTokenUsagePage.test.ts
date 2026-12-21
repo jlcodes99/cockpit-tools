@@ -49,6 +49,7 @@ function dashboard(initial = bundle('previous', 30), {
   const calendar = {};
   let scans = 0;
   const Dropdown = () => null;
+  const Activity = () => null;
   const Heatmap = () => null;
   const Calibration = () => null;
   const h = loadHookModule(new URL('./AntigravityTokenUsagePage.tsx', import.meta.url), {
@@ -57,7 +58,8 @@ function dashboard(initial = bundle('previous', 30), {
     '../components/OverviewTabsHeader': { OverviewTabsHeader: () => null },
     '../components/SingleSelectDropdown': { SingleSelectDropdown: Dropdown },
     '../components/antigravity/AntigravityUsageTrend': {},
-    '../components/antigravity/AntigravityActivityHeatmap': { AntigravityActivityHeatmap: Heatmap },
+    '../components/antigravity/AntigravityUsageActivity': { AntigravityUsageActivity: Activity },
+    '../components/antigravity/AntigravityActivityHeatmap': { AntigravityActivityHeatmap: Heatmap, formatUsdShort: () => '$0.00' },
     '../components/antigravity/AntigravityQuotaCalibration': { AntigravityQuotaCalibration: Calibration },
     '../components/usage/UsageShareBar': {},
     '../hooks/useEscClose': { useEscCloseTopmost() {} },
@@ -129,9 +131,18 @@ function dashboard(initial = bundle('previous', 30), {
       assert.equal(button.props.disabled, false);
       button.props.onClick();
     },
-    change(filter: 'range' | 'granularity', value: string) {
+    goToUsagePage(page: number) {
+      const activity = render().find((node) => node.type === Activity);
+      assert.ok(activity);
+      activity.props.onPage(page);
+      h.flush();
+    },
+    change(filter: 'range' | 'granularity' | 'model' | 'workspace' | 'source', value: string) {
+      const label = filter === 'source' ? 'activity.source'
+        : filter === 'model' || filter === 'workspace' ? `filters.${filter}Label`
+        : `${filter}.label`;
       const dropdown = render().find((node) => node.type === Dropdown
-        && node.props.ariaLabel === `antigravityTokenUsage.${filter}.label`);
+        && node.props.ariaLabel === `antigravityTokenUsage.${label}`);
       assert.ok(dropdown);
       dropdown.props.onChange(value);
       h.flush();
@@ -228,6 +239,77 @@ test('resetting the Antigravity data folder replaces an in-flight result for the
   assert.equal(view.directory(), 'default');
   assert.equal(view.dbFiles(), '12 DB files');
   view.close();
+});
+
+function folderWithUsage(dir: string, modelId: string) {
+  const data = bundle(dir, 10);
+  data.summary.kpi.totalTurns = 1;
+  Object.assign(data.summary.catalog, {
+    models: [{ modelId, modelDisplayName: modelId, count: 1 }],
+    workspaces: [{ workspaceKey: 'project', workspaceName: 'Project', count: 1 }],
+  });
+  if (dir === 'default') Object.assign(data.summary.scan, { instanceDataDirs: ['desktop-2'] });
+  return data;
+}
+
+test('a new folder drops missing model and instance filters but keeps a shared workspace', async (t) => {
+  const view = dashboard(folderWithUsage('default', 'old-model'));
+  t.after(view.close);
+  await settlePromises();
+  view.change('model', 'old-model');
+  view.change('workspace', 'project');
+  view.change('source', 'desktop-2');
+  const old = view.latestRequest();
+  view.click('choose');
+  await settlePromises();
+  view.folderChange.resolve(folderWithUsage('selected', 'new-model'));
+  await settlePromises();
+  view.flush();
+  const fresh = view.latestRequest();
+  assert.notEqual(fresh, old);
+  assert.equal(fresh.query.model, '');
+  assert.equal(fresh.query.source, '');
+  assert.equal(fresh.query.workspace, 'project');
+  fresh.result.resolve(folderWithUsage('selected', 'new-model'));
+  old.result.resolve(folderWithUsage('default', 'old-model'));
+  await settlePromises();
+  assert.equal(view.directory(), 'selected');
+});
+
+test('resetting the data folder returns minute activity to page one and preserves matching filters', async (t) => {
+  const view = dashboard(folderWithUsage('previous', 'same'));
+  t.after(view.close);
+  await settlePromises();
+  view.change('model', 'same');
+  view.goToUsagePage(3);
+  assert.equal(view.latestRequest().query.usagePage, 3);
+  view.click('reset');
+  assert.equal(view.changes[0].query.usagePage, 1);
+  view.folderChange.resolve(folderWithUsage('default', 'same'));
+  await settlePromises();
+  view.flush();
+  assert.equal(view.latestRequest().query.usagePage, 1);
+  assert.equal(view.latestRequest().query.model, 'same');
+});
+
+test('a workspace selected during the scan is checked against the new catalog before reloading', async (t) => {
+  const view = dashboard(folderWithUsage('previous', 'same'));
+  t.after(view.close);
+  await settlePromises();
+  view.click('reset');
+  view.change('workspace', 'project');
+  view.change('range', '7d');
+  const before = view.requests.length;
+  view.folderChange.resolve(bundle('default', 3));
+  await settlePromises();
+  view.flush();
+  assert.equal(view.requests.length, before + 1);
+  assert.equal(view.latestRequest().query.workspace, '');
+  assert.equal(view.latestRequest().query.preset, '7d');
+  view.latestRequest().result.reject(new Error('Read failed'));
+  await settlePromises();
+  assert.equal(view.directory(), 'default');
+  assert.equal(view.error(), 'antigravityTokenUsage.errors.loadFailed');
 });
 
 test('a failed Antigravity folder change preserves a valid pending query and displays the failure', async () => {

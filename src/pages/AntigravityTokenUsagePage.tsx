@@ -379,16 +379,31 @@ export function AntigravityTokenUsagePage({
         const res = await setAntigravityTokenUsageDataDir(customDir, {
           ...query,
           page: 1,
+          usagePage: 1,
         });
         if (sVer !== syncVersionRef.current) return;
         const currentQuery = latestQueryRef.current ?? queryPayload;
         // A read started during the scan may still use the previous folder.
         queryVersionRef.current++;
-        setPage(1);
-        if (currentQuery === query) {
+        resetUsagePages();
+        // The catalog covers the whole folder, even when the old filters match no rows.
+        const { catalog, scan } = res.summary;
+        const { model, workspace, source } = currentQuery;
+        const missingModel = model && !catalog.models.some((item) => item.modelId === model);
+        const missingWorkspace = workspace
+          && !catalog.workspaces.some((item) => item.workspaceKey === workspace);
+        const missingInstance = source && source !== 'main' && source !== 'cli'
+          && !scan.instanceDataDirs?.includes(source);
+        if (missingModel) setModelFilter('');
+        if (missingWorkspace) setWorkspaceFilter('');
+        if (missingInstance) setSourceFilter('');
+        // A reset schedules a fresh read through the queryPayload effect.
+        const filtersReset = Boolean(missingModel || missingWorkspace || missingInstance);
+        if (currentQuery === query || filtersReset) {
+          // Keep directory controls available even if the fresh read fails.
           setBundle(res);
-          setLoading(false);
-        } else if (currentQuery.page === 1) {
+          setLoading(filtersReset);
+        } else if (currentQuery.page === 1 && currentQuery.usagePage === 1) {
           void loadQuery(currentQuery);
         }
       } catch (err) {
@@ -401,7 +416,7 @@ export function AntigravityTokenUsagePage({
         }
       }
     },
-    [loadQuery, queryPayload],
+    [loadQuery, queryPayload, resetUsagePages],
   );
 
   const handleChooseDataDir = useCallback(async () => {
