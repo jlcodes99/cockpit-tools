@@ -162,13 +162,14 @@
   border-radius: var(--radius-md);
   overflow: auto;
   background: var(--code-bg);
-  font-family: "SF Mono", "Menlo", "Consolas", "Monaco", monospace;
+  font-family: var(--font-mono);
 }
 
 .log-viewer-content pre {
   margin: 0;
   padding: 12px;
   color: var(--text-primary);
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
