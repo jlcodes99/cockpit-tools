@@ -241,6 +241,12 @@ export function SideNav({
       return;
     }
 
+    // Minimized windows report a tiny viewport in WebView2; skip recalculation
+    // so the adaptive scale stays stable and doesn't pop back on restore.
+    if (window.innerWidth < 320 || window.innerHeight < 200) {
+      return;
+    }
+
     const navElement = sideNavRef.current;
     const navItemsElement = navItemsRef.current;
     const brandElement = brandRef.current;
