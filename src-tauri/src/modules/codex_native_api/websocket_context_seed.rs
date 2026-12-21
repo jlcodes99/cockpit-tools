@@ -88,6 +88,36 @@ fn outcome_unknown(reason: &'static str) -> ServiceError {
     .with_error_details(json!({"preload_failure":reason}))
 }
 
+// A cumulative audio limit is an input rejection, not a WebSocket frame limit.
+// It must not trigger the HTTP fallback or expose arbitrary upstream text.
+fn audio_limit_rejection(event: &Value) -> Option<ServiceError> {
+    let code = match event["type"].as_str()? {
+        "error" | "response.error" if event["response"]["error"].is_null() => {
+            &event["error"]["code"]
+        }
+        "response.failed"
+            if event["error"].is_null()
+                && (event["response"]["status"].is_null()
+                    || event["response"]["status"] == "failed") =>
+        {
+            &event["response"]["error"]["code"]
+        }
+        _ => return None,
+    };
+    if code != "audio_too_large" {
+        return None;
+    }
+    let status = super::super::upstream_errors::explicit_error_status(event).unwrap_or(400);
+    if !matches!(status, 400 | 413) {
+        return None;
+    }
+    Some(ServiceError::new(
+        status,
+        "audio_too_large",
+        "The combined audio input is too large.",
+    ))
+}
+
 fn unsupported_generate(event: &Value) -> bool {
     event["type"] == "error"
         && event["status"] == 400
@@ -477,6 +507,14 @@ where
                                 | "response.incomplete"
                                 | "response.cancelled",
                             ) => {
+                                // A terminal input error can arrive on any chunk. Keep
+                                // validating this frame before returning without replay.
+                                if !completed && rejection.is_none() {
+                                    if let Some(error) = audio_limit_rejection(&event) {
+                                        rejection = Some(error);
+                                        continue;
+                                    }
+                                }
                                 if index == 0
                                     && !response_started
                                     && !completed
@@ -535,4 +573,55 @@ where
     // The final, generating chunk has the same reserve fence as every preload.
     check_quota(state, tracker, deadline).await?;
     Ok(seed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn websocket_context_seed_audio_limit_preserves_only_public_input_errors() {
+        for (event, status) in [
+            (
+                json!({"type":"error","error":{"code":"audio_too_large","message":"private upstream text"}}),
+                400,
+            ),
+            (
+                json!({"type":"response.error","status":400,"error":{"code":"audio_too_large"}}),
+                400,
+            ),
+            (
+                json!({"type":"response.failed","status":413,"response":{"status":"failed","output":[],"error":{"code":"audio_too_large","message":"private upstream text"}}}),
+                413,
+            ),
+        ] {
+            let error = audio_limit_rejection(&event).unwrap();
+            assert_eq!(error.status, status);
+            assert_eq!(error.code, "audio_too_large");
+            assert!(!error.upstream_not_sent);
+            assert!(super::super::websocket_error_close(&error).is_none());
+            assert_eq!(
+                super::super::error_event(&error),
+                json!({"type":"error","status":status,"error":{
+                    "type":"invalid_request_error",
+                    "code":"audio_too_large",
+                    "message":"The combined audio input is too large."
+                }})
+            );
+        }
+    }
+
+    #[test]
+    fn websocket_context_seed_audio_limit_does_not_infer_rejection_from_text_or_other_events() {
+        for event in [
+            json!({"type":"error","error":{"message":"audio_too_large"}}),
+            json!({"type":"error","status":502,"error":{"code":"audio_too_large"}}),
+            json!({"type":"error","error":{"code":"message_too_big"}}),
+            json!({"type":"response.incomplete","response":{"error":{"code":"audio_too_large"}}}),
+            json!({"type":"response.failed","response":{"status":"completed","error":{"code":"audio_too_large"}}}),
+            json!({"type":"response.failed","error":{"code":"other"},"response":{"error":{"code":"audio_too_large"}}}),
+        ] {
+            assert!(audio_limit_rejection(&event).is_none(), "{event}");
+        }
+    }
 }
