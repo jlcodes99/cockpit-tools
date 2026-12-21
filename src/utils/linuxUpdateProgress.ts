@@ -1,4 +1,27 @@
-import type { LinuxUpdateProgressPayload, UpdateAction } from '../types/updater';
+import type {
+  LinuxUpdateProgressPayload,
+  UpdateAction,
+  UpdateRuntimeInfo,
+} from '../types/updater';
+
+export function isInAppUpdateSupported(
+  info: UpdateRuntimeInfo | null | undefined,
+): boolean {
+  if (!info || info.platform !== 'linux') {
+    return true;
+  }
+  return info.linux_managed_install_supported || info.linux_install_kind === 'appimage';
+}
+
+export function canInstallUpdateInAppForRuntime(
+  info: UpdateRuntimeInfo | null | undefined,
+  isLinuxHost: boolean,
+): boolean {
+  if (!info) {
+    return !isLinuxHost;
+  }
+  return isInAppUpdateSupported(info);
+}
 
 export function linuxUpdateProgress(
   previous: UpdateAction,

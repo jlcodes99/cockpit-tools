@@ -1,6 +1,31 @@
 import type { TFunction } from 'i18next';
+import type { UpdateAction } from '../types/updater';
 
 export type UpdateApplyFailureStage = 'prepare' | 'install' | 'relaunch';
+
+export function shouldResetPendingUpdateOnApplyFailure(
+  stage: UpdateApplyFailureStage,
+  shouldInstall: boolean,
+): boolean {
+  return stage !== 'relaunch' && shouldInstall;
+}
+
+export function resolveUpdateActionAfterApplyFailure(
+  previous: UpdateAction,
+  targetVersion: string,
+  stage: UpdateApplyFailureStage,
+  shouldInstall: boolean,
+): UpdateAction {
+  if (!shouldResetPendingUpdateOnApplyFailure(stage, shouldInstall)) {
+    return previous;
+  }
+  return {
+    state: targetVersion ? 'available' : 'hidden',
+    version: targetVersion || null,
+    progress: 0,
+    requiresInstall: true,
+  };
+}
 
 export function resolveUpdateApplyFailureMessage(
   t: TFunction,
