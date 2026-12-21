@@ -2,6 +2,8 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { PLATFORM_LAUNCH_PATHS } from '../utils/platformLaunchPath';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { Check, Copy, Play, RefreshCw, Terminal, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +16,9 @@ import { presentWindowsOperationError } from '../utils/windowsOperationDialog';
 import { ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY, previewDurableUiSetting } from '../utils/durableUiSettings';
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
 import { antigravityAppPathTarget, ANTIGRAVITY_CLIENT_LABELS, ANTIGRAVITY_DESKTOP_CLIENTS, getMissingAntigravityPathTarget, type AntigravityLaunchClient } from '../utils/antigravityRuntimeTarget';
-import { ModalErrorMessage, useModalErrorState } from './ModalErrorMessage';
+import { AntigravityCliUpgradeAction } from './antigravity/AntigravityCliInstallGuide';
+import { OperationErrorDialog } from './DiagnosticDialog';
+import { useModalErrorState } from './ModalErrorMessage';
 import { AntigravityClientIcon } from './AntigravityClientIcon';
 import { ClientInitializationStatus } from './ClientInitializationStatus';
 import { CliLaunchFields } from './CliLaunchFields';
@@ -25,6 +29,7 @@ import './AntigravityLaunchDialog.css';
 
 const LAST_DIRECTORY_KEY = 'agtools.antigravity.cli_working_dir.v1';
 const CLIENTS = [...ANTIGRAVITY_DESKTOP_CLIENTS, 'cli'] as const;
+const UNIFIED_OAUTH_SCOPE = 'https://www.googleapis.com/auth/flexible-api';
 const DESKTOP_SIGN_IN_SCOPE = 'https://www.googleapis.com/auth/aicode';
 type Action = 'launch' | 'switch' | 'copy';
 
@@ -58,7 +63,7 @@ export function AntigravityLaunchDialog({
   const isCli = client === 'cli';
   const grantedScopes = desktopGrantedScopes?.trim().toLowerCase();
   const showDesktopSignInHint = client === 'antigravity' && !!grantedScopes
-    && !grantedScopes.split(/\s+/).some((scope) => scope === DESKTOP_SIGN_IN_SCOPE);
+    && !grantedScopes.split(/\s+/).some((scope) => scope === DESKTOP_SIGN_IN_SCOPE || scope === UNIFIED_OAUTH_SCOPE);
   const initializationId = client === 'antigravity_ide' ? (ideInstanceId ?? (account ? '__default__' : undefined)) : undefined;
   const rememberedDirectory = useDurableUiSetting(LAST_DIRECTORY_KEY);
   const [directoryDraft, setDirectoryDraft] = useState<string>();
@@ -70,6 +75,8 @@ export function AntigravityLaunchDialog({
   const [syncStandaloneAcp, setSyncStandaloneAcp] = useState(false);
   const [standaloneAcpRetry, setStandaloneAcpRetry] = useState<Action | null>(null);
   const { terminalOptions, selectedTerminal, setSelectedTerminal } = useLaunchTerminalOptions(isCli);
+  const [clientGuide, setClientGuide] = useState<string | null>(null);
+  const [upgradeRetry, setUpgradeRetry] = useState<Action | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
   const [launchOnly, setLaunchOnly] = useState(false);
   const [pathSaving, setPathSaving] = useState(false);
@@ -89,6 +96,8 @@ export function AntigravityLaunchDialog({
   const blocked = disabled || (isolated && !accountId) || canSubmit?.(client) === false;
   const resetFeedback = () => {
     error.clear();
+    setUpgradeRetry(null);
+    setClientGuide(null);
     setDirectoryInvalid(false);
     setCopied(false);
   };
@@ -170,10 +179,18 @@ export function AntigravityLaunchDialog({
       const switched = launchOnly || cause instanceof AntigravityPostSwitchLaunchError
         || code.replace(/^Error: /, '').startsWith('APP_PATH_MISSING_AFTER_SWITCH:');
       if (action === 'launch' && switched) setLaunchOnly(true);
-      if (code === 'ANTIGRAVITY_CLI_INVALID_DIRECTORY') {
+      if (!switched && !isCli && /ANTIGRAVITY_(DESKTOP_OUTDATED|IDE_OUTDATED|VERSION_UNKNOWN)$/.test(code)) {
+        setClientGuide(PLATFORM_LAUNCH_PATHS[antigravityAppPathTarget(client)].guide);
+        error.report(formatAntigravitySwitchError(t, cause));
+      } else if (!switched && (/ANTIGRAVITY_UNIFIED_CLI_(REQUIRED|OUTDATED)$/.test(code)
+        || (isCli && code === 'ANTIGRAVITY_CLI_INCOMPATIBLE'))) {
+        setUpgradeRetry(action);
+        error.report(formatAntigravitySwitchError(t, cause));
+      } else if (code === 'ANTIGRAVITY_CLI_INVALID_DIRECTORY') {
         setDirectoryInvalid(true);
         requestAnimationFrame(() => directory.current?.focus());
       } else if (isCli && code === 'ANTIGRAVITY_CLI_NOT_FOUND') {
+        setUpgradeRetry(action);
         setPathRecovery({ missingClient: 'cli', action, run });
       } else if (action === 'launch' && missingClient) {
         setPathRecovery({
@@ -303,7 +320,14 @@ export function AntigravityLaunchDialog({
             </label>
             {syncStandaloneAcp && <p className="client-launch-hint">{t('antigravityLaunch.standaloneAcpReconnect')}</p>}
           </div>}
-          <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} position="bottom" />
+          {clientGuide && (
+            <button type="button" className="btn btn-secondary btn-sm"
+              onClick={() => void openUrl(clientGuide).catch((cause) => error.report(String(cause)))}>
+              {t('settings.about.download')}
+            </button>
+          )}
+          {upgradeRetry && <AntigravityCliUpgradeAction key={accountId} onReady={() => void submit(upgradeRetry)} />}
+          <OperationErrorDialog message={error.message} onClose={error.clear} />
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" disabled={disabled} onClick={onClose}>{t('common.cancel')}</button>

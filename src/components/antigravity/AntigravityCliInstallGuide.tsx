@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
   Check,
+  CircleAlert,
   Copy,
   Download,
   ExternalLink,
@@ -23,28 +24,31 @@ import {
   subscribeAntigravityCliInstallStatus,
   type AntigravityCliInstallStatus,
 } from '../../services/antigravityCliInstallService';
-import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
+import { OperationErrorDialog } from '../DiagnosticDialog';
+import { useModalErrorState } from '../ModalErrorMessage';
 import { PlatformLaunchPathField } from '../PlatformLaunchPathField';
 import './AntigravityCliInstallGuide.css';
 
 const BANNER_DISMISSED_STORAGE_KEY = 'cockpit.antigravity.agyGuideDismissed';
 const INITIAL_PROBE_DELAY_MS = 160;
 
-function readBannerDismissed(): boolean {
+const SNOOZE_MS = 24 * 60 * 60 * 1000;
+
+function readReminderTime(): number {
   try {
-    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(BANNER_DISMISSED_STORAGE_KEY) === '1';
+    const deadline = Number(localStorage.getItem(BANNER_DISMISSED_STORAGE_KEY));
+    return Number.isFinite(deadline) && deadline > Date.now() ? deadline : 0;
   } catch {
-    return false;
+    return 0;
   }
 }
 
-function writeBannerDismissed(dismissed: boolean) {
+function saveReminderTime(deadline: number) {
   try {
-    if (typeof sessionStorage === 'undefined') return;
-    if (dismissed) sessionStorage.setItem(BANNER_DISMISSED_STORAGE_KEY, '1');
-    else sessionStorage.removeItem(BANNER_DISMISSED_STORAGE_KEY);
+    if (deadline) localStorage.setItem(BANNER_DISMISSED_STORAGE_KEY, String(deadline));
+    else localStorage.removeItem(BANNER_DISMISSED_STORAGE_KEY);
   } catch {
-    // Ignore restricted sessionStorage environments.
+    // The mounted banner still honors the delay if storage is unavailable.
   }
 }
 
@@ -150,6 +154,96 @@ export function useAntigravityCliInstallState(deferInitialProbe = false) {
   };
 }
 
+/** Only the mounted request that started or joined this job may resume. */
+export function AntigravityCliUpgradeAction({ onReady, setup }: {
+  onReady: () => void;
+  setup?: { outdated: boolean; onConfigure: () => void };
+}) {
+  const { t } = useTranslation();
+  const { status, busy, cancelling, start, cancel } = useAntigravityCliInstallState();
+  const [failure, setFailure] = useState('');
+  const resume = useRef<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!resume.current || busy || !status) return;
+    if (status.jobId === resume.current && status.phase === 'failed' && status.error) {
+      setFailure(status.error);
+    }
+    if (status.jobId !== resume.current || status.phase === 'failed' || status.phase === 'cancelled') {
+      resume.current = null;
+    } else if (status.phase === 'installed' && status.unifiedReady) {
+      resume.current = null;
+      onReady();
+    }
+  }, [status, busy, onReady]);
+
+  const handleClick = async () => {
+    setFailure('');
+    try {
+      if (busy) {
+        resume.current = null;
+        await cancel();
+      } else if (status?.unifiedReady) {
+        onReady();
+      } else {
+        const next = await start();
+        if (!mounted.current) return;
+        if (next?.unifiedReady && next.phase === 'installed') onReady();
+        else if (next?.phase === 'failed' && next.error) setFailure(next.error);
+        else if (next?.jobId && isAntigravityCliInstallBusy(next.phase)) resume.current = next.jobId;
+      }
+    } catch (error) {
+      resume.current = null;
+      setFailure(String(error));
+    }
+  };
+  const percent = resolveProgressPercent(status);
+  const feedback = busy && status && <span role="status">{resolvePhaseLabel(status, t)} {percent !== null && `${percent}%`}</span>;
+  const failureDialog = failure && (
+    <OperationErrorDialog message={resolveAntigravityCliInstallError(failure, t)} onClose={() => setFailure('')} />
+  );
+  const action = (
+    <button type="button" className="btn btn-primary btn-sm" disabled={!status?.supported || cancelling}
+      onClick={() => void handleClick()}>
+      {busy ? t('common.cancel') : status?.unifiedReady ? t('common.retry')
+        : status?.installedVersion || setup?.outdated ? t('accounts.agyQuota.install.upgradeAction') : t('accounts.agyQuota.install.installAction')}
+    </button>
+  );
+  if (!setup) return <div className="antigravity-cli-upgrade-action">{feedback}{action}{failureDialog}</div>;
+
+  const title = status?.installedVersion
+    ? t(status.unifiedReady ? 'accounts.agyQuota.install.statusReady' : 'accounts.agyQuota.install.statusOutdated', {
+        version: status.installedVersion,
+      })
+    : t(setup.outdated ? 'accounts.agyQuota.cliOutdated' : 'accounts.agyQuota.cliRequired');
+  const requirement = status?.unifiedMinimumVersion
+    ? t('accounts.agyQuota.install.bannerDesc', { version: status.unifiedMinimumVersion })
+    : t(setup.outdated ? 'accounts.oauth.unifiedCliOutdated' : 'accounts.oauth.unifiedCliRequired');
+  return (
+    <div className="antigravity-cli-setup-notice">
+      {failureDialog}
+      <div className="antigravity-cli-setup-message">
+        <CircleAlert size={16} aria-hidden="true" />
+        <div role={feedback ? undefined : 'alert'}>
+          <strong>{title}</strong>
+          {feedback || <span>{requirement}</span>}
+        </div>
+      </div>
+      <div className="antigravity-cli-setup-actions">
+        {action}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={setup.onConfigure}>
+          {t('accounts.agyQuota.install.configureAction')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AntigravityCliGuideBanner({
   onOpenModal,
 }: {
@@ -157,20 +251,23 @@ export function AntigravityCliGuideBanner({
 }) {
   const { t } = useTranslation();
   const { status, busy, start } = useAntigravityCliInstallState(true);
-  const [dismissed, setDismissed] = useState<boolean>(() => readBannerDismissed());
+  const [remindAt, setRemindAt] = useState(readReminderTime);
 
   useEffect(() => {
-    if (status?.ready) {
-      writeBannerDismissed(false);
-      setDismissed(false);
+    if (!remindAt) return;
+    if (status?.unifiedReady) {
+      saveReminderTime(0);
+      setRemindAt(0);
+      return;
     }
-  }, [status?.ready]);
+    const timer = setTimeout(() => setRemindAt(0), Math.max(0, remindAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [remindAt, status?.unifiedReady]);
 
-  if (!status) return null;
-  if (status.ready && !busy) return null;
-  if (dismissed && !busy) return null;
+  if (!status || (!busy && (status.unifiedReady || remindAt > Date.now() ||
+    (status.state === 'probe_failed' && status.phase !== 'failed')))) return null;
 
-  const isOutdated = status.state === 'outdated';
+  const isOutdated = Boolean(status.installedVersion) && !status.unifiedReady;
   const percent = resolveProgressPercent(status);
   const phaseLabel = resolvePhaseLabel(status, t);
 
@@ -201,7 +298,7 @@ export function AntigravityCliGuideBanner({
               {isOutdated
                 ? t('accounts.agyQuota.install.bannerOutdatedTitle', {
                     current: status.installedVersion ?? '-',
-                    minimum: status.minimumVersion,
+                    minimum: status.unifiedMinimumVersion,
                   })
                 : t('accounts.agyQuota.install.bannerMissingTitle')}
             </span>
@@ -220,7 +317,7 @@ export function AntigravityCliGuideBanner({
           <p className="antigravity-cli-guide-banner-desc">
             {failedInBanner
               ? resolveAntigravityCliInstallError(status.error, t)
-              : t('accounts.agyQuota.install.bannerDesc')}
+              : t('accounts.agyQuota.install.bannerDesc', { version: status.unifiedMinimumVersion })}
           </p>
           {busy && (
             <div className="antigravity-cli-guide-banner-progress">
@@ -281,11 +378,12 @@ export function AntigravityCliGuideBanner({
             title={t('accounts.agyQuota.install.dismissAction')}
             aria-label={t('accounts.agyQuota.install.dismissAction')}
             onClick={() => {
-              writeBannerDismissed(true);
-              setDismissed(true);
+              const deadline = Date.now() + SNOOZE_MS;
+              saveReminderTime(deadline);
+              setRemindAt(deadline);
             }}
           >
-            <X size={15} />
+            {t('accounts.agyQuota.install.dismissAction')}
           </button>
         )}
       </div>
@@ -323,11 +421,11 @@ export function AntigravityCliInstallModal({
   useEffect(() => {
     if (status?.phase === 'failed' && status.error) {
       modalError.report(resolveAntigravityCliInstallError(status.error, t));
-    } else if (busy || status?.ready || status?.phase === 'cancelled') {
+    } else if (busy || status?.unifiedReady || status?.phase === 'cancelled') {
       modalError.clear();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status?.phase, status?.error, status?.ready, busy, t]);
+  }, [status?.phase, status?.error, status?.unifiedReady, busy, t]);
 
   const handleInstallClick = async () => {
     modalError.clear();
@@ -374,7 +472,7 @@ export function AntigravityCliInstallModal({
 
   const percent = resolveProgressPercent(status);
   const phaseLabel = status ? resolvePhaseLabel(status, t) : '';
-  const isOutdated = status?.state === 'outdated';
+  const isOutdated = Boolean(status?.installedVersion) && !status?.unifiedReady;
   const effectivePath = status?.resolvedPath || status?.defaultInstallPath || '-';
 
   return (
@@ -406,7 +504,7 @@ export function AntigravityCliInstallModal({
         </div>
 
         <div className="modal-body">
-          <ModalErrorMessage message={modalError.message} scrollKey={modalError.scrollKey} />
+          <OperationErrorDialog message={modalError.message} onClose={modalError.clear} />
 
           <div className="antigravity-cli-install-summary">
             <div className="antigravity-cli-install-summary-item">
@@ -416,7 +514,7 @@ export function AntigravityCliInstallModal({
               <div>
                 <span
                   className={`antigravity-cli-guide-status-pill ${
-                    status?.ready
+                    status?.unifiedReady
                       ? 'is-ready'
                       : busy
                         ? 'is-busy'
@@ -425,7 +523,7 @@ export function AntigravityCliInstallModal({
                 >
                   {!status
                     ? t('common.loading')
-                    : status.ready
+                    : status.unifiedReady
                       ? t('accounts.agyQuota.install.statusReady', {
                           version: status.installedVersion ?? status.minimumVersion,
                         })
@@ -445,7 +543,9 @@ export function AntigravityCliInstallModal({
                 {t('accounts.agyQuota.install.minimumVersionLabel')}
               </span>
               <span className="antigravity-cli-install-summary-value is-mono">
-                v{status?.minimumVersion ?? '1.5.22'}+
+                {status ? t('accounts.agyQuota.install.versionRequirements', {
+                  quota: status.minimumVersion, login: status.unifiedMinimumVersion,
+                }) : t('common.loading')}
               </span>
             </div>
 
@@ -498,7 +598,7 @@ export function AntigravityCliInstallModal({
             )}
 
             <div className="antigravity-cli-install-primary-row">
-              {status?.supported && !status.ready && (
+              {status?.supported && !status.unifiedReady && (
                 <button
                   type="button"
                   className="btn btn-primary"

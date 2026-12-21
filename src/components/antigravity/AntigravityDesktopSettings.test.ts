@@ -105,10 +105,10 @@ for (const variant of ['overview', 'general', 'quick'] as const) {
   });
 }
 
-test('agy-only is opt-in and restoring desktop defaults leaves the quota policy alone', () => {
+test('neither settings entry reads or writes the retired quota policy', () => {
   const { harness } = setupVisibility();
   const { AntigravityDesktopSettingsFields, readAntigravityDesktopSettings } = harness.exports;
-  assert.equal(readAntigravityDesktopSettings({}).antigravity_quota_agy_only, false);
+  assert.equal('antigravity_quota_agy_only' in readAntigravityDesktopSettings({}), false);
   for (const variant of ['general', 'quick'] as const) {
     let updates: Record<string, unknown> = {};
     const view = harness.render(() => AntigravityDesktopSettingsFields({
@@ -117,13 +117,7 @@ test('agy-only is opt-in and restoring desktop defaults leaves the quota policy 
       variant,
     }));
     const toggle = findView(view, props => props['aria-label'] === 'antigravityLaunch.quotaAgyOnly');
-    assert.equal(toggle?.role, 'switch');
-    assert.equal(toggle?.checked, true);
-    assert.ok(toggle.onChange);
-    toggle.onChange({ currentTarget: { checked: false } });
-    assert.deepEqual({ ...updates }, { antigravity_quota_agy_only: false });
-    toggle.onChange({ currentTarget: { checked: true } });
-    assert.equal(updates.antigravity_quota_agy_only, true);
+    assert.ok(!toggle);
     const restore = findView(view, props => props.title === 'antigravityLaunch.restoreDesktopDefaults');
     assert.ok(restore?.onClick);
     restore.onClick();

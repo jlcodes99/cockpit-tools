@@ -1059,6 +1059,17 @@ async fn native_select_route_with_owner_wait(
     request: native_contract::RouteRequest,
     rebuild_available: bool,
 ) -> Result<native_contract::Route, native_contract::ServiceError> {
+    let (mut route, commit) = native_select_candidate(host, caller, request, rebuild_available).await?;
+    route.session_affinity = commit.await;
+    Ok(route)
+}
+
+async fn native_select_candidate<'a>(
+    host: &'a NativeHostBridge,
+    caller: &native_contract::Caller,
+    request: native_contract::RouteRequest,
+    rebuild_available: bool,
+) -> Result<(native_contract::Route, native_contract::RouteCommit<'a>), native_contract::ServiceError> {
     // Route preparation contains credential, proxy and installation futures.
     // Keep its state on the heap when nested inside an HTTP cooldown retry;
     // otherwise repeated polling/moves approach the default thread stack limit.
@@ -1080,12 +1091,12 @@ async fn native_select_route_with_owner_wait(
     first
 }
 
-async fn native_select_route_once(
-    host: &NativeHostBridge,
+async fn native_select_route_once<'a>(
+    host: &'a NativeHostBridge,
     caller: &native_contract::Caller,
     mut request: native_contract::RouteRequest,
     rebuild_available: bool,
-) -> Result<native_contract::Route, native_contract::ServiceError> {
+) -> Result<(native_contract::Route, native_contract::RouteCommit<'a>), native_contract::ServiceError> {
     let mut collection = host.collection().await?;
     if caller.id == NATIVE_INTERNAL_CALLER {
         collection.account_quota_floors.clear();
@@ -1462,6 +1473,23 @@ async fn native_select_route_once(
             (std::cmp::Reverse(priority), relay)
         });
     }
+    if !soft_fallback && !plan.provider && request.model == "gpt-6.3-astra"
+        && request.preferred_account_id.is_none() && request.target_account_id.is_none()
+        && request.soft_preferred_account_id.is_none()
+        && request.auxiliary.is_none()
+        && request.required_capabilities.iter().any(|id| id == "audio_input")
+        && collection.routing_strategy == CodexLocalAccessRoutingStrategy::Auto
+        && !native_api::execution::has_thread_choice()
+    {
+        let deferred = host.audio_hints.lock().ok()
+            .map(|mut hints| hints.for_caller(&caller.id, Instant::now()))
+            .unwrap_or_default();
+        if !deferred.is_empty() {
+            native_order_astra_audio(&mut accounts, &collection, key, &deferred, |account| {
+                quota_candidates.get(&account.id).is_some_and(|(model, _, _)| model == "gpt-6.3-astra")
+            });
+        }
+    }
     if !soft_fallback && request.capability_fallback_from.is_some() {
         accounts.sort_by_key(|account| {
             collection
@@ -1789,30 +1817,33 @@ async fn native_select_route_once(
     } else if route.chatgpt_plan {
         route.authorization_scope_fingerprint = Some(scope_fingerprint);
     }
-    // Explicit choices are local to this chat and do not advance automatic rotation.
-    if !native_api::execution::has_thread_choice() {
-        native_commit_routing_cursor(host, &routing_namespace, &route.account_id);
-    }
-    // A settings transition invalidates old in-flight preparations too. Soft
-    // state has only TTL retention; capacity never blocks new conversations.
-    if collection.session_affinity && affinity_enabled && host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
-        let mut bindings = host.bindings.lock().await;
-        if host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
-            let source = if request.preferred_account_id.is_some() || request.target_account_id.is_some() {
-                CodexAffinitySource::Pinned
-            } else if !use_affinity || preferred.as_deref() != Some(route.account_id.as_str()) {
-                CodexAffinitySource::Assigned
-            } else if from_parent {
-                CodexAffinitySource::Parent
-            } else {
-                CodexAffinitySource::Reused
-            };
-            route.session_affinity = bindings.publish(
-                host, binding_keys, &route.account_id, source, now_ms(),
-            );
+    let source = if request.preferred_account_id.is_some() || request.target_account_id.is_some() {
+        CodexAffinitySource::Pinned
+    } else if !use_affinity || preferred.as_deref() != Some(route.account_id.as_str()) {
+        CodexAffinitySource::Assigned
+    } else if from_parent {
+        CodexAffinitySource::Parent
+    } else {
+        CodexAffinitySource::Reused
+    };
+    let account_id = route.account_id.clone();
+    let publish = collection.session_affinity && affinity_enabled;
+    let rotate = !native_api::execution::has_thread_choice();
+    // Hold the same-session selection guard through publication. Dropping a
+    // rejected candidate releases it without changing either scheduling state.
+    Ok((route, Box::pin(async move {
+        let _guard = _selection_guard;
+        if rotate {
+            native_commit_routing_cursor(host, &routing_namespace, &account_id);
         }
-    }
-    Ok(route)
+        if publish && host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
+            let mut bindings = host.bindings.lock().await;
+            if host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
+                return bindings.publish(host, binding_keys, &account_id, source, now_ms());
+            }
+        }
+        None
+    })))
 }
 
 // Keep genuine service/model-scope failures separate from a pool whose

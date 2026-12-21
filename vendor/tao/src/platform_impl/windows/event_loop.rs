@@ -1139,7 +1139,7 @@ unsafe fn public_window_callback_inner<T: 'static>(
       result = ProcResult::Value(LRESULT(0));
     }
 
-    win32wm::WM_PAINT => {
+    win32wm::WM_PAINT if !subclass_input.event_loop_runner.is_destroyed() => {
       if subclass_input.event_loop_runner.should_buffer() {
         // this branch can happen in response to `UpdateWindow`, if win32 decides to
         // redraw the window outside the normal flow of the event loop.

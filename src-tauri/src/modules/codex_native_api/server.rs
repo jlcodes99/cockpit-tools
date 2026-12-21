@@ -93,6 +93,7 @@ pub(super) struct AppState {
     pub host: Arc<dyn Host>,
     pub identity: Arc<IdentityStore>,
     pub options: Options,
+    pub(super) large_uploads: Arc<super::large_upload::Queue>,
     pub stop: StopSignal,
     pub anthropic_search: Arc<super::anthropic_search_cache::Cache>,
     pub workbuddy_delegate: Arc<super::workbuddy_delegate_runtime::Registry>,
@@ -195,6 +196,26 @@ pub struct Handle {
 }
 
 impl Handle {
+    #[cfg(test)]
+    pub(super) fn upload_queue(&self) -> Arc<super::large_upload::Queue> {
+        self.state.0.borrow().large_uploads.clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn upload_counters(&self) -> (usize, usize, u64) {
+        self.state.0.borrow().large_uploads.counters()
+    }
+
+    #[cfg(test)]
+    pub(super) fn upload_waiting_bytes(&self) -> u64 {
+        self.state.0.borrow().large_uploads.waiting_bytes()
+    }
+
+    #[cfg(test)]
+    pub(super) fn upload_pre_output_bytes(&self) -> u64 {
+        self.state.0.borrow().large_uploads.pre_output_bytes()
+    }
+
     pub(crate) fn set_timeouts(&self, body: Duration, request: Duration, idle: Duration) {
         self.state.0.send_if_modified(|snapshot| {
             let options = &snapshot.options;
@@ -366,6 +387,7 @@ pub async fn start(
     #[cfg(test)]
     let delegate = delegate.with_antigravity_fixture(host.antigravity_fixture());
     let state = Arc::new(AppState {
+        large_uploads: super::large_upload::for_listener().await,
         reasoning_proofs: Default::default(),
         anthropic_search: Default::default(),
         workbuddy_delegate: Arc::new(delegate),

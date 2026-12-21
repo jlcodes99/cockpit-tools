@@ -1,7 +1,15 @@
 // Normal startup and the early Windows workers must never allocate a console.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod antigravity_plan_status;
+
 fn main() {
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--antigravity-plan-status"))
+    {
+        let _ = antigravity_plan_status::run();
+        return;
+    }
     #[cfg(windows)]
     if let Some(code) = antigravity_cockpit_tools_lib::try_run_antigravity_background_worker() {
         std::process::exit(code);

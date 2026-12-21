@@ -19,6 +19,7 @@ const GUARD_SCRIPT: &str = include_str!("startup_guard.js");
 const PRELOAD_SCRIPT: &str = include_str!("startup_preload.js");
 const SCRIPT: &str = include_str!("fast.js");
 const PREDICTIONS_RSPACK_SCRIPT: &str = include_str!("predictions_rspack.js");
+const LIVE_PREDICTIONS_SCRIPT: &str = include_str!("predictions_live.js");
 const SERVICE_RSPACK_SCRIPT: &str = include_str!("service_rspack.js");
 const PREDICTIONS_SCRIPT: &str = include_str!("predictions.js");
 const QUOTA_SCRIPT: &str = include_str!("quota.js");
@@ -587,7 +588,7 @@ fn bootstrap(
 ) -> String {
     let options = json!({"nativeFast":native_fast,"nativePredictions":native_predictions,"quotaCompat":quota_compat,"apiKeyAuthVerified":api_key_auth_verified,"apiService":api_service,"managedApiQuota":managed_api_quota,"owner":owner,"rspackSpeedAssets":speed_assets});
     let state = STATE_SCRIPT.replace("__COCKPIT_STATE_OPTIONS__", &options.to_string());
-    format!("{state}\n{GUARD_SCRIPT}\n{SCRIPT}\n{PREDICTIONS_SCRIPT}\n{PREDICTIONS_RSPACK_SCRIPT}\n{SERVICE_RSPACK_SCRIPT}\n{QUOTA_SCRIPT}\n{QUOTA_CURRENT_SCRIPT}\n{QUOTA_STATE_SCRIPT}\n{QUOTA_START_SCRIPT}true;")
+    format!("{state}\n{GUARD_SCRIPT}\n{SCRIPT}\n{PREDICTIONS_SCRIPT}\n{PREDICTIONS_RSPACK_SCRIPT}\n{LIVE_PREDICTIONS_SCRIPT}\n{SERVICE_RSPACK_SCRIPT}\n{QUOTA_SCRIPT}\n{QUOTA_CURRENT_SCRIPT}\n{QUOTA_STATE_SCRIPT}\n{QUOTA_START_SCRIPT}true;")
 }
 
 
@@ -666,6 +667,12 @@ async fn prepare_future_document(
         }
         if result.get("ok").and_then(Value::as_bool) != Some(true) {
             return Err(safe_reason(&result, "rspack-contract-failed"));
+        }
+        if result.get("live").and_then(Value::as_bool) == Some(true) {
+            registration.startup = None;
+            registration.active = true;
+            registration.report("activation", "native-predictions-live").await;
+            return Ok(());
         }
         return register_live_runtime(registration, context).await;
     }
@@ -1238,7 +1245,8 @@ async fn maintain(registration: &mut Registration) -> Result<(), String> {
             Err(reason) => {
                 let retryable = matches!(
                     reason.as_str(),
-                    "unsupported-entry"
+                    "prediction-editor-pending"
+                        | "unsupported-entry"
                         | "asset-unavailable"
                         | "context-changed"
                         | "evaluation-timeout"

@@ -322,6 +322,13 @@ impl Fixture {
                 }
             }
         });
+        // The >50 MiB compaction fixture parses and measures the request before
+        // the opening deadline starts. Give that work the same bounded budget.
+        let request_timeout = if deepseek {
+            policy.open_timeout
+        } else {
+            Duration::from_secs(3)
+        };
         let host = Arc::new(NetworkHost {
             inner: FixtureHost {
                 base,
@@ -346,7 +353,7 @@ impl Fixture {
         let temp = tempfile::tempdir().unwrap();
         let options = Options {
             max_in_flight: 1,
-            request_timeout: Duration::from_secs(3),
+            request_timeout,
             idle_timeout: Duration::from_secs(3),
             ..Default::default()
         };

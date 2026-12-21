@@ -30,6 +30,7 @@ pub(crate) fn sync(account_id: &str) -> Result<(), String> {
         return Err("ANTIGRAVITY_ACP_ACCOUNT_CHANGED".into());
     }
     let account = account::load_account(account_id)?;
+    account.require_saved_login()?;
     let home = dirs::home_dir().ok_or("无法定位用户目录")?;
     let gemini_home = std::env::var("GEMINI_HOME").ok();
     let dir = credentials_dir(&home, gemini_home.as_deref());
@@ -57,9 +58,51 @@ fn object_document(path: &Path, contents: Option<&str>) -> Result<Value, String>
     }
 }
 
-fn write_credentials(dir: &Path, token: &TokenData) -> Result<(), String> {
+pub(crate) fn write_credentials(dir: &Path, token: &TokenData) -> Result<(), String> {
     if token.refresh_token.trim().is_empty() || token.lacks_aicode_scope() {
         return Err("ANTIGRAVITY_ACP_REAUTHORIZE".into());
+    }
+    let settings_path = dir.join(SETTINGS_FILE);
+    let original_settings = read_document(&settings_path)?;
+    let mut settings = object_document(&settings_path, original_settings.as_deref())?;
+    if settings.get("auth").is_none_or(Value::is_null) {
+        settings["auth"] = json!({});
+    }
+    let auth = settings["auth"]
+        .as_object_mut()
+        .ok_or("settings.json: invalid auth object")?;
+    auth.insert("type".into(), json!("oauth-personal"));
+    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let updated_settings = settings.to_string();
+    use crate::modules::antigravity_credential::{
+        CLI_TOKEN_FILE, CLI_UNIFIED_SESSION_FILE, CLI_UNIFIED_TOKEN_FILE,
+    };
+    if token.is_unified_oauth() {
+        let account = crate::models::Account::new(
+            String::new(),
+            token.email.clone().unwrap_or_default(),
+            token.clone(),
+        );
+        let payload =
+            crate::modules::antigravity_credential::build_unified_credential_payload(&account)?;
+        return crate::modules::antigravity_login_files::publish(
+            vec![
+                (dir.join(CLI_UNIFIED_TOKEN_FILE), Some(payload)),
+                (dir.join(CLI_UNIFIED_SESSION_FILE), Some(String::new())),
+                (dir.join(TOKEN_FILE), None),
+                (dir.join(CLI_TOKEN_FILE), None),
+            ],
+            || {
+                if !atomic_write::replace_secret_string_if_matches(
+                    &settings_path,
+                    original_settings.as_deref(),
+                    Some(&updated_settings),
+                )? {
+                    return Err("settings.json changed during ACP sync".into());
+                }
+                Ok(())
+            },
+        );
     }
     let (client_id, client_secret, _) =
         oauth::oauth_client_config(token.oauth_client_key.as_deref())?;
@@ -90,48 +133,44 @@ fn write_credentials(dir: &Path, token: &TokenData) -> Result<(), String> {
         "project_id": project_id,
     });
 
-    let settings_path = dir.join(SETTINGS_FILE);
-    let original_settings = read_document(&settings_path)?;
-    let mut settings = object_document(&settings_path, original_settings.as_deref())?;
-    if settings.get("auth").is_none_or(Value::is_null) {
-        settings["auth"] = json!({});
-    }
-    let auth = settings["auth"]
-        .as_object_mut()
-        .ok_or("settings.json: invalid auth object")?;
-    auth.insert("type".into(), json!("oauth-personal"));
-    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let updated_settings = settings.to_string();
-    let changed = original_settings.as_deref() != Some(&updated_settings);
-    if changed
-        && !atomic_write::replace_secret_string_if_matches(
-            &settings_path,
-            original_settings.as_deref(),
-            Some(&updated_settings),
-        )?
-    {
-        return Err("settings.json changed during ACP sync".into());
-    }
-    let write = atomic_write::replace_secret_string_if_matches(
-        &token_path,
-        original_token.as_deref(),
-        Some(&credentials.to_string()),
-    )
-    .and_then(|written| {
-        written
-            .then_some(())
-            .ok_or("acp_token.json changed during ACP sync".into())
-    });
-    if let Err(error) = write {
-        if changed {
-            atomic_write::replace_secret_string_if_matches(
-                &settings_path,
-                Some(&updated_settings),
-                original_settings.as_deref(),
+    crate::modules::antigravity_login_files::publish(
+        vec![
+            (dir.join(CLI_UNIFIED_SESSION_FILE), None),
+            (dir.join(CLI_UNIFIED_TOKEN_FILE), None),
+        ],
+        || {
+            let changed = original_settings.as_deref() != Some(&updated_settings);
+            if changed
+                && !atomic_write::replace_secret_string_if_matches(
+                    &settings_path,
+                    original_settings.as_deref(),
+                    Some(&updated_settings),
+                )?
+            {
+                return Err("settings.json changed during ACP sync".into());
+            }
+            let write = atomic_write::replace_secret_string_if_matches(
+                &token_path,
+                original_token.as_deref(),
+                Some(&credentials.to_string()),
             )
-            .map_err(|rollback| format!("{error}; settings rollback: {rollback}"))?;
-        }
-        return Err(error);
-    }
-    Ok(())
+            .and_then(|written| {
+                written
+                    .then_some(())
+                    .ok_or("acp_token.json changed during ACP sync".into())
+            });
+            if let Err(error) = write {
+                if changed {
+                    atomic_write::replace_secret_string_if_matches(
+                        &settings_path,
+                        Some(&updated_settings),
+                        original_settings.as_deref(),
+                    )
+                    .map_err(|rollback| format!("{error}; settings rollback: {rollback}"))?;
+                }
+                return Err(error);
+            }
+            Ok(())
+        },
+    )
 }

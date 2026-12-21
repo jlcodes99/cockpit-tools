@@ -522,11 +522,11 @@ export function formatAntigravityAvailableCredits(account: Account): string {
 export function getAntigravityQuotaDisplayItems(
   account: Account,
   _displayGroups: DisplayGroup[],
-  { inferLegacyWindows = true } = {},
+  { inferLegacyWindows = true, nowMs = Date.now() } = {},
 ): AgQuotaDisplayItem[] {
   const effectiveQuota = resolveEffectiveAntigravityQuota(
     account.quota,
-    Date.now(),
+    nowMs,
     Boolean(account.disabled),
   );
   const models = effectiveQuota?.models || [];
@@ -638,7 +638,7 @@ export function getAntigravityQuotaDisplayItems(
 
   const claudeWeeklyResetAt = Date.parse(claudeWeekly?.reset_time ?? '');
   const claude5hBlocked = !isFree && !stale && claudeWeekly?.summary_exhausted === true
-    && (Number.isNaN(claudeWeeklyResetAt) || claudeWeeklyResetAt > Date.now());
+    && (Number.isNaN(claudeWeeklyResetAt) || claudeWeeklyResetAt > nowMs);
   if (claude5h || claude5hBlocked) {
     result.push({
       key: 'claude:5h',
@@ -748,10 +748,13 @@ function getAntigravityModelReadings(quota?: QuotaData) {
   );
 }
 
-export function getAntigravityModelQuotaDisplayItems(account: Account): AgQuotaDisplayItem[] {
+export function getAntigravityModelQuotaDisplayItems(
+  account: Account,
+  nowMs: number = Date.now(),
+): AgQuotaDisplayItem[] {
   const effectiveQuota = resolveEffectiveAntigravityQuota(
     account.quota,
-    Date.now(),
+    nowMs,
     Boolean(account.disabled),
   );
   return getAntigravityModelReadings(effectiveQuota).map((model) => ({
@@ -767,10 +770,12 @@ export function buildAntigravityAccountPresentation(
   account: Account,
   displayGroups: DisplayGroup[],
   t: Translate,
+  nowMs: number = Date.now(),
 ): UnifiedAccountPresentation {
   const quotaItems = getAntigravityQuotaDisplayItems(
     account,
     displayGroups,
+    { nowMs },
   ).map((item) => {
     if (item.blockedByWeekly) {
       const reason = t('common.shared.quota.weeklyLimitReached');
@@ -794,7 +799,7 @@ export function buildAntigravityAccountPresentation(
       hintText: item.stale ? t('common.shared.quota.cachedRefreshFailed') : undefined,
       resetText: [
         item.stale ? t('common.shared.quota.cachedRefreshFailed') : '',
-        item.resetTime ? formatResetTimeDisplay(item.resetTime, t) : '',
+        item.resetTime ? formatResetTimeDisplay(item.resetTime, t, nowMs) : '',
       ].filter(Boolean).join(' · '),
       resetAt: item.resetTime,
     };
@@ -908,6 +913,7 @@ function getCodexQuotaWindowTitle(
 export function buildCodexAccountPresentation(
   account: CodexAccount,
   t: Translate,
+  nowMs: number = Date.now(),
 ): UnifiedAccountPresentation {
   if (isCodexChatgptPlanAccount(account) && getCodexServiceSourceId(account) === account.id) {
     const source = t('chatgptPlan.title');
@@ -950,7 +956,7 @@ export function buildCodexAccountPresentation(
             quotaClass: getCodexQuotaClass(window.percentage),
             valueText: `${window.percentage}%`,
             resetText: window.resetTime
-              ? formatCodexResetTime(window.resetTime, t)
+              ? formatCodexResetTime(window.resetTime, t, nowMs)
               : "",
             resetAt: window.resetTime,
             hintText: [
@@ -1003,7 +1009,7 @@ export function buildCodexAccountPresentation(
         defaultValue: "Credits：{{value}}",
       }),
       resetText: monthlyCreditUsage.resetTime
-        ? formatCodexResetTime(monthlyCreditUsage.resetTime, t)
+        ? formatCodexResetTime(monthlyCreditUsage.resetTime, t, nowMs)
         : "",
       resetAt: monthlyCreditUsage.resetTime,
       used: monthlyCreditUsage.used,
@@ -1038,7 +1044,7 @@ export function buildCodexAccountPresentation(
             quotaClass: getCodexQuotaClass(window.percentage),
             valueText: `${window.percentage}%`,
             resetText: window.resetTime
-              ? formatCodexResetTime(window.resetTime, t)
+              ? formatCodexResetTime(window.resetTime, t, nowMs)
               : "",
             resetAt: window.resetTime,
             hintText,
@@ -1055,7 +1061,7 @@ export function buildCodexAccountPresentation(
       quotaClass: getCodexQuotaClass(codeReviewMetric.percentage),
       valueText: `${codeReviewMetric.percentage}%`,
       resetText: codeReviewMetric.resetTime
-        ? formatCodexResetTime(codeReviewMetric.resetTime, t)
+        ? formatCodexResetTime(codeReviewMetric.resetTime, t, nowMs)
         : "",
       resetAt: codeReviewMetric.resetTime,
       hintText: t("codex.quota.codeReview", "Code Review"),

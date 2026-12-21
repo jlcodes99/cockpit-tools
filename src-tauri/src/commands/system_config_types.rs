@@ -91,7 +91,6 @@ pub struct GeneralConfig {
     pub ui_scale: f64,
     /// 自动刷新间隔（分钟），-1 表示禁用
     pub auto_refresh_minutes: i32,
-    pub antigravity_quota_agy_only: bool,
     /// Codex 自动刷新间隔（分钟），-1 表示禁用
     pub codex_auto_refresh_minutes: i32,
     pub codex_auto_refresh_plan_types: Vec<String>,
@@ -1198,6 +1197,9 @@ fn antigravity_ide_version_uses_shared_credentials(version: &str) -> Option<bool
     Some((major, minor) >= (2, 6))
 }
 
+#[path = "antigravity_client_version.rs"]
+pub(crate) mod antigravity_client_version;
+
 pub(crate) fn antigravity_desktop_version_at(root: &Path) -> Option<String> {
     #[cfg(target_os = "macos")]
     return read_antigravity_macos_bundle_metadata(root).map(|info| info.version);
@@ -1318,7 +1320,6 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "reduced_motion_enabled"
             | "ui_scale"
             | "auto_refresh_minutes"
-            | "antigravity_quota_agy_only"
             | "codex_auto_refresh_minutes"
             | "codex_auto_refresh_plan_types"
             | "codex_sync_wsl"
@@ -1741,33 +1742,19 @@ mod antigravity_quota_query_tests {
     use super::*;
 
     #[test]
-    fn agy_only_is_opt_in_and_round_trips_through_settings() {
-        let key = "antigravity_quota_agy_only";
-        let mut saved = serde_json::to_value(UserConfig::default()).unwrap();
-        assert_eq!(saved.as_object_mut().unwrap().remove(key), Some(false.into()));
-        let mut config: UserConfig = serde_json::from_value(saved).unwrap();
-        assert!(!config.antigravity_quota_agy_only);
-        for enabled in [true, false] {
-            let updates = JsonMap::from_iter([(key.to_owned(), enabled.into())]);
-            apply_general_config_updates(&mut config, &updates).unwrap();
-            config = serde_json::from_value(serde_json::to_value(&config).unwrap()).unwrap();
-            assert_eq!(config.antigravity_quota_agy_only, enabled);
-        }
-    }
-
-    #[test]
     fn retired_agy_setting_is_ignored_on_load_and_cannot_be_updated() {
-        let key = "antigravity_quota_use_agy";
-        let mut saved = serde_json::to_value(UserConfig::default()).unwrap();
-        saved["auto_refresh_minutes"] = 9.into();
-        for enabled in [true, false] {
-            saved[key] = enabled.into();
-            let mut config: UserConfig = serde_json::from_value(saved.clone()).unwrap();
-            assert_eq!(config.auto_refresh_minutes, 9);
-            assert!(serde_json::to_value(&config).unwrap().get(key).is_none());
+        for key in ["antigravity_quota_use_agy", "antigravity_quota_agy_only"] {
+            let mut saved = serde_json::to_value(UserConfig::default()).unwrap();
+            saved["auto_refresh_minutes"] = 9.into();
+            for enabled in [true, false] {
+                saved[key] = enabled.into();
+                let mut config: UserConfig = serde_json::from_value(saved.clone()).unwrap();
+                assert_eq!(config.auto_refresh_minutes, 9);
+                assert!(serde_json::to_value(&config).unwrap().get(key).is_none());
 
-            let updates = JsonMap::from_iter([(key.to_owned(), enabled.into())]);
-            assert!(apply_general_config_updates(&mut config, &updates).is_err());
+                let updates = JsonMap::from_iter([(key.to_owned(), enabled.into())]);
+                assert!(apply_general_config_updates(&mut config, &updates).is_err());
+            }
         }
     }
 }

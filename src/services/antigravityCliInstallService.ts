@@ -16,6 +16,8 @@ export type AntigravityCliLocalState = 'ready' | 'missing' | 'outdated' | 'probe
 export interface AntigravityCliInstallStatus {
   supported: boolean;
   minimumVersion: string;
+  unifiedMinimumVersion: string;
+  unifiedReady: boolean;
   ready: boolean;
   state: AntigravityCliLocalState;
   resolvedPath: string | null;
@@ -53,11 +55,12 @@ export function isAntigravityCliInstallBusy(phase: string | undefined): boolean 
 }
 
 function publishSnapshot(next: AntigravityCliInstallStatus): AntigravityCliInstallStatus {
-  const wasReady = latestSnapshot?.ready ?? false;
+  const becameReady = (!latestSnapshot?.ready && next.ready)
+    || (!latestSnapshot?.unifiedReady && next.unifiedReady);
   latestSnapshot = next;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: next }));
-    if (!wasReady && next.ready) {
+    if (becameReady) {
       window.dispatchEvent(
         new CustomEvent('config-updated', { detail: { launchPathTarget: 'antigravity_cli' } }),
       );
@@ -82,7 +85,12 @@ function syncPollingLoop() {
   if (pollTimer !== null) return;
   pollTimer = setTimeout(() => {
     pollTimer = null;
-    void fetchAntigravityCliInstallStatus(false).catch(() => undefined);
+    const running = latestSnapshot;
+    void fetchAntigravityCliInstallStatus(false).catch((cause) => {
+      if (running && running === latestSnapshot && isAntigravityCliInstallBusy(running.phase)) {
+        publishSnapshot({ ...running, phase: 'failed', error: String(cause) });
+      }
+    });
   }, POLL_INTERVAL_MS);
 }
 
@@ -93,11 +101,16 @@ export function getCachedAntigravityCliInstallStatus(): AntigravityCliInstallSta
 export function fetchAntigravityCliInstallStatus(
   force = false,
 ): Promise<AntigravityCliInstallStatus> {
+  // An earlier version probe must not stop polling a newer installation.
+  const previous = latestSnapshot;
+  const publishProbe = (next: AntigravityCliInstallStatus) =>
+    latestSnapshot && latestSnapshot !== previous && (latestSnapshot.jobId !== previous?.jobId
+      || isAntigravityCliInstallBusy(latestSnapshot.phase)) ? latestSnapshot : publishSnapshot(next);
   if (force) {
     if (inflightForceStatus) return inflightForceStatus;
     const req = invoke<AntigravityCliInstallStatus>('antigravity_cli_install_status', {
       force: true,
-    }).then(publishSnapshot);
+    }).then(publishProbe);
     inflightForceStatus = req;
     const clear = () => {
       if (inflightForceStatus === req) inflightForceStatus = null;
@@ -110,7 +123,7 @@ export function fetchAntigravityCliInstallStatus(
   if (inflightStatus) return inflightStatus;
   const req = invoke<AntigravityCliInstallStatus>('antigravity_cli_install_status', {
     force: false,
-  }).then(publishSnapshot);
+  }).then(publishProbe);
   inflightStatus = req;
   const clear = () => {
     if (inflightStatus === req) inflightStatus = null;
@@ -215,6 +228,8 @@ export function resolveAntigravityCliInstallError(code: string | null | undefine
     case 'ANTIGRAVITY_CLI_MANIFEST_OUTDATED':
     case 'ANTIGRAVITY_CLI_UNTRUSTED_DOWNLOAD_HOST':
       return t('accounts.agyQuota.install.errors.invalidPackage');
+    case 'ANTIGRAVITY_CLI_ACTIVE_PATH_OUTDATED':
+      return t('accounts.oauth.unifiedCliOutdated');
     case 'ANTIGRAVITY_CLI_PROBE_FAILED':
     case 'ANTIGRAVITY_CLI_PROBE_INVALID_VERSION':
     case 'ANTIGRAVITY_CLI_VERIFY_OUTDATED':

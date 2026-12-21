@@ -187,9 +187,13 @@
 
     const entries = [...document.scripts].map(script => script.src)
       .filter(url => /^app:\/\/-\/assets\/\d+\.[a-f0-9]+\.js$/.test(url));
-    if (!entries.length || entries.length > 8) return { state: "unsupported" };
+    // Keep the full list for manifest validation but only load the runtime
+    // from large split builds. Older layouts still use bounded discovery.
+    const candidates = entries.length > 8
+      ? entries.filter(url => url.includes("/348410.")) : entries;
+    if (!candidates.length || (entries.length > 8 && candidates.length !== 1)) return { state: "unsupported" };
     // These are the native entry modules already evaluated by the page.
-    const entry = (await Promise.allSettled(entries.map(url => import(url))))
+    const entry = (await Promise.allSettled(candidates.map(url => import(url))))
       .map(result => result.value?.__webpack_require__).find(runtime => runtime?.c);
     if (!entry?.m) return { state: "modules-pending" };
     let match;

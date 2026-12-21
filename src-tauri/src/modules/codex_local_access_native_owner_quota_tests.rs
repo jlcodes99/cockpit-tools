@@ -814,7 +814,13 @@ async fn owner_quota_queued_refresh_reloads_persisted_snapshot() {
     let quota = account.quota.as_mut().unwrap();
     quota.hourly_percentage = 0;
     quota.hourly_reset_time = Some(reset);
-    fs::write(&account_path, serde_json::to_vec(&account).unwrap()).unwrap();
+    // The first plaintext read may schedule a background migration. Share its
+    // path lock so it cannot replace this refresh after checking the old bytes.
+    crate::modules::atomic_write::write_bytes_atomic(
+        &account_path,
+        &serde_json::to_vec(&account).unwrap(),
+    )
+    .unwrap();
     assert!(host.cooldowns.lock().unwrap().is_empty());
     drop(busy);
     let error = queued
@@ -2055,6 +2061,100 @@ async fn service_availability_preview_and_routing_ignore_unrelated_account_files
 }
 
 #[tokio::test]
+async fn account_model_blocks_refresh_astra_tools_without_removing_the_provider() {
+    let Some(root) = isolated_owner_test_dir(concat!(
+        module_path!(),
+        "::account_model_blocks_refresh_astra_tools_without_removing_the_provider"
+    )) else {
+        return;
+    };
+    let (_fixture, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    let model = "gpt-6.3-astra";
+    request.model = model.into();
+    request.preferred_account_id = None;
+    let relay = host.account_overrides.get_mut("pool-b").unwrap();
+    relay.api_model_catalog = vec![model.into(), "relay-only".into()];
+    for account in host.account_overrides.values() {
+        codex_account::save_account(account).unwrap();
+    }
+    let profile = root.join("attached");
+    fs::create_dir_all(&profile).unwrap();
+    let pool = host.collection_override.as_mut().unwrap();
+    pool.gateway_mode = CodexLocalAccessGatewayMode::Native;
+    let config = format!(
+        "model_provider = '{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}'\n\
+         [model_providers.{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}]\n\
+         base_url = '{}'\nexperimental_bearer_token = '{}'\nwire_api = 'responses'\n",
+        build_collection_base_url(pool),
+        pool.api_key
+    );
+    fs::write(profile_config_path(&profile), config).unwrap();
+    write_local_access_profile_client_models(
+        &profile,
+        true,
+        codex_protocol::build_codex_client_models_response_with_model_definitions(&[(
+            model.into(),
+            model.into(),
+        )]),
+    )
+    .unwrap();
+    let config = fs::read(profile_config_path(&profile)).unwrap();
+    let path = profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
+    // Reuse the projected file so both transitions have to undo the previous state.
+    for blocked in [false, true, false] {
+        let pool = host.collection_override.as_mut().unwrap();
+        pool.account_model_rules.clear();
+        if blocked {
+            pool.account_model_rules.push(CodexLocalAccessAccountModelRule {
+                account_id: "pool-b".into(),
+                excluded_models: vec![model.into()],
+            });
+        }
+        let collection = pool.clone();
+        let dir = profile.clone();
+        tokio::task::spawn_blocking(move || refresh_account_rule_catalog(&dir, &collection))
+            .await
+            .unwrap()
+            .unwrap();
+        let disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let live = native_models(&host, &caller()).await.unwrap();
+        for catalog in [&disk, &live] {
+            let row = catalog["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["slug"] == model)
+                .unwrap();
+            assert_eq!(row["supports_search_tool"], blocked);
+            assert_eq!(row["use_responses_lite"], blocked);
+            assert_eq!(
+                row["tool_mode"],
+                if blocked { "code_mode_only" } else { "direct" }
+            );
+        }
+        assert_eq!(fs::read(profile_config_path(&profile)).unwrap(), config);
+        if blocked {
+            let route = native_contract::Host::route(&host, &caller(), request.clone())
+                .await
+                .unwrap();
+            assert_eq!(route.account_id, "pool-a");
+            drop(route);
+            let mut retry = request.clone();
+            retry.excluded_account_ids = vec!["pool-a".into()];
+            assert!(native_contract::Host::route(&host, &caller(), retry.clone())
+                .await
+                .is_err());
+            retry.model = "relay-only".into();
+            let route = native_contract::Host::route(&host, &caller(), retry)
+                .await
+                .unwrap();
+            assert_eq!(route.account_id, "pool-b");
+        }
+    }
+}
+
+#[tokio::test]
 async fn provider_search_responses_http_preserves_only_negotiated_discovery_and_history() {
     let (root, mut bridge, _) = fixture(None);
     let model = "gpt-6.3-astra";
@@ -2185,4 +2285,27 @@ async fn regression_image_input_skips_text_only_relay_but_text_keeps_it() {
             .unwrap();
         assert_eq!(selected.account_id, expected);
     }
+}
+
+#[tokio::test]
+async fn astra_audio_rejected_candidate_keeps_cursor_and_session_until_accepted() {
+    let (_root, mut host, mut request) = fixture(None);
+    host.collection_override.as_mut().unwrap().session_affinity = true;
+    host.session_affinity_enabled.store(true, Ordering::Release);
+    request.preferred_account_id = None;
+    request.excluded_account_ids.push("pool-a".into());
+    request.capability_fallback_from = Some("pool-a".into());
+    request.required_capabilities.push("audio_input".into());
+    let caller = caller();
+    let key = native_soft_binding_key(&caller.id, &request.model, request.session_id.as_ref().unwrap());
+    host.bindings.lock().await.bind(key.clone(), "pool-a", now_ms());
+    let (route, commit) = native_contract::Host::route_audio_candidate(&host, &caller, request.clone()).await.unwrap();
+    assert_eq!(route.account_id, "pool-b");
+    drop((route, commit));
+    assert_eq!(host.bindings.lock().await.entries[key.as_str()].account, "pool-a");
+    assert!(host.routing_cursors.lock().unwrap().is_empty());
+    let (_route, commit) = native_contract::Host::route_audio_candidate(&host, &caller, request).await.unwrap();
+    assert!(commit.unwrap().await.is_some());
+    assert_eq!(host.bindings.lock().await.entries[key.as_str()].account, "pool-b");
+    assert_eq!(host.routing_cursors.lock().unwrap().len(), 1);
 }

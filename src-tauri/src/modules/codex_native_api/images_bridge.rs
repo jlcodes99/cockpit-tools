@@ -73,6 +73,9 @@ pub(crate) async fn responses(
     if selected.route.chatgpt {
         return http::dispatch_selected(state, input, selected, route_request).await;
     }
+    // External Images has its own transport, source permits and retry policy.
+    // Never retain a Responses preparation slot through its output stream.
+    input.tracker.large_upload = None;
     if let Err(error) = super::super::reasoning_policy::check_external_images(
         &state, &input.caller, &input.body,
     ).await {

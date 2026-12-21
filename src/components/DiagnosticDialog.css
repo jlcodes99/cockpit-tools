@@ -6,6 +6,21 @@
   overflow: hidden;
 }
 
+.modal.diagnostic-dialog.diagnostic-dialog-compact {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.diagnostic-dialog-message {
+  min-width: 0;
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
 .diagnostic-dialog .modal-header,
 .diagnostic-dialog .modal-footer {
   flex: none;

@@ -123,7 +123,13 @@ Tauri release build 使用仓库配置的 updater signing secrets：
 
 ## 4. Release assets 与 updater manifests
 
-Windows、macOS Apple Silicon/Intel 和 Linux 构建 job 会先通过 `scripts/release/stage_release_assets.cjs` 规范化允许上传的 release assets，再用 `scripts/release/build_target_latest_json.cjs` 生成各 updater target 的 manifest。macOS Universal job 只规范化并上传 Universal DMG，不生成 updater manifest；该 DMG 供后续 Homebrew Cask 更新使用。
+正式标签触发 GitHub 并行构建。准备任务校验上个公开版本的 11 份平台清单及 `latest.json`，将其复制到新草稿。旧清单仍指向原版本的安装包。手动运行的验证模式只生成构建产物，不写 Release。
+
+Windows、macOS 和 Linux 按架构独立完成打包，保留原有签名和 Apple 公证检查。每个任务通过 `stage_release_assets.cjs` 规范化文件，先上传签名和安装包并比对摘要，再用 `build_target_latest_json.cjs` 为本组更新目标生成清单。单个任务中的安装包共享构建步骤，例如 Windows x64 的 MSI 和 NSIS。独立 Linux CLI 和 macOS Universal 不触发首次公开。
+
+`publish-first` 是唯一将草稿公开的任务。发现首份新版平台清单后，核对对应安装包及签名，公开为 latest 并验证下载地址。其他架构完成时只更新自己的清单。平台在下次检查更新时获得对应版本。仍读取总清单的旧客户端等全部平台完成后再收到更新。
+
+如果某个平台失败，在同一 Actions 运行中选择 **Re-run failed jobs**。保留原标签和 Release，已发布的安装包不会被覆盖。补发任务按标签、Release ID 和远端摘要复用已上传的文件。中途失败时，已验证的平台继续可用。发布状态按实际完成验证的平台报告，不能仅凭 Release 已公开就宣布全平台可更新。
 
 所有平台完成后，`finalize-legacy-latest` job 会下载 release assets，并用：
 
@@ -137,6 +143,7 @@ node scripts/release/build_merged_latest_json.cjs
 - `darwin-x86_64`
 - `windows-x86_64`
 - `windows-x86_64-nsis`
+- `windows-aarch64-nsis`
 - Linux x86_64 / aarch64 的 AppImage、deb、rpm targets
 
 随后会通过 `scripts/release/verify_published_updater_manifests.cjs` 对公开 updater 状态做端到端验证。
@@ -169,13 +176,13 @@ Casks/cockpit-tools.rb
 3. 执行 `npm run sync-version`。标准发布按 `AGENTS.md` 执行本地检查；明确指定快速发布时跳过这些检查，不等待普通 CI 或缓存预热。
 4. 在共享的本地 `main` 提交已收齐的改动。打 tag 前对照最终提交和待发日志，告知用户本次包含什么、哪些已知改动未纳入及原因。范围明确时无需再次审批。
 5. 从核对过的 `main` 提交创建 `v<version>` 标签，先推送 `main`，再推送标签。
-6. 分支和 tag 到达远端即报告「已触发构建」。只有正式 Release 和 `latest.json` 可用时才报告「用户可更新」。Homebrew Cask 在发布后异步更新。
+6. 分支和 tag 到达远端即报告「已触发构建」。平台清单及下载地址验证通过后可报告对应平台可更新。所有平台及 `latest.json` 通过公开验证后再报告全平台可更新。Homebrew Cask 在发布后异步更新。
 
 快速发布不强制清理本地 Rust/Tauri 编译产物。仅讨论发布、修改规则或验证代码不授权提交、推送或触发发布。
 
 ## 8. 草稿发布与公开校验
 
-当前 workflow 先创建 draft Release。全部平台构建、完整 manifests、checksums 和草稿资产校验完成后，`publish-release` 才公开 Release 并设置为 latest，随后检查公共下载地址；公开发布后不再补齐缺失平台来绕过校验。
+`publish-first` 在首个平台通过校验后公开草稿并设置为 latest，尚未就绪的平台继续使用上个公开版本的清单。其余平台按第 4 节的流程分别发布。全部构建完成后，`finalize-legacy-latest` 生成并上传总清单与校验和，`publish-release` 验证所有公开更新地址。
 
 GitHub 公共 latest 路由可能晚于 Release 状态变更。如果公开校验仍返回旧版本，应核对 Release API、公共下载重定向与本轮清单内容，保留版本、签名和资产归属校验；确认传播完成后可单独重跑发布校验 job。
 

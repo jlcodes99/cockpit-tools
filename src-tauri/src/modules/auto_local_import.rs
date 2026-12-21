@@ -411,22 +411,26 @@ fn import_antigravity() -> ImportFuture {
         // Derive the refresh token and expected fingerprint from the exact same
         // silent live observation across all platforms so trigger, import, and
         // pre-commit verification never diverge.
-        let observed = tokio::task::spawn_blocking(|| {
-            antigravity_credential::read_live_antigravity_credential_silent()
-                .ok()
-                .flatten()
-                .map(|obs| (obs.refresh_token, obs.fingerprint))
-        })
+        let observed = tokio::task::spawn_blocking(
+            antigravity_credential::read_live_antigravity_credential_source_silent,
+        )
         .await
         .ok()
+        .and_then(Result::ok)
         .flatten();
 
-        let Some((refresh_token, expected_fingerprint)) = observed else {
+        let Some(source) = observed else {
             return Ok(false);
         };
 
-        let imported_account =
-            import::import_from_refresh_token(refresh_token, "Antigravity 本地凭据").await?;
+        let (imported_account, expected_fingerprint) = match source {
+            antigravity_credential::LiveAntigravityCredentialSource::System(cred, fp)
+                if cred.is_unified_oauth() => (
+                    import::import_from_system_credential(cred, "Antigravity 本地凭据").await?,
+                    fp,
+                ),
+            _ => return Ok(false),
+        };
         let account_id = imported_account.id;
         let _ = tokio::task::spawn_blocking(move || {
             account::active_sync::sync_external_antigravity_active_account(

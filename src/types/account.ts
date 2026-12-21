@@ -39,6 +39,7 @@ export interface TokenData {
     email?: string;
     project_id?: string;
     is_gcp_tos?: boolean;
+    oauth_client_key?: string | null;
     granted_scopes?: string | null;
     session_id?: string;
 }

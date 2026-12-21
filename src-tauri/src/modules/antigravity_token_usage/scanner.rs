@@ -138,6 +138,7 @@ struct CachedConversationTelemetry {
     db_step_count: usize,
     created_at_ms: Option<i64>,
     is_native_swarm_worker: bool,
+    sqlite_needs_transcript: bool,
     retry_source: bool,
     skipped_jsonl: bool,
     groups: Vec<CachedTurnGroup>,
@@ -1028,6 +1029,10 @@ fn u64_enum_to_string(v: u64) -> String {
         1402 => "1402".to_string(),
         1417 => "1417".to_string(),
         1427 => "1427".to_string(),
+        1556 => "1556".to_string(),
+        1557 => "1557".to_string(),
+        1558 => "1558".to_string(),
+        1559 => "1559".to_string(),
         24 => "24".to_string(),
         26 => "26".to_string(),
         other => other.to_string(),
@@ -1038,6 +1043,12 @@ fn u64_enum_to_string(v: u64) -> String {
 /// their own explicit, nonzero usage, never inherited usage or estimates.
 fn eligible_usage_step(step_type: i64, own_total_tokens: Option<u64>) -> bool {
     step_type == 15 || own_total_tokens.is_some_and(|total| total > 0)
+}
+
+#[derive(Default)]
+struct SqliteSupplements {
+    transcript_stat: Option<(u64, u64)>,
+    error: Option<String>,
 }
 
 /// Ultra-fast zero-copy SQLite extraction producing compact unhashed rollups + `message_id`-keyed turns.
@@ -1052,7 +1063,7 @@ fn extract_from_sqlite_db_groups(
         bool,
         Vec<CachedTurnGroup>,
         Vec<CachedExactTurn>,
-        Option<String>,
+        SqliteSupplements,
     ),
     String,
 > {
@@ -1121,7 +1132,7 @@ fn extract_from_sqlite_db_groups(
             is_native_swarm_worker,
             Vec::new(),
             Vec::new(),
-            None,
+            SqliteSupplements::default(),
         ));
     }
 
@@ -1160,7 +1171,7 @@ fn extract_from_sqlite_db_groups(
     }
 
     let mut payload_stmt: Option<rusqlite::Statement<'_>> = None;
-    let mut supplement_error = None;
+    let mut supplements = SqliteSupplements::default();
     let mut lazy_rpc_by_step: Option<HashMap<usize, CachedRawTurn>> = None;
     let mut lazy_transcript_by_step: Option<HashMap<usize, CachedRawTurn>> = None;
     let mut groups = GroupAggregator::default();
@@ -1238,7 +1249,7 @@ fn extract_from_sqlite_db_groups(
             if let Some(p) = rpc_usage_path {
                 match read_rpc_usage_jsonl(p) {
                     Ok(turns) => map.extend(turns.into_iter().map(|t| (t.step_index, t))),
-                    Err(error) => supplement_error = Some(format!("{}: {error}", p.display())),
+                    Err(error) => supplements.error = Some(format!("{}: {error}", p.display())),
                 }
             }
             lazy_rpc_by_step = Some(map);
@@ -1273,18 +1284,23 @@ fn extract_from_sqlite_db_groups(
         if lazy_transcript_by_step.is_none() {
             let mut map = HashMap::new();
             if let Some(p) = transcript_path {
-                // The transcript path is constructed lazily, even for DBs
-                // that have never had a transcript.
+                // A missing transcript can arrive after the SQLite writer stops.
+                // Keep the fingerprint of the file we actually read, or its absence.
                 match read_transcript_jsonl(p) {
-                    Ok(parsed) => map.extend(
-                        parsed
-                            .turns
-                            .into_iter()
-                            .filter(|t| t.is_exact)
-                            .map(|t| (t.step_index, t)),
-                    ),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                    Err(error) => supplement_error = Some(format!("{}: {error}", p.display())),
+                    Ok(scan) => {
+                        supplements.transcript_stat = Some(scan.size_mtime);
+                        map.extend(
+                            scan.usage
+                                .turns
+                                .into_iter()
+                                .filter(|t| t.is_exact)
+                                .map(|t| (t.step_index, t)),
+                        );
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        supplements.transcript_stat = Some((0, 0));
+                    }
+                    Err(error) => supplements.error = Some(format!("{}: {error}", p.display())),
                 }
             }
             lazy_transcript_by_step = Some(map);
@@ -1373,7 +1389,7 @@ fn extract_from_sqlite_db_groups(
         is_native_swarm_worker,
         groups.into_sorted_vec(),
         exact_turns,
-        supplement_error,
+        supplements,
     ))
 }
 
@@ -1500,8 +1516,8 @@ fn extract_from_sqlite_db_full_turns(
         if lazy_transcript_by_step.is_none() {
             let mut map = HashMap::new();
             if let Some(p) = transcript_path {
-                if let Ok(parsed) = read_transcript_jsonl(p) {
-                    for t in parsed.turns {
+                if let Ok(scan) = read_transcript_jsonl(p) {
+                    for t in scan.usage.turns {
                         if t.is_exact {
                             map.insert(t.step_index, t);
                         }
@@ -1635,7 +1651,7 @@ pub fn build_conversation_detail(
         read_rpc_usage_jsonl(&rpc_path).unwrap_or_default()
     } else if has_tr {
         read_transcript_jsonl(&tr_path)
-            .map(|parsed| parsed.turns)
+            .map(|scan| scan.usage.turns)
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -1717,22 +1733,26 @@ fn extract_conversation_telemetry(task: &ExtractionTask) -> ExtractionOutcome {
                 is_native_swarm_worker,
                 groups,
                 exact_turns,
-                supplement_error,
+                supplements,
             )) => {
+                let mut fingerprint = task.fingerprint;
+                (fingerprint.transcript_size, fingerprint.transcript_mtime_ms) =
+                    supplements.transcript_stat.unwrap_or_default();
                 return ExtractionOutcome {
                     conversation_id: task.conversation_id.clone(),
                     telemetry: CachedConversationTelemetry {
-                        fingerprint: task.fingerprint,
+                        fingerprint,
                         data_source: DataSourceKind::SqliteDb,
                         db_step_count,
                         created_at_ms,
                         is_native_swarm_worker,
-                        retry_source: supplement_error.is_some(),
+                        sqlite_needs_transcript: supplements.transcript_stat.is_some(),
+                        retry_source: supplements.error.is_some(),
                         skipped_jsonl: false,
                         groups,
                         exact_turns,
                     },
-                    warning: supplement_error,
+                    warning: supplements.error,
                     checkpoint: None,
                 };
             }
@@ -1785,6 +1805,7 @@ fn extract_conversation_telemetry(task: &ExtractionTask) -> ExtractionOutcome {
                         db_step_count: parsed.step_count,
                         created_at_ms: parsed.created_at_ms,
                         is_native_swarm_worker: false,
+                        sqlite_needs_transcript: false,
                         retry_source,
                         skipped_jsonl: scan.skipped_records,
                         groups,
@@ -1818,6 +1839,7 @@ fn extract_conversation_telemetry(task: &ExtractionTask) -> ExtractionOutcome {
             db_step_count: 0,
             created_at_ms: None,
             is_native_swarm_worker: false,
+            sqlite_needs_transcript: false,
             retry_source: warning.is_some(),
             skipped_jsonl: false,
             groups: Vec::new(),
@@ -2578,9 +2600,7 @@ impl AntigravityScanner {
                     }
                 }
 
-                // Only stat `transcript.jsonl` when `<id>.db` does NOT exist!
-                // When `<id>.db` exists, `.db`/`.db-wal` fingerprints track all updates and
-                // `transcript.jsonl` is constructed lazily only if a step lacks protobuf usage.
+                // DB-backed transcripts are checked lazily for planner fallbacks.
                 if !db_files.contains_key(id) {
                     let transcript_path = dir_path
                         .join(".system_generated")
@@ -2681,7 +2701,7 @@ impl AntigravityScanner {
                 None => (0, 0),
             };
 
-            let fp = FileFingerprint {
+            let mut fp = FileFingerprint {
                 db_size,
                 db_mtime_ms,
                 wal_size,
@@ -2692,9 +2712,27 @@ impl AntigravityScanner {
                 transcript_mtime_ms,
             };
 
+            let db_transcript_path = || {
+                brain_root
+                    .join(id)
+                    .join(".system_generated")
+                    .join("logs")
+                    .join("transcript.jsonl")
+            };
             if !force_full {
                 if let Some(cached) = self.telemetry_cache.get(id) {
-                    if !cached.retry_source && cached.fingerprint == fp {
+                    let mut retry_source = cached.retry_source;
+                    if has_db && cached.sqlite_needs_transcript {
+                        match std::fs::metadata(db_transcript_path()) {
+                            Ok(meta) => {
+                                (fp.transcript_size, fp.transcript_mtime_ms) =
+                                    metadata_to_size_mtime(&meta);
+                            }
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                            Err(_) => retry_source = true,
+                        }
+                    }
+                    if !retry_source && cached.fingerprint == fp {
                         if has_db {
                             cache_hits += 1;
                         }
@@ -2717,13 +2755,7 @@ impl AntigravityScanner {
                 .map(|_| rpc_root.join(id).join("usage.jsonl"));
             let transcript_path = match tr_entry {
                 Some((p, _, _)) => Some(p.clone()),
-                None if has_db => Some(
-                    brain_root
-                        .join(id)
-                        .join(".system_generated")
-                        .join("logs")
-                        .join("transcript.jsonl"),
-                ),
+                None if has_db => Some(db_transcript_path()),
                 None => None,
             };
 

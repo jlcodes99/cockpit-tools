@@ -10,7 +10,7 @@ import './DiagnosticDialog.css';
 interface DiagnosticDialogProps {
   title: string;
   subjectLabel?: string;
-  subject: string;
+  subject?: string;
   badge?: ReactNode;
   context?: ReactNode;
   copyText?: string;
@@ -42,7 +42,7 @@ export function DiagnosticDialog({
 
   return createPortal(
     <div className="modal-overlay">
-      <div className="modal diagnostic-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
+      <div className={`modal diagnostic-dialog${subject == null ? ' diagnostic-dialog-compact' : ''}`} ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <div className="diagnostic-dialog-heading">
             <span className="diagnostic-dialog-icon" aria-hidden="true"><CircleAlert size={18} /></span>
@@ -51,14 +51,16 @@ export function DiagnosticDialog({
           <button type="button" className="modal-close" aria-label={t('common.close')} onClick={onClose}><X size={20} /></button>
         </div>
         <div className="modal-body diagnostic-dialog-content">
-          <div className="diagnostic-dialog-subject">
-            <div className="diagnostic-dialog-identity">
-              {subjectLabel && <span className="diagnostic-dialog-subject-label">{subjectLabel}</span>}
-              <strong title={subject}>{subject}</strong>
-              {badge}
+          {subject != null && (
+            <div className="diagnostic-dialog-subject">
+              <div className="diagnostic-dialog-identity">
+                {subjectLabel && <span className="diagnostic-dialog-subject-label">{subjectLabel}</span>}
+                <strong title={subject}>{subject}</strong>
+                {badge}
+              </div>
+              {context && <div className="diagnostic-dialog-context">{context}</div>}
             </div>
-            {context && <div className="diagnostic-dialog-context">{context}</div>}
-          </div>
+          )}
           {children}
           <ModalErrorMessage message={copyState === 'failed' ? t('common.shared.export.copyFailed') : null} position="bottom" />
         </div>
@@ -75,6 +77,21 @@ export function DiagnosticDialog({
       </div>
     </div>,
     document.body,
+  );
+}
+
+export function OperationErrorDialog({ message, title, onClose, primaryAction }: {
+  message?: string | null;
+  title?: string;
+  onClose: () => void;
+  primaryAction?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  if (!message) return null;
+  return (
+    <DiagnosticDialog title={title ?? t('common.operationFailedTitle')} onClose={onClose} primaryAction={primaryAction}>
+      <div className="diagnostic-dialog-message" role="alert">{message}</div>
+    </DiagnosticDialog>
   );
 }
 

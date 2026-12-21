@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::Account;
-use crate::modules::antigravity_credential::{write_cli_profile_token, CLI_TOKEN_FILE};
+use crate::modules::antigravity_credential::{
+    write_cli_profile_token, CLI_TOKEN_FILE, CLI_UNIFIED_SESSION_FILE, CLI_UNIFIED_TOKEN_FILE,
+};
 pub(crate) use crate::modules::t3code_provider_bindings::antigravity_identity::FORCE_PROFILE_TOKEN;
 
 const PROFILE_ERROR: &str = "ANTIGRAVITY_CLI_PROFILE_FAILED";
@@ -80,14 +82,24 @@ pub(crate) fn prepare(data: &Path, prepared: &Account) -> Result<(), String> {
     if latest.storage_generation != prepared.storage_generation || latest.id != prepared.id {
         return Err(PROFILE_ERROR.into());
     }
+    latest.require_saved_login()?;
     write_profile(data, &latest).map_err(|_| PROFILE_ERROR.to_owned())
 }
 
 pub(super) fn remove_token(data: &Path, id: &str) -> io::Result<()> {
-    match profile(data, id, false).and_then(|dir| fs::remove_file(dir.join(CLI_TOKEN_FILE))) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
+    let dir = match profile(data, id, false) {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for name in [CLI_TOKEN_FILE, CLI_UNIFIED_TOKEN_FILE, CLI_UNIFIED_SESSION_FILE] {
+        match fs::remove_file(dir.join(name)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
     }
+    Ok(())
 }
 
 #[cfg(test)]
