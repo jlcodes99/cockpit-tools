@@ -4532,6 +4532,10 @@
         "max": "최대",
         "ultra": "극한"
       },
+      "skipExhaustedAccounts": "할당량을 소진한 계정 건너뛰기",
+      "skipExhaustedHint": "예약 실행에만 적용됩니다. 최근 확인한 5시간 또는 주간 잔여 할당량이 0%이고 초기화 전이며 사용 가능한 크레딧이 없으면 건너뜁니다. 수동 실행에는 영향을 주지 않습니다.",
+      "quotaSkipped": "건너뜀",
+      "quotaExhausted": "할당량을 소진하여 건너뜀",
       "scheduleQuotaResetHint": "계정의 최근 기록된 할당량 초기화 시간을 기준으로 작업이 실행됩니다. Codex 자동 새로고침 간격은 기존 설정을 유지합니다.",
       "scheduleQuotaResetSummary": "할당량 초기화 후 실행",
       "quotaResetWindowLabel": "리셋 윈도우 트리거 조건",

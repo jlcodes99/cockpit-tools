@@ -5374,6 +5374,10 @@
         "interval": "间隔",
         "quota_reset": "配额重置后"
       },
+      "skipExhaustedAccounts": "跳过额度已用尽的账号",
+      "skipExhaustedHint": "仅对定时任务生效。最近查询显示 5 小时或每周额度为 0%、尚未重置且无可用点数时跳过。手动执行不受影响。",
+      "quotaSkipped": "已跳过",
+      "quotaExhausted": "额度已用尽，已跳过",
       "scheduleQuotaResetHint": "任务按账号最近记录的配额重置时间触发。Codex 自动刷新间隔保持原设置。",
       "quotaResetWindowLabel": "重置窗口触发条件",
       "quotaResetWindowHint": "primary_window 一般指 5 小时配额；免费用户下 primary_window 可能对应周配额，不同订阅可能不同。",

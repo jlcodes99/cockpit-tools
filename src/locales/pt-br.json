@@ -4532,6 +4532,10 @@
         "max": "Máximo",
         "ultra": "Extremo"
       },
+      "skipExhaustedAccounts": "Ignorar contas com cota esgotada",
+      "skipExhaustedHint": "Apenas em execuções agendadas. Ignora a conta se uma consulta recente indicar 0% de cota restante em 5 horas ou na semana antes da redefinição e não houver créditos disponíveis. Não afeta execuções manuais.",
+      "quotaSkipped": "Ignorada",
+      "quotaExhausted": "Ignorada por cota esgotada",
       "scheduleQuotaResetHint": "A tarefa é acionada com base no horário de redefinição da cota mais recente registrado na conta. O intervalo de atualização automática do Codex é mantido.",
       "scheduleQuotaResetSummary": "Executar após redefinição de cota",
       "quotaResetWindowLabel": "Condição de disparo da janela de redefinição",

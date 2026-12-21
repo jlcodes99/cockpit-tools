@@ -39,6 +39,7 @@ interface RawCodexWakeupSchedule {
   quotaResetWindow?: CodexWakeupTask['schedule']['quota_reset_window'];
   quotaResetDelayMinutes?: number;
   startupDelayMinutes?: number;
+  skipExhaustedAccounts?: boolean;
 }
 
 interface RawCodexWakeupTask {
@@ -91,6 +92,7 @@ interface RawCodexWakeupHistoryItem {
   accountEmail: string;
   accountContextText?: string;
   success: boolean;
+  status?: CodexWakeupHistoryItem['status'];
   httpStatus?: number;
   prompt?: string;
   model?: string;
@@ -176,6 +178,7 @@ function toRawTask(task: CodexWakeupTask): RawCodexWakeupTask {
       quotaResetWindow: task.schedule.quota_reset_window,
       quotaResetDelayMinutes: task.schedule.quota_reset_delay_minutes,
       startupDelayMinutes: task.schedule.startup_delay_minutes,
+      skipExhaustedAccounts: task.schedule.skip_exhausted_accounts,
     },
     createdAt: task.created_at,
     updatedAt: task.updated_at,
@@ -211,6 +214,7 @@ function fromRawTask(raw: RawCodexWakeupTask): CodexWakeupTask {
       quota_reset_window: raw.schedule.quotaResetWindow,
       quota_reset_delay_minutes: raw.schedule.quotaResetDelayMinutes,
       startup_delay_minutes: raw.schedule.startupDelayMinutes,
+      skip_exhausted_accounts: raw.schedule.skipExhaustedAccounts ?? false,
     },
     created_at: raw.createdAt,
     updated_at: raw.updatedAt,
@@ -268,6 +272,7 @@ function fromRawHistoryItem(raw: RawCodexWakeupHistoryItem): CodexWakeupHistoryI
     account_email: raw.accountEmail,
     account_context_text: raw.accountContextText,
     success: raw.success,
+    status: raw.status,
     http_status: raw.httpStatus,
     prompt: raw.prompt,
     model: raw.model,

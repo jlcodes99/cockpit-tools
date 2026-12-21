@@ -4532,6 +4532,10 @@
         "max": "最大",
         "ultra": "極限"
       },
+      "skipExhaustedAccounts": "利用枠を使い切ったアカウントをスキップ",
+      "skipExhaustedHint": "定期実行のみ。直近の確認で 5 時間枠または週間枠の残りが 0% で、リセット前かつ利用可能なクレジットがない場合にスキップします。手動実行には影響しません。",
+      "quotaSkipped": "スキップ",
+      "quotaExhausted": "利用枠を使い切ったためスキップしました",
       "scheduleQuotaResetHint": "アカウントに最後に記録されたクォータのリセット時刻に基づいてタスクを実行します。Codex の自動更新間隔は現在の設定のままです。",
       "scheduleQuotaResetSummary": "クォータリセット後に実行",
       "quotaResetWindowLabel": "リセットウィンドウのトリガー条件",

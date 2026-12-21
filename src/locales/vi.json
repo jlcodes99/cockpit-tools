@@ -4532,6 +4532,10 @@
         "max": "Tối đa",
         "ultra": "Cực cao"
       },
+      "skipExhaustedAccounts": "Bỏ qua tài khoản đã hết hạn mức",
+      "skipExhaustedHint": "Chỉ áp dụng khi chạy theo lịch. Bỏ qua nếu lần kiểm tra gần đây cho thấy hạn mức 5 giờ hoặc hằng tuần còn 0%, chưa được đặt lại và không có tín dụng khả dụng. Không ảnh hưởng đến lần chạy thủ công.",
+      "quotaSkipped": "Đã bỏ qua",
+      "quotaExhausted": "Đã bỏ qua vì hết hạn mức",
       "scheduleQuotaResetHint": "Tác vụ chạy theo thời điểm đặt lại hạn mức gần nhất đã ghi nhận của tài khoản. Chu kỳ làm mới tự động của Codex giữ nguyên theo cài đặt.",
       "scheduleQuotaResetSummary": "Chạy sau khi đặt lại hạn mức",
       "quotaResetWindowLabel": "Điều kiện kích hoạt cửa sổ đặt lại",

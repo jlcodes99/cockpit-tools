@@ -166,6 +166,8 @@ pub struct CodexWakeupSchedule {
     pub quota_reset_delay_minutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_delay_minutes: Option<i32>,
+    #[serde(default)]
+    pub skip_exhausted_accounts: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -271,6 +273,8 @@ pub struct CodexWakeupHistoryItem {
     pub account_context_text: Option<String>,
     pub success: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub http_status: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
@@ -315,6 +319,7 @@ pub struct CodexWakeupOverview {
 
 #[derive(Debug, Clone)]
 pub struct TaskRunContext {
+    pub skip_exhausted_accounts: bool,
     pub trigger_type: String,
     pub task_id: Option<String>,
     pub task_name: Option<String>,
@@ -2044,6 +2049,7 @@ fn normalize_schedule(raw: &CodexWakeupSchedule) -> CodexWakeupSchedule {
 
     CodexWakeupSchedule {
         kind: normalized_kind.clone(),
+        skip_exhausted_accounts: raw.skip_exhausted_accounts && normalized_kind != "startup",
         daily_time: raw
             .daily_time
             .as_ref()
@@ -2427,6 +2433,14 @@ pub fn save_state(next_state: &CodexWakeupState) -> Result<CodexWakeupState, Str
     Ok(state)
 }
 
+const SKIPPED_QUOTA: &str = "skipped_quota";
+
+impl CodexWakeupHistoryItem {
+    pub(super) fn failed(&self) -> bool {
+        !self.success && self.status.as_deref() != Some(SKIPPED_QUOTA)
+    }
+}
+
 impl HistoryRow for CodexWakeupHistoryItem {
     fn id(&self) -> &str { &self.id }
     fn timestamp(&self) -> i64 { self.timestamp }
@@ -2745,6 +2759,7 @@ fn create_failure_record(
         account_email,
         account_context_text,
         success: false,
+        status: None,
         http_status: None,
         prompt,
         model: execution_config.model.clone(),
@@ -2933,6 +2948,36 @@ async fn run_api_single_account(
         );
     }
 
+    // Check the just-loaded account after any confirmation delay, immediately
+    // before dispatch. Manual runs and tests never enable this policy.
+    if context.skip_exhausted_accounts && codex_local_access::wakeup_quota_exhausted(&existing) {
+        return CodexWakeupHistoryItem {
+            id: uuid::Uuid::new_v4().to_string(),
+            run_id: run_id.to_string(),
+            timestamp: now_ms(),
+            trigger_type: context.trigger_type.clone(),
+            task_id: context.task_id.clone(),
+            task_name: context.task_name.clone(),
+            account_id: account_id.to_string(),
+            account_email: existing.email,
+            account_context_text: existing_context_text,
+            success: false,
+            status: Some(SKIPPED_QUOTA.into()),
+            http_status: None,
+            prompt: prompt_value,
+            model: execution_config.model.clone(),
+            model_display_name: execution_config.model_display_name.clone(),
+            model_reasoning_effort: execution_config.model_reasoning_effort.clone(),
+            reply: None,
+            error: None,
+            quota_refresh_error: None,
+            duration_ms: None,
+            cli_path: None,
+            quota_before: None,
+            quota_after: None,
+        };
+    }
+
     let started_at = std::time::Instant::now();
     match Box::pin(task_state::await_with_cancel(
         cancel_flag,
@@ -2969,6 +3014,7 @@ async fn run_api_single_account(
                 account_email,
                 account_context_text,
                 success: true,
+                status: None,
                 http_status: Some(output.http_status),
                 prompt: prompt_value,
                 model: execution_config.model.clone(),
@@ -3149,6 +3195,7 @@ async fn run_cli_single_account(
                 account_email,
                 account_context_text,
                 success: true,
+                status: None,
                 http_status: None,
                 prompt: prompt_value,
                 model: execution_config.model.clone(),
@@ -3289,7 +3336,7 @@ pub async fn run_batch(
         .await;
         if record.success {
             success_count += 1;
-        } else {
+        } else if record.failed() {
             failure_count += 1;
         }
         emit_progress(
@@ -3337,6 +3384,19 @@ pub async fn run_batch(
     })
 }
 
+fn batch_outcome(records: &[CodexWakeupHistoryItem]) -> (&'static str, u32, u32) {
+    let successes = records.iter().filter(|item| item.success).count() as u32;
+    let failures = records.iter().filter(|item| item.failed()).count() as u32;
+    let status = if failures > 0 || records.is_empty() {
+        "error"
+    } else if successes > 0 {
+        "success"
+    } else {
+        SKIPPED_QUOTA
+    };
+    (status, successes, failures)
+}
+
 pub fn update_task_after_run(
     claimed: &CodexWakeupTask,
     records: &[CodexWakeupHistoryItem],
@@ -3348,14 +3408,12 @@ pub fn update_task_after_run(
         return Ok(());
     };
 
-    let all_success = !records.is_empty() && records.iter().all(|item| item.success);
-    let success_count = records.iter().filter(|item| item.success).count() as u32;
-    let failure_count = records.len().saturating_sub(success_count as usize) as u32;
+    let (status, success_count, failure_count) = batch_outcome(records);
     task.last_run_at = Some(now_ts());
-    task.last_status = Some(if all_success { "success" } else { "error" }.to_string());
+    task.last_status = Some(status.into());
     task.last_message = records
         .iter()
-        .filter(|record| !record.success)
+        .filter(|record| record.failed())
         .find_map(|record| record.error.clone());
     task.last_success_count = if records.is_empty() {
         None
@@ -3379,6 +3437,10 @@ pub fn get_task(task_id: &str) -> Result<Option<CodexWakeupTask>, String> {
         .into_iter()
         .find(|item| item.id == task_id))
 }
+
+#[cfg(test)]
+#[path = "codex_wakeup_quota_tests.rs"]
+mod quota_tests;
 
 #[cfg(test)]
 mod wakeup_stack_tests {
@@ -3409,6 +3471,7 @@ mod wakeup_stack_tests {
             model_reasoning_effort: None,
         };
         let context = TaskRunContext {
+            skip_exhausted_accounts: false,
             trigger_type: "scheduled".to_string(),
             task_id: Some("task-1".to_string()),
             task_name: Some("test".to_string()),

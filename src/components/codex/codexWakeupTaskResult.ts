@@ -30,6 +30,7 @@ export function getCodexWakeupTaskResult(
   task: CodexWakeupTask,
   t: TFunction,
 ): { summary: string; accountError?: string } {
+  if (task.last_status === 'skipped_quota') return { summary: t('codex.wakeup.quotaExhausted') };
   const message = task.last_message?.trim();
   const reason = message ? formatFailureReason(message, t) : undefined;
   // Older versions wrote a failed-account count of one for task-level errors.

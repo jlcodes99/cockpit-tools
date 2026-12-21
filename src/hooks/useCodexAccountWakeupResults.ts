@@ -25,6 +25,9 @@ export function codexWakeupResultCode(item: CodexWakeupHistoryItem): string | un
 }
 
 export function codexWakeupResultLabel(item: CodexWakeupHistoryItem, translate: (key: string) => string) {
+  if (item.status === 'skipped_quota') {
+    return [translate('codex.wakeup.tab'), translate('codex.wakeup.quotaExhausted')].join(' · ');
+  }
   const statusKey = item.error === 'Codex 唤醒测试已取消'
     ? 'common.cancelled'
     : item.success ? 'codex.wakeup.historySuccess' : 'codex.wakeup.historyFailed';

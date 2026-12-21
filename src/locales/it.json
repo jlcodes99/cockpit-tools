@@ -4532,6 +4532,10 @@
         "max": "Massimo",
         "ultra": "Estremo"
       },
+      "skipExhaustedAccounts": "Salta gli account con quota esaurita",
+      "skipExhaustedHint": "Solo per le esecuzioni pianificate. Salta se un controllo recente mostra lo 0% di quota residua su 5 ore o sulla settimana prima del ripristino e non ci sono crediti disponibili. Le esecuzioni manuali non cambiano.",
+      "quotaSkipped": "Saltato",
+      "quotaExhausted": "Saltato per quota esaurita",
       "scheduleQuotaResetHint": "L’attività si avvia in base all’ultimo orario registrato di reimpostazione della quota dell’account. L’intervallo di aggiornamento automatico di Codex rimane invariato.",
       "scheduleQuotaResetSummary": "Esegui dopo il reset della quota",
       "quotaResetWindowLabel": "Condizione di attivazione finestra di reset",

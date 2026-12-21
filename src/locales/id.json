@@ -4604,6 +4604,10 @@
         "interval": "Interval​",
         "quota_reset": "Setelah reset kuota"
       },
+      "skipExhaustedAccounts": "Lewati akun yang kuotanya habis",
+      "skipExhaustedHint": "Hanya untuk jadwal otomatis. Lewati jika pemeriksaan terbaru menunjukkan sisa kuota 5 jam atau mingguan 0% sebelum direset dan tidak ada kredit yang dapat digunakan. Eksekusi manual tidak terpengaruh.",
+      "quotaSkipped": "Dilewati",
+      "quotaExhausted": "Dilewati karena kuota habis",
       "scheduleQuotaResetHint": "Tugas dipicu berdasarkan waktu reset kuota akun terakhir yang tercatat. Interval penyegaran otomatis Codex tetap sesuai pengaturan.",
       "quotaResetWindowLabel": "Kondisi pemicu jendela reset",
       "quotaResetWindowHint": "primary_window biasanya memetakan ke kuota 5 jam. Untuk pengguna gratis mungkin memetakan ke kuota mingguan, dan dapat bervariasi berdasarkan langganan.",
