@@ -36,7 +36,7 @@ const ALLOWED_HOSTS: [&str; 2] = [
     "antigravity-cli-auto-updater-974169037036.us-central1.run.app",
     "storage.googleapis.com",
 ];
-const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+pub(super) const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(12);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(15);
 const CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -370,7 +370,7 @@ struct LocalCliSnapshot {
 
 async fn inspect_local_cli(force: bool) -> LocalCliSnapshot {
     let _flight = PROBE_FLIGHT.lock().await;
-    let (configured_raw, resolved) = tokio::task::spawn_blocking(|| {
+    let (configured_raw, resolved, fingerprint) = tokio::task::spawn_blocking(|| {
         let configured = config::get_user_config().antigravity_cli_path;
         let trimmed = configured.trim().to_owned();
         let resolved = if trimmed.is_empty() {
@@ -379,19 +379,20 @@ async fn inspect_local_cli(force: bool) -> LocalCliSnapshot {
             let candidate = PathBuf::from(&trimmed);
             executable_file(&candidate).then_some(candidate)
         };
-        (trimmed, resolved)
+        let fingerprint = resolved.as_deref().and_then(binary_fingerprint);
+        (trimmed, resolved, fingerprint)
     })
     .await
-    .unwrap_or_else(|_| (String::new(), None));
-
-    let fingerprint = resolved.as_deref().and_then(binary_fingerprint);
+    .unwrap_or_else(|_| (String::new(), None, None));
 
     if !force {
         if let Ok(guard) = PROBE_CACHE.lock() {
             if let Some(cached) = guard.as_ref() {
                 let fresh_missing =
                     fingerprint.is_none() && cached.checked_at.elapsed() < MISSING_CACHE_TTL;
-                let same_binary = fingerprint.is_some() && cached.fingerprint == fingerprint;
+                let same_binary = cached.installed_version.is_some()
+                    && fingerprint.is_some()
+                    && cached.fingerprint == fingerprint;
                 if cached.configured_path == configured_raw && (same_binary || fresh_missing) {
                     return LocalCliSnapshot {
                         configured_path: (!configured_raw.is_empty())
@@ -409,7 +410,11 @@ async fn inspect_local_cli(force: bool) -> LocalCliSnapshot {
 
     let (ready, state, installed_version) = match resolved.as_deref() {
         None => (false, "missing".to_owned(), None),
-        Some(path) => match probe_binary_version(path).await {
+        Some(path) => match if force {
+            probe_binary_version(path).await
+        } else {
+            super::antigravity_cli_quota::installed_cli_version(path).await
+        } {
             Ok((version_text, parsed)) => {
                 if parsed >= MINIMUM_VERSION {
                     (true, "ready".to_owned(), Some(version_text))
@@ -1368,6 +1373,6 @@ mod tests {
         let started = Instant::now();
         let err = probe_binary_version(&hung).await.unwrap_err();
         assert_eq!(err, "ANTIGRAVITY_CLI_PROBE_TIMEOUT");
-        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(started.elapsed() < VERSION_PROBE_TIMEOUT + Duration::from_secs(2));
     }
 }

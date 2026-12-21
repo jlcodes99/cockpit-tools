@@ -1,3 +1,4 @@
+import { relayRoute } from '../../utils/apikeyFunLinks';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy, RefreshCw, X } from 'lucide-react';
@@ -20,6 +21,7 @@ import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
 import './ApiKeyFunKeyConfigModal.css';
 
 export interface ApiKeyFunKeyConfigModalProps {
+  endpoint: string;
   keyName: string;
   apiKey: string;
   models: readonly string[];
@@ -37,6 +39,7 @@ const ALL_CLIENTS: ApiKeyFunClientId[] = [
 /** 中转站「使用密钥」弹窗：按分组渲染客户端配置，支持一键写入本机。 */
 export function ApiKeyFunKeyConfigModal({
   keyName,
+  endpoint,
   apiKey,
   models,
   modelsLoading,
@@ -81,12 +84,13 @@ export function ApiKeyFunKeyConfigModal({
     if (!family) return null;
     return buildApiKeyFunClientPreview({
       family,
+      endpoint,
       client,
       apiKey,
       model: model || family.fallbackModel,
       platform,
     });
-  }, [apiKey, client, family, model, platform]);
+  }, [apiKey, client, endpoint, family, model, platform]);
 
   const modelOptions = useMemo(
     () =>
@@ -109,7 +113,7 @@ export function ApiKeyFunKeyConfigModal({
     error.clear();
     setAppliedModel('');
     try {
-      await applyApiKeyFunGeminiCliEnv({ apiKey, model });
+      await applyApiKeyFunGeminiCliEnv({ apiKey, model, mainland: relayRoute(endpoint) === 'mainland' });
       setAppliedModel(model);
     } catch (cause) {
       error.report(t('apiKeyFun.keyManager.addToGeminiCliFailed', {

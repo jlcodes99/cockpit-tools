@@ -160,11 +160,7 @@ async fn native_image_retry_cooldown_wait(
                 "Target account header is reserved for internal callers",
             ));
         }
-        if collection.image_generation_account_ids.is_empty() {
-            native_scoped_account_ids(collection, key)
-        } else {
-            collection.image_generation_account_ids.clone()
-        }
+        native_scoped_image_account_ids(collection, key, host.profile_dir.is_some())
     };
     let accounts = host
         .load_routing_accounts(

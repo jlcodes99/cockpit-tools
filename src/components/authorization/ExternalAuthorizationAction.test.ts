@@ -54,3 +54,47 @@ test('an external OAuth action opens the original link in the chosen browser onl
   assert.deepEqual(requests[1], ['custom:/removed/browser', url]);
   assert.deepEqual(errors, ['common.shared.authorizationBrowser.missing']);
 });
+
+test('WorkBuddy reauthorization waits for a click on each link and allows retry after browser failure', async (t) => {
+  const requests: string[] = [];
+  const errors: string[] = [];
+  const h = loadHookModule(new URL('./ExternalAuthorizationAction.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '../../hooks/useAuthorizationBrowserPreference': {
+      useAuthorizationBrowserPreference: () => ({ browser: { id: 'preferred' } }),
+    },
+    '../../services/authorizationBrowserService': {
+      async openAuthorizationLink(id: string, link: string) {
+        requests.push(id + '/' + link);
+        if (requests.length === 1) throw new Error('unavailable');
+      },
+      browserErrorKey: () => 'missing',
+    },
+    './AuthorizationBrowserButton': { AuthorizationBrowserButton: () => null },
+    '../DiagnosticDialog': { OperationErrorDialog: () => null },
+    '../ModalErrorMessage': {
+      ModalErrorMessage: () => null,
+      useModalErrorState: () => ({ clear() {}, report: (message: string) => errors.push(message) }),
+    },
+  });
+  t.after(h.unmount);
+  let url = 'first';
+  h.render(() => h.exports.ExternalAuthorizationAction({ platform: 'workbuddy', url }));
+  await settlePromises();
+  h.replayEffects();
+  h.flush();
+  assert.deepEqual(requests, []);
+  h.flush().props.children[0].props.onOpenAuthorization();
+  await settlePromises();
+  assert.deepEqual(requests, ['preferred/first']);
+  assert.deepEqual(errors, ['missing']);
+  h.flush().props.children[0].props.onOpenAuthorization();
+  await settlePromises();
+  url = 'second';
+  h.flush();
+  await settlePromises();
+  assert.deepEqual(requests, ['preferred/first', 'preferred/first']);
+  h.flush().props.children[0].props.onOpenAuthorization();
+  await settlePromises();
+  assert.deepEqual(requests, ['preferred/first', 'preferred/first', 'preferred/second']);
+});

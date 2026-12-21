@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isWorkbuddyAuthError } from '../utils/workbuddyAuth';
 import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 
 function setup(external = false, importer?: (
@@ -52,10 +53,11 @@ function setup(external = false, importer?: (
     './useEnterConfirm': { useEnterConfirm: noop },
     '../components/FileCorruptedModal': {},
     '../components/ModalErrorMessage': { useModalErrorState: () => ({ set: noop }) },
-  }, { document: target, window: target, console: { info: noop, log: noop, warn: noop }, setTimeout });
+  }, { document: target, window: target, console: { error: noop, info: noop, log: noop, warn: noop }, setTimeout });
   let reads = 0;
   const config = {
     platformKey: 'workbuddy',
+    isAuthExpiredError: isWorkbuddyAuthError,
     store: {
       accounts: [],
       fetchAccounts: async () => { if (++reads > 1) await gate.promise; },
@@ -163,6 +165,22 @@ test('JSON import shows progress and refreshes only rows committed before a fail
     assert.equal(reads(), completed ? 2 : 1);
     assert.deepEqual(events, completed ? ['import'] : []);
     gate.resolve();
+    h.unmount();
+  }
+});
+
+test('WorkBuddy refresh distinguishes expired sign-in from ordinary query failures', async () => {
+  for (const [reason, key] of [
+    ['WORKBUDDY_REAUTH_REQUIRED', 'common.shared.quota.authExpired'],
+    [new Error('WORKBUDDY_REAUTH_REQUIRED'), 'common.shared.quota.authExpired'],
+    ['BUDDY_RESOURCE_HTTP: get-user-resource 503', 'common.shared.refreshFailed'],
+  ] as const) {
+    const { h, gate } = setup();
+    const refresh = h.flush().handleRefresh('a');
+    gate.reject(reason);
+    await refresh;
+    assert.equal(h.flush().message.text, key);
+    assert.equal(h.flush().message.tone, 'error');
     h.unmount();
   }
 });

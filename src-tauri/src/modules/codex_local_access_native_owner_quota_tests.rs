@@ -197,6 +197,103 @@ async fn api_oauth_pool_valid_access_keeps_catalog_chat_and_image_routing() {
     assert!(native_image_route(&host, &caller(), request).await.is_err());
 }
 
+#[tokio::test]
+async fn api_key_image_routing_stays_isolated_to_bound_account_pool() {
+    let (_root, mut host, _request) = fixture(None);
+    set_owner_usable(&mut host);
+    host.account_overrides
+        .get_mut("pool-a")
+        .unwrap()
+        .tokens
+        .refresh_token = Some("fixture-refresh".into());
+    let mut pool_b_account = host.account_overrides["pool-a"].clone();
+    pool_b_account.id = "pool-b".into();
+    pool_b_account.email = "pool-b@example.invalid".into();
+    host.account_overrides.insert("pool-b".into(), pool_b_account);
+
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.account_ids = vec!["pool-a".into(), "pool-b".into()];
+    collection.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
+    collection.image_generation_model = "gpt-image-2".into();
+    collection.image_generation_account_ids = vec!["pool-a".into(), "pool-b".into()];
+    collection.api_keys = serde_json::from_value(json!([
+        {
+            "id": "key-a",
+            "key": "fixture-key-a",
+            "label": "Key A",
+            "enabled": true,
+            "inheritAccountPool": false,
+            "accountIds": ["pool-a"]
+        },
+        {
+            "id": "key-b",
+            "key": "fixture-key-b",
+            "label": "Key B",
+            "enabled": true,
+            "inheritAccountPool": false,
+            "accountIds": ["pool-b"]
+        }
+    ]))
+    .unwrap();
+    // Shared gateway mode (not a single-instance profile gateway)
+    let profile_dir = host.profile_dir.take();
+
+    let caller_a = native_contract::Caller {
+        id: "key-a".into(),
+        label: "Key A".into(),
+    };
+    let caller_b = native_contract::Caller {
+        id: "key-b".into(),
+        label: "Key B".into(),
+    };
+    let image_req = native_contract::ImageRouteRequest {
+        model: Some("gpt-image-2".into()),
+        responses_model: None,
+        edit: true,
+        target_account_id: None,
+        force_refresh: false,
+        preferred_account_id: None,
+        excluded_account_ids: vec![],
+    };
+
+    for _ in 0..4 {
+        let route_a = native_image_route(&host, &caller_a, image_req.clone())
+            .await
+            .unwrap();
+        assert_eq!(route_a.route.account_id, "pool-a");
+        drop(route_a);
+
+        let route_b = native_image_route(&host, &caller_b, image_req.clone())
+            .await
+            .unwrap();
+        assert_eq!(route_b.route.account_id, "pool-b");
+        drop(route_b);
+    }
+
+    // Pausing pool-a must fail key-a rather than borrowing pool-b
+    host.collection_override.as_mut().unwrap().paused_account_ids = vec!["pool-a".into()];
+    let err = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .expect("key-a must not borrow pool-b");
+    assert_eq!(err.code, "image_source_unavailable");
+    // key-b still routes to pool-b
+    let route_b = native_image_route(&host, &caller_b, image_req.clone())
+        .await
+        .unwrap();
+    assert_eq!(route_b.route.account_id, "pool-b");
+    drop(route_b);
+
+    // Single-instance profile gateway with an external image source keeps working
+    host.profile_dir = profile_dir;
+    host.collection_override.as_mut().unwrap().paused_account_ids.clear();
+    host.collection_override.as_mut().unwrap().image_generation_account_ids = vec!["pool-b".into()];
+    let route_profile = native_image_route(&host, &caller_a, image_req)
+        .await
+        .unwrap();
+    assert_eq!(route_profile.route.account_id, "pool-b");
+}
+
 fn assert_terminal_owner(error: &native_contract::ServiceError, known_reset: Option<i64>) {
     assert_eq!((error.status, error.code), (429, "usage_limit_reached"));
     let details = error
@@ -814,7 +911,13 @@ async fn owner_quota_queued_refresh_reloads_persisted_snapshot() {
     let quota = account.quota.as_mut().unwrap();
     quota.hourly_percentage = 0;
     quota.hourly_reset_time = Some(reset);
-    fs::write(&account_path, serde_json::to_vec(&account).unwrap()).unwrap();
+    // The first plaintext read may schedule a background migration. Share its
+    // path lock so it cannot replace this refresh after checking the old bytes.
+    crate::modules::atomic_write::write_bytes_atomic(
+        &account_path,
+        &serde_json::to_vec(&account).unwrap(),
+    )
+    .unwrap();
     assert!(host.cooldowns.lock().unwrap().is_empty());
     drop(busy);
     let error = queued
@@ -2052,6 +2155,100 @@ async fn service_availability_preview_and_routing_ignore_unrelated_account_files
     assert_eq!(read().unwrap().openai_api_key, account.openai_api_key);
     codex_account::delete_account_file(&account.id).unwrap();
     assert!(read().is_none());
+}
+
+#[tokio::test]
+async fn account_model_blocks_refresh_astra_tools_without_removing_the_provider() {
+    let Some(root) = isolated_owner_test_dir(concat!(
+        module_path!(),
+        "::account_model_blocks_refresh_astra_tools_without_removing_the_provider"
+    )) else {
+        return;
+    };
+    let (_fixture, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    let model = "gpt-6.3-astra";
+    request.model = model.into();
+    request.preferred_account_id = None;
+    let relay = host.account_overrides.get_mut("pool-b").unwrap();
+    relay.api_model_catalog = vec![model.into(), "relay-only".into()];
+    for account in host.account_overrides.values() {
+        codex_account::save_account(account).unwrap();
+    }
+    let profile = root.join("attached");
+    fs::create_dir_all(&profile).unwrap();
+    let pool = host.collection_override.as_mut().unwrap();
+    pool.gateway_mode = CodexLocalAccessGatewayMode::Native;
+    let config = format!(
+        "model_provider = '{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}'\n\
+         [model_providers.{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}]\n\
+         base_url = '{}'\nexperimental_bearer_token = '{}'\nwire_api = 'responses'\n",
+        build_collection_base_url(pool),
+        pool.api_key
+    );
+    fs::write(profile_config_path(&profile), config).unwrap();
+    write_local_access_profile_client_models(
+        &profile,
+        true,
+        codex_protocol::build_codex_client_models_response_with_model_definitions(&[(
+            model.into(),
+            model.into(),
+        )]),
+    )
+    .unwrap();
+    let config = fs::read(profile_config_path(&profile)).unwrap();
+    let path = profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
+    // Reuse the projected file so both transitions have to undo the previous state.
+    for blocked in [false, true, false] {
+        let pool = host.collection_override.as_mut().unwrap();
+        pool.account_model_rules.clear();
+        if blocked {
+            pool.account_model_rules.push(CodexLocalAccessAccountModelRule {
+                account_id: "pool-b".into(),
+                excluded_models: vec![model.into()],
+            });
+        }
+        let collection = pool.clone();
+        let dir = profile.clone();
+        tokio::task::spawn_blocking(move || refresh_account_rule_catalog(&dir, &collection))
+            .await
+            .unwrap()
+            .unwrap();
+        let disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let live = native_models(&host, &caller()).await.unwrap();
+        for catalog in [&disk, &live] {
+            let row = catalog["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["slug"] == model)
+                .unwrap();
+            assert_eq!(row["supports_search_tool"], blocked);
+            assert_eq!(row["use_responses_lite"], blocked);
+            assert_eq!(
+                row["tool_mode"],
+                if blocked { "code_mode_only" } else { "direct" }
+            );
+        }
+        assert_eq!(fs::read(profile_config_path(&profile)).unwrap(), config);
+        if blocked {
+            let route = native_contract::Host::route(&host, &caller(), request.clone())
+                .await
+                .unwrap();
+            assert_eq!(route.account_id, "pool-a");
+            drop(route);
+            let mut retry = request.clone();
+            retry.excluded_account_ids = vec!["pool-a".into()];
+            assert!(native_contract::Host::route(&host, &caller(), retry.clone())
+                .await
+                .is_err());
+            retry.model = "relay-only".into();
+            let route = native_contract::Host::route(&host, &caller(), retry)
+                .await
+                .unwrap();
+            assert_eq!(route.account_id, "pool-b");
+        }
+    }
 }
 
 #[tokio::test]

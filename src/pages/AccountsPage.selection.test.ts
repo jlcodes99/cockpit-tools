@@ -119,6 +119,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
     },
     '../components/ModalErrorMessage': { useModalErrorState: () => ({ set: noop }) },
     '../hooks/useMfaCountdown': { useMfaCountdown: noop },
+    '../hooks/useStaticCountdownNow': { useStaticCountdownNow: () => Date.now() },
     '../hooks/useAccountNoteMailPreview': { useAccountNoteMailPreview: () => ({}) },
     '../hooks/useRememberMfaQuery': { useRememberMfaQuery: () => noop },
     '../hooks/useAccountFormLoad': { useAccountFormLoad: () => ({}) },
@@ -181,7 +182,8 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     await fixture.flush().handleSubmitOauthCallbackUrl();
     assert.equal(submissions, 1);
     assert.equal(attempts, 1);
-    pending.reject(new Error(command === 'start_oauth_login' ? 'ANTIGRAVITY_OAUTH_CODE_REJECTED' : 'save failed'));
+    const officialFailure = 'Eligibility check failed: Verification required.\nVerify account: https://accounts.google.com/check?flow=1';
+    pending.reject(new Error(command === 'start_oauth_login' ? 'ANTIGRAVITY_OAUTH_CODE_REJECTED' : officialFailure));
     await settlePromises();
     assert.equal(cancellations, 1);
     fixture.callbackReceived();
@@ -198,7 +200,7 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     const retry = fixture.flush();
     assert.equal(retry.addStatus, 'error');
     assert.equal(retry.oauthUrl, 'link-2');
-    if (command === 'start_oauth_login') assert.equal(retry.addMessage, 'common.shared.oauth.codeRejected');
+    assert.equal(retry.addMessage, command === 'start_oauth_login' ? 'common.shared.oauth.codeRejected' : officialFailure);
     retry.dismissAddFailure();
     assert.equal(fixture.flush().addMessage, '');
     assert.equal(fixture.flush().showAddModal, true);

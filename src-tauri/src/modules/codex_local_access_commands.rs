@@ -401,7 +401,9 @@ pub async fn update_local_access_account_model_rules(
         return Err("本地接入集合尚未创建".to_string());
     };
 
-    collection.account_model_rules = normalize_account_model_rules(rules, &collection.account_ids);
+    let rules = normalize_account_model_rules(rules, &collection.account_ids);
+    let refresh_catalogs = collection.enabled && collection.account_model_rules != rules;
+    collection.account_model_rules = rules;
     collection.updated_at = now_ms();
     save_collection_to_disk(&collection)?;
 
@@ -411,6 +413,9 @@ pub async fn update_local_access_account_model_rules(
     }
 
     ensure_gateway_matches_runtime().await?;
+    if refresh_catalogs {
+        schedule_account_rule_catalog_refresh();
+    }
     snapshot_state().await
 }
 

@@ -74,7 +74,7 @@ fn codex_model_provider_usage_url(base_url: &str) -> Result<String, String> {
         _ => return Err("PROVIDER_BASE_URL_INVALID".to_string()),
     }
     let next_path = if url.path().is_empty() || url.path() == "/" {
-        if url.scheme() == "https" && matches!(url.host_str(), Some("api.apikey.fan" | "api.apikey.fun")) && url.port().is_none() && url.username().is_empty() && url.password().is_none() {
+        if crate::modules::apikey_fun_links::resolve(trimmed).is_some() {
             "/v1/usage".to_string()
         } else {
             "/usage".to_string()

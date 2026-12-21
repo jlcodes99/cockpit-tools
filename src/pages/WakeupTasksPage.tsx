@@ -1,3 +1,4 @@
+import { AntigravityRecoveryCancelled, withAntigravityRecovery } from '../services/antigravityRecovery';
 import '../styles/pages/wakeup-verification.css';
 import {
   DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES,
@@ -10,7 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory, type LocalHistoryRead } from '../hooks/useLocalHistory';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { DiagnosticDialog } from '../components/DiagnosticDialog';
+import { AntigravityErrorActions } from '../components/antigravity/AntigravityErrorDialog';
 import { Plus, Pencil, Trash2, Power, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
@@ -583,6 +585,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
       .sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_HISTORY_ITEMS);
   }, [committedHistory, unsavedHistory]);
   const [testing, setTesting] = useState(false);
+  const [testFailureEmail, setTestFailureEmail] = useState<string>();
   const [showTestModal, setShowTestModal] = useState(false);
   const {
     message: testModalError,
@@ -590,6 +593,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     report: reportTestModalError,
     clear: clearTestModalError,
   } = useModalErrorState('');
+  const testDetail = parseWakeupStructuredError(testModalError);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(() =>
     isPrivacyModeEnabledByDefault(),
@@ -1179,16 +1183,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     }
   };
 
-  const openWakeupErrorUrl = async (url: string) => {
-    try {
-      await openUrl(url);
-    } catch (error) {
-      console.error('打开验证链接失败:', error);
-      setNotice({ text: t('wakeup.errorUi.openFailed'), tone: 'error' });
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
-  };
-
   const buildWakeupDebugText = (payload: WakeupStructuredErrorPayload, record: WakeupHistoryRecord) => {
     const lines: string[] = [];
     if (payload.trajectoryId) lines.push(`Trajectory ID: ${payload.trajectoryId}`);
@@ -1197,8 +1191,6 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     if (record.accountEmail) lines.push(`Account: ${maskAccountText(record.accountEmail)}`);
     if (record.modelId) lines.push(`Model: ${record.modelId}`);
     if (record.prompt) lines.push(`Prompt: ${record.prompt}`);
-    const validationUrl = formatGoogleValidationUrl(payload.validationUrl || '', record.accountEmail);
-    if (validationUrl) lines.push(`Validation URL: ${validationUrl}`);
     if (payload.errorMessageJson) lines.push(`Error JSON: ${payload.errorMessageJson}`);
     if (payload.stepJson) lines.push(`Step JSON: ${payload.stepJson}`);
     return lines.join('\n');
@@ -1216,25 +1208,20 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     const titleKey =
       kind === 'verification_required'
         ? 'wakeup.errorUi.verificationRequiredTitle'
+        : kind === 'tos_violation' ? 'wakeup.errorUi.tosViolationTitle'
         : kind === 'quota'
           ? 'wakeup.errorUi.quotaTitle'
           : kind === 'temporary'
             ? 'wakeup.errorUi.temporaryTitle'
             : 'wakeup.errorUi.genericTitle';
-    const summaryText =
-      kind === 'verification_required'
-        ? t('wakeup.errorUi.errorCode', {
-            code: typeof payload.errorCode === 'number' ? payload.errorCode : 403,
-          })
-        : plainText;
-    const shouldShowErrorCodeMeta = typeof payload.errorCode === 'number' && kind !== 'verification_required';
+    const shouldShowErrorCodeMeta = typeof payload.errorCode === 'number';
     const shouldShowTrajectoryMeta = Boolean(payload.trajectoryId);
     const validationUrl = formatGoogleValidationUrl(payload.validationUrl || '', record.accountEmail);
 
     return (
       <div className={`wakeup-error-panel is-${kind}`}>
         <div className="wakeup-error-title">{t(titleKey)}</div>
-        <div className="wakeup-error-text">{summaryText}</div>
+        <div className="wakeup-error-text">{plainText}</div>
         {shouldShowErrorCodeMeta || shouldShowTrajectoryMeta ? (
           <div className="wakeup-error-meta">
             {shouldShowErrorCodeMeta && (
@@ -1245,31 +1232,9 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
             )}
           </div>
         ) : null}
-        {validationUrl ? (
-          <div className="wakeup-error-link-box">
-            <div className="wakeup-error-link-label">{t('wakeup.errorUi.validationUrlLabel')}</div>
-            <div className="wakeup-error-link-value">{validationUrl}</div>
-          </div>
-        ) : null}
+        <AntigravityErrorActions accountId={accountByEmail.get(record.accountEmail.toLowerCase())?.id}
+          message={plainText} validationUrl={validationUrl} appealUrl={payload.appealUrl} />
         <div className="wakeup-error-actions">
-          {validationUrl ? (
-            <>
-              <button
-                type="button"
-                className="btn btn-primary wakeup-error-btn"
-                onClick={() => openWakeupErrorUrl(validationUrl)}
-              >
-                {t('wakeup.errorUi.completeVerification')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary wakeup-error-btn"
-                onClick={() => copyWakeupErrorText(validationUrl)}
-              >
-                {t('wakeup.errorUi.copyValidationUrl')}
-              </button>
-            </>
-          ) : null}
           <button
             type="button"
             className="btn btn-secondary wakeup-error-btn"
@@ -1317,14 +1282,14 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
           accountEmail: account.email,
           modelId: model,
           startedAt: Date.now(),
-          promise: invoke<WakeupInvokeResult>('trigger_wakeup', {
+          promise: withAntigravityRecovery(account.id, () => invoke<WakeupInvokeResult>('trigger_wakeup', {
             accountId: account.id,
             model,
             prompt: trimmedPrompt,
             maxOutputTokens: 0,
             cancelScopeId,
             transportMode: 'acp',
-          }),
+          }), () => activeTestScopeIdRef.current === cancelScopeId),
         });
       });
     });
@@ -1335,7 +1300,8 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
         return;
       }
 
-      const failed = results.filter((res) => res.status === 'rejected');
+      const failed = results.filter((res): res is PromiseRejectedResult =>
+        res.status === 'rejected' && !(res.reason instanceof AntigravityRecoveryCancelled));
       const timestamp = Date.now();
       const historyItems = results.map((result, index) => {
         const action = actions[index];
@@ -1387,10 +1353,13 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
         const runtimeError = isAntigravityPathMissingError(reason)
           ? t('appPath.modal.desc', { app: 'Antigravity IDE' })
           : formatWakeupRuntimeError(reason, t);
+        setTestFailureEmail(actions[results.indexOf(failed[0])].accountEmail);
         reportTestModalError(
-          runtimeError !== reason ? runtimeError : t('wakeup.notice.testFailed', { count: failed.length }),
+          parseWakeupStructuredError(reason) || runtimeError !== reason
+            ? runtimeError
+            : t('wakeup.notice.testFailed', { count: failed.length }),
         );
-      } else {
+      } else if (results.every(result => result.status === 'fulfilled')) {
         clearTestModalError();
         setShowTestModal(false);
         setNotice({ text: t('wakeup.notice.testCompleted'), tone: 'success' });
@@ -2387,11 +2356,16 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 <p className="wakeup-hint">{t('wakeup.form.promptHint', { word: DEFAULT_PROMPT })}</p>
               </div>
               <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
-              <ModalErrorMessage
-                message={testModalError}
-                position="bottom"
-                scrollKey={testModalErrorScrollKey}
-              />
+              {testDetail ? (
+                <DiagnosticDialog title={t('common.operationFailedTitle')} onClose={clearTestModalError}>
+                  {testDetail.message && <div className="diagnostic-dialog-message" role="alert">{testDetail.message}</div>}
+                  <AntigravityErrorActions accountId={accountByEmail.get(testFailureEmail?.toLowerCase() ?? '')?.id}
+                    message={testDetail.message} appealUrl={testDetail.appealUrl}
+                    validationUrl={formatGoogleValidationUrl(testDetail.validationUrl || '', testFailureEmail)} />
+                </DiagnosticDialog>
+              ) : (
+                <ModalErrorMessage message={testModalError} position="bottom" scrollKey={testModalErrorScrollKey} />
+              )}
             </div>
             <div className="modal-footer">
               <button className="btn btn-secondary" onClick={closeTestModal}>

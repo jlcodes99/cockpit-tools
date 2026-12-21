@@ -206,8 +206,9 @@ export function resolveAntigravityCliInstallError(code: string | null | undefine
       return '';
     case 'ANTIGRAVITY_CLI_INSTALL_BUSY':
       return t('accounts.agyQuota.install.errors.busy');
-    case 'ANTIGRAVITY_CLI_INSTALL_TIMEOUT':
     case 'ANTIGRAVITY_CLI_PROBE_TIMEOUT':
+      return t('accounts.oauth.cliProbeTimeout');
+    case 'ANTIGRAVITY_CLI_INSTALL_TIMEOUT':
       return t('accounts.agyQuota.install.errors.timeout');
     case 'ANTIGRAVITY_CLI_MANIFEST_DOWNLOAD_FAILED':
     case 'ANTIGRAVITY_CLI_DOWNLOAD_FAILED':

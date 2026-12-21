@@ -574,11 +574,16 @@ fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
         }
     }
 
-    if result.len() > 10 {
-        return Err("标签数量不能超过 10 个".to_string());
-    }
-
     Ok(result)
+}
+
+#[test]
+fn account_tags_accept_more_than_ten_unique_values() {
+    let tags: Vec<_> = (0..25).map(|i| format!("tag{i}")).collect();
+    let mut input = tags.clone();
+    input.push(" TAG0 ".into());
+    assert_eq!(normalize_tags(input).unwrap(), tags);
+    assert!(normalize_tags(vec!["x".repeat(21)]).is_err());
 }
 
 /// 更新账号标签
@@ -1524,6 +1529,21 @@ fn default_auto_switch_groups() -> Vec<AutoSwitchGroupDefinition> {
                 "MODEL_PLACEHOLDER_M526".into(),
                 "MODEL_PLACEHOLDER_M527".into(),
                 "MODEL_PLACEHOLDER_M528".into(),
+                "gemini-4-helium".into(),
+                "gemini-4-helium-low".into(),
+                "gemini-4-helium-medium".into(),
+                "gemini-4-helium-high".into(),
+                "gemini-4-helium-xhigh".into(),
+                "gemini-helium".into(),
+                "gemini-helium-low".into(),
+                "gemini-helium-medium".into(),
+                "gemini-helium-high".into(),
+                "gemini-helium-xhigh".into(),
+                "gemini-helium-tiered-xhigh".into(),
+                "MODEL_PLACEHOLDER_M556".into(),
+                "MODEL_PLACEHOLDER_M557".into(),
+                "MODEL_PLACEHOLDER_M558".into(),
+                "MODEL_PLACEHOLDER_M559".into(),
                 "gemini-3-flash".to_string(),
                 "gemini-3.1-flash".to_string(),
                 "gemini-3-flash-image".to_string(),
@@ -1650,6 +1670,9 @@ fn normalize_model_for_group_match(value: &str) -> String {
     }
     if normalized.starts_with("gemini-4-hydrogen") {
         return "gemini-4-hydrogen".into();
+    }
+    if normalized.starts_with("gemini-4-helium") || normalized.starts_with("gemini-helium") {
+        return "gemini-4-helium".into();
     }
     if normalized.starts_with("claude-sonnet-5-5") {
         return "claude-sonnet-5-5".into();
@@ -3326,6 +3349,25 @@ mod new_antigravity_model_tests {
         assert_ne!(
             normalize_model_for_group_match("gemini-3.8-flash-high"),
             normalize_model_for_group_match("gemini-4-hydrogen-xhigh")
+        );
+        for model in ["gemini-helium", "gemini-helium-xhigh", "gemini-4-helium-high", "MODEL_PLACEHOLDER_M556"] {
+            assert!(matches!(model_summary_family(model), Some(SummaryBucketFamily::Gemini)));
+        }
+        assert!(flash.models.contains(&"gemini-4-helium-high".into()));
+        assert!(flash.models.contains(&"gemini-4-helium-low".into()));
+        assert!(flash.models.contains(&"gemini-4-helium-medium".into()));
+        assert!(flash.models.contains(&"gemini-4-helium-xhigh".into()));
+        assert!(flash.models.contains(&"MODEL_PLACEHOLDER_M556".into()));
+        assert!(flash.models.contains(&"MODEL_PLACEHOLDER_M557".into()));
+        assert!(flash.models.contains(&"MODEL_PLACEHOLDER_M558".into()));
+        assert!(flash.models.contains(&"MODEL_PLACEHOLDER_M559".into()));
+        assert_eq!(
+            normalize_model_for_group_match("gemini-helium-tiered-xhigh"),
+            "gemini-4-helium"
+        );
+        assert_eq!(
+            normalize_model_for_group_match("gemini-4-helium-high"),
+            "gemini-4-helium"
         );
     }
 }

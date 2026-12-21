@@ -1,7 +1,7 @@
 {
   "name": "cockpit-tools",
   "private": true,
-  "version": "1.6.4",
+  "version": "1.6.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,6 +15,7 @@
     "proxy-engine:bundle-config": "node scripts/proxy-engine-bundle-config.cjs",
     "typecheck": "tsc --noEmit",
     "build": "npm run sync-version && tsc && vite build",
+    "release:mac": "node scripts/release/build-local-macos.cjs",
     "release:preflight": "node scripts/release/preflight.cjs",
     "preview": "vite preview",
     "pretauri:dev": "npm run typecheck",

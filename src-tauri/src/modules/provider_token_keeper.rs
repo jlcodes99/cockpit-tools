@@ -227,6 +227,8 @@ fn allow_platform_scan(platform: &'static str) -> bool {
 fn mark_platform_scan(platform: &'static str, refreshed_any: bool) {
     let next_delay = if refreshed_any {
         TOKEN_KEEPER_ACTIVE_SCAN_SECONDS
+    } else if platform == "workbuddy" {
+        5 * 60
     } else {
         TOKEN_KEEPER_IDLE_SCAN_SECONDS
     };
@@ -742,6 +744,20 @@ async fn refresh_due_codebuddy_accounts() -> bool {
     refreshed_any
 }
 
+#[test]
+fn codebuddy_cn_renewal_accepts_desktop_milliseconds_and_legacy_seconds() {
+    let now = now_ts_ms();
+    for divisor in [1, 1000] {
+        assert!(codebuddy_cn_due(Some((now + 600_000) / divisor)));
+        assert!(codebuddy_cn_due(Some((now - 60_000) / divisor)));
+        assert!(!codebuddy_cn_due(Some((now + 3_600_000) / divisor)));
+    }
+}
+
+pub(super) fn codebuddy_cn_due(expires_at: Option<i64>) -> bool {
+    expires_at_milliseconds_due(expires_at.map(codebuddy_cn_account::expiry_millis))
+}
+
 async fn refresh_due_codebuddy_cn_accounts() -> bool {
     let (accounts, current_id) = match list_accounts_blocking("codebuddy_cn", || {
         let accounts = codebuddy_cn_account::list_accounts_checked()?;
@@ -767,7 +783,7 @@ async fn refresh_due_codebuddy_cn_accounts() -> bool {
         if reached_platform_refresh_limit(attempted_refreshes) {
             break;
         }
-        if !expires_at_seconds_due(account.expires_at) {
+        if !codebuddy_cn_due(account.expires_at) {
             continue;
         }
 
@@ -820,14 +836,28 @@ async fn refresh_due_codebuddy_cn_accounts() -> bool {
     refreshed_any
 }
 
+fn workbuddy_due(account: &crate::models::workbuddy::WorkbuddyAccount) -> bool {
+    workbuddy_account::renewal::due(account, now_ts_ms())
+}
+
+#[test]
+fn workbuddy_renewal_uses_desktop_milliseconds() {
+    let now = now_ts_ms();
+    let mut account: crate::models::workbuddy::WorkbuddyAccount = serde_json::from_value(serde_json::json!({
+        "id":"wb-test", "email":"test@example.test", "created_at":1, "last_used":1,
+        "access_token":"fixture", "refresh_token":"refresh",
+        "auth_raw":{"auth":{"lastRefreshTime":now-600_000}}
+    })).unwrap();
+    for remaining in [-60_000, 600_000] {
+        account.expires_at = Some(now + remaining);
+        assert!(workbuddy_due(&account), "remaining={remaining}");
+    }
+    account.expires_at = Some(now + 172_800_000);
+    assert!(!workbuddy_due(&account));
+}
+
 async fn refresh_due_workbuddy_accounts() -> bool {
-    let (accounts, current_id) = match list_accounts_blocking("workbuddy", || {
-        let accounts = workbuddy_account::list_accounts_checked()?;
-        let current_id = workbuddy_account::resolve_current_account_id(&accounts);
-        Ok((accounts, current_id))
-    })
-    .await
-    {
+    let (accounts, mut refreshed_any) = match list_accounts_blocking("workbuddy", workbuddy_account::renewal::keeper_accounts).await {
         Ok(accounts) => accounts,
         Err(err) => {
             logger::log_warn(&format!(
@@ -838,14 +868,13 @@ async fn refresh_due_workbuddy_accounts() -> bool {
         }
     };
 
-    let mut refreshed_any = false;
     let mut attempted_refreshes = 0usize;
 
     for account in accounts {
         if reached_platform_refresh_limit(attempted_refreshes) {
             break;
         }
-        if !expires_at_seconds_due(account.expires_at) {
+        if !workbuddy_due(&account) {
             continue;
         }
 
@@ -860,16 +889,14 @@ async fn refresh_due_workbuddy_accounts() -> bool {
         }
 
         attempted_refreshes += 1;
-        match workbuddy_account::refresh_account_token(&account.id).await {
+        match workbuddy_account::maintain_session(&account.id).await {
+            Ok(updated) if workbuddy_due(&updated) => {
+                mark_attempt_failure(&key);
+                logger::log_warn("[TokenKeeper][WorkBuddy] 凭据未续期，进入退避");
+            }
             Ok(updated) => {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;
-                if current_id.as_deref() == Some(updated.id.as_str()) {
-                    sync_client("workbuddy", move || {
-                        workbuddy_account::sync_account_to_default_client(&account)
-                    })
-                    .await;
-                }
                 logger::log_info(&format!(
                     "[TokenKeeper][WorkBuddy] Token 保活成功: account_id={}, email={}",
                     updated.id, updated.email

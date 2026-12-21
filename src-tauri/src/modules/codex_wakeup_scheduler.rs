@@ -70,6 +70,7 @@ struct QuotaResetTiming {
     plan: Option<QuotaResetPlan>,
     due: Option<i64>,
     next: Option<i64>,
+    blocked: HashMap<String, i64>,
 }
 
 fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaResetTiming {
@@ -77,6 +78,7 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
         plan: None,
         due: None,
         next: None,
+        blocked: HashMap::new(),
     };
     let pool;
     let account_ids = if task.use_api_service_pool {
@@ -110,8 +112,14 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
     } else {
         codex_account::load_indexed_accounts_by_ids(account_ids)
     };
-    let delay = i64::from(task.schedule.quota_reset_delay_minutes.unwrap_or(0)) * 60;
     let after = task.last_run_at.unwrap_or(task.created_at);
+    // Compare each scheduled event with the last exhausted window, even on a late tick.
+    for account in &accounts {
+        if let Some(reset) = codex_local_access::known_quota_reset_at(account, after) {
+            timing.blocked.insert(account.id.clone(), reset);
+        }
+    }
+    let delay = i64::from(task.schedule.quota_reset_delay_minutes.unwrap_or(0)) * 60;
     let observed = accounts.iter().flat_map(|account| {
         let quota = account.quota.as_ref();
         [
@@ -139,6 +147,9 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
         let Some(due) = reset_at.checked_add(delay) else {
             continue;
         };
+        if timing.blocked.get(account_id).is_some_and(|reset| due < *reset) {
+            continue;
+        }
         if due <= now {
             timing.due = Some(timing.due.map_or(due, |current| current.max(due)));
         } else {
@@ -148,10 +159,23 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
             timing.plan = Some(QuotaResetPlan { account_id: account_id.into(), primary, reset_at });
         }
     }
+    // Another member can trigger the batch while this account is still blocked.
+    timing.blocked.retain(|_, reset| *reset > now);
     timing
 }
 
-pub(super) fn current_due_at(
+pub(super) fn due_with_quota_blocks(
+    task: &codex_wakeup::CodexWakeupTask,
+    now: DateTime<Local>,
+) -> (Option<i64>, HashMap<String, i64>) {
+    if task.schedule.kind == "quota_reset" {
+        let timing = quota_reset_timing(task, now.timestamp());
+        return (timing.due, timing.blocked);
+    }
+    (current_due_at(task, now), HashMap::new())
+}
+
+fn current_due_at(
     task: &codex_wakeup::CodexWakeupTask,
     now: DateTime<Local>,
 ) -> Option<i64> {
@@ -188,7 +212,6 @@ pub(super) fn current_due_at(
                 None
             }
         }
-        "quota_reset" => quota_reset_timing(task, now.timestamp()).due,
         "startup" => None,
         _ => None,
     }
@@ -361,7 +384,7 @@ async fn run_task(
     // Register cancellation first, then re-read enabled state while claiming.
     // A disable racing either side of the claim therefore cannot be lost.
     let claim_task = task_id.to_string();
-    let Some(task) = codex_wakeup::run_state_task(move || {
+    let Some((task, blocked)) = codex_wakeup::run_state_task(move || {
         codex_wakeup::claim_task_run(&claim_task, due_at, require_enabled)
     }).await? else {
         return Ok(None);
@@ -379,6 +402,7 @@ async fn run_task(
                 return Err("CODEX_WAKEUP_POOL_EMPTY".to_string());
             }
         }
+        batch_task.account_ids.retain(|id| !blocked.contains_key(id));
         Box::pin(crate::modules::codex_wakeup_confirmation::dispatch(
             app, &batch_task, require_enabled, cancel_flag, async {
                 let mut ids = batch_task.account_ids.clone();

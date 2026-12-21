@@ -1,0 +1,86 @@
+.ag-usage-trend .codex-usage-trend__header {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.ag-usage-trend__heading {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.ag-usage-trend__heading h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-usage-trend .codex-usage-trend__metrics {
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.ag-usage-trend .codex-usage-trend__chart {
+  height: 276px;
+  border-radius: var(--radius-sm);
+}
+
+.ag-usage-trend .codex-usage-trend__chart:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.ag-usage-trend .codex-usage-trend__line,
+.ag-usage-trend .codex-usage-trend__point:not(.is-hovered) {
+  stroke: var(--primary);
+}
+
+.ag-usage-trend__peak,
+.ag-usage-trend .codex-usage-trend__point.is-hovered {
+  fill: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-usage-trend .codex-usage-trend__axis-label {
+  fill: var(--text-secondary);
+  font-size: 11px;
+}
+
+.ag-usage-trend__peak text {
+  fill: var(--text-info);
+}
+
+.ag-usage-trend .codex-usage-trend__axis-value {
+  fill: var(--text-primary);
+  font-size: 11px;
+}
+
+.ag-usage-trend .codex-usage-trend__tooltip {
+  transform: none;
+  background: var(--bg-secondary);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ag-usage-trend .codex-usage-trend__tooltip .is-active,
+.ag-usage-trend .codex-usage-trend__tooltip .is-active b {
+  color: var(--text-info);
+  font-weight: 650;
+}
+
+.ag-usage-trend .codex-usage-trend__tooltip .is-active {
+  background: var(--primary-light);
+  border-radius: var(--radius-sm);
+  margin-inline: -6px;
+  padding: 2px 6px;
+}
+
+.ag-usage-trend .codex-usage-trend__tooltip b {
+  white-space: nowrap;
+}

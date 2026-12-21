@@ -1,0 +1,4 @@
+# Both the desktop app and the bundled CLI must start on Windows without
+# a separately installed Visual C++ Redistributable.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

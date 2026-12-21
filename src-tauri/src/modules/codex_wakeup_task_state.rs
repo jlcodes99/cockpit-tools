@@ -125,18 +125,21 @@ pub fn claim_task_run(
     task_id: &str,
     due_at: Option<i64>,
     require_enabled: bool,
-) -> Result<Option<CodexWakeupTask>, String> {
+) -> Result<Option<(CodexWakeupTask, HashMap<String, i64>)>, String> {
     let _lock = TASKS_LOCK.lock().map_err(|_| "获取 Codex 唤醒任务锁失败")?;
     let _file_lock = lock_task_state()?;
     let mut state = read_state_file()?;
+    let mut blocked = HashMap::new();
     if let Some(expected_due) = due_at {
-        let still_due = state
+        let (still_due, excluded) = state
             .tasks
             .iter()
             .find(|task| task.id == task_id)
-            .and_then(|task| {
-                crate::modules::codex_wakeup_scheduler::current_due_at(task, chrono::Local::now())
-            });
+            .map(|task| {
+                crate::modules::codex_wakeup_scheduler::due_with_quota_blocks(task, chrono::Local::now())
+            })
+            .unwrap_or_default();
+        blocked = excluded;
         if still_due != Some(expected_due) {
             return Ok(None);
         }
@@ -145,7 +148,7 @@ pub fn claim_task_run(
         return Ok(None);
     };
     run_store()?.save_run(&task)?;
-    Ok(Some(task))
+    Ok(Some((task, blocked)))
 }
 
 fn dispatch_settings(task: &CodexWakeupTask) -> serde_json::Value {

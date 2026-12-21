@@ -1,4 +1,12 @@
 {
+  "apiRelayProviders": {
+    "apikey_fun": {
+      "revision": 1,
+      "global": ["https://ai.api.tm", "https://api.apikey.fan", "https://api.apikey.fun"],
+      "mainland": ["https://slb.api.tm", "https://slb.apikey.fan", "https://slb.apikey.fun"],
+      "routeSignature": "mZMm39WVeXvR3G6jNz+wkt70+hoAldYyq0TCSVq5znFIx4U+6g4sqVTgY5SyDv/xtVb4sB1OCamJIFfZkxWeDw=="
+    }
+  },
   "version": "2026-07-10.1",
   "codexOAuthAppVersion": "26.820.60940",
   "codexModelCatalogSource": "project",

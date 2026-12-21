@@ -10,7 +10,7 @@ use super::types::ExactTokenTotals;
 pub const TS_DEC_1_2026_MS: i64 = 1_796_083_200_000;
 /// `2027-01-01T00:00:00Z` in UTC milliseconds (Gemini 3.8 Flash introductory rate ends).
 pub const TS_JAN_1_2027_MS: i64 = 1_798_761_600_000;
-/// `2027-01-12T00:00:00Z` in UTC milliseconds (Gemini 4 Neon/Hydrogen cache-write billing begins).
+/// `2027-01-12T00:00:00Z` in UTC milliseconds (Gemini 4 Neon/Hydrogen and Gemini Helium cache-write billing begins).
 pub const TS_JAN_12_2027_MS: i64 = 1_799_712_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -95,7 +95,7 @@ pub fn resolve_model_pricing_at(model_id: &str, ts_ms: Option<i64>) -> ModelPric
             0.0
         };
         ModelPricingRate::new(3.00, 15.00, 0.15, cache_write)
-    } else if lower.contains("hydrogen") || lower.contains("flash-worker") {
+    } else if lower.contains("hydrogen") || lower.contains("helium") || lower.contains("flash-worker") {
         let cache_write = if ts_ms.is_some_and(|ts| ts >= TS_JAN_12_2027_MS) {
             1.875
         } else {
@@ -233,5 +233,21 @@ mod tests {
         let hydro_after =
             resolve_model_pricing_at("gemini-4-hydrogen-high", Some(TS_JAN_12_2027_MS));
         assert_eq!(hydro_after.cache_write_usd_per_million, 1.875);
+    }
+
+    #[test]
+    fn helium_uses_reference_api_rate_not_default_fallback() {
+        assert_eq!(
+            resolve_model_pricing("gemini-4-helium-high"),
+            ModelPricingRate::new(1.50, 7.50, 0.075, 0.0)
+        );
+        assert_eq!(
+            resolve_model_pricing_at("gemini-helium", Some(TS_JAN_12_2027_MS - 1)),
+            ModelPricingRate::new(1.50, 7.50, 0.075, 0.0)
+        );
+        assert_eq!(
+            resolve_model_pricing_at("gemini-4-helium-xhigh", Some(TS_JAN_12_2027_MS)),
+            ModelPricingRate::new(1.50, 7.50, 0.075, 1.875)
+        );
     }
 }

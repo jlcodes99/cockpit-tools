@@ -849,6 +849,12 @@ fn apply_localized_sponsor_module(module: &SponsorModule, locale: &str) -> Spons
 
 fn apply_localized_sponsor(sponsor: &Sponsor, locale: &str) -> Sponsor {
     let mut localized = sponsor.clone();
+    if sponsor.id == "apikey-fun" {
+        if let Some(integration) = localized.integration.as_mut() {
+            integration.base_url = format!("{}/v1", super::apikey_fun_links::endpoint(false));
+            integration.base_url_aliases.clear();
+        }
+    }
     if let Some(locales) = &sponsor.locales {
         let lower_locale = locale.to_lowercase();
         let matched_key = locales.keys().find(|key| {

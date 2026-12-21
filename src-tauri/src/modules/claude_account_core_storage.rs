@@ -411,15 +411,18 @@ fn write_account_file(account: &ClaudeAccount) -> Result<(), String> {
 
 fn migrate_legacy_apikey_fun_urls(account: &mut ClaudeAccount) -> bool {
     let mut changed = false;
+    if let Some(next) = account.api_base_url.as_deref().and_then(crate::modules::apikey_fun_links::normalize_legacy_apikey_fun_url) {
+        account.api_base_url = Some(next);
+        changed = true;
+    }
     for value in [
-        &mut account.api_base_url,
         &mut account.api_provider_website,
         &mut account.api_provider_api_key_url,
     ] {
         let Some(current) = value.as_deref() else {
             continue;
         };
-        let Some(next) = crate::modules::apikey_fun_links::normalize_legacy_apikey_fun_url(current)
+        let Some(next) = crate::modules::apikey_fun_links::normalize_legacy_website(current)
         else {
             continue;
         };
@@ -1209,6 +1212,21 @@ fn desktop_gateway_config_paths_from_dirs(
         threep_config_path: threep_dir.join(CLAUDE_DESKTOP_CONFIG_FILE_NAME),
         config_library_dir: threep_dir.join(CLAUDE_DESKTOP_CONFIG_LIBRARY_DIR),
     }
+}
+
+pub(crate) fn relay_gateway_paths() -> Result<Vec<PathBuf>, String> {
+    let mut dirs = vec![get_default_claude_desktop_gateway_config_paths()?.config_library_dir];
+    for instance in crate::modules::claude_instance::load_instance_store()?.instances {
+        let dir = PathBuf::from(instance.user_data_dir);
+        if dir.is_absolute() { dirs.push(dir.join(CLAUDE_DESKTOP_CONFIG_LIBRARY_DIR)); }
+    }
+    let mut paths = Vec::new();
+    for id in desktop_gateway_managed_config_ids()? {
+        if uuid::Uuid::parse_str(&id).is_ok() {
+            paths.extend(dirs.iter().map(|dir| dir.join(format!("{id}.json"))));
+        }
+    }
+    Ok(paths)
 }
 
 fn get_default_claude_desktop_gateway_config_paths(

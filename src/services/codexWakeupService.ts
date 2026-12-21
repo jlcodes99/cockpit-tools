@@ -91,6 +91,7 @@ interface RawCodexWakeupHistoryItem {
   accountEmail: string;
   accountContextText?: string;
   success: boolean;
+  status?: CodexWakeupHistoryItem['status'];
   httpStatus?: number;
   prompt?: string;
   model?: string;
@@ -268,6 +269,7 @@ function fromRawHistoryItem(raw: RawCodexWakeupHistoryItem): CodexWakeupHistoryI
     account_email: raw.accountEmail,
     account_context_text: raw.accountContextText,
     success: raw.success,
+    status: raw.status,
     http_status: raw.httpStatus,
     prompt: raw.prompt,
     model: raw.model,

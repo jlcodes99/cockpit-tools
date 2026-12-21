@@ -1,3 +1,6 @@
+import { invoke } from '@tauri-apps/api/core';
+import { applyRelayRoutes, type RelayRoutes } from '../utils/apikeyFunLinks';
+import { useSponsorStore } from './useSponsorStore';
 import { create } from 'zustand';
 import type { PlatformId } from '../types/platform';
 import type { RemoteConfigState } from '../types/remoteConfig';
@@ -28,7 +31,7 @@ interface RemoteConfigStoreState {
   fetchState: (force?: boolean) => Promise<RemoteConfigState>;
 }
 
-export const useRemoteConfigStore = create<RemoteConfigStoreState>((set) => ({
+export const useRemoteConfigStore = create<RemoteConfigStoreState>((set, get) => ({
   state: EMPTY_STATE,
   hiddenPlatformIds: [],
   loading: false,
@@ -38,9 +41,19 @@ export const useRemoteConfigStore = create<RemoteConfigStoreState>((set) => ({
   fetchState: async (force = false) => {
     set({ loading: true });
     try {
+      if (!get().initialized) {
+        const cached = await invoke<RelayRoutes>('remote_config_cached_routes').catch(() => null);
+        if (cached && applyRelayRoutes(cached)) {
+          set(current => ({ state: { ...current.state, relayRoutes: cached } }));
+          window.dispatchEvent(new CustomEvent('sponsor-routes-updated'));
+        }
+      }
       const nextState = force
         ? await forceRefreshRemoteConfigState()
         : await getRemoteConfigState();
+      const changed = nextState.relayRoutes && applyRelayRoutes(nextState.relayRoutes);
+      if (changed) void useSponsorStore.getState().fetchState();
+      if (changed || nextState.relayMigrated) window.dispatchEvent(new CustomEvent('sponsor-routes-updated'));
       set({
         state: nextState,
         hiddenPlatformIds: nextState.hiddenPlatformIds,

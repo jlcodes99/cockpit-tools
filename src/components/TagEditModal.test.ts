@@ -14,7 +14,8 @@ function findProps(element: ReactNode, matches: (type: unknown, props: ElementPr
   }
 }
 
-function tagEditor() {
+function tagEditor(initialTags: string[] = []) {
+  const saves: string[][] = [];
   const renames: string[][] = [];
   const h = loadHookModule(new URL('./TagEditModal.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
@@ -25,12 +26,14 @@ function tagEditor() {
     './ModalErrorMessage': { ModalErrorMessage: () => null },
   });
   h.render(() => h.exports.TagEditModal({
-    isOpen: true, initialTags: [], availableTags: ['example'], onClose() {}, onSave() {},
+    isOpen: true, initialTags, availableTags: ['example'], onClose() {}, onSave(tags: string[]) { saves.push([...tags]); },
   }));
 
   const textInput = () => findProps(h.flush(), (type, props) => type === 'input' && props.type === 'text')!;
   return {
     renames,
+    saves,
+    save: () => findProps(h.flush(), (_type, props) => props.children === 'accounts.tagModal.save')!.onClick(),
     textInput,
     startRename() {
       findProps(h.flush(), (_type, props) => props.className === 'tag-suggestion-edit-btn')!.onClick({
@@ -72,4 +75,18 @@ test('confirming an IME candidate does not rename a tag across accounts', async 
   assert.equal(editor.enter(false, 13), true);
   await settlePromises();
   assert.deepEqual(editor.renames, [['example', '北京']]);
+});
+
+test('accounts accept more than ten tags via Enter and direct save', async () => {
+  const tags = Array.from({ length: 10 }, (_, index) => `tag${index}`);
+  const editor = tagEditor(tags);
+  assert.ok(!editor.textInput().disabled);
+  editor.type('eleven');
+  editor.enter(false, 13);
+  editor.type('x'.repeat(21));
+  await editor.save();
+  assert.deepEqual(editor.saves, []);
+  editor.type('twelve');
+  await editor.save();
+  assert.deepEqual(editor.saves, [[...tags, 'eleven', 'twelve']]);
 });

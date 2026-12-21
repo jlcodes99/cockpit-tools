@@ -185,6 +185,10 @@
   overflow-wrap: anywhere;
 }
 
+.settings-data-directory code.row-desc {
+  font-family: inherit;
+}
+
 .settings-data-directory .row-control {
   flex-wrap: wrap;
   max-width: 100%;

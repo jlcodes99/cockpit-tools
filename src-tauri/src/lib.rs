@@ -10,6 +10,8 @@ mod utils;
 mod frontend_smoke;
 #[cfg(target_os = "macos")]
 mod macos_login_restore;
+#[cfg(windows)]
+mod windows_startup;
 
 #[cfg(windows)]
 pub use modules::edge_host::try_run as try_run_edge_host;
@@ -353,6 +355,22 @@ pub fn run() {
 
     // Tauri and the tray's window recreation both read this configuration.
     let mut context = create_app_context();
+    #[cfg(windows)]
+    let mut startup_guard = match windows_startup::acquire(&context.config().identifier) {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => {
+            logger::log_warn(
+                "[SingleInstance] Timed out waiting for startup, canceling this launch",
+            );
+            return;
+        }
+        Err(err) => {
+            logger::log_warn(&format!(
+                "[SingleInstance] Startup lock unavailable, falling back to the plugin: {err}"
+            ));
+            None
+        }
+    };
     configure_main_window_decorations(context.config_mut(), cfg!(target_os = "linux"));
     let startup_main_window_state = context
         .config_mut()
@@ -535,6 +553,7 @@ pub fn run() {
             tauri::async_runtime::spawn(modules::codex_proxy_catalog::auto_refresh_loop());
             tauri::async_runtime::spawn(commands::account::auto_refresh::run(app.handle().clone()));
             tauri::async_runtime::spawn(modules::account_usage_attribution::run());
+            tauri::async_runtime::spawn(modules::t3code_provider_bindings::workbuddy_sync::run());
             modules::codex_reset_automation::schedule_migration();
             tauri::async_runtime::spawn(modules::codex_subscription_refresh::run());
             tauri::async_runtime::spawn(async {
@@ -1233,6 +1252,7 @@ pub fn run() {
             commands::announcement::announcement_get_sponsor_module,
             commands::announcement::announcement_force_refresh_sponsor_module,
             commands::announcement::announcement_sync_sponsor_routes,
+            commands::remote_config::remote_config_cached_routes,
             commands::remote_config::remote_config_get_state,
             commands::remote_config::remote_config_force_refresh,
             // Group Commands
@@ -2127,8 +2147,11 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application");
 
-    app.run(|app_handle, event| {
+    app.run(move |app_handle, event| {
         match &event {
+            // Ready runs on the acquiring thread, after Tauri creates the configured WebViews.
+            #[cfg(windows)]
+            RunEvent::Ready => drop(startup_guard.take()),
             RunEvent::WindowEvent {
                 label,
                 event: WindowEvent::Destroyed,

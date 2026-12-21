@@ -205,6 +205,26 @@ jobs:
           STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
         run: node scripts/release/staged_release.cjs publish "${{ github.ref_name }}"
 
+  prepare-macos:
+    name: Select macOS build source
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      mac_draft: ${{ steps.mac_transfer.outputs.mac_draft }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare macOS transfer for an opted-in tag
+        id: mac_transfer
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release/macos-transfer.cjs prepare
+
   prepare-frontend:
     name: "🌐 Prepare production frontend"
     runs-on: ubuntu-latest
@@ -303,6 +323,12 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/tauri.cjs build --ci --target "${WINDOWS_TARGET}" --bundles "${WINDOWS_BUNDLES}" --config src-tauri/tauri.prebuilt-frontend.conf.json
+
+      - name: Check Windows runtime imports
+        shell: pwsh
+        run: |
+          $release = "target/$env:WINDOWS_TARGET/release"
+          ./scripts/release/verify-windows-runtime.ps1 -Executable "$release/cockpit-tools.exe","$release/cockpit-cli.exe"
 
       - name: 📦 Build Windows portable archive
         if: matrix.arch == 'x64'
@@ -411,11 +437,13 @@ jobs:
     needs:
       - prepare-release
       - prepare-frontend
+      - prepare-macos
     runs-on: macos-latest
     timeout-minutes: 120
     permissions:
       contents: write
     env:
+      MAC_DRAFT: ${{ needs.prepare-macos.outputs.mac_draft }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
       STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
@@ -424,6 +452,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: 💾 macOS release build cache
+        if: env.MAC_DRAFT == ''
         uses: ./.github/actions/macos-release-cache
         with:
           target: aarch64-apple-darwin
@@ -442,6 +471,12 @@ jobs:
         with:
           name: build-inputs-release-frontend
           path: dist
+
+      - name: Verify locally built macOS inputs before signing
+        if: env.MAC_DRAFT != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release/macos-transfer.cjs receive aarch64-apple-darwin
 
       - name: 🔐 Prepare Apple signing and notarization
         env:
@@ -465,7 +500,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          node scripts/tauri.cjs build --ci --target aarch64-apple-darwin --bundles app --config src-tauri/tauri.prebuilt-frontend.conf.json
+          if [[ -n "$MAC_DRAFT" ]]; then
+            COCKPIT_PREBUILT_MAC_CLI=1 node scripts/tauri.cjs bundle --ci --target aarch64-apple-darwin --bundles app --config src-tauri/tauri.prebuilt-frontend.conf.json
+          else
+            node scripts/tauri.cjs build --ci --target aarch64-apple-darwin --bundles app --config src-tauri/tauri.prebuilt-frontend.conf.json
+          fi
 
       - name: 📦 Prepare Universal binary inputs
         shell: bash
@@ -594,11 +633,13 @@ jobs:
     needs:
       - prepare-release
       - prepare-frontend
+      - prepare-macos
     runs-on: macos-latest
     timeout-minutes: 120
     permissions:
       contents: write
     env:
+      MAC_DRAFT: ${{ needs.prepare-macos.outputs.mac_draft }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.prepare-release.outputs.version }}
       STAGED_RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
@@ -607,6 +648,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: 💾 macOS release build cache
+        if: env.MAC_DRAFT == ''
         uses: ./.github/actions/macos-release-cache
         with:
           target: x86_64-apple-darwin
@@ -625,6 +667,12 @@ jobs:
         with:
           name: build-inputs-release-frontend
           path: dist
+
+      - name: Verify locally built macOS inputs before signing
+        if: env.MAC_DRAFT != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release/macos-transfer.cjs receive x86_64-apple-darwin
 
       - name: 🔐 Prepare Apple signing and notarization
         env:
@@ -648,7 +696,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          node scripts/tauri.cjs build --ci --target x86_64-apple-darwin --bundles app --config src-tauri/tauri.prebuilt-frontend.conf.json
+          if [[ -n "$MAC_DRAFT" ]]; then
+            COCKPIT_PREBUILT_MAC_CLI=1 node scripts/tauri.cjs bundle --ci --target x86_64-apple-darwin --bundles app --config src-tauri/tauri.prebuilt-frontend.conf.json
+          else
+            node scripts/tauri.cjs build --ci --target x86_64-apple-darwin --bundles app --config src-tauri/tauri.prebuilt-frontend.conf.json
+          fi
 
       - name: 📦 Prepare Universal binary inputs
         shell: bash
@@ -1297,6 +1349,24 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --targets "darwin-aarch64-app,darwin-x86_64-app,windows-x86_64-msi,windows-x86_64-nsis,windows-aarch64-nsis,linux-x86_64-appimage,linux-x86_64-deb,linux-x86_64-rpm,linux-aarch64-appimage,linux-aarch64-deb,linux-aarch64-rpm" \
             --legacy
+
+  cleanup-macos:
+    name: Remove temporary unsigned inputs after public verification
+    needs: [prepare-macos, publish-release]
+    if: needs.prepare-macos.outputs.mac_draft != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Delete the verified transfer draft
+        env:
+          MAC_DRAFT: ${{ needs.prepare-macos.outputs.mac_draft }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release/macos-transfer.cjs cleanup
 
   update-homebrew-cask:
     name: 🍺 Update Homebrew Cask

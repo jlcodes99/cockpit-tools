@@ -45,7 +45,7 @@ async fn load_workbuddy_acp_source(source_id: &str) -> Result<crate::models::wor
     }
     let source_id = source_id.to_owned();
     let mut source = tokio::task::spawn_blocking(move || {
-        crate::modules::workbuddy_account::load_account(&source_id)
+        crate::modules::workbuddy_account::renewal::current_for_acp(&source_id)
             .filter(|source| source.id == source_id)
     })
     .await
@@ -56,10 +56,10 @@ async fn load_workbuddy_acp_source(source_id: &str) -> Result<crate::models::wor
     {
         return Err("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".into());
     }
-    if source.expires_at.is_some_and(|expiry| expiry <= now_ms())
+    if source.expires_at.is_some_and(|expiry| crate::modules::workbuddy_account::renewal::millis(expiry) <= now_ms())
         && source.refresh_token.as_deref().is_some_and(|token| !token.is_empty())
     {
-        source = crate::modules::workbuddy_account::refresh_account_token(&source.id).await
+        source = crate::modules::workbuddy_account::maintain_session(&source.id).await
             .map_err(|_| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?;
     }
     workbuddy_delegate_validate_source(&source)?;
@@ -271,7 +271,7 @@ fn workbuddy_delegate_validate_source(
         return Err("WORKBUDDY_DELEGATE_ENTERPRISE_UNSUPPORTED".into());
     }
     if source.access_token.trim().is_empty()
-        || source.expires_at.is_some_and(|expiry| expiry <= now_ms())
+        || source.expires_at.is_some_and(|expiry| crate::modules::workbuddy_account::renewal::millis(expiry) <= now_ms())
         || source
             .status
             .as_deref()

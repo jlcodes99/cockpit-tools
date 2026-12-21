@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { PACKAGE_CODE, type WorkbuddyAccount } from '../types/workbuddy';
+import { workbuddyNeedsReauthorization } from '../utils/workbuddyAuth';
 import { getWorkbuddyCredits } from '../utils/workbuddyCredits';
 
 test('WorkBuddy refresh reports a credit query error, keeps the last balance, and clears the error on recovery', async (t) => {
@@ -60,12 +61,14 @@ test('WorkBuddy refresh reports a credit query error, keeps the last balance, an
   const [cachedAccount] = useWorkbuddyAccountStore.getState().accounts;
   assert.equal(cachedAccount.quota_query_last_error, quotaError);
   assert.equal(cachedAccount.usage_updated_at, 1);
+  assert.equal(workbuddyNeedsReauthorization(cachedAccount), false);
   assert.equal(getWorkbuddyCredits(cachedAccount).left, 500);
 
   refreshOutcome = 'reauth-required';
   await assert.rejects(refreshToken(accountId), (error) => error === reauthError);
   const [expiredAccount] = useWorkbuddyAccountStore.getState().accounts;
   assert.equal(expiredAccount.quota_query_last_error, reauthError);
+  assert.equal(workbuddyNeedsReauthorization(expiredAccount), true);
   assert.equal(getWorkbuddyCredits(expiredAccount).left, 500);
 
   refreshOutcome = 'success';
@@ -73,5 +76,6 @@ test('WorkBuddy refresh reports a credit query error, keeps the last balance, an
   const [refreshedAccount] = useWorkbuddyAccountStore.getState().accounts;
   assert.equal(refreshedAccount.quota_query_last_error, null);
   assert.equal(refreshedAccount.usage_updated_at, 2);
+  assert.equal(workbuddyNeedsReauthorization(refreshedAccount), false);
   assert.equal(getWorkbuddyCredits(refreshedAccount).left, 0);
 });

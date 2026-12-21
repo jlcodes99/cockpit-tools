@@ -350,6 +350,11 @@ fn maintain_local_access_profile(
     let next_base = build_collection_base_url(collection);
     let supports_websockets = profile_api_key_supports_websockets(collection, &collection.api_key);
     reconcile_local_access_client_retry_policy(provider, supports_websockets);
+    let accounts = profile_model_accounts(collection);
+    reconcile_profile_remote_compaction(
+        provider,
+        profile_supports_remote_compaction(collection, &collection.api_key, Some(&accounts)),
+    );
     // Preserve the existing migration for the historically mislabelled provider.
     if provider.get("name").and_then(|item| item.as_str()) == Some("OpenAI") {
         provider["name"] = value(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_NAME);
@@ -405,7 +410,7 @@ fn maintain_local_access_profile(
         updated_auth.as_deref(),
         || remember_takeover_ownership(profile_dir),
     )?;
-    write_maintained_profile_catalog(profile_dir, collection, supports_websockets)?;
+    write_maintained_profile_catalog(profile_dir, collection, supports_websockets, &accounts)?;
     remember_takeover_ownership(profile_dir)
 }
 
@@ -418,20 +423,20 @@ fn write_maintained_profile_catalog(
     profile_dir: &Path,
     collection: &CodexLocalAccessCollection,
     supports_websockets: bool,
+    accounts: &[CodexAccount],
 ) -> Result<(), String> {
-    let accounts = profile_model_accounts(collection);
     let definitions = local_access_profile_model_definitions_with_accounts(
-        profile_dir, collection, &collection.api_key, true, &accounts, false,
+        profile_dir, collection, &collection.api_key, true, accounts, false,
     )?;
     let mut catalog = build_local_access_profile_catalog(&definitions);
     // The generic model template advertises medium even for ACP models which
     // only accept low/high/max. Use the same scoped models as the live gateway.
     if collection.gateway_mode == CodexLocalAccessGatewayMode::Native {
         let key = collection.api_keys.iter().find(|key| key.enabled && key.key == collection.api_key);
-        for account in &accounts {
+        for account in accounts {
             crate::modules::codex_provider_tool_search::warm(account);
         }
-        native_apply_profile_catalog_capabilities(&mut catalog, collection, key, &accounts);
+        native_apply_profile_catalog_capabilities(&mut catalog, collection, key, accounts);
         if codex_account::has_saved_experimental_model_definitions(profile_dir) {
             let selected = codex_account::read_enabled_profile_model_definitions(profile_dir);
             if !selected.is_empty() {
@@ -591,7 +596,7 @@ fn maintained_api_catalog_keeps_selected_acp_efforts_and_order_after_restart() {
     }).collect();
     codex_account::save_model_catalog_for_base_dir_preserving_context(profile, true, selected, None).unwrap();
     assert!(!profile_model_catalog_matches(profile, None, &pool, true));
-    write_maintained_profile_catalog(profile, &pool, true).unwrap();
+    write_maintained_profile_catalog(profile, &pool, true, &profile_model_accounts(&pool)).unwrap();
     let path = profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
     let first = std::fs::read(&path).unwrap();
     let catalog: Value = serde_json::from_slice(&first).unwrap();
@@ -608,6 +613,6 @@ fn maintained_api_catalog_keeps_selected_acp_efforts_and_order_after_restart() {
     }
     assert!(profile_model_catalog_matches(profile, None, &pool, true));
     assert!(updated_profile_websocket_catalog(&path, true).unwrap().is_none());
-    write_maintained_profile_catalog(profile, &pool, true).unwrap();
+    write_maintained_profile_catalog(profile, &pool, true, &profile_model_accounts(&pool)).unwrap();
     assert!(std::fs::read(&path).unwrap() == first);
 }

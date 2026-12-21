@@ -12,6 +12,7 @@ export type UpdateRuntimeInfo = {
   linux_managed_install_supported: boolean;
   updater_target?: string | null;
   macos_translocated?: boolean;
+  windows_portable?: boolean;
 };
 
 export type LinuxUpdateProgressPhase =

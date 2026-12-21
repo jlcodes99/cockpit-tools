@@ -8,6 +8,9 @@ type ViewNode = {
   props?: {
     children?: unknown;
     'aria-label'?: string;
+    title?: string;
+    onEnabledChange?: (enabled: boolean) => void;
+    onDefaultModelChange?: (id: string | null) => void;
     onClick?: () => void;
     onOpenChange?: (open: boolean) => void;
   };
@@ -20,7 +23,7 @@ function nodes(value: unknown): ViewNode[] {
   return [node, ...nodes(node.props?.children)];
 }
 
-function renderInstances(shown: boolean) {
+function renderInstances(shown: boolean, codex?: { restart: boolean }) {
   const document = Object.assign(new EventTarget(), { hidden: false, visibilityState: 'visible' });
   const callbacks = new Map<number, () => void>();
   let timerId = 0;
@@ -43,13 +46,22 @@ function renderInstances(shown: boolean) {
 
   const noop = () => {};
   const t = (key: string) => key;
+  const writes: string[] = [];
+  let starts = 0;
   const harness = loadHookModule(new URL('./InstancesManager.tsx', import.meta.url), {
+    '@tauri-apps/plugin-dialog': { confirm: async () => codex?.restart },
     './AccountOverviewToolbar': {},
     './ResponsiveDisclosure': {},
     './FileCorruptedModal': {},
     './ModalErrorMessage': { useModalErrorState: () => ({}) },
     './codex/CodexExperimentalModelEditor': {},
-    './codex/CodexModelRoutingFields': { createCodexModelSourceResolver: () => noop },
+    './codex/CodexModelRoutingFields': {
+      createCodexModelSourceResolver: () => noop,
+      projectRoutingCatalog: (base: unknown) => base,
+      eligibleCodexModelRoutingAccounts: () => [],
+      collectRouteUpstreamModels: () => ['model'],
+      shortCodexRouteAccountLabel: () => 'Provider',
+    },
     './codex/CodexSpeedSelect': {},
     './SingleSelectDropdown': {},
     './SingleSelectFilterDropdown': {},
@@ -60,8 +72,17 @@ function renderInstances(shown: boolean) {
     '../utils/durableUiSettings': {},
     '../utils/mainWindowContentVisibility': visibility.exports,
     '../services/floatingCardService': {},
-    '../services/codexInstanceService': {},
-    '../services/codexProxyEngineService': {},
+    '../services/codexInstanceService': {
+      getCodexInstanceQuickConfig: async () => ({
+        experimental_model_catalog_available: true, experimental_model_catalog_enabled: true,
+        experimental_model_catalog_models: [{ model_id: 'workbuddy/model', display_name: 'Pool' }],
+        experimental_model_catalog_default_model_id: 'workbuddy/model',
+      }),
+      saveCodexInstanceConfiguration: async (payload: { experimentalModelCatalogDefaultModelId: string | null }) => {
+        writes.push('catalog:' + payload.experimentalModelCatalogDefaultModelId);
+      },
+    },
+    '../services/codexProxyEngineService': { preflightCodexProxyInstance: noop },
   }, {
     document,
     window: Object.assign(new EventTarget(), {
@@ -79,9 +100,17 @@ function renderInstances(shown: boolean) {
   const instance: InstanceProfile = {
     id: 'one', name: 'Instance', createdAt: 0, running: false, userDataDir: '/example', extraArgs: '',
   };
+  if (codex) {
+    instance.running = true;
+    instance.bindAccountId = 'oauth';
+    instance.modelRouting = { enabled: true, version: 1, routes: [
+      { id: 'route', enabled: true, namespace: 'other', providerAccountId: 'provider' },
+    ] };
+  }
   let refreshInstances = async () => [instance];
   let fetchAccounts = async () => {};
-  const instanceStore = {
+  const unexpectedAction = async () => assert.fail('unexpected instance action');
+  const instanceStore: Parameters<typeof InstancesManager>[0]['instanceStore'] = {
     instances: [instance],
     defaults: null,
     error: null,
@@ -89,10 +118,25 @@ function renderInstances(shown: boolean) {
     fetchDefaults: async () => { calls.defaults++; },
     fetchInstances: async () => { calls.instances++; },
     refreshInstances: () => { calls.periodic++; return refreshInstances(); },
+    createInstance: unexpectedAction,
+    deleteInstance: unexpectedAction,
+    closeAllInstances: unexpectedAction,
+    openInstanceWindow: unexpectedAction,
+    updateInstance: async (payload) => {
+      writes.push(payload.modelRouting?.enabled ? 'restore' : 'disable');
+      return instance;
+    },
+    stopInstance: async () => { writes.push('stop'); return instance; },
+    startInstance: async () => {
+      writes.push('start');
+      if (++starts === 1) throw Error('simulated launch failure');
+      return instance;
+    },
   };
   const props: Parameters<typeof InstancesManager>[0] = {
-    instanceStore: instanceStore as Parameters<typeof InstancesManager>[0]['instanceStore'],
-    accounts: [],
+    instanceStore,
+    appType: codex ? 'codex' : 'antigravity',
+    accounts: codex ? [{ id: 'oauth', email: 'oauth@example.invalid' }] : [],
     fetchAccounts: () => { calls.accounts++; return fetchAccounts(); },
     getAccountSearchText: (account) => account.email,
     renderAccountQuotaPreview: () => null,
@@ -101,6 +145,25 @@ function renderInstances(shown: boolean) {
 
   return {
     calls,
+    writes,
+    async disableRoute(clearPoolDefault = false) {
+      const edit = nodes(harness.flush()).find((n) => n.props?.title === 'instances.actions.edit')?.props?.onClick;
+      assert.ok(edit);
+      edit();
+      harness.flush();
+      await settlePromises();
+      const toggle = nodes(harness.flush()).find((n) => n.props?.onEnabledChange)?.props?.onEnabledChange;
+      assert.ok(toggle);
+      toggle(false);
+      if (clearPoolDefault) {
+        const changeDefault = nodes(harness.flush()).find((n) => n.props?.onDefaultModelChange)?.props?.onDefaultModelChange;
+        assert.ok(changeDefault);
+        changeDefault(null);
+      }
+      const save = nodes(harness.flush()).find((n) => n.props?.children === 'common.save')?.props?.onClick;
+      assert.ok(save);
+      await save();
+    },
     get timerCount() { return callbacks.size; },
     get tick() { return callbacks.values().next().value; },
     get subscribed() { return Boolean(onWindowVisibility); },
@@ -124,6 +187,22 @@ function renderInstances(shown: boolean) {
     unmount: harness.unmount,
   };
 }
+
+test('route-only save and failed restart rollback never queue a profile catalog (#3796)', async () => {
+  for (const restart of [false, true]) {
+    const view = renderInstances(true, { restart });
+    await view.disableRoute();
+    assert.deepEqual(view.writes, restart ? ['disable', 'stop', 'start', 'restore', 'start'] : ['disable']);
+    view.unmount();
+  }
+});
+
+test('an explicit profile edit still rolls back its own default after a failed restart', async () => {
+  const view = renderInstances(true, { restart: true });
+  await view.disableRoute(true);
+  assert.deepEqual(view.writes, ['catalog:null', 'stop', 'start', 'catalog:workbuddy/model', 'start']);
+  view.unmount();
+});
 
 test('instance polling stops and restarts with Windows main-window visibility', async () => {
   const view = renderInstances(false);

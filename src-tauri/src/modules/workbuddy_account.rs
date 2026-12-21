@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Instant;
 use tauri::Emitter;
 
 use crate::models::workbuddy::{
@@ -540,6 +539,7 @@ pub(crate) fn upsert_account_with_target(
     account.last_used = now;
 
     save_indexed_account(&mut index, &account)?;
+    crate::modules::t3code_provider_bindings::schedule_workbuddy_sync();
 
     logger::log_info(&format!(
         "WorkBuddy 账号已保存:id={}, email={}",
@@ -940,51 +940,59 @@ mod switch_source_tests {
     }
 }
 
-async fn refresh_account_token_once(account_id: &str) -> Result<WorkbuddyAccount, String> {
+pub(super) mod renewal;
+
+async fn refresh_account_token_once(account_id: &str, maintenance: bool) -> Result<WorkbuddyAccount, String> {
     crate::modules::platform_account_proxy::with_route("workbuddy", account_id, async {
-        let started_at = Instant::now();
-        let original = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-        logger::log_info(&format!(
-            "[WorkBuddy Refresh] 开始刷新账号:id={}, email={}",
-            original.id, original.email
-        ));
-
-        let (payload, quota_refresh_error) =
-            workbuddy_oauth::refresh_payload_for_account(&original).await?;
-        let _lock = WORKBUDDY_ACCOUNT_INDEX_LOCK
-            .lock()
-            .map_err(|_| "获取 WorkBuddy 账号锁失败".to_string())?;
-        let _writer = index_store()?.lock_writes()?;
-        let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-        // A refresh started before reauthorization must not overwrite the new credentials.
-        if account.access_token != original.access_token
-            || account.refresh_token != original.refresh_token
+        let id = account_id.to_owned();
+        let mut original = tokio::task::spawn_blocking(move || renewal::current_for_acp(&id))
+            .await.map_err(|e| e.to_string())?.ok_or("账号不存在")?;
+        let (payload, quota_error) = if original.quota_query_last_error.as_deref()
+            == Some(workbuddy_oauth::REAUTH_REQUIRED)
         {
-            return if account.quota_query_last_error.as_deref() == Some(workbuddy_oauth::REAUTH_REQUIRED) {
-                Err(workbuddy_oauth::REAUTH_REQUIRED.into())
-            } else {
-                Ok(account)
-            };
-        }
-        let reauth_required = apply_refresh_result(&mut account, payload, quota_refresh_error);
-
-        let mut index = load_account_index_checked()?;
-        save_indexed_account(&mut index, &account)?;
-        if reauth_required {
-            return Err(workbuddy_oauth::REAUTH_REQUIRED.into());
-        }
-        logger::log_info(&format!(
-            "[WorkBuddy Refresh] 刷新完成:id={}, email={}, elapsed={}ms",
-            account.id,
-            account.email,
-            started_at.elapsed().as_millis()
-        ));
-        Ok(account)
+            // A manual check may recover a restored session. Never reuse a revoked refresh token.
+            workbuddy_oauth::query_quota(&original).await?
+        } else {
+            let scheduled = maintenance && renewal::due(&original, chrono::Utc::now().timestamp_millis());
+            renewal::query_with_renewal(
+                &mut original,
+                scheduled,
+                renewal::renew,
+                workbuddy_oauth::query_quota,
+            ).await?
+        };
+        tokio::task::spawn_blocking(move || save_quota_result(original, payload, quota_error))
+            .await.map_err(|e| e.to_string())?
     }).await
 }
 
+fn save_quota_result(
+    original: WorkbuddyAccount,
+    payload: WorkbuddyOAuthCompletePayload,
+    quota_refresh_error: Option<String>,
+) -> Result<WorkbuddyAccount, String> {
+    let _lock = WORKBUDDY_ACCOUNT_INDEX_LOCK.lock().map_err(|e| e.to_string())?;
+    let _writer = index_store()?.lock_writes()?;
+    let mut account = load_account(&original.id).ok_or("账号不存在")?;
+    if renewal::same_credentials(&original, &account) {
+        apply_refresh_result(&mut account, payload, quota_refresh_error);
+        let mut index = load_account_index_checked()?;
+        save_indexed_account(&mut index, &account)?;
+    }
+    if account.quota_query_last_error.as_deref() == Some(workbuddy_oauth::REAUTH_REQUIRED) {
+        return Err(workbuddy_oauth::REAUTH_REQUIRED.into());
+    }
+    Ok(account)
+}
+
 pub async fn refresh_account_token(account_id: &str) -> Result<WorkbuddyAccount, String> {
-    refresh_account_token_once(account_id).await
+    let id = normalize_account_id(account_id)?;
+    renewal::single_flight(account_id.trim(), async move { refresh_account_token_once(&id, false).await }).await
+}
+
+pub(crate) async fn maintain_session(account_id: &str) -> Result<WorkbuddyAccount, String> {
+    let id = normalize_account_id(account_id)?;
+    renewal::single_flight(account_id.trim(), async move { refresh_account_token_once(&id, true).await }).await
 }
 
 pub async fn refresh_all_tokens() -> Result<Vec<(String, Result<WorkbuddyAccount, String>)>, String>
@@ -994,7 +1002,8 @@ pub async fn refresh_all_tokens() -> Result<Vec<(String, Result<WorkbuddyAccount
     use tokio::sync::Semaphore;
 
     const MAX_CONCURRENT: usize = 5;
-    let accounts = list_accounts();
+    let accounts = tokio::task::spawn_blocking(list_accounts_checked)
+        .await.map_err(|e| e.to_string())??;
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT));
     let tasks: Vec<_> = accounts
         .into_iter()
@@ -1062,13 +1071,15 @@ pub async fn import_from_json(
     content: String,
     progress: Option<tauri::ipc::Channel<crate::modules::provider_json_import::Progress>>,
 ) -> Result<Vec<WorkbuddyAccount>, String> {
-    crate::modules::provider_json_import::run(
+    let result = crate::modules::provider_json_import::run(
         content,
         progress,
         upsert_account_record,
         import_payload_saver(),
     )
-    .await
+    .await;
+    crate::modules::t3code_provider_bindings::schedule_workbuddy_sync();
+    result
 }
 
 fn payload_from_import_value(raw: Value) -> Result<WorkbuddyOAuthCompletePayload, String> {
@@ -1621,10 +1632,10 @@ fn build_default_auth_value(account: &WorkbuddyAccount) -> Value {
     auth_obj.insert("domain".to_string(), Value::String(domain.to_string()));
     auth_obj.insert(
         "lastRefreshTime".to_string(),
-        Value::Number(serde_json::Number::from(now_ms)),
+        Value::from(renewal::last_refresh(account.auth_raw.as_ref()).unwrap_or(now_ms)),
     );
 
-    if let Some(expires_at) = account.expires_at {
+    if let Some(expires_at) = account.expires_at.map(renewal::millis) {
         auth_obj.insert(
             "expiresAt".to_string(),
             Value::Number(serde_json::Number::from(expires_at)),
@@ -1636,27 +1647,17 @@ fn build_default_auth_value(account: &WorkbuddyAccount) -> Value {
             ))),
         );
 
-        let refresh_expires_at = raw_auth_obj
-            .and_then(|obj| json_object_i64_field(obj, &["refreshExpiresAt", "refresh_expires_at"]))
-            .unwrap_or(expires_at);
-        auth_obj.insert(
-            "refreshExpiresAt".to_string(),
-            Value::Number(serde_json::Number::from(refresh_expires_at)),
-        );
-        auth_obj.insert(
-            "refreshExpiresIn".to_string(),
-            Value::Number(serde_json::Number::from(seconds_until_ms(
-                refresh_expires_at,
-                now_ms,
-            ))),
-        );
     } else {
         auth_obj
             .entry("expiresIn".to_string())
             .or_insert_with(|| Value::Number(serde_json::Number::from(0)));
-        auth_obj
-            .entry("refreshExpiresIn".to_string())
-            .or_insert_with(|| Value::Number(serde_json::Number::from(0)));
+    }
+    if let Some(end) = raw_auth_obj.or(root_obj)
+        .and_then(|obj| json_object_i64_field(obj, &["refreshExpiresAt", "refresh_expires_at"]))
+        .map(renewal::millis)
+    {
+        auth_obj.insert("refreshExpiresAt".into(), Value::from(end));
+        auth_obj.insert("refreshExpiresIn".into(), Value::from(seconds_until_ms(end, now_ms)));
     }
 
     auth_obj
@@ -2052,12 +2053,6 @@ fn write_auth_if_current(
     }
 
     Ok(())
-}
-
-pub(super) fn sync_account_to_default_client(before: &WorkbuddyAccount) -> Result<(), String> {
-    let account =
-        load_account(&before.id).ok_or_else(|| format!("WorkBuddy 账号不存在: {}", before.id))?;
-    write_auth_if_current(&account, &workbuddy_auth_file(None)?, Some(before))
 }
 
 pub(crate) fn resolve_current_account_id(accounts: &[WorkbuddyAccount]) -> Option<String> {

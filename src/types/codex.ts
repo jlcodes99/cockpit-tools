@@ -1718,10 +1718,11 @@ export function getCodexQuotaWindows(
 export function formatCodexResetTime(
   resetTime: number | undefined,
   t: Translate,
+  nowMs: number = Date.now(),
 ): string {
   if (!resetTime) return "";
 
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(nowMs / 1000);
   const diff = resetTime - now;
 
   if (diff <= 0) return t("common.shared.quota.resetDone");

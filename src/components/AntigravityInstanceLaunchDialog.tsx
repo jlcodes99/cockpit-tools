@@ -106,6 +106,7 @@ export function AntigravityInstanceLaunchDialog({ source, onClose }: Props) {
   return <AntigravityLaunchDialog
     initialClient={source.target}
     accountId={cliAccountId ?? undefined}
+    resolveAccountId={(client) => client === 'cli' ? cliAccountId : resolveInstance(client)?.bindAccountId}
     desktopGrantedScopes={desktopAccount?.token.granted_scopes}
     ideInstanceId={ideInstance?.id}
     ideInstanceHasBoundAccount={!!ideInstance?.bindAccountId}

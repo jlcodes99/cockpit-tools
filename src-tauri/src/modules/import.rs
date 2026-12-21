@@ -651,7 +651,7 @@ async fn import_json_account(
                     || status.eq_ignore_ascii_case("pending_oauth")
             });
         let input = ImportEntry {
-            unified: unified_import(&entry),
+            can_verify: can_verify_unified_import(&entry),
             email: simple.email,
             refresh_token: if simple.pending_oauth || pending {
                 None
@@ -685,20 +685,41 @@ fn import_refresh_token(entry: &serde_json::Value) -> Option<String> {
         .map(str::trim).find(|s| !s.is_empty()).map(str::to_owned)
 }
 
-fn unified_import(entry: &serde_json::Value) -> bool {
-    let token = entry.get("token").filter(|value| value.is_object()).unwrap_or(entry);
-    entry["unified"] == true || modules::oauth::is_unified_oauth_metadata(
-        token["oauth_client_key"].as_str().or_else(|| entry["oauth_client_key"].as_str()),
-        token["granted_scopes"].as_str().or_else(|| token["scope"].as_str()),
-        token["id_token"].as_str().or_else(|| entry["id_token"].as_str()),
-    )
+// A compact export may contain only email + refresh_token, just like the
+// paste box. Missing metadata is not proof of a legacy grant. agy must still
+// issue a unified token and confirm its owner before anything is saved.
+fn can_verify_unified_import(entry: &serde_json::Value) -> bool {
+    let token = entry
+        .get("token")
+        .filter(|value| value.is_object())
+        .unwrap_or(entry);
+    let client = token["oauth_client_key"]
+        .as_str()
+        .or_else(|| entry["oauth_client_key"].as_str());
+    if entry["unified"] == true
+        || token["unified"] == true
+        || modules::oauth::is_unified_oauth_metadata(
+            client,
+            token["granted_scopes"]
+                .as_str()
+                .or_else(|| token["scope"].as_str()),
+            token["id_token"]
+                .as_str()
+                .or_else(|| entry["id_token"].as_str()),
+        )
+    {
+        return true;
+    }
+    client.is_none_or(|key| key.trim().is_empty())
+        && entry["unified"] != false
+        && token["unified"] != false
 }
 
 async fn import_account_entry(
     input: ImportEntry,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
-    let ImportEntry { unified, email, refresh_token, tags, note_update } = input;
+    let ImportEntry { can_verify, email, refresh_token, tags, note_update } = input;
     let Some(refresh_token) = refresh_token else {
         return tokio::task::spawn_blocking(move || {
             modules::account::create_pending_oauth_account_with_tags(
@@ -706,7 +727,7 @@ async fn import_account_entry(
             )
         }).await.map_err(|error| error.to_string())?;
     };
-    if !unified {
+    if !can_verify {
         return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
     }
     let (token, email) = unified_import_token(refresh_token, email.as_deref()).await?;
@@ -788,6 +809,29 @@ mod import_json_tests {
     }
 
     #[test]
+    fn compact_import_uses_cli_verification_without_assuming_legacy_or_unified_login() {
+        use serde_json::json;
+        for row in [
+            json!({"email":"a@example.org","refresh_token":"fixture"}),
+            json!({"email":"a@example.org","token":{"refreshToken":"fixture"}}),
+            json!({"email":"a@example.org","oauth_client_key":null,"refreshToken":"fixture"}),
+        ] {
+            assert!(can_verify_unified_import(&row));
+            let file = extract_import_entry(&row, &None).unwrap();
+            assert!(file.can_verify);
+            assert_eq!(file.email.as_deref(), Some("a@example.org"));
+            assert_eq!(file.refresh_token.as_deref(), Some("fixture"));
+        }
+        for row in [
+            json!({"unified":false,"refresh_token":"fixture"}),
+            json!({"token":{"oauth_client_key":"antigravity_enterprise","refresh_token":"fixture"}}),
+        ] {
+            assert!(!can_verify_unified_import(&row));
+            assert!(!extract_import_entry(&row, &None).unwrap().can_verify);
+        }
+    }
+
+    #[test]
     fn antigravity_export_roundtrips_active_channel_without_sending_the_other_token() {
         let mut account = models::Account::new("test".into(), "a@example.org".into(),
             models::TokenData::new("a".into(), "personal".into(), 60, None, None, None));
@@ -801,9 +845,9 @@ mod import_json_tests {
         assert!(!json.contains("personal"));
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let entry = extract_import_entry(&parsed[0], &None).unwrap();
-        assert!(entry.unified);
+        assert!(entry.can_verify);
         assert_eq!(entry.refresh_token.as_deref(), Some("new"));
-        assert!(unified_import(&serde_json::json!({"unified":true, "token":{"refresh_token":"rt"}})));
+        assert!(can_verify_unified_import(&serde_json::json!({"unified":true, "token":{"refresh_token":"rt"}})));
     }
 
     use super::*;
@@ -947,7 +991,7 @@ fn read_import_file(path: &str) -> Result<(Vec<serde_json::Value>, Option<String
 }
 
 struct ImportEntry {
-    unified: bool,
+    can_verify: bool,
     email: Option<String>,
     refresh_token: Option<String>,
     tags: Vec<String>,
@@ -1030,7 +1074,7 @@ fn extract_import_entry(
     ]);
 
     Some(ImportEntry {
-        unified: unified_import(value),
+        can_verify: can_verify_unified_import(value),
         email,
         refresh_token,
         tags,

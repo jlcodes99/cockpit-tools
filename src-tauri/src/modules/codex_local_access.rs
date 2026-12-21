@@ -15,6 +15,7 @@ include!("codex_local_access_request_diagnostics.rs");
 include!("codex_local_access_overload.rs");
 include!("codex_local_access_request_diagnostics_poll.rs");
 include!("codex_local_access_profile_takeover.rs");
+include!("codex_local_access_compaction.rs");
 include!("codex_local_access_takeover_maintenance.rs");
 include!("codex_local_access_sidecar_config.rs");
 include!("codex_local_access_automatic_routing.rs");
@@ -57,6 +58,8 @@ include!("codex_local_access_remote_catalog.rs");
 include!("codex_local_access_remote_analytics.rs");
 include!("codex_local_access_remote_analytics_query.rs");
 include!("codex_local_access_remote_session.rs");
+#[path = "codex_local_access_mixed_catalog.rs"]
+mod mixed_catalog;
 include!("codex_local_access_native_profiles.rs");
 include!("codex_local_access_service_tier_control.rs");
 include!("codex_local_access_provider_gateway.rs");

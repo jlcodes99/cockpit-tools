@@ -19,6 +19,14 @@ pub(super) struct PackageHelper {
 #[cfg(target_os = "windows")]
 pub(super) fn prepare_package_helper() -> Result<PackageHelper, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    // The package launcher reuses this binary. A static build has no VC
+    // runtime DLLs to stage, even if WebView2 loaded some into this process.
+    if cfg!(target_feature = "crt-static") {
+        return Ok(PackageHelper {
+            path: exe,
+            _cache_lock: None,
+        });
+    }
     let system_dir = std::env::var_os("SystemRoot")
         .map(|root| PathBuf::from(root).join("System32"))
         .filter(|dir| dir.is_absolute());
@@ -305,6 +313,14 @@ mod tests {
     use super::*;
 
     const X64_RUNTIME: &[&str] = &[VCRUNTIME, VCRUNTIME_EXTENDED];
+
+    #[cfg(all(windows, target_feature = "crt-static"))]
+    #[test]
+    fn static_package_helper_uses_the_running_executable_without_staging() {
+        let helper = prepare_package_helper().unwrap();
+        assert_eq!(helper.path, std::env::current_exe().unwrap());
+        assert!(helper._cache_lock.is_none());
+    }
 
     struct Fixture {
         root: tempfile::TempDir,

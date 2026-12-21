@@ -18,7 +18,6 @@ interface TagEditModalProps {
   onSave: (tags: string[], notes?: string) => void | Promise<void>;
 }
 
-const MAX_TAGS = 10;
 const MAX_TAG_LENGTH = 20;
 const MAX_NOTES_LENGTH = 200;
 
@@ -75,7 +74,6 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
     setGlobalDeleteError('');
   }, [effectiveResetKey, isOpen]);
 
-  const remaining = useMemo(() => MAX_TAGS - tags.length, [tags.length]);
   const normalizedAvailableTags = useMemo(() => normalizeTagList(availableTags), [availableTags]);
   const suggestedTags = useMemo(() => {
     const base = normalizedAvailableTags.filter((tag) => !tags.includes(tag));
@@ -103,15 +101,6 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
       setError(t('accounts.tagModal.error.duplicate', '标签已存在'));
       return;
     }
-    if (tags.length >= MAX_TAGS) {
-      setError(
-        t('accounts.tagModal.error.tooMany', {
-          max: MAX_TAGS,
-          defaultValue: '标签数量不能超过 {{max}} 个',
-        })
-      );
-      return;
-    }
     setTags((prev) => [...prev, normalized]);
     setInputValue('');
     setError('');
@@ -137,15 +126,6 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
       };
     }
     const exists = tags.includes(rawInput);
-    if (!exists && tags.length >= MAX_TAGS) {
-      return {
-        nextTags: tags,
-        error: t('accounts.tagModal.error.tooMany', {
-          max: MAX_TAGS,
-          defaultValue: '标签数量不能超过 {{max}} 个',
-        }),
-      };
-    }
     const merged = exists ? tags : [...tags, rawInput];
     return { nextTags: merged, error: '' };
   };
@@ -252,9 +232,8 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
         <div className="modal-body tag-edit-body">
           <div className="tag-edit-hint">
             {t('accounts.tagModal.hint', {
-              max: MAX_TAGS,
               maxLength: MAX_TAG_LENGTH,
-              defaultValue: '最多 {{max}} 个标签，单个标签长度不超过 {{maxLength}} 个字符。',
+              defaultValue: '单个标签长度不超过 {{maxLength}} 个字符。',
             })}
           </div>
           {initialNotes !== undefined && (
@@ -415,19 +394,13 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                     addTag(inputValue);
                   }
                 }}
-                placeholder={remaining > 0
-                  ? t('accounts.tagModal.inputPlaceholder', {
-                    remaining,
-                    defaultValue: '输入标签（还能添加 {{remaining}} 个）',
-                  })
-                  : t('accounts.tagModal.inputDisabledPlaceholder', '已达到标签上限')}
-                disabled={remaining <= 0}
+                placeholder={t('accounts.tagModal.inputPlaceholder')}
               />
               <button
                 type="button"
                 className="btn btn-secondary tag-add-btn"
                 onClick={() => addTag(inputValue)}
-                disabled={!inputValue.trim() || remaining <= 0}
+                disabled={!inputValue.trim()}
               >
                 <Plus size={14} />
                 {t('accounts.tagModal.add', '添加')}

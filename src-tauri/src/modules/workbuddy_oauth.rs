@@ -112,26 +112,24 @@ fn enterprise_usage_data(body: &Value) -> Option<&Value> {
         .or(Some(body))
 }
 
-fn token_expiry_at(data: &Value) -> Option<i64> {
-    let parse = |value: Option<&Value>| {
-        value.and_then(|v| {
-            v.as_i64()
-                .or_else(|| v.as_str()?.trim().parse::<i64>().ok())
-        })
+fn expiry_at(data: &Value, absolute: [&str; 2], relative: [&str; 2], now: i64) -> Option<i64> {
+    let parse = |keys: [&str; 2]| {
+        let v = data.get(keys[0]).or_else(|| data.get(keys[1]))?;
+        v.as_i64().or_else(|| v.as_str()?.trim().parse::<i64>().ok())
     };
-    parse(data.get("expiresAt").or_else(|| data.get("expires_at")))
-        .map(|value| {
-            if value > 0 && value < 100_000_000_000 {
-                value.saturating_mul(1000)
-            } else {
-                value
-            }
-        })
-        .or_else(|| {
-            parse(data.get("expiresIn").or_else(|| data.get("expires_in")))
-                .map(|seconds| chrono::Utc::now().timestamp_millis() + seconds.saturating_mul(1000))
-        })
+    parse(absolute)
+        .map(|v| if (1..100_000_000_000).contains(&v) { v * 1000 } else { v })
+        .or_else(|| parse(relative).map(|secs| now.saturating_add(secs.saturating_mul(1000))))
 }
+
+pub(super) fn token_expiry_at(data: &Value) -> Option<i64> {
+    expiry_at(data, ["expiresAt", "expires_at"], ["expiresIn", "expires_in"], chrono::Utc::now().timestamp_millis())
+}
+
+pub(super) fn refresh_expiry_at(data: &Value, now: i64) -> Option<i64> {
+    expiry_at(data, ["refreshExpiresAt", "refresh_expires_at"], ["refreshExpiresIn", "refresh_expires_in"], now)
+}
+
 fn json_f64(value: Option<&Value>) -> Option<f64> {
     value.and_then(|v| {
         v.as_f64()
@@ -342,7 +340,13 @@ pub async fn complete_login(login_id: &str) -> Result<WorkbuddyOAuthCompletePayl
                                     .and_then(|v| v.as_str())
                                     .map(|s| s.to_string());
 
-                                let auth_raw = Some(data.clone());
+                                let mut auth = data.clone();
+                                let now = chrono::Utc::now().timestamp_millis();
+                                auth["lastRefreshTime"] = json!(now);
+                                if let Some(end) = refresh_expiry_at(data, now) {
+                                    auth["refreshExpiresAt"] = json!(end);
+                                }
+                                let auth_raw = Some(auth);
 
                                 let account_info = fetch_account_info(
                                     &client,
@@ -1037,18 +1041,21 @@ async fn fetch_refreshed_profile(
 
 pub(super) const REAUTH_REQUIRED: &str = "WORKBUDDY_REAUTH_REQUIRED";
 
-fn classify_quota_refresh_error<'a>(token_refresh_error: Option<&str>, quota_error: &'a str) -> &'a str {
-    let access_rejected = quota_error
+pub(super) fn quota_unauthorized(quota_error: &str) -> bool {
+    quota_error
         .strip_prefix("BUDDY_RESOURCE_HTTP: ")
         .and_then(|error| error.rsplit_once(' '))
         .is_some_and(|(_, status)| status == "401")
         || quota_error.starts_with("请求 enterprise user usage 失败 (http=401):")
         || (quota_error.starts_with("解析 enterprise user usage 响应失败:")
-            && quota_error.ends_with(" (http=401)"));
+            && quota_error.ends_with(" (http=401)"))
+}
+
+pub(super) fn classify_quota_refresh_error<'a>(token_refresh_error: Option<&str>, quota_error: &'a str) -> &'a str {
     let refresh_revoked = token_refresh_error.is_some_and(|error| {
         error.contains("invalid_grant") && error.contains("refresh token revoked")
     });
-    if access_rejected && refresh_revoked {
+    if quota_unauthorized(quota_error) && refresh_revoked {
         REAUTH_REQUIRED
     } else {
         quota_error
@@ -1088,53 +1095,11 @@ mod quota_refresh_tests {
     }
 }
 
-async fn refresh_payload_for_account_inner(
+pub(super) async fn query_quota(
     account: &crate::models::workbuddy::WorkbuddyAccount,
-    require_user_resource: bool,
 ) -> Result<(WorkbuddyOAuthCompletePayload, Option<String>), String> {
-    let mut new_access_token = account.access_token.clone();
-    let mut new_refresh_token = account.refresh_token.clone();
-    let mut new_expires_at = account.expires_at;
-    let mut new_domain = account.domain.clone();
-    let mut token_refresh_error = None;
-
-    if let Some(refresh_tk) = account.refresh_token.as_deref() {
-        match refresh_token(&account.access_token, refresh_tk, account.domain.as_deref()).await {
-            Ok(token_data) => {
-                new_access_token = token_data
-                    .get("accessToken")
-                    .or_else(|| token_data.get("access_token"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(&account.access_token)
-                    .to_string();
-
-                new_refresh_token = token_data
-                    .get("refreshToken")
-                    .or_else(|| token_data.get("refresh_token"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .or_else(|| account.refresh_token.clone());
-
-                new_expires_at = token_expiry_at(&token_data).or(account.expires_at);
-
-                new_domain = token_data
-                    .get("domain")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .or_else(|| account.domain.clone());
-            }
-            Err(e) => {
-                logger::log_warn(&format!(
-                    "[WorkBuddy] Token 刷新失败，将使用现有 token 查询配额:{}",
-                    e
-                ));
-                token_refresh_error = Some(e);
-            }
-        }
-    }
-
     let resolved_account =
-        match fetch_refreshed_profile(account, &new_access_token, new_domain.as_deref()).await {
+        match fetch_refreshed_profile(account, &account.access_token, account.domain.as_deref()).await {
             Ok(updated) => updated,
             Err(error) => {
                 logger::log_warn(&format!(
@@ -1152,19 +1117,19 @@ async fn refresh_payload_for_account_inner(
     let resolved_profile_raw = resolved_account.profile_raw;
 
     let dosage = fetch_dosage_notify(
-        &new_access_token,
+        &account.access_token,
         resolved_uid.as_deref(),
         resolved_enterprise_id.as_deref(),
-        new_domain.as_deref(),
+        account.domain.as_deref(),
     )
     .await
     .ok();
 
     let payment = fetch_payment_type(
-        &new_access_token,
+        &account.access_token,
         resolved_uid.as_deref(),
         resolved_enterprise_id.as_deref(),
-        new_domain.as_deref(),
+        account.domain.as_deref(),
     )
     .await
     .ok();
@@ -1174,13 +1139,13 @@ async fn refresh_payload_for_account_inner(
         "[WorkBuddy][IDE Token] 尝试刷新 user_resource: has_uid={}, has_enterprise_id={}, has_domain={}",
         resolved_uid.is_some(),
         resolved_enterprise_id.is_some(),
-        new_domain.is_some()
+        account.domain.is_some()
     ));
     let user_resource = match fetch_quota_resource_for_account(
-        new_access_token.as_str(),
+        account.access_token.as_str(),
         resolved_uid.as_deref(),
         resolved_enterprise_id.as_deref(),
-        new_domain.as_deref(),
+        account.domain.as_deref(),
     )
     .await
     {
@@ -1193,14 +1158,7 @@ async fn refresh_payload_for_account_inner(
                 "[WorkBuddy][IDE Token] 刷新 user_resource 失败:{}",
                 err
             ));
-            quota_refresh_error = Some(
-                classify_quota_refresh_error(token_refresh_error.as_deref(), &err).to_owned(),
-            );
-            if require_user_resource {
-                return Err(
-                    "使用 IDE token 刷新 user_resource 失败，无法获取资源包配额".to_string()
-                );
-            }
+            quota_refresh_error = Some(err);
             None
         }
     };
@@ -1267,11 +1225,11 @@ async fn refresh_payload_for_account_inner(
             nickname: resolved_nickname,
             enterprise_id: resolved_enterprise_id,
             enterprise_name: resolved_enterprise_name,
-            access_token: new_access_token,
-            refresh_token: new_refresh_token,
+            access_token: account.access_token.clone(),
+            refresh_token: account.refresh_token.clone(),
             token_type: account.token_type.clone(),
-            expires_at: new_expires_at,
-            domain: new_domain,
+            expires_at: account.expires_at,
+            domain: account.domain.clone(),
             plan_type: account.plan_type.clone(),
             dosage_notify_code,
             dosage_notify_zh,
@@ -1286,12 +1244,6 @@ async fn refresh_payload_for_account_inner(
         },
         quota_refresh_error,
     ))
-}
-
-pub async fn refresh_payload_for_account(
-    account: &crate::models::workbuddy::WorkbuddyAccount,
-) -> Result<(WorkbuddyOAuthCompletePayload, Option<String>), String> {
-    refresh_payload_for_account_inner(account, false).await
 }
 
 pub(crate) async fn build_login_from_token(

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { AntigravityErrorActions } from '../components/antigravity/AntigravityErrorDialog';
 import { ShieldCheck, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
@@ -863,26 +863,6 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
     return date.toLocaleString(locale);
   };
 
-  const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setNotice({ text: t('wakeup.errorUi.copySuccess'), tone: 'success' });
-    } catch (error) {
-      console.error('复制失败:', error);
-      setNotice({ text: t('wakeup.errorUi.copyFailed'), tone: 'error' });
-    }
-  };
-
-  const openValidationUrl = async (url: string) => {
-    try {
-      await openUrl(url);
-    } catch (error) {
-      console.error('打开验证地址失败:', error);
-      setNotice({ text: t('wakeup.errorUi.openFailed'), tone: 'error' });
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
-  };
-
   const ensureWakeupRuntimeReady = useCallback(async (options?: {
     reportError?: (message: string) => void;
   }): Promise<boolean> => {
@@ -1101,29 +1081,6 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
       reportError: reportDetailModalError,
       fallbackDetailBatchId: activeDetail.batchId,
     });
-  };
-
-  const renderValidationActions = (item: WakeupVerificationStateItem) => {
-    if (!item.validationUrl) return null;
-    const formattedUrl = formatGoogleValidationUrl(item.validationUrl, item.accountEmail);
-    return (
-      <div className="verification-inline-actions">
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => openValidationUrl(formattedUrl)}
-        >
-          {t('wakeup.errorUi.completeVerification')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => copyText(formattedUrl)}
-        >
-          {t('wakeup.errorUi.copyValidationUrl')}
-        </button>
-      </div>
-    );
   };
 
   const renderDetailMessage = (item: WakeupVerificationStateItem) => {
@@ -1530,24 +1487,10 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
                             : ''}
                         </div>
                         {renderDetailMessage(item)}
-                        {item.validationUrl ? renderValidationActions(item) : null}
-                        {item.appealUrl ? (
-                          <div className="verification-inline-actions">
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => openValidationUrl(item.appealUrl!)}
-                            >
-                              {t('wakeup.errorUi.submitAppeal')}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => copyText(item.appealUrl!)}
-                            >
-                              {t('wakeup.errorUi.copyAppealUrl')}
-                            </button>
-                          </div>
+                        {(item.lastMessage && item.status !== STATUS_SUCCESS && item.status !== STATUS_RUNNING) || item.validationUrl || item.appealUrl ? (
+                          <AntigravityErrorActions accountId={item.accountId}
+                            message={item.lastMessage ?? undefined} appealUrl={item.appealUrl}
+                            validationUrl={formatGoogleValidationUrl(item.validationUrl || '', item.accountEmail)} />
                         ) : null}
                       </li>
                     );

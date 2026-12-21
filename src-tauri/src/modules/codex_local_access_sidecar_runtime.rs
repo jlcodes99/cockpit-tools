@@ -1955,24 +1955,6 @@ fn local_access_profile_model_definitions_with_accounts(profile_dir:&Path,collec
     Ok(definitions)
 }
 
-/// 写入 profile 的 Codex 模型目录。
-///
-/// `definitions` 为 `Some` 时按给定清单（受管模型目录 / 混合路由临时目录）生成，
-/// 为 `None` 时使用官方模型清单。该写入只作用于当前 profile，不代表用户开启了模型管理。
-fn write_local_access_profile_model_catalog_with_definitions(
-    profile_dir: &Path,
-    supports_websockets: bool,
-    definitions: Option<Vec<(String, String)>>,
-) -> Result<(), String> {
-    let client_models = match definitions.as_deref() {
-        Some(definitions) => {
-            codex_protocol::build_codex_client_models_response_with_model_definitions(definitions)
-        }
-        None => codex_protocol::build_codex_client_models_response(&supported_codex_model_ids()),
-    };
-    write_local_access_profile_client_models(profile_dir, supports_websockets, client_models)
-}
-
 fn write_local_access_profile_client_models(
     profile_dir: &Path,
     supports_websockets: bool,
@@ -2005,8 +1987,12 @@ fn write_local_access_profile_client_models(
     // Apply profile overrides after templates and pool models have been merged;
     // startup and passive reconciliation must use the same final values.
     let content = codex_account::decorate_managed_model_catalog_for_profile(profile_dir, &content)?;
+    publish_profile_model_catalog(profile_dir, &content)
+}
+
+fn publish_profile_model_catalog(profile_dir: &Path, content: &str) -> Result<(), String> {
     let catalog_file = CODEX_MANAGED_MODEL_CATALOG_FILE;
-    let catalog_changed = write_string_atomic_if_changed(&profile_dir.join(catalog_file), &content)
+    let catalog_changed = write_string_atomic_if_changed(&profile_dir.join(catalog_file), content)
         .map_err(|e| format!("写入 Codex API 服务模型目录失败: {}", e))?;
     if let Err(err) =
         crate::modules::codex_managed_model_catalog_version::write_managed_catalog_meta(
@@ -2152,6 +2138,9 @@ fn write_local_access_profile_transport_config_with_retry_preservation(
             };
         }
         if selected_local {
+            let remote_compaction = api_service_profile
+                && profile_supports_remote_compaction(collection, api_key, None);
+            changed |= reconcile_profile_remote_compaction(provider, remote_compaction);
             // Instance headers are diagnostic labels. Only the locally installed,
             // bearer-bound grant can authorize recovery from this Codex home.
             use crate::modules::codex_native_api::acp_local_history::{profile_grant, PROFILE_HEADER};
@@ -2688,6 +2677,10 @@ fn local_access_profile_takeover_needs_sync(
 
     config_provider_name != Some(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_NAME)
         || config_supports_websockets != Some(expected)
+        || config_provider.is_some_and(|provider| {
+            let supported = profile_supports_remote_compaction(collection, &collection.api_key, None);
+            profile_remote_compaction_needs_sync(provider, supported)
+        })
         || !profile_model_catalog_matches(profile_dir, catalog_file, collection, expected)
         || (profile_api_key_uses_oauth_realtime(collection, &collection.api_key)
             && config_doc.as_ref().is_some_and(|doc| {

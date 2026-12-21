@@ -71,3 +71,40 @@
   border: 1px solid var(--border-light);
   border-radius: 8px;
 }
+
+.workbuddy-accounts-page .quota-error-inline,
+.workbuddy-accounts-page-add-modal .oauth-reauthorization-target {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.workbuddy-accounts-page .quota-error-inline > span,
+.workbuddy-accounts-page-add-modal .oauth-reauthorization-target strong {
+  min-width: 0;
+  flex: 1 1 8em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.workbuddy-accounts-page .quota-error-action {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.workbuddy-accounts-page-add-modal .oauth-reauthorization-target {
+  color: var(--text-primary);
+}
+
+.suite-cached-quota {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

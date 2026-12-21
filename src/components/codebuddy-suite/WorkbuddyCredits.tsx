@@ -11,6 +11,7 @@ import {
   getWorkbuddyRecentCreditUsage,
   type WorkbuddyCreditUsageRow,
 } from '../../services/workbuddyService';
+import { workbuddyNeedsReauthorization } from '../../utils/workbuddyAuth';
 import type { WorkbuddyAccount } from '../../types/workbuddy';
 import {
   getWorkbuddyCredits,
@@ -387,7 +388,12 @@ export function WorkbuddyCreditsDialog({ account, accountLabel, onClose }: {
               </div>
               {!usage && (
                 <>
-                  {account.quota_query_last_error && (
+                  {workbuddyNeedsReauthorization(account) ? (
+                    <div className="workbuddy-credit-muted" role="status">
+                      {t('common.shared.quota.authExpired')}
+                      {credits.left != null && <> · {t('common.shared.quota.cachedData')}</>}
+                    </div>
+                  ) : account.quota_query_last_error && (
                     <div className="workbuddy-credit-muted" role="status">
                       {t(credits.left == null ? 'workbuddy.quotaQuery.failedRefreshCompact' : 'common.shared.quota.cachedRefreshFailed')}
                     </div>

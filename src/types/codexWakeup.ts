@@ -25,7 +25,8 @@ export type WakeupTaskHistoryStatus =
   | 'failed'
   | 'skipped_timeout'
   | 'skipped_app_closed'
-  | 'skipped_manual';
+  | 'skipped_manual'
+  | 'skipped_quota';
 
 export interface CodexWakeupSchedule {
   kind: CodexWakeupScheduleKind;

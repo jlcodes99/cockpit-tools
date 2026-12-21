@@ -223,6 +223,12 @@ pub(crate) fn request_fault(status: u16, body: &Value) -> bool {
                 | "unsupported_value"
                 | "invalid_request_error"
                 | "previous_response_not_found"
+                | "audio_too_large"
+                | "image_too_large"
+                | "file_too_large"
+                | "invalid_image"
+                | "invalid_image_format"
+                | "invalid_base64"
         )
     }) || types.iter().any(|kind| {
         matches!(
@@ -528,7 +534,18 @@ pub(super) fn chat_failure(value: &Value, fallback: u16) -> Option<ServiceError>
                 401
             }
             "account_deactivated" | "account_suspended" => 403,
-            "image_generation_user_error" => 400,
+            "image_generation_user_error"
+            | "audio_too_large"
+            | "image_too_large"
+            | "file_too_large"
+            | "invalid_image"
+            | "invalid_image_format"
+            | "invalid_base64"
+            | "context_length_exceeded"
+            | "string_above_max_length"
+            | "invalid_prompt"
+            | "invalid_value"
+            | "unsupported_value" => 400,
             "" if details["type"] == "rate_limit_error" => 429,
             code if super::chatgpt_plan_wire::error_status(code).is_some() => {
                 super::chatgpt_plan_wire::error_status(code).unwrap()

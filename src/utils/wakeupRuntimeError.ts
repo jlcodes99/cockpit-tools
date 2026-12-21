@@ -13,10 +13,11 @@ const ACP_ERRORS: Readonly<Record<string, string>> = {
 
 export interface WakeupStructuredErrorPayload {
   version?: number;
-  kind?: 'verification_required' | 'quota' | 'temporary' | 'generic';
+  kind?: 'auth_required' | 'verification_required' | 'tos_violation' | 'quota' | 'temporary' | 'generic';
   message?: string;
   errorCode?: number | null;
   validationUrl?: string | null;
+  appealUrl?: string | null;
   trajectoryId?: string | null;
   errorMessageJson?: string | null;
   stepJson?: string | null;
@@ -33,7 +34,8 @@ export function parseWakeupStructuredError(message?: string | null): WakeupStruc
 }
 
 export function getWakeupErrorDisplayText(message?: string | null): string {
-  return parseWakeupStructuredError(message)?.message?.trim() || message || '';
+  const payload = parseWakeupStructuredError(message);
+  return payload ? payload.message?.trim() || '' : message || '';
 }
 
 export function formatWakeupRuntimeError(

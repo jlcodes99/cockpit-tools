@@ -249,6 +249,11 @@ jobs:
         shell: bash
         run: test -f "${{ matrix.executable }}"
 
+      - name: Check Windows runtime imports
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/release/verify-windows-runtime.ps1 -Executable "${{ matrix.executable }}"
+
       - name: "🧾 Publish build summary"
         if: always()
         shell: bash

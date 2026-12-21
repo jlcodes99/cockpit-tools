@@ -24,7 +24,7 @@ export function ApiKeyFunPromotionHeader({ onOpen }: { onOpen: (url: string) => 
               {campaignActive ? t('apiKeyFun.campaign.label') : t('apiKeyFun.eyebrow')}
             </span>
           </div>
-          <h1>{campaignActive ? <>APIKEY.FAN · {t('apiKeyFun.campaign.title')}</> : t('apiKeyFun.title')}</h1>
+          <h1>{campaignActive ? <>APIKEY.FUN · {t('apiKeyFun.campaign.title')}</> : t('apiKeyFun.title')}</h1>
           <p>{campaignActive ? t('apiKeyFun.campaign.promotionDescription') : t('apiKeyFun.description')}</p>
           {campaignActive && (
             <p className="apikey-fun-campaign-details">

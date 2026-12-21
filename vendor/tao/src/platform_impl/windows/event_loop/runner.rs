@@ -137,7 +137,14 @@ impl<T> EventLoopRunner<T> {
   }
 
   pub fn handling_events(&self) -> bool {
-    self.runner_state.get() != RunnerState::Idle
+    !matches!(
+      self.runner_state.get(),
+      RunnerState::Idle | RunnerState::Destroyed
+    )
+  }
+
+  pub fn is_destroyed(&self) -> bool {
+    self.runner_state.get() == RunnerState::Destroyed
   }
 
   pub fn should_buffer(&self) -> bool {
@@ -206,6 +213,11 @@ impl<T> EventLoopRunner<T> {
   }
 
   pub(crate) unsafe fn send_event(&self, event: Event<'_, T>) {
+    // A shutdown callback can pump messages while the handler is checked out.
+    // Neither dispatch them now nor buffer them for the next run.
+    if self.is_destroyed() {
+      return;
+    }
     if let Event::RedrawRequested(_) = event {
       if self.runner_state.get() != RunnerState::HandlingRedrawEvents {
         // TODO: Consider removing log once https://github.com/rust-windowing/winit/pull/2767 gets adopted.
@@ -288,23 +300,24 @@ impl<T> EventLoopRunner<T> {
   /// Destroyed
   /// ```
   ///
-  /// Attempting to transition back to `Uninitialized` will result in a panic. Attempting to
-  /// transition *from* `Destroyed` will also reuslt in a panic. Transitioning to the current
-  /// state is a no-op. Even if the `new_runner_state` isn't the immediate next state in the
-  /// runner state machine (e.g. `self.runner_state == HandlingMainEvents` and
-  /// `new_runner_state == Idle`), the intermediate state transitions will still be executed.
+  /// Transitions from `Destroyed` or to the current state are no-ops. Moving a live
+  /// runner back to `Uninitialized` will panic. When a transition skips a state
+  /// (e.g. `HandlingMainEvents` to `Idle`), the intermediate events are still sent.
   unsafe fn move_state_to(&self, new_runner_state: RunnerState) {
     use RunnerState::{Destroyed, HandlingMainEvents, HandlingRedrawEvents, Idle, Uninitialized};
 
-    match (
-      self.runner_state.replace(new_runner_state),
-      new_runner_state,
-    ) {
-      (Uninitialized, Uninitialized)
+    // WM_ENDSESSION can deliver LoopDestroyed before the message pump stops.
+    // Only reset_runner may leave this terminal state.
+    let previous = self.runner_state.get();
+    if previous != Destroyed {
+      self.runner_state.set(new_runner_state);
+    }
+    match (previous, new_runner_state) {
+      (Destroyed, _)
+      | (Uninitialized, Uninitialized)
       | (Idle, Idle)
       | (HandlingMainEvents, HandlingMainEvents)
-      | (HandlingRedrawEvents, HandlingRedrawEvents)
-      | (Destroyed, Destroyed) => (),
+      | (HandlingRedrawEvents, HandlingRedrawEvents) => (),
 
       // State transitions that initialize the event loop.
       (Uninitialized, HandlingMainEvents) => {
@@ -367,8 +380,6 @@ impl<T> EventLoopRunner<T> {
         self.call_redraw_events_cleared();
         self.call_event_handler(Event::LoopDestroyed);
       }
-
-      (Destroyed, _) => panic!("cannot move state from Destroyed"),
     }
   }
 
@@ -445,6 +456,65 @@ impl<T> BufferedEvent<T> {
           );
         }
       }
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn late_messages_cannot_restart_a_destroyed_runner() {
+    let mut events = Vec::new();
+    let runner = EventLoopRunner::<()>::new(HWND::default(), 0);
+    // Start mid-turn without creating a native window or posting a paint.
+    runner.runner_state.set(RunnerState::HandlingMainEvents);
+    unsafe {
+      runner.set_event_handler(|event, _| events.push(event.to_static().unwrap()));
+      runner.loop_destroyed();
+      runner.poll();
+      runner.main_events_cleared();
+      let window = WindowId(crate::platform_impl::platform::WindowId(1));
+      runner.send_event(Event::RedrawRequested(window));
+      runner.redraw_events_cleared();
+      runner.send_event(Event::UserEvent(()));
+      runner.loop_destroyed();
+      assert_eq!(runner.runner_state.get(), RunnerState::Destroyed);
+      assert!(!runner.handling_events());
+      assert!(runner.take_panic_error().is_ok());
+      runner.reset_runner();
+    }
+    assert_eq!(
+      events,
+      [
+        Event::MainEventsCleared,
+        Event::RedrawEventsCleared,
+        Event::LoopDestroyed,
+      ]
+    );
+  }
+
+  #[test]
+  fn messages_during_loop_destroyed_do_not_leak_into_the_next_run() {
+    let mut received = Vec::new();
+    let runner = EventLoopRunner::<u8>::new(HWND::default(), 0);
+    runner.runner_state.set(RunnerState::Idle);
+    unsafe {
+      runner.set_event_handler(|event, _| {
+        if matches!(event, Event::LoopDestroyed) {
+          runner.send_event(Event::UserEvent(1));
+        }
+      });
+      runner.loop_destroyed();
+      assert!(runner.take_panic_error().is_ok());
+      runner.reset_runner();
+      // Pre-run events must still be buffered normally.
+      runner.send_event(Event::UserEvent(2));
+      runner.set_event_handler(|event, _| received.push(event.to_static().unwrap()));
+      runner.dispatch_buffered_events();
+      runner.reset_runner();
+      assert_eq!(received, [Event::UserEvent(2)]);
     }
   }
 }

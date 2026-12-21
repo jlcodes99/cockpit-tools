@@ -6,13 +6,14 @@ use std::time::Duration;
 use chrono::DateTime;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::{ChildStderr, ChildStdout, Command};
+use tokio::process::Command;
 
 use crate::commands::account::cli_launch::{antigravity_cli_proxy_pairs, find_cli};
 use crate::models::TokenData;
 
 use super::antigravity_background::{self, Child, Input};
-use super::antigravity_cli_quota::parse_cli_version;
+use super::antigravity_cli_error::CliError;
+use super::antigravity_cli_quota::installed_cli_version;
 use super::antigravity_credential::{
     CLI_TOKEN_FILE, CLI_UNIFIED_SESSION_FILE, CLI_UNIFIED_TOKEN_FILE,
 };
@@ -31,17 +32,31 @@ pub(crate) struct UnifiedOAuthResult {
 
 pub(crate) struct UnifiedOAuthSession {
     pub(crate) auth_url: String,
-    temp_dir: tempfile::TempDir,
-    child: Child,
-    stdin: Option<tokio::process::ChildStdin>,
-    stdout: Option<ChildStdout>,
-    stderr: Option<ChildStderr>,
+    binary: PathBuf,
+    proxy: Option<Vec<(String, String)>>,
+    runtime: tokio::runtime::Handle,
+    process: Option<(Child, tempfile::TempDir)>,
+    stderr: tokio::task::JoinHandle<io::Result<Vec<u8>>>,
 }
 
-impl UnifiedOAuthSession {
-    pub(crate) fn abort(mut self) {
-        let _ = self.stdin.take();
-        let _ = self.child.start_kill();
+impl Drop for UnifiedOAuthSession {
+    fn drop(&mut self) {
+        self.stderr.abort();
+        let Some((mut child, home)) = self.process.take() else {
+            return;
+        };
+        // A cancellation can drop the future during URL preparation, stdin write or wait.
+        // Keep the isolated home alive until this particular worker has exited.
+        let _ = child.start_kill();
+        self.runtime.spawn(async move {
+            match tokio::time::timeout(Duration::from_secs(3), child.wait()).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => super::logger::log_warn(&format!("[agy] login wait: {error}")),
+                Err(_) => super::logger::log_warn("[agy] login cleanup timed out"),
+            }
+            drop(child);
+            drop(IsolatedHomeCleanup(Some(home)));
+        });
     }
 }
 
@@ -103,37 +118,7 @@ pub(crate) async fn resolve_unified_cli() -> Result<PathBuf, String> {
         .await
         .map_err(|error| format!("定位 agy CLI 失败: {error}"))?
         .ok_or_else(|| "ANTIGRAVITY_UNIFIED_CLI_REQUIRED".to_string())?;
-    let home = create_isolated_home("cockpit-agy-ver-")
-        .map_err(|error| format!("创建 agy 临时目录失败: {error}"))?;
-    let mut probe = build_isolated_agy_command(&binary, home.path(), None)?;
-    probe.arg("--version");
-    let output = tokio::time::timeout(Duration::from_secs(4), async {
-        let mut child = antigravity_background::spawn(probe, Input::Null)
-            .await
-            .map_err(|error| format!("执行 agy --version 失败: {error}"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| "无法读取 agy 版本输出".to_string())?;
-        let (status, bytes) = tokio::try_join!(
-            async { child.wait().await.map_err(|error| error.to_string()) },
-            async {
-                read_bounded(stdout)
-                    .await
-                    .map_err(|error| error.to_string())
-            }
-        )?;
-        if !status.success() {
-            return Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED".to_string());
-        }
-        Ok::<_, String>(bytes)
-    })
-    .await
-    .map_err(|_| "ANTIGRAVITY_UNIFIED_CLI_OUTDATED".to_string())??;
-
-    let Some((_, version)) = parse_cli_version(&output) else {
-        return Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED".to_string());
-    };
+    let (_, version) = installed_cli_version(&binary).await?;
     if version < UNIFIED_LOGIN_MIN_VERSION {
         return Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED".to_string());
     }
@@ -180,11 +165,14 @@ pub(crate) fn sanitize_login_input(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-// Never pass CLI diagnostics to the webview. agy may echo user input,
-// OAuth URLs, or credentials in the same line as the error.
+// Unstructured diagnostics are only used for classification.
+const LOCATION_ERROR: &str = "Your current account is not eligible for Antigravity, because it is not currently available in your location.";
+
 fn login_failure(output: &str) -> &'static str {
     let output = output.to_ascii_lowercase();
-    if output.contains("invalid_grant") || output.contains("invalid authorization code") {
+    if output.contains(super::antigravity_cli_quota::REGION_REJECTION) {
+        LOCATION_ERROR
+    } else if output.contains("invalid_grant") || output.contains("invalid authorization code") {
         "ANTIGRAVITY_OAUTH_CODE_REJECTED"
     } else if output.contains("access_denied") {
         "ANTIGRAVITY_OAUTH_DENIED"
@@ -200,22 +188,34 @@ fn login_failure(output: &str) -> &'static str {
 
 pub(crate) async fn start_session() -> Result<UnifiedOAuthSession, String> {
     let binary = resolve_unified_cli().await?;
-    let temp_dir = create_isolated_home("cockpit-agy-login-")
-        .map_err(|error| format!("创建 agy 登录临时目录失败: {error}"))?;
-    let proxy_pairs = antigravity_cli_proxy_pairs(&LaunchProxy::Follow);
-    let mut command = build_isolated_agy_command(&binary, temp_dir.path(), proxy_pairs.as_deref())?;
-    command.args(["login", "--no-browser"]);
+    start_login(binary, antigravity_cli_proxy_pairs(&LaunchProxy::Follow)).await
+}
 
+async fn start_login(
+    binary: PathBuf,
+    proxy: Option<Vec<(String, String)>>,
+) -> Result<UnifiedOAuthSession, String> {
+    let temp_dir = tokio::task::spawn_blocking(|| create_isolated_home("cockpit-agy-login-"))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("创建 agy 登录临时目录失败: {error}"))?;
+    let mut command = build_isolated_agy_command(&binary, temp_dir.path(), proxy.as_deref())?;
+    command.args(["login", "--no-browser"]);
     let mut child = antigravity_background::spawn(command, Input::Piped)
         .await
         .map_err(|error| format!("启动 agy 登录流程失败: {error}"))?;
-    let stdin = child.stdin.take();
-    let mut stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "无法读取 agy 登录输出".to_string())?;
-    let stderr = child.stderr.take();
-
+    // Drain stderr immediately. A full diagnostic pipe must not block the URL on stdout.
+    let stderr = child.stderr.take().ok_or("agy stderr")?;
+    let mut session = UnifiedOAuthSession {
+        auth_url: String::new(),
+        binary,
+        proxy,
+        runtime: tokio::runtime::Handle::current(),
+        process: Some((child, temp_dir)),
+        stderr: tokio::spawn(read_bounded(stderr)),
+    };
+    let (child, _) = session.process.as_mut().unwrap();
+    let stdout = child.stdout.as_mut().ok_or("agy stdout")?;
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 1024];
     let auth_url = tokio::time::timeout(Duration::from_secs(15), async {
@@ -241,25 +241,19 @@ pub(crate) async fn start_session() -> Result<UnifiedOAuthSession, String> {
                 return Ok(url);
             }
         }
+        let errors = (&mut session.stderr)
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        if let Some(detail) = CliError::from_output(&buffer, &errors, &[]) {
+            return Err(detail.display());
+        }
         Err("未能从 agy login 获取授权链接".to_string())
     })
     .await
-    .map_err(|_| "ANTIGRAVITY_OAUTH_TIMEOUT".to_string());
-
-    match auth_url.and_then(|inner| inner) {
-        Ok(auth_url) => Ok(UnifiedOAuthSession {
-            auth_url,
-            temp_dir,
-            child,
-            stdin,
-            stdout: Some(stdout),
-            stderr,
-        }),
-        Err(error) => {
-            let _ = child.start_kill();
-            Err(error)
-        }
-    }
+    .map_err(|_| "ANTIGRAVITY_OAUTH_TIMEOUT".to_string())??;
+    session.auth_url = auth_url;
+    Ok(session)
 }
 
 fn verified_email_from_jwt(jwt: &str) -> Option<String> {
@@ -449,54 +443,45 @@ pub(crate) async fn submit_and_finish(
     mut session: UnifiedOAuthSession,
     raw_input: &str,
 ) -> Result<UnifiedOAuthResult, String> {
-    let input = sanitize_login_input(raw_input)?;
-    let mut stdin = session
-        .stdin
-        .take()
-        .ok_or_else(|| "agy 登录会话输入已关闭".to_string())?;
-    stdin
-        .write_all(format!("{input}\n").as_bytes())
-        .await
-        .map_err(|error| format!("向 agy 提交授权码失败: {error}"))?;
-    stdin
-        .flush()
-        .await
-        .map_err(|error| format!("向 agy 提交授权码失败: {error}"))?;
-    drop(stdin);
+    finish_login(&mut session, raw_input, Duration::from_secs(45)).await
+}
 
-    let stdout = session.stdout.take();
-    let stderr = session.stderr.take();
-    let (status, stdout_bytes, stderr_bytes) =
-        tokio::time::timeout(Duration::from_secs(45), async {
-            let wait = async {
-                session
-                    .child
-                    .wait()
-                    .await
-                    .map_err(|error| format!("等待 agy 登录结束失败: {error}"))
-            };
-            let out = async {
-                match stdout {
-                    Some(pipe) => read_bounded(pipe).await.unwrap_or_default(),
-                    None => Vec::new(),
-                }
-            };
-            let err = async {
-                match stderr {
-                    Some(pipe) => read_bounded(pipe).await.unwrap_or_default(),
-                    None => Vec::new(),
-                }
-            };
-            let (status, out, err) = tokio::join!(wait, out, err);
-            Ok::<_, String>((status?, out, err))
-        })
-        .await
-        .map_err(|_| {
-            let _ = session.child.start_kill();
-            "ANTIGRAVITY_OAUTH_TIMEOUT".to_string()
-        })??;
+async fn finish_login(
+    session: &mut UnifiedOAuthSession,
+    raw_input: &str,
+    timeout: Duration,
+) -> Result<UnifiedOAuthResult, String> {
+    let input = sanitize_login_input(raw_input)?;
+    let (child, temp_dir) = session.process.as_mut().ok_or("ANTIGRAVITY_OAUTH_FAILED")?;
+    let mut stdin = child.stdin.take().ok_or("ANTIGRAVITY_OAUTH_FAILED")?;
+    let stdout = child.stdout.take().ok_or("ANTIGRAVITY_OAUTH_FAILED")?;
+    let (status, stdout_bytes, stderr_bytes) = tokio::time::timeout(timeout, async {
+        let input_line = format!("{input}\n");
+        let submit = async move {
+            stdin.write_all(input_line.as_bytes()).await?;
+            stdin.flush().await
+        };
+        let read_errors = async { (&mut session.stderr).await.map_err(io::Error::other)? };
+        let (write, status, output, errors) =
+            tokio::join!(submit, child.wait(), read_bounded(stdout), read_errors);
+        let status = status.map_err(|error| format!("等待 agy 登录结束失败: {error}"))?;
+        // Prefer a concrete failure from agy when it exited before reading the code.
+        if status.success() {
+            write.map_err(|error| format!("向 agy 提交授权码失败: {error}"))?;
+        }
+        Ok::<_, String>((
+            status,
+            output.map_err(|e| e.to_string())?,
+            errors.map_err(|e| e.to_string())?,
+        ))
+    })
+    .await
+    .map_err(|_| "ANTIGRAVITY_OAUTH_TIMEOUT".to_string())??;
 
     if !status.success() {
+        if let Some(detail) = CliError::from_output(&stdout_bytes, &stderr_bytes, &[&input]) {
+            return Err(detail.display());
+        }
         let combined = format!(
             "{}\n{}",
             String::from_utf8_lossy(&stderr_bytes),
@@ -505,32 +490,30 @@ pub(crate) async fn submit_and_finish(
         return Err(login_failure(&combined).into());
     }
 
-    let profile_dir = session
-        .temp_dir
-        .path()
-        .join(".gemini")
-        .join("antigravity-cli");
-    let unified_path = profile_dir.join(CLI_UNIFIED_TOKEN_FILE);
-    let legacy_path = profile_dir.join(CLI_TOKEN_FILE);
-    let (token_path, is_unified_file) = if unified_path.is_file() {
-        (unified_path, true)
-    } else if legacy_path.is_file() {
-        (legacy_path, false)
-    } else {
-        return Err("agy 登录完成但未生成凭据文件".to_string());
-    };
-    let raw = fs::read_to_string(&token_path)
-        .map_err(|error| format!("读取 agy 凭据文件失败: {error}"))?;
+    let profile_dir = temp_dir.path().join(".gemini").join("antigravity-cli");
+    let (raw, is_unified_file) = tokio::task::spawn_blocking(move || {
+        let unified_path = profile_dir.join(CLI_UNIFIED_TOKEN_FILE);
+        match fs::read_to_string(unified_path) {
+            Ok(raw) => Ok((raw, true)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::read_to_string(profile_dir.join(CLI_TOKEN_FILE)).map(|raw| (raw, false))
+            }
+            Err(error) => Err(error),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| format!("读取 agy 登录凭据失败: {error}"))?;
     let (mut token, expected) = parse_cli_token_file(&raw, is_unified_file)?;
-    if !token.is_unified_oauth() {
-        return Err("ANTIGRAVITY_UNIFIED_CLI_OUTDATED".into());
-    }
-    if token.access_token.is_empty() || token.expiry_timestamp <= chrono::Utc::now().timestamp() {
+    if !token.is_unified_oauth()
+        || token.access_token.is_empty()
+        || token.expiry_timestamp <= chrono::Utc::now().timestamp()
+    {
         return Err("ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE".into());
     }
-    let binary = resolve_unified_cli().await?;
-    let proxy = antigravity_cli_proxy_pairs(&LaunchProxy::Follow);
-    let email = login_email(&binary, session.temp_dir.path(), proxy.as_deref()).await?;
+    // The status check belongs to the same login. Do not re-resolve another
+    // installation or start a second version probe after the code was accepted.
+    let email = login_email(&session.binary, temp_dir.path(), session.proxy.as_deref()).await?;
     check_email(expected.as_deref(), &email)?;
     token.email = Some(email.clone());
     token.oauth_client_key = Some(UNIFIED_OAUTH_CLIENT_KEY.to_string());
@@ -555,13 +538,27 @@ fn validate_renewal(previous: &TokenData, next: &TokenData, now: i64) -> Result<
 }
 
 fn renewal_error(stdout: &[u8], stderr: &[u8]) -> String {
-    // Never forward raw CLI output: it can contain credentials and proxy URLs.
+    let reason = renewal_reason(stdout, stderr);
+    let Some(detail) = CliError::from_output(stdout, stderr, &[]) else {
+        return reason;
+    };
+    if reason == LOCATION_ERROR {
+        return detail.display();
+    }
+    // The first line is consumed by refresh/recovery policy, the rest is for the dialog.
+    format!("{reason}\n{}", detail.display())
+}
+
+fn renewal_reason(stdout: &[u8], stderr: &[u8]) -> String {
     let output = format!(
         "{}\n{}",
         String::from_utf8_lossy(stderr),
         String::from_utf8_lossy(stdout)
     )
     .to_ascii_lowercase();
+    if output.contains(super::antigravity_cli_quota::REGION_REJECTION) {
+        return LOCATION_ERROR.to_string();
+    }
     for code in [
         "invalid_grant",
         "unauthorized_client",
@@ -640,9 +637,9 @@ async fn renew_with_cli(
 
 // The quota process may still have its log or database open when the credential
 // is ready. Clean up off the async worker, including on timeout or cancellation.
-struct RenewalCleanup(Option<tempfile::TempDir>);
+struct IsolatedHomeCleanup(Option<tempfile::TempDir>);
 
-impl Drop for RenewalCleanup {
+impl Drop for IsolatedHomeCleanup {
     fn drop(&mut self) {
         let Some(home) = self.0.take() else { return };
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
@@ -661,7 +658,7 @@ impl Drop for RenewalCleanup {
                 fs::remove_dir_all(path)
             });
             if let Err(error) = result {
-                super::logger::log_warn(&format!("[agy] refresh cleanup: {}", error.kind()));
+                super::logger::log_warn(&format!("[agy] profile cleanup: {}", error.kind()));
             }
         });
     }
@@ -702,7 +699,7 @@ async fn request_renewal(
     .await
     .map_err(|error| error.to_string())??;
     let command = build_isolated_agy_command(&binary, home.path(), proxy_pairs.as_deref())?;
-    let _cleanup = RenewalCleanup(Some(home));
+    let _cleanup = IsolatedHomeCleanup(Some(home));
     tokio::time::timeout(
         Duration::from_secs(20),
         renew_with_cli(command, &path, seed.as_bytes()),
@@ -784,6 +781,78 @@ mod tests {
     use super::*;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn login_owns_its_child_and_verifies_the_returned_account() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("agy");
+        fs::write(&binary, r#"#!/bin/sh
+set -eu
+test "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = 1
+test "$1" = login
+if [ "$2" = --status ]; then
+    echo "Signed in as fixture@example.invalid (Google OAuth)."
+    exit 0
+fi
+test "$2" = --no-browser
+echo "https://accounts.google.com/o/oauth2/auth?state=fixture"
+read -r input
+case "$input" in
+    rejected) echo "Error: invalid_grant $input" >&2; exit 1 ;;
+    ask_for_verification) echo "Error: verify the account" >&2; echo "Verify account: https://accounts.google.com/verify" >&2; exit 2 ;;
+    wait) exec sleep 30 ;;
+    wrong) email="another@example.invalid" ;;
+    success) email="fixture@example.invalid" ;;
+    *) exit 3 ;;
+esac
+mkdir -p "$GEMINI_HOME/antigravity-cli"
+echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"expires_in\":3600},\"id_token_email\":\"$email\",\"unified\":true}" > "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token-unified"
+"#).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+
+        for input in ["rejected", "ask_for_verification", "wrong", "wait", "cancel", "success"] {
+            let mut session = start_login(binary.clone(), None).await.unwrap();
+            let (child, home) = session.process.as_ref().unwrap();
+            let home = home.path().to_owned();
+            let pid = child.id().unwrap() as i32;
+            match input {
+                "cancel" => drop(session),
+                "wait" => {
+                    let err = finish_login(&mut session, input, Duration::from_millis(100))
+                        .await.err().unwrap();
+                    assert_eq!(err, "ANTIGRAVITY_OAUTH_TIMEOUT");
+                    drop(session);
+                }
+                "success" => {
+                    let result = submit_and_finish(session, input).await.unwrap();
+                    assert_eq!(result.email, "fixture@example.invalid");
+                    assert!(result.token.is_unified_oauth());
+                }
+                _ => {
+                    let error = submit_and_finish(session, input).await.err().unwrap();
+                    match input {
+                        "rejected" => {
+                            assert!(error.contains("invalid_grant"));
+                            assert!(!error.contains(input));
+                        }
+                        "ask_for_verification" => assert!(error.contains("Verify account: https://accounts.google.com/verify")),
+                        _ => assert_eq!(error, "ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH"),
+                    }
+                }
+            }
+            tokio::time::timeout(Duration::from_secs(4), async {
+                while home.exists() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.unwrap();
+            // Signal 0 only queries the PID. A zombie would still exist.
+            assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+            assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+        }
+    }
+
     #[test]
     fn status_requires_one_signed_in_identity() {
         let email = status_email(b"Signed in as A@example.org (Google OAuth).\r\n").unwrap();
@@ -849,6 +918,13 @@ mod tests {
     }
 
     #[test]
+    fn location_rejection_is_specific_and_does_not_include_cli_logs() {
+        let output = format!("access_denied {LOCATION_ERROR} private");
+        assert_eq!(login_failure(&output), LOCATION_ERROR);
+        assert_eq!(renewal_error(b"", output.as_bytes()), LOCATION_ERROR);
+    }
+
+    #[test]
     fn renewal_errors_distinguish_revocation_from_transport_without_leaking_output() {
         let error = renewal_error(b"secret", b"invalid_grant connection reset");
         assert!(error.contains("invalid_grant"));
@@ -879,7 +955,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().to_owned();
         fs::write(path.join(CLI_UNIFIED_TOKEN_FILE), b"fixture").unwrap();
-        let cleanup = RenewalCleanup(Some(home));
+        let cleanup = IsolatedHomeCleanup(Some(home));
         let task = tokio::spawn(async move {
             let _cleanup = cleanup;
             std::future::pending::<()>().await;

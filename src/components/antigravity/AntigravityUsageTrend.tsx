@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type MouseEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +17,7 @@ import {
 } from '../../utils/codexSessionUsageFormat';
 import { buildMonotoneSvgPath } from '../usage/usageMonotoneMath';
 import '../codex/CodexUsageTrend.css';
+import './AntigravityUsageTrend.css';
 
 export type AntigravityTrendMetric =
   | 'totalTokens'
@@ -26,14 +28,9 @@ export type AntigravityTrendMetric =
   | 'referenceCost'
   | 'turnCount';
 
-type TrendValueLabel = {
-  text: string;
-  x: number;
-};
-
-const CHART_WIDTH = 960;
-const CHART_HEIGHT = 286;
-const PLOT = { left: 58, right: 18, top: 28, bottom: 58 };
+const CHART_HEIGHT = 276;
+const PLOT = { left: 48, right: 48, top: 34, bottom: 48 };
+const BASELINE = CHART_HEIGHT - PLOT.bottom;
 
 function extractMetricValue(
   bucket: TimeBucketPoint,
@@ -72,8 +69,13 @@ function formatMetricValue(
   return formatSessionUsageTokensShort(value, lang, 2);
 }
 
-function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
-  return buildMonotoneSvgPath(points);
+function bucketLabel(bucket: TimeBucketPoint, unknownTime: string): string {
+  if (bucket.bucketKey.includes('T')) {
+    return `${bucket.startDate} · ${bucket.label === '—' ? unknownTime : bucket.label}`;
+  }
+  return bucket.startDate === bucket.endDate
+    ? bucket.startDate
+    : `${bucket.startDate} → ${bucket.endDate}`;
 }
 
 export function AntigravityUsageTrend({
@@ -89,11 +91,22 @@ export function AntigravityUsageTrend({
   const lang = i18n.resolvedLanguage || i18n.language || 'en';
   const chartId = useId().replace(/:/g, '');
   const [metric, setMetric] = useState<AntigravityTrendMetric>('totalTokens');
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
+  const [pointerIndex, setPointerIndex] = useState<number | null>(null);
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const chartWrapRef = useRef<HTMLDivElement>(null);
-  const tooltipRef = useRef<HTMLDivElement>(null);
-  const [tooltipLeft, setTooltipLeft] = useState(0);
+  const [width, setWidth] = useState(960);
+  const hasSeries = series.length > 0;
+
+  // Match SVG units to CSS pixels so text stays readable in narrow panes.
+  useLayoutEffect(() => {
+    const wrap = chartWrapRef.current;
+    if (!wrap) return;
+    const measure = () => setWidth(Math.max(240, wrap.clientWidth));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [hasSeries]);
 
   const metricTabs = useMemo<Array<[AntigravityTrendMetric, string]>>(
     () => [
@@ -108,111 +121,66 @@ export function AntigravityUsageTrend({
     [t],
   );
 
-  const points = useMemo(() => {
-    if (series.length === 0) return [];
-    const values = series.map((bucket) => ({
+  const plotWidth = width - PLOT.left - PLOT.right;
+  const { points, peak, total, linePath, areaPath, axisPoints } = useMemo(() => {
+    const values = series.map((bucket) => extractMetricValue(bucket, metric));
+    const max = values.reduce((a, b) => Math.max(a, b), 0);
+    const points = series.map((bucket, index) => ({
       bucket,
-      value: extractMetricValue(bucket, metric),
-    }));
-    const min = Math.min(...values.map((item) => item.value));
-    const max = Math.max(...values.map((item) => item.value));
-    const minSpan = metric === 'referenceCost' ? 0.0001 : 1;
-    const span = Math.max(max - min, max * 0.08, minSpan);
-    const xSpan = CHART_WIDTH - PLOT.left - PLOT.right;
-    const ySpan = CHART_HEIGHT - PLOT.top - PLOT.bottom;
-    return values.map((item, index) => ({
-      ...item,
       index,
-      x:
-        PLOT.left +
-        (values.length === 1
-          ? xSpan / 2
-          : (index / (values.length - 1)) * xSpan),
-      y:
-        PLOT.top +
-        (1 - (item.value - min + span * 0.03) / (span * 1.06)) * ySpan,
+      value: values[index],
+      x: PLOT.left + plotWidth * (series.length === 1 ? 0.5 : index / (series.length - 1)),
+      y: BASELINE - (max ? values[index] / max : 0) * (BASELINE - PLOT.top),
     }));
-  }, [metric, series]);
-
-  const linePath = buildSmoothPath(points);
-  const areaPath =
-    points.length > 0
-      ? `${linePath} L ${points[points.length - 1].x.toFixed(2)} ${(CHART_HEIGHT - PLOT.bottom).toFixed(2)} L ${points[0].x.toFixed(2)} ${(CHART_HEIGHT - PLOT.bottom).toFixed(2)} Z`
+    const linePath = points.length > 1 ? buildMonotoneSvgPath(points) : '';
+    const areaPath = linePath
+      ? `${linePath} L ${points[points.length - 1].x} ${BASELINE} L ${points[0].x} ${BASELINE} Z`
       : '';
-  const maxValue =
-    points.length > 0 ? Math.max(...points.map((point) => point.value)) : 0;
-  const totalValue = points.reduce((sum, point) => sum + point.value, 0);
-  const axisStep = Math.max(1, Math.ceil(points.length / 7));
-  const axisIndexes = new Set(
-    points
-      .filter(
-        (point) =>
-          point.index % axisStep === 0 || point.index === points.length - 1,
-      )
-      .map((point) => point.index),
-  );
-
-  const valueLabels = useMemo<Map<number, TrendValueLabel>>(() => {
-    const occupiedRanges: Array<{ start: number; end: number }> = [];
-    const labels = new Map<number, TrendValueLabel>();
-    const candidates = points
-      .filter((point) => point.value > 0)
-      .sort(
-        (left, right) => right.value - left.value || left.index - right.index,
-      );
-
-    candidates.forEach((point) => {
-      const text = formatMetricValue(point.value, metric, lang);
-      const width = Math.max(42, Math.min(112, text.length * 7 + 16));
-      const x = Math.min(
-        CHART_WIDTH - PLOT.right - width / 2,
-        Math.max(PLOT.left + width / 2, point.x),
-      );
-      const start = x - width / 2 - 4;
-      const end = x + width / 2 + 4;
-      if (
-        occupiedRanges.some(
-          (range) => start < range.end && end > range.start,
-        )
-      ) {
-        return;
-      }
-      occupiedRanges.push({ start, end });
-      labels.set(point.index, { text, x });
-    });
-    return labels;
-  }, [lang, metric, points]);
-
-  const gridYs = [0, 1, 2].map(
-    (index) => PLOT.top + (index / 2) * (CHART_HEIGHT - PLOT.top - PLOT.bottom),
-  );
-  const hoveredPoint =
-    hoveredIndex === null ? null : points[hoveredIndex] ?? null;
-  const hoveredX = hoveredPoint?.x;
-
-  useLayoutEffect(() => {
-    const svg = svgRef.current;
-    const wrap = chartWrapRef.current;
-    if (!svg || !wrap || hoveredX === undefined) return;
-    const updateTooltipPosition = () => {
-      const matrix = svg.getScreenCTM();
-      const bounds = wrap.getBoundingClientRect();
-      if (!matrix || bounds.width === 0) return;
-      const point = svg.createSVGPoint();
-      point.x = hoveredX;
-      const localX =
-        ((point.matrixTransform(matrix).x - bounds.left) * wrap.clientWidth) /
-        bounds.width;
-      const halfWidth = (tooltipRef.current?.offsetWidth ?? 0) / 2 + 8;
-      setTooltipLeft(
-        Math.max(halfWidth, Math.min(wrap.clientWidth - halfWidth, localX)),
-      );
+    // A tick must land on a real bucket. Reserve enough whole intervals for
+    // the widest weekly label, even when rounding the intermediate positions.
+    const intervals = points.length - 1;
+    const minStep = Math.max(1, Math.ceil(88 * intervals / plotWidth));
+    const gaps = Math.min(6, Math.floor(intervals / minStep));
+    const axisPoints = gaps > 0
+      ? Array.from({ length: gaps + 1 }, (_, i) => points[Math.round(i * intervals / gaps)])
+      : points;
+    return {
+      points, linePath, areaPath, axisPoints,
+      peak: max > 0 ? points[values.indexOf(max)] : null,
+      total: values.reduce((sum, value) => sum + value, 0),
     };
-    updateTooltipPosition();
-    const observer = new ResizeObserver(updateTooltipPosition);
-    observer.observe(wrap);
-    return () => observer.disconnect();
-  }, [hoveredX]);
+  }, [metric, plotWidth, series]);
+
+  const last = points.length - 1;
+  const activeIndex = pointerIndex ?? focusIndex;
+  const active = activeIndex == null ? null : points[Math.min(last, activeIndex)];
+  const cursor = active ?? points[0];
+  const unknownTime = t('antigravityTokenUsage.activity.unknownTime', 'Time not recorded');
+  const metricLabel = metricTabs.find(([value]) => value === metric)?.[1];
+  // In a narrow pane show the chosen metric above or below its point.
+  const compact = width < 420;
+  const tooltipWidth = compact ? Math.min(width - 12, 226) : Math.min(width / 2 - 20, 226);
+  const tooltipLeft = active && active.x > width / 2
+    ? Math.max(6, active.x - tooltipWidth - 14)
+    : Math.min(width - tooltipWidth - 6, (active?.x ?? 0) + 14);
+
+  const handleKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    let next: number | null;
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowDown': next = Math.max(0, cursor.index - 1); break;
+      case 'ArrowRight':
+      case 'ArrowUp': next = Math.min(last, cursor.index + 1); break;
+      case 'Home': next = 0; break;
+      case 'End': next = last; break;
+      case 'Escape': next = null; break;
+      default: return;
+    }
+    event.preventDefault();
+    setPointerIndex(null);
+    setFocusIndex(next);
+  };
 
   const handleChartMove = (event: MouseEvent<SVGRectElement>) => {
     const svg = event.currentTarget.ownerSVGElement;
@@ -223,9 +191,8 @@ export function AntigravityUsageTrend({
     pointer.x = event.clientX;
     pointer.y = event.clientY;
     const relativeX = pointer.matrixTransform(matrix.inverse()).x;
-    const fraction =
-      (relativeX - PLOT.left) / (CHART_WIDTH - PLOT.left - PLOT.right);
-    setHoveredIndex(
+    const fraction = (relativeX - PLOT.left) / plotWidth;
+    setPointerIndex(
       Math.round(Math.max(0, Math.min(1, fraction)) * (points.length - 1)),
     );
   };
@@ -235,37 +202,36 @@ export function AntigravityUsageTrend({
 
   return (
     <section
-      className="codex-usage-trend"
-      aria-labelledby="ag-usage-trend-title"
+      className="codex-usage-trend ag-usage-trend"
+      aria-labelledby={chartId}
     >
       <div className="codex-usage-trend__header">
-        <div>
-          <h2 id="ag-usage-trend-title">{chartTitle}</h2>
-        </div>
-        <div className="codex-usage-trend__header-right">
+        <div className="ag-usage-trend__heading">
+          <h2 id={chartId} title={chartTitle}>{chartTitle}</h2>
           <strong className="codex-usage-trend__total">
-            {formatMetricValue(totalValue, metric, lang)}
+            {formatMetricValue(total, metric, lang)}
           </strong>
-          <div
-            className="codex-usage-trend__metrics"
-            role="group"
-            aria-label={chartTitle}
-          >
-            {metricTabs.map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={`btn btn-secondary btn-sm${metric === value ? ' is-active' : ''}`}
-                aria-pressed={metric === value}
-                onClick={() => {
-                  setMetric(value);
-                  setHoveredIndex(null);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        </div>
+        <div
+          className="codex-usage-trend__metrics"
+          role="group"
+          aria-label={chartTitle}
+        >
+          {metricTabs.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`btn btn-secondary btn-sm${metric === value ? ' is-active' : ''}`}
+              aria-pressed={metric === value}
+              onClick={() => {
+                setMetric(value);
+                setPointerIndex(null);
+                setFocusIndex(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -280,13 +246,19 @@ export function AntigravityUsageTrend({
       ) : (
         <div ref={chartWrapRef} className="codex-usage-trend__chart-wrap">
           <svg
-            ref={svgRef}
             className="codex-usage-trend__chart"
-            viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-            role="img"
-            aria-label={`${chartTitle} · ${formatMetricValue(maxValue, metric, lang)}`}
+            viewBox={`0 0 ${width} ${CHART_HEIGHT}`}
+            role="slider"
+            tabIndex={0}
+            aria-label={`${chartTitle} · ${metricLabel}`}
+            aria-valuemin={1}
+            aria-valuemax={points.length}
+            aria-valuenow={cursor.index + 1}
+            aria-valuetext={`${bucketLabel(cursor.bucket, unknownTime)} · ${formatMetricValue(cursor.value, metric, lang)}`}
+            onFocus={() => setFocusIndex(cursor.index)}
+            onBlur={() => setFocusIndex(null)}
+            onKeyDown={handleKeyDown}
           >
-            <title>{chartTitle}</title>
             <defs>
               <linearGradient
                 id={`${chartId}-area`}
@@ -297,227 +269,91 @@ export function AntigravityUsageTrend({
               >
                 <stop
                   offset="0%"
-                  stopColor="var(--text-primary)"
+                  stopColor="var(--primary)"
                   stopOpacity="0.11"
                 />
                 <stop
                   offset="100%"
-                  stopColor="var(--text-primary)"
+                  stopColor="var(--primary)"
                   stopOpacity="0"
                 />
               </linearGradient>
             </defs>
-            {gridYs.map((y) => (
+            {[PLOT.top, (PLOT.top + BASELINE) / 2, BASELINE].map((y) => (
               <line
                 key={y}
                 className="codex-usage-trend__grid"
-                x1={PLOT.left}
-                x2={CHART_WIDTH - PLOT.right}
-                y1={y}
-                y2={y}
+                x1={PLOT.left} x2={width - PLOT.right} y1={y} y2={y}
               />
             ))}
-            <line
-              className="codex-usage-trend__baseline"
-              x1={PLOT.left}
-              x2={CHART_WIDTH - PLOT.right}
-              y1={CHART_HEIGHT - PLOT.bottom}
-              y2={CHART_HEIGHT - PLOT.bottom}
-            />
-            {areaPath ? (
-              <path
-                className="codex-usage-trend__area"
-                d={areaPath}
-                fill={`url(#${chartId}-area)`}
-              />
-            ) : null}
-            {linePath ? (
-              <path className="codex-usage-trend__line" d={linePath} />
-            ) : null}
-            {hoveredPoint ? (
+            {areaPath && <path d={areaPath} fill={`url(#${chartId}-area)`} />}
+            {linePath && <path className="codex-usage-trend__line" d={linePath} />}
+            {points.length <= 32 && points.map((point) => {
+              if (point === peak || (points.length > 1 && point.value === 0)) return null;
+              return (
+                <circle key={point.bucket.bucketKey} className="codex-usage-trend__point"
+                  cx={point.x} cy={point.y} r={3} />
+              );
+            })}
+            {peak && (
+              <g className="ag-usage-trend__peak">
+                <circle cx={peak.x} cy={peak.y} r={4} />
+                <text x={peak.x} y={peak.y - 12} textAnchor="middle">
+                  {formatMetricValue(peak.value, metric, lang)}
+                </text>
+              </g>
+            )}
+            {active && (
               <>
-                <rect
-                  className="codex-usage-trend__hover-slice"
-                  x={hoveredPoint.x - 18}
-                  y={PLOT.top}
-                  width="36"
-                  height={CHART_HEIGHT - PLOT.top - PLOT.bottom}
-                />
-                <line
-                  className="codex-usage-trend__hover-line"
-                  x1={hoveredPoint.x}
-                  x2={hoveredPoint.x}
-                  y1={PLOT.top}
-                  y2={CHART_HEIGHT - PLOT.bottom}
-                />
+                <line className="codex-usage-trend__hover-line"
+                  x1={active.x} x2={active.x} y1={PLOT.top} y2={BASELINE} />
+                <circle className="codex-usage-trend__point is-hovered"
+                  cx={active.x} cy={active.y} r={5} />
               </>
-            ) : null}
-            <rect
-              className="codex-usage-trend__interaction-layer"
-              x={PLOT.left}
-              y={PLOT.top}
-              width={CHART_WIDTH - PLOT.left - PLOT.right}
-              height={CHART_HEIGHT - PLOT.top - PLOT.bottom}
-              onMouseMove={handleChartMove}
-              onMouseLeave={() => setHoveredIndex(null)}
-            />
-            {points.map((point) => (
+            )}
+            {axisPoints.map((point) => (
               <g key={point.bucket.bucketKey}>
-                {point.value > 0 ? (
-                  <circle
-                    className={`codex-usage-trend__point${hoveredIndex === point.index ? ' is-hovered' : ''}`}
-                    cx={point.x}
-                    cy={point.y}
-                    r={
-                      point.value === maxValue || hoveredIndex === point.index
-                        ? 5
-                        : 3.5
-                    }
-                    tabIndex={0}
-                    onMouseEnter={() => setHoveredIndex(point.index)}
-                    onFocus={() => setHoveredIndex(point.index)}
-                    onBlur={() => setHoveredIndex(null)}
-                  >
-                    <title>{`${point.bucket.label} · ${formatMetricValue(point.value, metric, lang)}`}</title>
-                  </circle>
-                ) : null}
-                {valueLabels.has(point.index)
-                  ? (() => {
-                      const label = valueLabels.get(point.index);
-                      if (!label) return null;
-                      const labelWidth = Math.max(
-                        42,
-                        Math.min(112, label.text.length * 7 + 16),
-                      );
-                      const labelY = Math.max(PLOT.top + 3, point.y - 29);
-                      return (
-                        <g className="codex-usage-trend__value-label">
-                          <rect
-                            x={label.x - labelWidth / 2}
-                            y={labelY}
-                            width={labelWidth}
-                            height="20"
-                            rx="7"
-                          />
-                          <text
-                            className="codex-usage-trend__value"
-                            x={label.x}
-                            y={labelY + 14}
-                            textAnchor="middle"
-                          >
-                            {label.text}
-                          </text>
-                        </g>
-                      );
-                    })()
-                  : null}
-                {axisIndexes.has(point.index) ? (
-                  <text
-                    className="codex-usage-trend__axis-label"
-                    x={point.x}
-                    y={CHART_HEIGHT - 21}
-                    textAnchor="middle"
-                  >
-                    {point.bucket.label}
-                  </text>
-                ) : null}
-                {axisIndexes.has(point.index) ? (
-                  <text
-                    className="codex-usage-trend__axis-value"
-                    x={point.x}
-                    y={CHART_HEIGHT - 4}
-                    textAnchor="middle"
-                  >
-                    {formatMetricValue(point.value, metric, lang)}
-                  </text>
-                ) : null}
+                <text className="codex-usage-trend__axis-label" x={point.x} y={BASELINE + 21} textAnchor="middle">
+                  {point.bucket.label}
+                </text>
+                <text className="codex-usage-trend__axis-value" x={point.x} y={BASELINE + 38} textAnchor="middle">
+                  {formatMetricValue(point.value, metric, lang)}
+                </text>
               </g>
             ))}
+            <rect
+              className="codex-usage-trend__interaction-layer"
+              x={0} y={0} width={width} height={CHART_HEIGHT}
+              onMouseMove={handleChartMove}
+              onMouseLeave={() => setPointerIndex(null)}
+            />
           </svg>
 
-          {hoveredPoint ? (
+          {active && (
             <div
-              ref={tooltipRef}
               className="codex-usage-trend__tooltip"
-              role="status"
-              style={{ left: tooltipLeft, width: 210 }}
+              style={{
+                left: tooltipLeft,
+                width: tooltipWidth,
+                ...(compact && active.y < BASELINE / 2 ? { top: 'auto', bottom: PLOT.bottom } : {}),
+              }}
             >
-              <strong>
-                {hoveredPoint.bucket.bucketKey.includes('T')
-                  ? `${hoveredPoint.bucket.startDate} · ${hoveredPoint.bucket.label === '—'
-                    ? t('antigravityTokenUsage.activity.unknownTime', 'Time not recorded')
-                    : hoveredPoint.bucket.label}`
-                  : hoveredPoint.bucket.startDate === hoveredPoint.bucket.endDate
-                  ? hoveredPoint.bucket.startDate
-                  : `${hoveredPoint.bucket.startDate} → ${hoveredPoint.bucket.endDate}`}
-              </strong>
-              <div>
-                <span>
-                  {t('antigravityTokenUsage.cards.total', 'Total Tokens')}
-                </span>
-                <b>
-                  {formatSessionUsageTokensShort(
-                    hoveredPoint.bucket.exact.totalTokens,
-                    lang,
-                    2,
-                  )}
-                </b>
-              </div>
-              <div>
-                <span>{t('antigravityTokenUsage.cards.input', 'Input Tokens')}</span>
-                <b>
-                  {formatSessionUsageTokensShort(
-                    hoveredPoint.bucket.exact.inputTokens,
-                    lang,
-                    1,
-                  )}
-                </b>
-              </div>
-              <div>
-                <span>
-                  {t('antigravityTokenUsage.cards.thinking', 'Thinking Tokens')}
-                </span>
-                <b>
-                  {formatSessionUsageTokensShort(
-                    hoveredPoint.bucket.exact.thinkingTokens,
-                    lang,
-                    1,
-                  )}
-                </b>
-              </div>
-              <div>
-                <span>{t('antigravityTokenUsage.cards.output', 'Output Tokens')}</span>
-                <b>
-                  {formatSessionUsageTokensShort(
-                    hoveredPoint.bucket.exact.outputTokens,
-                    lang,
-                    1,
-                  )}
-                </b>
-              </div>
-              <div>
-                <span>{t('antigravityTokenUsage.cards.cache', 'Cache Tokens')}</span>
-                <b>
-                  {formatSessionUsageTokensShort(
-                    hoveredPoint.bucket.exact.cacheReadTokens +
-                      hoveredPoint.bucket.exact.cacheWriteTokens,
-                    lang,
-                    1,
-                  )}
-                </b>
-              </div>
-              <div>
+              <strong>{bucketLabel(active.bucket, unknownTime)}</strong>
+              {metricTabs.map(([value, label]) => (!compact || value === metric) && (
+                <div key={value} className={value === metric ? 'is-active' : undefined}>
+                  <span>{label}</span>
+                  <b>
+                    {value === 'referenceCost' ? '≈ ' : ''}
+                    {formatMetricValue(extractMetricValue(active.bucket, value), value, lang)}
+                  </b>
+                </div>
+              ))}
+              {!compact && <div>
                 <span>{t('antigravityTokenUsage.activity.cacheHit', 'Cache hit rate')}</span>
-                <b>{formatAntigravityCacheHitRate(hoveredPoint.bucket.exact, lang)}</b>
-              </div>
-              <div>
-                <span>
-                  {t('antigravityTokenUsage.cards.turns', 'Turns')}
-                </span>
-                <b>{formatSessionUsageCount(hoveredPoint.bucket.turnCount)}</b>
-              </div>
+                <b>{formatAntigravityCacheHitRate(active.bucket.exact, lang)}</b>
+              </div>}
             </div>
-          ) : null}
+          )}
         </div>
       )}
     </section>

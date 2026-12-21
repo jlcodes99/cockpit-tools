@@ -252,21 +252,87 @@
     root.draftChoice = draft;
   }
 
-  async function draftPrototype() {
-    const scripts = [...document.scripts].map(script => script.src)
-      .filter(url => /^app:\/\/-\/assets\/\d+\.[a-f0-9]+\.js$/.test(url));
-    let timer;
-    const entries = await Promise.race([
-      Promise.allSettled(scripts.map(url => import(url))),
-      new Promise(resolve => { timer = setTimeout(() => resolve([]), 3000); }),
-    ]).finally(() => clearTimeout(timer));
-    for (const entry of entries) {
-      const runtime = entry.value?.__webpack_require__;
-      const proto = runtime?.c?.ZG9f?.exports?.AX?.prototype;
-      if (proto && typeof proto.onRpcBroken === 'function' && typeof proto.dup === 'function'
-        && runtime.c.Dgwo?.exports?.V && !('startConversation' in proto)) return proto;
+  function isManagerProto(proto) {
+    return Boolean(
+      proto && typeof proto === 'object'
+      && typeof proto.onRpcBroken === 'function'
+      && typeof proto.dup === 'function'
+      && !Object.hasOwn(proto, 'startConversation')
+      && !('startConversation' in proto)
+    );
+  }
+  function collectProtosFromModule(mod, found) {
+    const exports = mod?.exports;
+    if (!exports || typeof exports !== 'object') return;
+    let keys;
+    try { keys = Object.keys(exports); } catch { return; }
+    for (const key of keys) {
+      let val;
+      try { val = exports[key]; } catch { continue; }
+      if (typeof val === 'function' && isManagerProto(val.prototype)) {
+        found.add(val.prototype);
+      }
     }
-    throw Error(label('choiceFailed'));
+  }
+  function hasExportedFunction(mod) {
+    const exports = mod?.exports;
+    if (!exports || typeof exports !== 'object') return false;
+    let keys;
+    try { keys = Object.keys(exports); } catch { return false; }
+    return keys.some(key => {
+      try { return typeof exports[key] === 'function'; } catch { return false; }
+    });
+  }
+  function findDraftPrototypeInRuntime(runtime) {
+    if (!runtime?.c || typeof runtime.c !== 'object') return null;
+    if (runtime.c.ZG9f) {
+      const targeted = new Set();
+      collectProtosFromModule(runtime.c.ZG9f, targeted);
+      if (targeted.size === 1 && (!runtime.c.Dgwo || hasExportedFunction(runtime.c.Dgwo))) {
+        return [...targeted][0];
+      }
+    }
+    const found = new Set();
+    for (const mod of Object.values(runtime.c)) {
+      collectProtosFromModule(mod, found);
+      if (found.size > 1) return null;
+    }
+    return found.size === 1 ? [...found][0] : null;
+  }
+  async function draftPrototype() {
+    const scripts = [...(document.scripts || [])].map(script => script.src)
+      .filter(url => /^app:\/\/-\/assets\/[\w.-]+\.js$/.test(url))
+      .sort((a, b) => Number(b.includes('/348410.')) - Number(a.includes('/348410.')));
+    if (!scripts.length) throw Error(label('choiceFailed'));
+    const load = typeof globalThis.__cockpitDraftImport === 'function'
+      ? globalThis.__cockpitDraftImport
+      : url => import(url);
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let remaining = scripts.length;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(Error(label('choiceFailed')));
+      }, 3000);
+      const finish = (ok, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (ok) resolve(value);
+        else reject(Error(label('choiceFailed')));
+      };
+      for (const url of scripts) {
+        Promise.resolve().then(() => load(url)).then(entry => {
+          if (settled) return;
+          const proto = findDraftPrototypeInRuntime(entry?.__webpack_require__);
+          if (proto) finish(true, proto);
+        }).catch(() => { /* ignore failing chunk */ }).finally(() => {
+          remaining -= 1;
+          if (remaining === 0) finish(false);
+        });
+      }
+    });
   }
   function draftSelection(root, s, value) {
     if (!s.threadId && value && root.draftChoice?.binding === s.binding) {
@@ -842,9 +908,27 @@
           if (!s.threadId) {
             const picker = s.picker;
             const selected = picker.items.find(item => item.reference === value) || null;
-            root.draftPrototype?.then(proto => {
+            if (!selected) {
+              clearDraft(root);
+              s.accountChoice = {revision:0,selected:null};
+              s.picker = null;
+              s.returnToChoice = true;
+              root.render();
+              return;
+            }
+            const loadProto = () => (root.draftPrototype || (root.draftPrototype = draftPrototype().catch(() => null)));
+            loadProto().then(async proto => {
+              if (!proto) {
+                delete root.draftPrototype;
+                proto = await loadProto();
+              }
               if (s !== root.dialogState || picker !== s.picker || binding(root) !== s.binding) return;
-              if (!proto) delete root.draftPrototype;
+              if (!proto) {
+                delete root.draftPrototype;
+                s.choiceError = 'choiceFailed';
+                root.render();
+                return;
+              }
               try {
                 armDraft(root,selected,proto);
                 s.accountChoice = {revision:0,selected};

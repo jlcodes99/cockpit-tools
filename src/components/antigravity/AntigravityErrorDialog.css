@@ -1,0 +1,26 @@
+.antigravity-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.antigravity-error-actions > .btn {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+}
+
+.antigravity-error-actions > .btn > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.antigravity-error-actions > .authorization-browser-container {
+  flex: 1 1 190px;
+  max-width: 100%;
+}

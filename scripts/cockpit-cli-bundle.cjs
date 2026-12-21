@@ -43,7 +43,9 @@ function prepareCockpitCliBundle({ args, platform, repoRoot, run, toolchainOptio
     fs.copyFileSync(binary(sourceTarget), path.join(directory, `${bundledName}-${targetTriple}${extension}`));
   };
 
-  if (action === 'build' || target !== 'universal-apple-darwin') {
+  const prebuilt = action === 'bundle' && platform === 'darwin' && macTargets.includes(target)
+    && toolchainOptions?.env?.COCKPIT_PREBUILT_MAC_CLI === '1';
+  if (!prebuilt && (action === 'build' || target !== 'universal-apple-darwin')) {
     if (target === 'universal-apple-darwin') {
       for (const triple of macTargets) {
         build(triple);

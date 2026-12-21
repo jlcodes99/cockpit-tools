@@ -34,6 +34,9 @@ pub(crate) mod extensions;
 pub(super) mod antigravity_identity;
 #[path = "t3code_antigravity_proxy_env.rs"]
 mod antigravity_proxy_env;
+#[path = "t3code_workbuddy.rs"]
+pub(crate) mod workbuddy_sync;
+pub(crate) use workbuddy_sync::schedule as schedule_workbuddy_sync;
 #[path = "t3code_codex_proxy.rs"]
 mod codex_proxy;
 pub(crate) use codex_proxy::schedule as schedule_codex_proxy_sync;
@@ -473,6 +476,14 @@ fn save_persisted_bindings(
     state_dir: &Path,
     bindings: &PersistedBindingsMap,
 ) -> Result<(), String> {
+    write_bindings_file(state_dir, bindings)?;
+    if bindings.values().any(|b| b.driver == extensions::PLATFORM_WORKBUDDY) {
+        schedule_workbuddy_sync();
+    }
+    Ok(())
+}
+
+fn write_bindings_file(state_dir: &Path, bindings: &PersistedBindingsMap) -> Result<(), String> {
     let _binding = super::provider_identity::binding_writes(
         &crate::modules::account::get_data_dir()?,
         bindings.values().filter(|item| !item.unlinked).map(|item| item.driver.as_str()),
@@ -3085,6 +3096,9 @@ pub async fn prepare_before_t3_launch(t3_instance_id: Option<&str>) -> Result<()
         let state_dir = state_dir.clone();
         move || {
             let _write = reserve_provider_write(&state_dir)?;
+            if workbuddy_sync::sync_files(&state_dir, false).is_err() {
+                crate::modules::logger::log_warn("[T3 Code] WorkBuddy credential sync failed before launch");
+            }
             let bindings = load_persisted_bindings(&state_dir);
             let mut settings = read_t3_settings_json(&state_dir)?;
             let mut changed = false;

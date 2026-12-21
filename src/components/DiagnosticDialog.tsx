@@ -16,11 +16,12 @@ interface DiagnosticDialogProps {
   copyText?: string;
   primaryAction?: ReactNode;
   children: ReactNode;
+  closeLabel?: string;
   onClose: () => void;
 }
 
 export function DiagnosticDialog({
-  title, subjectLabel, subject, badge, context, copyText, primaryAction, children, onClose,
+  title, subjectLabel, subject, badge, context, copyText, primaryAction, children, closeLabel, onClose,
 }: DiagnosticDialogProps) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -71,7 +72,7 @@ export function DiagnosticDialog({
               {t(copyState === 'copied' ? 'common.copied' : 'common.copy')}
             </button>
           )}
-          <button type="button" className={`btn ${primaryAction ? 'btn-secondary' : 'btn-primary'}`} onClick={onClose}>{t('common.close')}</button>
+          <button type="button" className={`btn ${primaryAction ? 'btn-secondary' : 'btn-primary'}`} onClick={onClose}>{closeLabel ?? t('common.close')}</button>
           {primaryAction}
         </div>
       </div>

@@ -5,7 +5,7 @@
 //! to estimate:
 //! - Equivalent API USD value of 100% of a weekly pool and 5-hour pool
 //! - Effective 5-hour vs weekly pool ratio
-//! - Equivalent token capacity & remaining tokens for Hydrogen, Neon, and Carbon under the
+//! - Equivalent token capacity & remaining tokens for Hydrogen, Helium, Neon, and Carbon under the
 //!   user's observed prompt-cache hit structure
 //! - Automatic reset-cycle segmentation (`reset_at` boundary clustering) with sample confidence
 
@@ -789,6 +789,7 @@ pub(crate) fn analyze_window(
 
     let model_capacities = [
         ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+        ("gemini-4-helium", "Gemini Helium"),
         ("gemini-4-neon", "Gemini 4 Neon"),
         ("gemini-4-carbon", "Gemini 4 Carbon"),
     ]
@@ -1562,6 +1563,13 @@ mod tests {
         assert!((hydro.weekly_tokens.unwrap() - 66_666_666.67).abs() < 100.0);
         // pro_1 (75%) + pro_2 (75%) => 1.50x remaining weekly tokens
         assert!((hydro.estimated_remaining_weekly_tokens.unwrap() - 100_000_000.0).abs() < 100.0);
+        let helium = era2
+            .model_capacities
+            .iter()
+            .find(|c| c.model_id == "gemini-4-helium")
+            .unwrap();
+        assert!((helium.weekly_tokens.unwrap() - 66_666_666.67).abs() < 100.0);
+        assert!((helium.estimated_remaining_weekly_tokens.unwrap() - 100_000_000.0).abs() < 100.0);
 
         // Selecting only `pro_1` without attribution spans while `pro_2` ALSO dropped 25% in
         // Era 2 must NOT divide mixed local spend by `pro_1`'s drop alone.

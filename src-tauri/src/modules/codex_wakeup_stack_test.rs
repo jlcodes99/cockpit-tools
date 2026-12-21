@@ -3,7 +3,7 @@ use base64::Engine as _;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 #[test]
@@ -62,10 +62,13 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     listener.set_nonblocking(true).unwrap();
     let stop_proxy = Arc::new(AtomicBool::new(false));
     let stop_proxy_thread = Arc::clone(&stop_proxy);
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let proxy_attempts = Arc::clone(&attempts);
     let proxy_thread = std::thread::spawn(move || {
         while !stop_proxy_thread.load(Ordering::Acquire) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    proxy_attempts.fetch_add(1, Ordering::Relaxed);
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
                     let mut buf = [0u8; 1024];
                     let _ = stream.read(&mut buf);
@@ -109,8 +112,16 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     );
     account.requires_reauth = false;
     account.token_updated_at = Some(now);
+    account.usage_updated_at = Some(now);
+    account.quota = Some(
+        serde_json::from_value(serde_json::json!({
+            "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now + 900,
+            "weekly_percentage": 50,
+            "raw_data": {"rate_limit": {"primary_window": {"used_percent": 100}}}
+        }))
+        .unwrap(),
+    );
     std::fs::create_dir_all(data_dir.join("codex_accounts")).unwrap();
-    codex_account::save_account(&account).unwrap();
     let mut index = codex_account::load_account_index();
     index
         .accounts
@@ -122,7 +133,6 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
             created_at: account.created_at,
             last_used: account.last_used,
         });
-    codex_account::save_account_index(&index).unwrap();
 
     let task = codex_wakeup::CodexWakeupTask {
         id: "task-wakeup-stack-test".to_string(),
@@ -157,9 +167,48 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
         execution_mode: Some("auto".to_string()),
         confirm_timeout_minutes: None,
     };
+    let mut reset_task = task.clone();
+    reset_task.id = "reset".into();
+    reset_task.schedule.kind = "quota_reset".into();
+    // The reset event and the interval task need different window histories.
+    codex_account::save_account(&account).unwrap();
+    let mut blocked = account.clone();
+    blocked.id = "blocked".into();
+    blocked.email = "blocked@example.invalid".into();
+    reset_task.account_ids = vec![blocked.id.clone()];
+    blocked.quota = Some(
+        serde_json::from_value(serde_json::json!({
+            "hourly_percentage": 0, "hourly_window_present": true, "hourly_reset_time": now - 60,
+            "weekly_percentage": 0, "weekly_window_present": true, "weekly_reset_time": now + 3600
+        }))
+        .unwrap(),
+    );
+    let mut ready = blocked.clone();
+    ready.id = "ready".into();
+    ready.email = "ready@example.invalid".into();
+    ready.quota.as_mut().unwrap().weekly_percentage = 50;
+    for extra in [&blocked, &ready] {
+        codex_account::save_account(extra).unwrap();
+        let mut summary = index.accounts.last().unwrap().clone();
+        summary.id = extra.id.clone();
+        summary.email = extra.email.clone();
+        index.accounts.push(summary);
+    }
+    codex_account::save_account_index(&index).unwrap();
+    let timing = quota_reset_timing(&reset_task, now);
+    assert_eq!(timing.due, None);
+    assert_eq!(timing.next, Some(now + 3600));
+    assert_eq!(quota_reset_timing(&reset_task, now + 3600).due, Some(now + 3600));
+    reset_task.schedule.quota_reset_delay_minutes = Some(2);
+    assert_eq!(quota_reset_timing(&reset_task, now + 3600).due, None);
+    reset_task.schedule.quota_reset_delay_minutes = None;
+
+    reset_task.account_ids.push(ready.id.clone());
+
     let mut state = codex_wakeup::CodexWakeupState::default();
     state.enabled = true;
     state.tasks.push(task);
+    state.tasks.push(reset_task);
     codex_wakeup::save_state(&state).unwrap();
 
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -171,13 +220,27 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     tauri::async_runtime::set(rt.handle().clone());
 
     rt.block_on(async {
+        // The proxy rejects the live quota request. A cached zero must not
+        // suppress the actual wakeup or turn a transport failure into a skip.
+        let due = run_task(
+            None, "task-wakeup-stack-test", "scheduled", None, Some(now - 3600),
+        ).await.unwrap().unwrap();
+        assert_eq!(due.failure_count, 1);
+        assert!(due.records[0].quota_refresh_error.is_some());
+        assert!(attempts.load(Ordering::Relaxed) > 0);
+        let saved = codex_wakeup::get_task("task-wakeup-stack-test").unwrap().unwrap();
+        assert_eq!(current_due_at(&saved, Local::now()), None);
+
         let scheduled = tokio::spawn(async {
             run_task(None, "task-wakeup-stack-test", "scheduled", None, None).await
         })
         .await
         .unwrap()
         .unwrap();
-        assert_eq!(scheduled.expect("scheduled task dispatched").failure_count, 1);
+        assert_eq!(
+            scheduled.expect("scheduled task dispatched").failure_count,
+            1
+        );
 
         let manual = tokio::spawn(async {
             run_task_now(None, "task-wakeup-stack-test", "manual_task", None).await
@@ -187,12 +250,20 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
         .unwrap();
         assert_eq!(manual.records.len(), 1);
         assert_eq!(manual.failure_count, 1);
+        assert!(manual.records[0].quota_refresh_error.is_some());
     });
 
     let saved_task = codex_wakeup::get_task("task-wakeup-stack-test")
         .unwrap()
         .expect("task should remain in isolated state");
     assert_eq!(saved_task.last_failure_count, Some(1));
+
+    let batch = rt
+        .block_on(run_task(None, "reset", "quota_reset", None, Some(now - 60)))
+        .unwrap()
+        .unwrap();
+    assert_eq!(batch.records.len(), 1);
+    assert_eq!(batch.records[0].account_id, ready.id);
 
     stop_proxy.store(true, Ordering::Release);
     let _ = proxy_thread.join();

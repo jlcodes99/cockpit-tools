@@ -1,3 +1,4 @@
+import { AntigravityRecoveryCancelled, withAntigravityRecovery } from '../services/antigravityRecovery'
 import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { AccountCard, useModernAccounts } from '../components/platform/AccountAppearance';
 import { browserErrorKey } from '../services/authorizationBrowserService';
@@ -82,6 +83,7 @@ import {
   getAntigravityQuotaDisplayItems,
   formatAntigravityAvailableCredits,
   isAccountNeedsReauth,
+  antigravityAuthAction,
 } from '../presentation/platformAccountPresentation'
 import {
   ANTIGRAVITY_RESET_SORT_PREFIX,
@@ -91,6 +93,8 @@ import {
   normalizeAntigravitySortDirection,
 } from '../utils/antigravityAccountSort'
 import { scheduleNextAntigravityQuotaReset } from '../utils/antigravityQuotaReset'
+import { useStaticCountdownNow } from '../hooks/useStaticCountdownNow'
+import { collectAntigravityResetTargetMs } from '../utils/staticCountdownClock'
 import {
   mergeIdListsPreferExisting,
   subscribeUserMemory,
@@ -220,6 +224,8 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const proxyAccountIds = accounts.map((account) => account.id).sort().join(',')
   useEffect(() => { void useAntigravityProxyStore.getState().reload() }, [proxyAccountIds])
   const [quotaResetTick, setQuotaResetTick] = useState(0)
+  const countdownTargets = useMemo(() => collectAntigravityResetTargetMs(accounts), [accounts])
+  const countdownNowMs = useStaticCountdownNow(countdownTargets)
   useEffect(
     () => scheduleNextAntigravityQuotaReset(accounts, () => setQuotaResetTick((tick) => tick + 1)),
     [accounts, quotaResetTick],
@@ -239,6 +245,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     if (reason === 'tos_violation') {
       return { label: t('wakeup.errorUi.tosViolationTitle', 'TOS'), className: 'is-tos-violation' }
     }
+    if (antigravityAuthAction(account, verificationStatusMap) === 'login') {
+      return { label: t('common.shared.oauth.reauthorizationRequired'), className: 'is-warning' }
+    }
     if (reason === 'verification_required' || isAccountNeedsReauth(account, verificationStatusMap)) {
       return { label: t('accounts.status.needsReauth', '需网页验证'), className: 'is-warning' }
     }
@@ -246,6 +255,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }, [verificationStatusMap, t])
 
   const resolveValidationUrl = useCallback((account: Account) => {
+    const cliError = account.agy_quota_check?.error
+    if (cliError?.reason === 'VALIDATION_REQUIRED') return cliError.validation_url ?? null
+    if (cliError?.reason === 'TOS_VIOLATION') return null
     let rawUrl: string | null = null
     if (account.quota_error?.validation_url) {
       rawUrl = account.quota_error.validation_url
@@ -715,7 +727,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }, [antigravitySeamlessSwitchUnlocked, showSwitchHistoryModal, switchHistoryClearConfirmOpen])
 
   const getQuotaDisplayItems = (account: Account) =>
-    getAntigravityQuotaDisplayItems(account, displayGroups)
+    getAntigravityQuotaDisplayItems(account, displayGroups, { nowMs: countdownNowMs })
 
   const compactQuotas = useMemo(
     () => buildAntigravityCompactQuotas(viewMode === 'compact' ? accounts : [], displayGroups),
@@ -1471,7 +1483,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         if (disposed) return
         const code = String(e).replace(/^Error:\s*/, '').trim()
         setOauthPrepareError(code)
-        console.error('准备 OAuth 链接失败:', e)
       })
     return () => { disposed = true }
   }, [showAddModal, addTab, oauthUrl, oauthPrepareError])
@@ -1498,13 +1509,15 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     }
   }, [])
 
-  const handleRefresh = async (accountId: string, target = antigravityRuntimeTarget) => {
+  const handleRefresh = async (accountId: string, target = antigravityRuntimeTarget, interactive = true) => {
     setRefreshing((prev) => new Set(prev).add(accountId))
     try {
-      await refreshQuota(accountId, target)
+      if (interactive) await withAntigravityRecovery(accountId, () => refreshQuota(accountId, target))
+      else await refreshQuota(accountId, target)
       setRefreshResult((prev) => ({ ...prev, [accountId]: 'success' }))
       setTimeout(() => setRefreshResult((prev) => { const next = { ...prev }; delete next[accountId]; return next }), 2000)
     } catch (e) {
+      if (e instanceof AntigravityRecoveryCancelled) return
       console.error(e)
       setRefreshResult((prev) => ({ ...prev, [accountId]: 'error' }))
       setTimeout(() => setRefreshResult((prev) => { const next = { ...prev }; delete next[accountId]; return next }), 2000)
@@ -1526,10 +1539,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           groupAccounts, (account) => refreshQuota(account.id, antigravityRuntimeTarget),
         )
         if (result.failed) {
+          const error = result.firstError && formatAntigravitySwitchError(t, result.firstError)
           setMessage({
             text: result.succeeded
-              ? [t('common.codexUsage.refreshPartial'), result.firstError].filter(Boolean).join(' ')
-              : t('common.shared.refreshFailed', { error: result.firstError }),
+              ? [t('common.codexUsage.refreshPartial'), error].filter(Boolean).join(' ')
+              : t('common.shared.refreshFailed', { error }),
             tone: 'error',
           })
         }
@@ -1553,22 +1567,24 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     const selectedAccounts = accounts.filter((account) => selectedIdSet.has(account.id))
     try {
       await invoke('wakeup_ensure_runtime_ready')
-      const models = await invoke<Array<{ id: string }>>('fetch_available_models')
+      const fetchModels = () => invoke<Array<{ id: string }>>('fetch_available_models')
+      const models = await withAntigravityRecovery(selectedAccounts.length === 1 ? selectedAccounts[0].id : undefined, fetchModels)
       const model = models.find((item) => item.id)?.id
       if (!model) {
         throw new Error(t('wakeup.notice.testMissingModel'))
       }
       const results = await Promise.allSettled(
         selectedAccounts.map((account) =>
-          invoke('trigger_wakeup', {
+          withAntigravityRecovery(account.id, () => invoke('trigger_wakeup', {
             accountId: account.id,
             model,
             prompt: undefined,
             maxOutputTokens: 0,
             cancelScopeId: undefined,
-          }),
+          })),
         ),
       )
+      if (results.every(result => result.status === 'rejected' && result.reason instanceof AntigravityRecoveryCancelled)) return
       const failed = results.filter((result) => result.status === 'rejected').length
       const success = results.length - failed
       setMessage({
@@ -1582,6 +1598,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         tone: failed > 0 ? 'error' : undefined,
       })
     } catch (error) {
+      if (error instanceof AntigravityRecoveryCancelled) return
       setMessage({
         text: t('messages.actionFailed', {
           action: t('wakeup.runTest'),
@@ -1960,7 +1977,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       const imported = await accountService.importFromLocal(target)
       await fetchAccounts({ background: true, fresh: true })
       // Quota failures belong to the imported account's refresh status.
-      void handleRefresh(imported.id, target)
+      void handleRefresh(imported.id, target, false)
       const success = t('messages.importLocalSuccess', { email: maskAccountText(imported.email) })
       try {
         await assignAccountsToAddTargetGroup([imported])
@@ -2601,12 +2618,84 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const renderCustomQuotaSection = (account: Account, isList: boolean = false) => (
     <AntigravityQuotaSection
       items={getQuotaDisplayItems(account)}
-      modelItems={isList ? getAntigravityModelQuotaDisplayItems(account) : undefined}
+      modelItems={isList ? getAntigravityModelQuotaDisplayItems(account, countdownNowMs) : undefined}
       isList={isList}
-      isNeedsReauth={isAccountNeedsReauth(account, verificationStatusMap)}
+      isNeedsReauth={antigravityAuthAction(account, verificationStatusMap) === 'verify'}
+      nowMs={countdownNowMs}
       t={t}
     />
   );
+
+  const renderAuthorizationActions = (account: Account) => {
+    const action = antigravityAuthAction(account, verificationStatusMap)
+    if (isPendingAntigravityAccount(account) || action === 'login') {
+      return <button type="button" className="btn btn-sm btn-outline" onClick={() => openPendingOAuthAccount(account)}>
+        {t(account.pending_oauth ? 'accounts.oauth.authorizeNow' : 'common.reauthorize')}
+      </button>
+    }
+    if (action !== 'verify') return null
+    const validationUrl = resolveValidationUrl(account)
+    const isCopied = copiedValidationUrlAccountId === account.id
+    return (
+      <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline validation-warning-btn"
+          style={{
+            color: 'var(--warning)',
+            borderColor: 'var(--warning)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+          }}
+          onClick={async () => {
+            if (validationUrl) {
+              try {
+                await openUrl(validationUrl)
+              } catch {
+                window.open(validationUrl, '_blank', 'noopener,noreferrer')
+              }
+            } else {
+              setShowVerificationErrorModal(account.id)
+            }
+          }}
+          title={validationUrl || t('modals.errors.viewVerificationDetail')}
+        >
+          <ExternalLink size={12} />
+          <span>{t('accounts.actions.openValidationUrl', '网页验证')}</span>
+        </button>
+        {validationUrl && (
+          <button
+            type="button"
+            className="btn btn-sm btn-outline copy-validation-btn"
+            style={{
+              color: isCopied ? 'var(--success)' : 'var(--warning)',
+              borderColor: isCopied ? 'var(--success)' : 'var(--warning)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+            onClick={() => handleCopyValidationUrl(account.id, validationUrl)}
+            title={t('accounts.actions.copyValidationUrlTooltip', '复制网页验证地址')}
+          >
+            {isCopied ? <Check size={12} /> : <Copy size={12} />}
+            <span>
+              {isCopied
+                ? t('common.copied', '已复制')
+                : t('accounts.actions.copyValidationUrl', '复制验证链接')}
+            </span>
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  const showAccountError = (account: Account, hasVerificationIssue: boolean) => {
+    const action = antigravityAuthAction(account, verificationStatusMap)
+    if (action === 'login') openPendingOAuthAccount(account)
+    else if (hasVerificationIssue || action === 'verify') setShowVerificationErrorModal(account.id)
+    else setShowErrorModal(account.id)
+  }
 
   const renderQuotaRefreshError = (account: Account, hasQuotaError: boolean, isForbidden: boolean) => {
     if (isForbidden || !hasQuotaError || isAccountNeedsReauth(account, verificationStatusMap)) return null
@@ -2740,67 +2829,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           <div className="account-sub-line antigravity-account-meta-inline">
             {modernAccounts && lastUsed}
             {renderAccountMetaActions(account)}
-            {isPendingAntigravityAccount(account) && (
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => openPendingOAuthAccount(account)}>
-                {t('codex.pendingAuth.authorizeAction', '授权添加')}
-              </button>
-            )}
-            {!isPendingAntigravityAccount(account) && isAccountNeedsReauth(account, verificationStatusMap) && (() => {
-              const validationUrl = resolveValidationUrl(account)
-              const isCopied = copiedValidationUrlAccountId === account.id
-              return (
-                <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline validation-warning-btn"
-                    style={{
-                      color: 'var(--color-warning, #f59e0b)',
-                      borderColor: 'var(--color-warning, #f59e0b)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                    onClick={async () => {
-                      if (validationUrl) {
-                        try {
-                          await openUrl(validationUrl)
-                        } catch {
-                          window.open(validationUrl, '_blank', 'noopener,noreferrer')
-                        }
-                      } else {
-                        setShowVerificationErrorModal(account.id)
-                      }
-                    }}
-                    title={validationUrl || t('modals.errors.viewVerificationDetail')}
-                  >
-                    <ExternalLink size={12} />
-                    <span>{t('accounts.actions.openValidationUrl', '网页验证')}</span>
-                  </button>
-                  {validationUrl && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline copy-validation-btn"
-                      style={{
-                        color: isCopied ? 'var(--color-success, #10b981)' : 'var(--color-warning, #f59e0b)',
-                        borderColor: isCopied ? 'var(--color-success, #10b981)' : 'var(--color-warning, #f59e0b)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                      }}
-                      onClick={() => handleCopyValidationUrl(account.id, validationUrl)}
-                      title={t('accounts.actions.copyValidationUrlTooltip', '复制网页验证地址')}
-                    >
-                      {isCopied ? <Check size={12} /> : <Copy size={12} />}
-                      <span>
-                        {isCopied
-                          ? t('common.copied', '已复制')
-                          : t('accounts.actions.copyValidationUrl', '复制验证链接')}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )
-            })()}
+            {renderAuthorizationActions(account)}
           </div>
 
           {account.notes && (
@@ -2842,11 +2871,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               {(hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
                 <button
                   className="card-action-btn is-danger"
-                  onClick={() =>
-                    (hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap))
-                      ? setShowVerificationErrorModal(account.id)
-                      : setShowErrorModal(account.id)
-                  }
+                  onClick={() => showAccountError(account, hasVerificationIssue)}
                   title={t('accounts.actions.viewError')}
                 >
                   <AlertTriangle size={14} />
@@ -3283,67 +3308,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               </div>
               <div className="account-sub-line antigravity-account-meta-inline">
                 {renderAccountMetaActions(account)}
-                {isPendingAntigravityAccount(account) && (
-                  <button type="button" className="btn btn-sm btn-outline" onClick={() => openPendingOAuthAccount(account)}>
-                    {t('codex.pendingAuth.authorizeAction', '授权添加')}
-                  </button>
-                )}
-                {!isPendingAntigravityAccount(account) && isAccountNeedsReauth(account, verificationStatusMap) && (() => {
-                  const validationUrl = resolveValidationUrl(account)
-                  const isCopied = copiedValidationUrlAccountId === account.id
-                  return (
-                    <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline validation-warning-btn"
-                        style={{
-                          color: 'var(--color-warning, #f59e0b)',
-                          borderColor: 'var(--color-warning, #f59e0b)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                        onClick={async () => {
-                          if (validationUrl) {
-                            try {
-                              await openUrl(validationUrl)
-                            } catch {
-                              window.open(validationUrl, '_blank', 'noopener,noreferrer')
-                            }
-                          } else {
-                            setShowVerificationErrorModal(account.id)
-                          }
-                        }}
-                        title={validationUrl || t('modals.errors.viewVerificationDetail')}
-                      >
-                        <ExternalLink size={12} />
-                        <span>{t('accounts.actions.openValidationUrl', '网页验证')}</span>
-                      </button>
-                      {validationUrl && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline copy-validation-btn"
-                          style={{
-                            color: isCopied ? 'var(--color-success, #10b981)' : 'var(--color-warning, #f59e0b)',
-                            borderColor: isCopied ? 'var(--color-success, #10b981)' : 'var(--color-warning, #f59e0b)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                          }}
-                          onClick={() => handleCopyValidationUrl(account.id, validationUrl)}
-                          title={t('accounts.actions.copyValidationUrlTooltip', '复制网页验证地址')}
-                        >
-                          {isCopied ? <Check size={12} /> : <Copy size={12} />}
-                          <span>
-                            {isCopied
-                              ? t('common.copied', '已复制')
-                              : t('accounts.actions.copyValidationUrl', '复制验证链接')}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  )
-                })()}
+                {renderAuthorizationActions(account)}
               </div>
               {(accountTags || accountNote) && (
                 <div className="antigravity-account-list-metadata">
@@ -3419,11 +3384,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               {(hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
                 <button
                   className="action-btn is-danger"
-                  onClick={() =>
-                    (hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap))
-                      ? setShowVerificationErrorModal(account.id)
-                      : setShowErrorModal(account.id)
-                  }
+                  onClick={() => showAccountError(account, hasVerificationIssue)}
                   title={t('accounts.actions.viewError')}
                 >
                   <AlertTriangle size={16} />
@@ -3591,7 +3552,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     confirmClearSwitchHistory,
     confirmDelete,
     confirmDeleteTag,
-    copiedValidationUrlAccountId,
     copyAccountNoteValue,
     currentAccount,
     customSortAccounts,
@@ -3623,12 +3583,12 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     formatSwitchHistoryStage,
     formatSwitchHistoryTrigger,
     getQuotaDisplayItems,
+    countdownNowMs,
     getVerificationBadge,
     groupByTag,
     handleBatchDelete,
     handleClearSwitchHistory,
     handleCopyOauthUrl,
-    handleCopyValidationUrl,
     handleCustomSortDragMove,
     handleCustomSortDragStart,
     handleExport,

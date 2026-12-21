@@ -116,10 +116,51 @@ fn quota_has_usable_credits(quota: &CodexQuota) -> bool {
         || (workspace && quota_has_usable_workspace_credits(raw, credits))
 }
 
+/// Only inspect the live response obtained for this wakeup.
+pub(super) fn wakeup_quota_exhausted(quota: &crate::models::codex::CodexQuota) -> bool {
+    let Some(raw) = quota.raw_data.as_ref().and_then(serde_json::Value::as_object) else {
+        return false;
+    };
+    let credits = object_field(raw, "credits").and_then(serde_json::Value::as_object);
+    if quota_has_usable_credits(quota)
+        || json_bool(credits.and_then(|c| object_field(c, "has_credits"))) == Some(true)
+    {
+        return false;
+    }
+    let now = chrono::Utc::now().timestamp();
+    let exhausted = |key: &str, present, remaining, reset: Option<i64>| {
+        present == Some(true)
+            && remaining == 0
+            && reset.is_some_and(|at| at > now)
+            && raw.get("rate_limit")
+                .and_then(|limits| limits.get(key))
+                .and_then(|window| window.get("used_percent"))
+                .and_then(serde_json::Value::as_f64)
+                == Some(100.0)
+    };
+    exhausted(
+        "primary_window",
+        quota.hourly_window_present,
+        quota.hourly_percentage,
+        quota.hourly_reset_time,
+    ) || exhausted(
+        "secondary_window",
+        quota.weekly_window_present,
+        quota.weekly_percentage,
+        quota.weekly_reset_time,
+    )
+}
+
 fn account_quota_cooldown(account: &CodexAccount, now: i64) -> Option<AccountQuotaCooldown> {
     account_quota_cooldown_at_floors(account, now, CodexLocalAccessQuotaFloors {
         hourly_percent: Some(0), weekly_percent: Some(0),
     })
+}
+
+pub(super) fn known_quota_reset_at(account: &CodexAccount, now: i64) -> Option<i64> {
+    account_quota_cooldown(account, now.saturating_mul(1000))?
+        .reset_at_ms
+        .map(|reset| reset / 1000)
 }
 
 fn prune_account_quota_floors(collection: &mut CodexLocalAccessCollection) -> bool {

@@ -847,9 +847,9 @@ fn windows_app_launch_signature(app: &str) -> Option<WindowsAppLaunchSignature> 
         "codebuddy_cn" => Some(WindowsAppLaunchSignature {
             label: "CodeBuddy CN",
             exe_names: &["CodeBuddy CN.exe", "CodeBuddy.exe"],
-            command_names: &["codebuddy-cn", "codebuddy"],
-            protocol_names: &["codebuddy-cn", "codebuddy"],
-            display_keywords: &["codebuddy cn", "codebuddy"],
+            command_names: &["buddycn", "codebuddy-cn", "codebuddy"],
+            protocol_names: &["codebuddycn", "codebuddy-cn", "codebuddy"],
+            display_keywords: &["workbuddy code cn", "codebuddy cn", "codebuddy"],
             common_paths: &[
                 "CodeBuddy CN\\CodeBuddy CN.exe",
                 "CodeBuddy CN\\CodeBuddy.exe",

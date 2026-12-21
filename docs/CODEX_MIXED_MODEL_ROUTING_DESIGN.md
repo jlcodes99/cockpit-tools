@@ -273,6 +273,20 @@ The source should be visible in the existing model manager without adding source
 metadata to Codex's catalog JSON. Cockpit can derive the source from the model ID
 and active instance routes.
 
+### Catalog ownership
+
+The profile's saved model list is the source for API Service, not a cache of
+the last set of routed models. Toggling or editing routes must not replace
+that list, its order, default, or per-model settings. The same rule applies to
+a pending save for the next launch.
+
+Mixed mode projects the subscription rows and the enabled channels' selected
+models. Explicit edits in that view travel with the instance in the optional
+`modelRouting.catalog` (`models` and `defaultModelId`). Existing instances
+without it use their saved definitions as the starting point. A saved route
+preference cannot make a removed route available. Returning to API Service
+uses the profile list even when a retained route has the same namespace.
+
 ### Instance edit page
 
 Insert a new section between **绑定账号** and **自定义启动参数**:

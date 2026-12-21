@@ -486,7 +486,8 @@ fn build_workbuddy_family_view(
         region: None,
         plan_badge_kind: None,
         auth_mode: "oauth".to_string(),
-        auth_expired: false,
+        auth_expired: platform == PLATFORM_WORKBUDDY && acc.quota_query_last_error.as_deref()
+            == Some(crate::modules::workbuddy_oauth::REAUTH_REQUIRED),
         is_api_service: false,
         workspace_id: acc.enterprise_id,
         quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
@@ -1336,7 +1337,7 @@ pub fn write_extended_account_binding(
         PLATFORM_WORKBUDDY | PLATFORM_WORKBUDDY_AI => {
             let domestic = platform == PLATFORM_WORKBUDDY;
             let account = if domestic {
-                workbuddy_account::load_account(account_id)
+                workbuddy_account::renewal::current_for_acp(account_id)
                     .ok_or_else(|| "WorkBuddy 账号不存在".to_string())?
             } else {
                 workbuddy_ai_account::load(account_id)

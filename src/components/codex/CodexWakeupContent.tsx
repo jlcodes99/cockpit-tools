@@ -83,7 +83,7 @@ import {
 } from '../../utils/privacy';
 import { useWakeupModalFocus } from './useWakeupModalFocus';
 import { useWakeupTaskValidation } from './useWakeupTaskValidation';
-import { getCodexWakeupTaskResult } from './codexWakeupTaskResult';
+import { getCodexWakeupNotice, getCodexWakeupTaskResult } from './codexWakeupTaskResult';
 import { isReducedMotionEnabled } from '../../utils/reducedMotion';
 
 const WAKEUP_ACCOUNT_PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
@@ -170,7 +170,7 @@ interface WakeupQuotaBadge {
   quotaClass: string;
 }
 
-type ExecutionRecordStatus = 'pending' | 'running' | 'success' | 'error';
+type ExecutionRecordStatus = 'pending' | 'running' | 'success' | 'error' | 'skipped';
 
 interface ExecutionRecordState {
   id: string;
@@ -217,6 +217,7 @@ interface HistoryBatchSummary {
   total: number;
   successCount: number;
   failureCount: number;
+  skippedCount: number;
   durationMs?: number;
   cliPath?: string;
   records: CodexWakeupHistoryItem[];
@@ -497,6 +498,7 @@ function reasoningEffortLabel(
 }
 
 function executionStatusFromRecord(record: CodexWakeupHistoryItem): ExecutionRecordStatus {
+  if (record.status === 'skipped_quota') return 'skipped';
   return record.success ? 'success' : 'error';
 }
 
@@ -553,6 +555,7 @@ function executionStatusLabel(
   status: ExecutionRecordStatus,
   t: ReturnType<typeof useTranslation>['t'],
 ) {
+  if (status === 'skipped') return t('codex.wakeup.quotaSkipped');
   if (status === 'running') return t('codex.wakeup.executionStatusRunning');
   if (status === 'pending') return t('codex.wakeup.executionStatusPending');
   if (status === 'success') return t('codex.wakeup.historySuccess');
@@ -1263,6 +1266,7 @@ export function CodexWakeupContent({
         const latest = sorted[sorted.length - 1];
         const durationMs = sorted.reduce((sum, item) => sum + (item.duration_ms || 0), 0);
         const successCount = sorted.filter((item) => item.success).length;
+        const skippedCount = sorted.filter((item) => item.status === 'skipped_quota').length;
         return {
           runId,
           triggerType: latest?.trigger_type || 'test',
@@ -1271,7 +1275,8 @@ export function CodexWakeupContent({
           timestamp: latest?.timestamp || 0,
           total: sorted.length,
           successCount,
-          failureCount: sorted.length - successCount,
+          skippedCount,
+          failureCount: sorted.length - successCount - skippedCount,
           durationMs: durationMs > 0 ? durationMs : undefined,
           cliPath: sorted.find((item) => item.cli_path)?.cli_path,
           records: sorted.reverse(),
@@ -1556,9 +1561,11 @@ export function CodexWakeupContent({
       return {
         pending: 0,
         running: 0,
+        skipped: 0,
       };
     }
     return {
+      skipped: executionSession.records.filter((item) => item.status === 'skipped').length,
       pending: executionSession.records.filter((item) => item.status === 'pending').length,
       running: executionSession.records.filter((item) => item.status === 'running').length,
     };
@@ -1600,6 +1607,12 @@ export function CodexWakeupContent({
               count: executionSession.failureCount,
               tone: 'error' as const,
             },
+            ...(executionCounts.skipped ? [{
+              key: 'skipped' as const,
+              label: t('codex.wakeup.quotaSkipped'),
+              count: executionCounts.skipped,
+              tone: 'pending' as const,
+            }] : []),
             {
               key: 'pending' as const,
               label: t('codex.wakeup.executionStatusPending'),
@@ -1614,7 +1627,7 @@ export function CodexWakeupContent({
             },
           ]
         : [],
-    [executionCounts.pending, executionCounts.running, executionSession, t],
+    [executionCounts, executionSession, t],
   );
   const filterWakeupAccounts = useCallback(
     (filters: AccountPickerFilters) => {
@@ -2465,13 +2478,7 @@ export function CodexWakeupContent({
         );
         setNotice({
           tone: result.failure_count > 0 ? 'error' : 'success',
-          text:
-            result.failure_count > 0
-              ? t('codex.wakeup.noticeTaskFinishedWithError', {
-                  success: result.success_count,
-                  failed: result.failure_count,
-                })
-              : t('codex.wakeup.noticeTaskFinished', { count: result.success_count }),
+          text: getCodexWakeupNotice(result, 'Task', t),
         });
       } catch (error) {
         const text = String(error);
@@ -2587,13 +2594,7 @@ export function CodexWakeupContent({
       setTestModelReasoningEffort(resolvedModelSelection.modelReasoningEffort);
       setNotice({
         tone: result.failure_count > 0 ? 'error' : 'success',
-        text:
-          result.failure_count > 0
-            ? t('codex.wakeup.noticeTestFinishedWithError', {
-                success: result.success_count,
-                failed: result.failure_count,
-              })
-            : t('codex.wakeup.noticeTestFinished', { count: result.success_count }),
+        text: getCodexWakeupNotice(result, 'Test', t),
       });
     } catch (error) {
       if (activeTestRunTokenRef.current !== runToken) {
@@ -3778,6 +3779,12 @@ export function CodexWakeupContent({
                             <span>{t('codex.wakeup.resultsFailed')}</span>
                             <strong>{batch.failureCount}</strong>
                           </span>
+                          {batch.skippedCount > 0 && (
+                            <span className="codex-wakeup-history-stat-chip">
+                              <span>{t('codex.wakeup.quotaSkipped')}</span>
+                              <strong>{batch.skippedCount}</strong>
+                            </span>
+                          )}
                         </div>
                       </li>
                     );
@@ -3976,13 +3983,15 @@ export function CodexWakeupContent({
                         </div>
                       )}
                       <p className="codex-wakeup-execution-row-message">
-                        {record.status === 'pending'
-                          ? t('codex.wakeup.executionPendingDesc')
-                          : record.status === 'running'
-                            ? t('codex.wakeup.executionRunningDesc')
-                            : record.status === 'success'
-                              ? record.reply || t('codex.wakeup.historyNoReply')
-                              : record.error ? codexBackgroundError(record.error, t) : t('codex.wakeup.historyUnknownError')}
+                        {record.status === 'skipped'
+                          ? t('codex.wakeup.quotaExhausted')
+                          : record.status === 'pending'
+                            ? t('codex.wakeup.executionPendingDesc')
+                            : record.status === 'running'
+                              ? t('codex.wakeup.executionRunningDesc')
+                              : record.status === 'success'
+                                ? record.reply || t('codex.wakeup.historyNoReply')
+                                : record.error ? codexBackgroundError(record.error, t) : t('codex.wakeup.historyUnknownError')}
                       </p>
                       <div className="codex-wakeup-execution-row-meta">
                         {record.timestamp && <span>{formatHistoryTimestamp(record.timestamp)}</span>}

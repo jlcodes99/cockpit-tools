@@ -36,6 +36,8 @@ test('wakeup rules keep explicit targets across loading, refresh, and an unrelat
     '@tauri-apps/plugin-dialog': {},
     '@tauri-apps/plugin-opener': {},
     'react-i18next': { useTranslation: () => ({ t, i18n: { language: 'en' } }) },
+    '../components/DiagnosticDialog': { DiagnosticDialog: 'diagnostic-dialog' },
+    '../components/antigravity/AntigravityErrorDialog': { AntigravityErrorActions: 'error-actions' },
     '../components/ResponsiveDisclosure': {},
     '../components/SingleSelectDropdown': {},
     '../components/MultiSelectFilterDropdown': {},

@@ -1,10 +1,17 @@
+import { agyRenewalDetail } from './antigravityCliError';
 import type { TFunction } from 'i18next';
 
 export class AntigravityPostSwitchLaunchError extends Error {}
 
 export function formatAntigravitySwitchError(t: TFunction, error: unknown): string {
-  const raw = String(error).replace(/^Error:\s*/, '').trim();
-  if (raw === 'invalid_grant') return t('messages.antigravityUnifiedLoginUnavailable');
+  const raw = String(error).replace(/^Error:\s*/, '').replace(/^Account error:\s*/, '').trim();
+  const detail = agyRenewalDetail(raw);
+  if (detail) return detail;
+  if (raw === 'ANTIGRAVITY_INSUFFICIENT_SCOPE' || raw.startsWith('error_code=insufficient_scope:')) return t('messages.antigravityInsufficientScope');
+  if (raw.startsWith('error_code=access_denied:')) return t('common.shared.oauth.denied');
+  if (/^error_code=(unauthorized_client|invalid_client):/.test(raw)) return raw.split(':')[0].slice('error_code='.length);
+  if (raw === 'ANTIGRAVITY_QUOTA_CLI_REGION_INELIGIBLE') return t('accounts.agyQuota.regionIneligible');
+  if (raw === 'ANTIGRAVITY_QUOTA_AUTH_REQUIRED' || raw === 'invalid_grant' || raw === 'invalid_token') return t('messages.antigravityUnifiedLoginUnavailable');
   if (raw === 'ANTIGRAVITY_OAUTH_CODE_REJECTED') return t('common.shared.oauth.codeRejected');
   if (raw === 'ANTIGRAVITY_OAUTH_TIMEOUT') return t('common.shared.oauth.sessionTimeout');
   if (raw === 'ANTIGRAVITY_OAUTH_DENIED') return t('common.shared.oauth.denied');
@@ -19,8 +26,11 @@ export function formatAntigravitySwitchError(t: TFunction, error: unknown): stri
   if (raw === 'ANTIGRAVITY_SWITCH_BUSY') return t('messages.antigravitySwitchBusy');
   if (raw === 'ANTIGRAVITY_RENEWAL_FAILED' || raw.includes('[transient_transport]')) return t('messages.antigravityRenewalFailed');
   if (raw === 'ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT') return t('messages.antigravitySwitchPrepareTimeout');
-  if (raw.endsWith('ANTIGRAVITY_UNIFIED_CLI_REQUIRED')) return t('accounts.oauth.unifiedCliRequired');
-  if (raw.endsWith('ANTIGRAVITY_UNIFIED_CLI_OUTDATED')) return t('accounts.oauth.unifiedCliOutdated');
+  if (raw.endsWith('ANTIGRAVITY_CLI_PROBE_TIMEOUT')) return t('accounts.oauth.cliProbeTimeout');
+  if (raw.endsWith('ANTIGRAVITY_CLI_PROBE_INVALID_VERSION')) return t('accounts.oauth.cliProbeInvalidVersion');
+  if (/ANTIGRAVITY_CLI_PROBE_(FAILED|IO)$/.test(raw)) return t('accounts.oauth.cliProbeFailed');
+  if (raw.endsWith('ANTIGRAVITY_UNIFIED_CLI_REQUIRED') || raw === 'ANTIGRAVITY_QUOTA_CLI_REQUIRED') return t('accounts.oauth.unifiedCliRequired');
+  if (raw.endsWith('ANTIGRAVITY_UNIFIED_CLI_OUTDATED') || raw === 'ANTIGRAVITY_QUOTA_CLI_OUTDATED') return t('accounts.oauth.unifiedCliOutdated');
   if (raw === 'ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH') return t('common.shared.oauth.reauthorizationAccountMismatch');
   if (raw === 'ANTIGRAVITY_DESKTOP_OUTDATED') return t('accounts.oauth.updateClient', { client: 'Antigravity', version: '2.42.0' });
   if (raw === 'ANTIGRAVITY_IDE_OUTDATED') return t('accounts.oauth.updateClient', { client: 'Antigravity IDE', version: '2.7.0' });

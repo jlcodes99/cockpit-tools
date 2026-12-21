@@ -145,6 +145,7 @@ import {
 import type { DisplayGroup } from "../services/groupService";
 import type { OfficialQuotaModel } from "../types/codebuddy-suite";
 import { getQuotaCategoryGroups } from "../utils/codebuddy-suite";
+import { workbuddyNeedsReauthorization } from "../utils/workbuddyAuth";
 import { getWorkbuddyAiCredits, getWorkbuddyCredits, workbuddyCreditPercent } from "../utils/workbuddyCredits";
 
 type Translate = {
@@ -485,30 +486,22 @@ export function getAntigravityGroupResetTimestamp(
   }
   return earliest;
 }
-export function isAccountNeedsReauth(
-  account: Account,
-  verificationStatusMap?: Record<string, string>,
-): boolean {
-  const reason = account.disabled_reason || (verificationStatusMap ? verificationStatusMap[account.id] : undefined);
-  if (reason === 'verification_required' || reason?.startsWith('invalid_grant')) {
-    return true;
-  }
-  const qErr = account.quota_error;
-  if (qErr?.reason === 'VALIDATION_REQUIRED') {
-    return true;
-  }
-  if (Boolean(qErr?.validation_url)) {
-    return true;
-  }
-  if (
-    qErr?.message &&
-    (qErr.message.includes('Verify your account') ||
-      qErr.message.includes('VALIDATION_REQUIRED') ||
-      qErr.message.includes('invalid_grant'))
-  ) {
-    return true;
-  }
-  return false;
+export function antigravityAuthAction(account: Account, verificationStatusMap?: Record<string, string>) {
+  const reason = account.disabled_reason || verificationStatusMap?.[account.id];
+  const error = account.quota_error;
+  const cli = account.agy_quota_check;
+  const current = cli?.fallback_succeeded ? undefined : cli?.error;
+  if (reason === 'tos_violation' || current?.reason === 'TOS_VIOLATION' || error?.reason === 'TOS_VIOLATION') return null;
+  if (current?.reason === 'VALIDATION_REQUIRED' || current?.validation_url
+    || error?.reason === 'VALIDATION_REQUIRED' || error?.validation_url
+    || error?.message?.includes('Verify your account') || error?.message?.includes('VALIDATION_REQUIRED')) return 'verify';
+  if (reason?.startsWith('invalid_grant') || error?.message?.includes('invalid_grant')
+    || [current?.reason, error?.reason].some(code => code === 'invalid_grant' || code === 'ANTIGRAVITY_QUOTA_AUTH_REQUIRED')) return 'login';
+  return reason === 'verification_required' ? 'verify' : null;
+}
+
+export function isAccountNeedsReauth(account: Account, verificationStatusMap?: Record<string, string>): boolean {
+  return antigravityAuthAction(account, verificationStatusMap) !== null;
 }
 
 export function formatAntigravityAvailableCredits(account: Account): string {
@@ -522,11 +515,11 @@ export function formatAntigravityAvailableCredits(account: Account): string {
 export function getAntigravityQuotaDisplayItems(
   account: Account,
   _displayGroups: DisplayGroup[],
-  { inferLegacyWindows = true } = {},
+  { inferLegacyWindows = true, nowMs = Date.now() } = {},
 ): AgQuotaDisplayItem[] {
   const effectiveQuota = resolveEffectiveAntigravityQuota(
     account.quota,
-    Date.now(),
+    nowMs,
     Boolean(account.disabled),
   );
   const models = effectiveQuota?.models || [];
@@ -638,7 +631,7 @@ export function getAntigravityQuotaDisplayItems(
 
   const claudeWeeklyResetAt = Date.parse(claudeWeekly?.reset_time ?? '');
   const claude5hBlocked = !isFree && !stale && claudeWeekly?.summary_exhausted === true
-    && (Number.isNaN(claudeWeeklyResetAt) || claudeWeeklyResetAt > Date.now());
+    && (Number.isNaN(claudeWeeklyResetAt) || claudeWeeklyResetAt > nowMs);
   if (claude5h || claude5hBlocked) {
     result.push({
       key: 'claude:5h',
@@ -748,10 +741,13 @@ function getAntigravityModelReadings(quota?: QuotaData) {
   );
 }
 
-export function getAntigravityModelQuotaDisplayItems(account: Account): AgQuotaDisplayItem[] {
+export function getAntigravityModelQuotaDisplayItems(
+  account: Account,
+  nowMs: number = Date.now(),
+): AgQuotaDisplayItem[] {
   const effectiveQuota = resolveEffectiveAntigravityQuota(
     account.quota,
-    Date.now(),
+    nowMs,
     Boolean(account.disabled),
   );
   return getAntigravityModelReadings(effectiveQuota).map((model) => ({
@@ -767,10 +763,12 @@ export function buildAntigravityAccountPresentation(
   account: Account,
   displayGroups: DisplayGroup[],
   t: Translate,
+  nowMs: number = Date.now(),
 ): UnifiedAccountPresentation {
   const quotaItems = getAntigravityQuotaDisplayItems(
     account,
     displayGroups,
+    { nowMs },
   ).map((item) => {
     if (item.blockedByWeekly) {
       const reason = t('common.shared.quota.weeklyLimitReached');
@@ -794,7 +792,7 @@ export function buildAntigravityAccountPresentation(
       hintText: item.stale ? t('common.shared.quota.cachedRefreshFailed') : undefined,
       resetText: [
         item.stale ? t('common.shared.quota.cachedRefreshFailed') : '',
-        item.resetTime ? formatResetTimeDisplay(item.resetTime, t) : '',
+        item.resetTime ? formatResetTimeDisplay(item.resetTime, t, nowMs) : '',
       ].filter(Boolean).join(' · '),
       resetAt: item.resetTime,
     };
@@ -908,6 +906,7 @@ function getCodexQuotaWindowTitle(
 export function buildCodexAccountPresentation(
   account: CodexAccount,
   t: Translate,
+  nowMs: number = Date.now(),
 ): UnifiedAccountPresentation {
   if (isCodexChatgptPlanAccount(account) && getCodexServiceSourceId(account) === account.id) {
     const source = t('chatgptPlan.title');
@@ -950,7 +949,7 @@ export function buildCodexAccountPresentation(
             quotaClass: getCodexQuotaClass(window.percentage),
             valueText: `${window.percentage}%`,
             resetText: window.resetTime
-              ? formatCodexResetTime(window.resetTime, t)
+              ? formatCodexResetTime(window.resetTime, t, nowMs)
               : "",
             resetAt: window.resetTime,
             hintText: [
@@ -1003,7 +1002,7 @@ export function buildCodexAccountPresentation(
         defaultValue: "Credits：{{value}}",
       }),
       resetText: monthlyCreditUsage.resetTime
-        ? formatCodexResetTime(monthlyCreditUsage.resetTime, t)
+        ? formatCodexResetTime(monthlyCreditUsage.resetTime, t, nowMs)
         : "",
       resetAt: monthlyCreditUsage.resetTime,
       used: monthlyCreditUsage.used,
@@ -1038,7 +1037,7 @@ export function buildCodexAccountPresentation(
             quotaClass: getCodexQuotaClass(window.percentage),
             valueText: `${window.percentage}%`,
             resetText: window.resetTime
-              ? formatCodexResetTime(window.resetTime, t)
+              ? formatCodexResetTime(window.resetTime, t, nowMs)
               : "",
             resetAt: window.resetTime,
             hintText,
@@ -1055,7 +1054,7 @@ export function buildCodexAccountPresentation(
       quotaClass: getCodexQuotaClass(codeReviewMetric.percentage),
       valueText: `${codeReviewMetric.percentage}%`,
       resetText: codeReviewMetric.resetTime
-        ? formatCodexResetTime(codeReviewMetric.resetTime, t)
+        ? formatCodexResetTime(codeReviewMetric.resetTime, t, nowMs)
         : "",
       resetAt: codeReviewMetric.resetTime,
       hintText: t("codex.quota.codeReview", "Code Review"),
@@ -1517,6 +1516,7 @@ export function buildWorkbuddyAccountPresentation(
   groupQuota = false,
   international = false,
 ): UnifiedAccountPresentation {
+  const expired = !international && workbuddyNeedsReauthorization(account);
   const usage = getWorkbuddyUsage(account);
   const credits = international ? getWorkbuddyAiCredits(account) : null;
   const quotaItems: UnifiedQuotaMetric[] = credits?.left != null ? [{
@@ -1553,10 +1553,10 @@ export function buildWorkbuddyAccountPresentation(
     ...planFields(getPlatformPlanBadge(international ? "workbuddy_ai" : "workbuddy", account, t)),
     quotaItems,
     ...buildUsageStatusSubline(
-      usage.isNormal,
+      !expired && usage.isNormal,
       t,
       "workbuddy.usageNormal",
-      "workbuddy.usageAbnormal",
+      expired ? "common.shared.quota.authExpired" : "workbuddy.usageAbnormal",
     ),
   };
 }

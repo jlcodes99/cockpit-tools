@@ -1,3 +1,4 @@
+import { AntigravityErrorActions } from './antigravity/AntigravityErrorDialog';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
@@ -9,7 +10,7 @@ import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { codexBackgroundError } from '../utils/codexBackgroundError';
 import { isPrivacyModeEnabledByDefault, maskSensitiveValue } from '../utils/privacy';
 import { listenSafely } from '../utils/tauriEventListener';
-import { formatWakeupRuntimeError, getWakeupErrorDisplayText } from '../utils/wakeupRuntimeError';
+import { formatWakeupRuntimeError, getWakeupErrorDisplayText, parseWakeupStructuredError } from '../utils/wakeupRuntimeError';
 import './WakeupFailureAlert.css';
 
 interface FailureAlert {
@@ -88,6 +89,7 @@ export function WakeupFailureAlert() {
               <ul className="wakeup-failure-list">
                 {failures.map(({ accountEmail, model, error }, index) => {
                   const account = maskSensitiveValue(accountEmail, privacyMode);
+                  const detail = platform !== 'codex' && parseWakeupStructuredError(error);
                   let reason = error && (platform === 'codex'
                     ? (error === 'CODEX_WAKEUP_POOL_EMPTY' ? t('codex.wakeup.taskAccountsApiPoolEmpty') : codexBackgroundError(error, t))
                     : formatWakeupRuntimeError(getWakeupErrorDisplayText(error), t));
@@ -99,6 +101,8 @@ export function WakeupFailureAlert() {
                         {account && <span title={account}>{account}</span>}
                         {model && <span title={model}>{model}</span>}
                       </div>}
+                      {detail && <AntigravityErrorActions message={reason || undefined}
+                        validationUrl={detail.validationUrl} appealUrl={detail.appealUrl} />}
                     </li>
                   );
                 })}

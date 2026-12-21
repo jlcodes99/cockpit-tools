@@ -94,6 +94,8 @@ mod tests {
         let error = AgyQuotaError {
             reason: "ANTIGRAVITY_QUOTA_CLI_TIMEOUT".into(),
             detail: None,
+            validation_url: None,
+            appeal_url: None,
             exit_code: None,
             cli: None,
         };

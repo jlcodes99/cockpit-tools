@@ -932,7 +932,12 @@ async fn native_model_catalog_snapshot(host:&NativeHostBridge, caller:&native_co
                 .map(|route| route.provider_account_id.clone()),
         );
     }
-    ids.extend(collection.image_generation_account_ids.iter().cloned());
+    let scoped_image_ids = native_scoped_image_account_ids(
+        collection,
+        key,
+        host.profile_dir.is_some(),
+    );
+    ids.extend(scoped_image_ids.iter().cloned());
     ids.sort();
     ids.dedup();
     let loaded = host.load_accounts(ids).await?;
@@ -973,6 +978,7 @@ async fn native_model_catalog_snapshot(host:&NativeHostBridge, caller:&native_co
         } else {
             &raw_accounts
         },
+        host.profile_dir.is_some(),
     );
     Ok((catalog,accounts))
 }
@@ -2620,15 +2626,12 @@ fn native_append_image_models(
     collection: &CodexLocalAccessCollection,
     key: Option<&CodexLocalAccessApiKey>,
     accounts: &[CodexAccount],
+    profile_scoped: bool,
 ) {
     if collection.image_generation_mode == CodexLocalAccessImageGenerationMode::Disabled {
         return;
     }
-    let image_ids = if collection.image_generation_account_ids.is_empty() {
-        native_scoped_account_ids(collection, key)
-    } else {
-        collection.image_generation_account_ids.clone()
-    };
+    let image_ids = native_scoped_image_account_ids(collection, key, profile_scoped);
     let Some(data) = catalog.get_mut("data").and_then(Value::as_array_mut) else {
         return;
     };

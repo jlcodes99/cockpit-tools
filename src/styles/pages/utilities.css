@@ -586,13 +586,13 @@
   min-width: 38px;
 }
 
-.antigravity-add-modal .antigravity-auth-code {
+.oauth-link.antigravity-auth-code {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
-.antigravity-add-modal .antigravity-auth-code label {
+.oauth-link.antigravity-auth-code label {
   color: var(--text-primary);
   font-weight: 600;
   margin: 0;

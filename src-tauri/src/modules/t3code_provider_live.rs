@@ -393,9 +393,15 @@ impl ProviderControl {
         state_dir: &Path,
         provider: &T3CodeProviderInstanceView,
     ) -> Result<(), String> {
+        self.detach_by_id(state_dir, &provider.instance_id, &provider.driver).await
+    }
+
+    pub(super) async fn detach_by_id(
+        &mut self, state_dir: &Path, instance: &str, platform: &str,
+    ) -> Result<(), String> {
         let state_dir = state_dir.to_path_buf();
-        let instance = provider.instance_id.clone();
-        let driver = extensions::t3_raw_driver_for_platform(&provider.driver)
+        let instance = instance.to_owned();
+        let driver = extensions::t3_raw_driver_for_platform(platform)
             .ok_or_else(|| message("switchTargetChanged"))?;
         timeout(SESSION_DETACH_TIMEOUT, async {
             let attachments = read_sessions(&state_dir, {
@@ -596,15 +602,15 @@ async fn read_sessions<T: Send + 'static>(
         })
 }
 
+pub(super) async fn has_active_runs(state_dir: &Path, instance: &str) -> Result<bool, String> {
+    let instance = instance.to_owned();
+    read_sessions(state_dir, move |db| sessions::has_active_runs(db, &instance)).await
+}
+
 pub(super) async fn wait_for_active_runs(state_dir: &Path, instance: &str) -> Result<(), String> {
     timeout(ACTIVE_RUN_TIMEOUT, async {
         loop {
-            let instance = instance.to_owned();
-            if !read_sessions(state_dir, move |db| {
-                sessions::has_active_runs(db, &instance)
-            })
-            .await?
-            {
+            if !has_active_runs(state_dir, instance).await? {
                 return Ok(());
             }
             sleep(Duration::from_millis(350)).await;

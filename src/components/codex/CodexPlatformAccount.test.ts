@@ -34,7 +34,7 @@ function platformView() {
     '../../utils/account': { getAntigravityTierBadge: (q: any) => ({ label: q.subscription_tier, className: 'ultra' }) },
     '../../presentation/platformAccountPresentation': {
       getAntigravityQuotaDisplayItems: () => [{ key: 'gemini:5h', percentage: 77 }],
-      formatAntigravityAvailableCredits: () => '0', isAccountNeedsReauth: () => false,
+      formatAntigravityAvailableCredits: () => '0', antigravityAuthAction: () => null,
     },
     '../../utils/workbuddyCredits': { getWorkbuddyCredits: (a: any) => ({ left: a.left }) },
     '../../utils/platformMeta': { getPlatformLabel: (p: string) => p, renderPlatformIcon: (p: string) => 'icon-' + p },

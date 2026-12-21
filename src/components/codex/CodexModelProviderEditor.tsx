@@ -1,3 +1,5 @@
+import { relayRoute } from "../../utils/apikeyFunLinks";
+import { RelayRouteSelect } from "../apiKeyFun/RelayRouteSelect";
 import { OpenAIUsageKeyField, OpenAIUsageSettingsButton } from "./OpenAIUsageSettingsDialog";
 import { isOpenAIOfficialUsageUrl } from "../../utils/openaiOfficialUsage";
 import "./CodexModelProviderEditor.css";
@@ -244,15 +246,20 @@ export function CodexModelProviderEditor(props: Props) {
                 <label>
                   {t("codex.modelProviders.fields.baseUrl", "Base URL")}
                 </label>
-                <input
-                  className="form-input"
-                  type="text"
-                  value={form.baseUrl}
-                  onChange={(event) =>
-                    mutateForm({ baseUrl: event.target.value })
-                  }
-                  disabled={saving}
-                />
+                <div className="ak-route-field">
+                  <input
+                    className="form-input"
+                    type="text"
+                    value={form.baseUrl}
+                    onChange={(event) =>
+                      mutateForm({ baseUrl: event.target.value })
+                    }
+                    disabled={saving}
+                  />
+                  <RelayRouteSelect value={form.baseUrl} disabled={saving}
+                    partner={selectedSponsorTemplateId === "relay:apikey-fun" || currentEditingProvider?.sourceTag === "relay:apikey-fun" || Boolean(relayRoute(currentEditingProvider?.baseUrl))}
+                    onChange={baseUrl => mutateForm({ baseUrl })} />
+                </div>
               </div>
               {!officialDeepSeek && <div className="form-group">
                 <label className="codex-provider-label-with-help">

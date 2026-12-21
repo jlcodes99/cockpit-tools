@@ -81,7 +81,8 @@ fn normalize_api_base_url(value: Option<&str>) -> Result<Option<String>, String>
     if parsed.query().is_some() || parsed.fragment().is_some() {
         return Err("第三方 API Base URL 不能包含查询参数或片段".to_string());
     }
-    Ok(Some(value.trim_end_matches('/').to_string()))
+    Ok(Some(crate::modules::apikey_fun_links::resolve(&value)
+        .unwrap_or_else(|| value.trim_end_matches('/').to_string())))
 }
 
 fn validate_api_provider_config(
@@ -314,7 +315,15 @@ fn save_index(index: &GrokAccountIndex) -> Result<(), String> {
 
 pub fn load_account(account_id: &str) -> Option<GrokAccount> {
     let path = account_path(account_id).ok()?;
-    load_account_from_path(&path, account_id)
+    load_account_from_path(&path, account_id).map(resolve_relay_account)
+}
+
+// Resolve at read time so a route change preserves the original profile ID.
+fn resolve_relay_account(mut account: GrokAccount) -> GrokAccount {
+    if let Some(next) = account.api_base_url.as_deref().and_then(crate::modules::apikey_fun_links::resolve) {
+        account.api_base_url = Some(next);
+    }
+    account
 }
 
 fn write_account_content_to_path(path: &Path, account: &GrokAccount) -> Result<(), String> {
@@ -501,7 +510,7 @@ fn read_account_for_index(path: &Path, root: &Path) -> Result<GrokAccount, Strin
             path.display()
         ));
     }
-    Ok(account)
+    Ok(resolve_relay_account(account))
 }
 
 fn rebuild_index_from_details_at(details_dir: &Path) -> Result<GrokAccountIndex, String> {
