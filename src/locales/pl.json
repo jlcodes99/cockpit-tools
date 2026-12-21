@@ -370,7 +370,10 @@
         "stopped": "Zatrzymano wcześnie",
         "unavailable": "Brak danych użycia",
         "failed": "Błąd sondy"
-      }
+      },
+      "effortDefault": "Domyślnie (pomiń)",
+      "effortNone": "Brak",
+      "effortMinimal": "Minimalny"
     }
   },
   "proxyManagement": {

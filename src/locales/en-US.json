@@ -370,7 +370,10 @@
         "stopped": "Stopped early",
         "unavailable": "Usage unavailable",
         "failed": "Probe failed"
-      }
+      },
+      "effortDefault": "Default (omit)",
+      "effortNone": "None",
+      "effortMinimal": "Minimal"
     }
   },
   "proxyManagement": {

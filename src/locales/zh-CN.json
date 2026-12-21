@@ -370,7 +370,10 @@
         "stopped": "已提前停止",
         "unavailable": "渠道未提供输入用量",
         "failed": "探测失败"
-      }
+      },
+      "effortDefault": "默认（不发送）",
+      "effortNone": "关闭",
+      "effortMinimal": "极低"
     }
   },
   "proxyManagement": {

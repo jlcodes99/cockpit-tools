@@ -370,7 +370,10 @@
         "stopped": "Dihentikan lebih awal",
         "unavailable": "Data token tidak tersedia",
         "failed": "Probe gagal"
-      }
+      },
+      "effortDefault": "Bawaan (lewati)",
+      "effortNone": "Nonaktif",
+      "effortMinimal": "Sangat rendah"
     }
   },
   "proxyManagement": {

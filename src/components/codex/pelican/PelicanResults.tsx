@@ -213,6 +213,13 @@ export function PelicanResults({ batch, mask }: { batch: CodexPelicanBatch; mask
         <div className="pelican-fp-banner">
           <span>
             {t('pelican.fingerprint.disclaimer')}
+            {batch.effort ? ` · ${t('pelican.effort')}: ${
+              batch.effort === 'none'
+                ? t('pelican.fingerprint.effortNone')
+                : batch.effort === 'minimal'
+                  ? t('pelican.fingerprint.effortMinimal')
+                  : t(`codex.wakeup.reasoningEfforts.${batch.effort}`, { defaultValue: batch.effort })
+            }` : ''}
             {bankInfo?.models ? ` · ${t('pelican.fingerprint.bankReady', {
               models: bankInfo.models,
               date: bankInfo.builtAt ? bankInfo.builtAt.slice(0, 10) : '—',

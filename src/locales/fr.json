@@ -370,7 +370,10 @@
         "stopped": "Arrêté tôt",
         "unavailable": "Usage indisponible",
         "failed": "Échec de la sonde"
-      }
+      },
+      "effortDefault": "Par défaut (omettre)",
+      "effortNone": "Aucun",
+      "effortMinimal": "Très faible"
     }
   },
   "proxyManagement": {

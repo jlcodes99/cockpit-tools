@@ -370,7 +370,10 @@
         "stopped": "조기 중지됨",
         "unavailable": "입력 토큰 정보 없음",
         "failed": "탐색 실패"
-      }
+      },
+      "effortDefault": "기본값 (생략)",
+      "effortNone": "없음",
+      "effortMinimal": "최소"
     }
   },
   "proxyManagement": {

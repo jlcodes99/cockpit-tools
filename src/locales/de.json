@@ -370,7 +370,10 @@
         "stopped": "Vorzeitig gestoppt",
         "unavailable": "Nutzungsdaten fehlen",
         "failed": "Prüfung fehlgeschlagen"
-      }
+      },
+      "effortDefault": "Standard (weglassen)",
+      "effortNone": "Aus",
+      "effortMinimal": "Sehr niedrig"
     }
   },
   "proxyManagement": {

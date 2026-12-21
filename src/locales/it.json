@@ -370,7 +370,10 @@
         "stopped": "Interrotto prima",
         "unavailable": "Conteggio non disponibile",
         "failed": "Sonda fallita"
-      }
+      },
+      "effortDefault": "Predefinito (ometti)",
+      "effortNone": "Nessuno",
+      "effortMinimal": "Minimo"
     }
   },
   "proxyManagement": {

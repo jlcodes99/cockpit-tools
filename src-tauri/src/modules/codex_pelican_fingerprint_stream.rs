@@ -161,6 +161,25 @@ struct Decoder {
     sealed: Option<Instant>,
     sealed_len: usize,
 }
+fn sniff_sse(bytes: &[u8], eof: bool) -> Option<bool> {
+    let trimmed = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let start = trimmed
+        .iter()
+        .position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'));
+    let Some(start) = start else {
+        return eof.then_some(false);
+    };
+    let head = &trimmed[start..];
+    const PREFIXES: &[&[u8]] = &[b"event:", b"data:", b":", b"id:", b"retry:"];
+    if PREFIXES.iter().any(|p| head.starts_with(p)) {
+        return Some(true);
+    }
+    if !eof && PREFIXES.iter().any(|p| p.starts_with(head)) {
+        return None;
+    }
+    Some(false)
+}
+
 impl Decoder {
     fn new(api: Api, expected: Option<usize>) -> Self {
         Self {
@@ -420,12 +439,18 @@ impl Decoder {
         mut progress: impl FnMut(usize),
     ) -> Result<(), String> {
         let status = response.status();
-        let sse = status.is_success()
-            && response
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|s| s.contains("text/event-stream"));
+        let mut sse = if !status.is_success() {
+            Some(false)
+        } else if response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|s| s.to_ascii_lowercase().contains("text/event-stream"))
+        {
+            Some(true)
+        } else {
+            None
+        };
         let mut buf = Vec::new();
         let mut total = 0;
         let mut scan = 0;
@@ -443,8 +468,32 @@ impl Decoder {
                 .map_err(|_| "Stream interrupted")?;
             let ms = start.elapsed().as_secs_f64() * 1000.;
             let Some(chunk) = chunk else {
-                if sse && !buf.is_empty() {
-                    self.frame(&buf, ms)?;
+                if sse.is_none() {
+                    sse = sniff_sse(&buf, true);
+                }
+                if sse == Some(true) && !buf.is_empty() {
+                    let mut from = 0;
+                    while scan < buf.len() && !self.terminal {
+                        let tail = &buf[scan..];
+                        let sep = if tail.starts_with(b"\r\n\r\n") {
+                            4
+                        } else if tail.starts_with(b"\n\n") || tail.starts_with(b"\r\r") {
+                            2
+                        } else {
+                            0
+                        };
+                        if sep == 0 {
+                            scan += 1;
+                            continue;
+                        }
+                        self.frame(&buf[from..scan], ms)?;
+                        scan += sep;
+                        from = scan;
+                    }
+                    if !self.terminal && from < buf.len() {
+                        self.frame(&buf[from..], ms)?;
+                    }
+                    progress(self.reply.count);
                 }
                 break;
             };
@@ -456,7 +505,10 @@ impl Decoder {
             if !status.is_success() && buf.len() > 16384 {
                 break;
             }
-            if !sse {
+            if sse.is_none() {
+                sse = sniff_sse(&buf, false);
+            }
+            if sse != Some(true) {
                 continue;
             }
             #[cfg(test)]
@@ -491,7 +543,7 @@ impl Decoder {
                 detail(&data).unwrap_or("Request failed.")
             ));
         }
-        if !sse {
+        if sse != Some(true) {
             let data: Value = serde_json::from_slice(&buf)
                 .map_err(|_| "The server did not return valid JSON or SSE.")?;
             #[cfg(test)]
@@ -559,6 +611,60 @@ mod tests {
         assert!(!out.estimated);
         assert_eq!(out.model.as_deref(), Some("actual"));
         assert_eq!(out.usage.unwrap()["input_tokens"], 3);
+    }
+
+    #[tokio::test]
+    async fn missing_content_type_codex_sse_and_case_insensitive_header() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let nums = (1..=80).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+        let sse_body = format!(
+            "event: response.created\ndata: {{\"type\":\"response.created\",\"response\":{{\"id\":\"resp_1\",\"model\":\"gpt-6.3-astra\"}}}}\n\n\
+             event: response.output_text.delta\ndata: {{\"type\":\"response.output_text.delta\",\"delta\":\"{nums}\"}}\n\n\
+             event: response.completed\ndata: {{\"type\":\"response.completed\",\"response\":{{\"id\":\"resp_1\",\"model\":\"gpt-6.3-astra\",\"status\":\"completed\",\"usage\":{{\"input_tokens\":26,\"output_tokens\":90}}}}}}\n\n"
+        );
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        for (hdr, body, expect_ok) in [
+            ("", sse_body.as_str(), true),
+            ("Content-Type: Text/Event-Stream; charset=UTF-8\r\n", sse_body.as_str(), true),
+            ("", "<html>blocked</html>", false),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let wire = format!(
+                "HTTP/1.1 200 OK\r\n{hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let _ = stream.read(&mut [0; 1024]).await;
+                for part in wire.as_bytes().chunks(3) {
+                    if stream.write_all(part).await.is_err() {
+                        break;
+                    }
+                }
+            });
+            let reply = consume(
+                client.post(format!("http://{addr}")).send().await.unwrap(),
+                Api::Responses,
+                Some(80),
+                Instant::now(),
+                "",
+                |_| {},
+            )
+            .await;
+            if expect_ok {
+                assert!(reply.error.is_none(), "unexpected error: {:?}", reply.error);
+                assert_eq!(reply.count, 80);
+                assert_eq!(reply.model.as_deref(), Some("gpt-6.3-astra"));
+                assert_eq!(reply.id.as_deref(), Some("resp_1"));
+                assert_eq!(reply.usage.as_ref().and_then(|u| u["input_tokens"].as_u64()), Some(26));
+            } else {
+                assert_eq!(
+                    reply.error.as_deref(),
+                    Some("The server did not return valid JSON or SSE.")
+                );
+            }
+        }
     }
 
     #[tokio::test]

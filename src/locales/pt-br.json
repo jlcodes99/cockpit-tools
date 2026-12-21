@@ -370,7 +370,10 @@
         "stopped": "Interrompido antes",
         "unavailable": "Uso indisponível",
         "failed": "Falha na sonda"
-      }
+      },
+      "effortDefault": "Padrão (omitir)",
+      "effortNone": "Nenhum",
+      "effortMinimal": "Mínimo"
     }
   },
   "proxyManagement": {

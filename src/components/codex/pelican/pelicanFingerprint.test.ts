@@ -46,7 +46,7 @@ test('useCodexPelicanStore editBatch restores mixed fingerprint targets without 
     fingerprint: { image: true, tokenizer: true },
     prompt: '',
     model: 'gpt-6-astra',
-    effort: '',
+    effort: 'low',
     concurrency: 4,
     transport: 'fingerprint-mixed',
     items: [
@@ -77,6 +77,7 @@ test('useCodexPelicanStore editBatch restores mixed fingerprint targets without 
   };
 
   assert.equal(isFingerprintBatch(mixedBatch), true);
+  assert.equal(store.getState().fingerprintEffort, '');
   store.getState().editBatch(mixedBatch);
   const next = store.getState();
   assert.equal(next.testMode, 'fingerprint');
@@ -85,6 +86,8 @@ test('useCodexPelicanStore editBatch restores mixed fingerprint targets without 
     { providerId: 'prov-1', apiKeyId: 'key-1', model: 'claude-sonnet-4-6' },
   ]);
   assert.deepEqual(next.fingerprintOptions, { image: true, tokenizer: true });
+  assert.equal(next.fingerprintEffort, 'low');
+  assert.equal(next.draft.effort, 'medium');
   assert.equal(next.draft.model, 'gpt-6-astra');
   assert.equal(next.draft.concurrency, 4);
 });

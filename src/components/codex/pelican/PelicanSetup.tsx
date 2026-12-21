@@ -39,6 +39,8 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
   const setSelectedAccountIdsStore = useCodexPelicanStore((state) => state.setSelectedAccountIds);
   const fingerprintOptions = useCodexPelicanStore((state) => state.fingerprintOptions);
   const updateFingerprintOptions = useCodexPelicanStore((state) => state.updateFingerprintOptions);
+  const fingerprintEffort = useCodexPelicanStore((state) => state.fingerprintEffort);
+  const setFingerprintEffort = useCodexPelicanStore((state) => state.setFingerprintEffort);
   const fingerprintMode = testMode === 'fingerprint';
   const providerMode = sourceMode === 'providers';
   const [providersValid, setProvidersValid] = useState(true);
@@ -183,7 +185,7 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
           ...(providerTargets.length > 0 ? { providerTargets } : {}),
           prompt: '',
           model: effectiveModel,
-          effort: '',
+          effort: fingerprintEffort,
           concurrency: parsedConcurrency,
           fingerprint: {
             image: fingerprintOptions.image,
@@ -357,6 +359,23 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
                 onChange={(value) => { setEffort(value); fieldChanged(); }}
               />
             </label>
+            <label>{t('pelican.effort')}
+              <SingleSelectDropdown
+                value={fingerprintEffort}
+                ariaLabel={t('pelican.effort')}
+                disabled={busy}
+                options={[
+                  { value: '', label: t('pelican.fingerprint.effortDefault') },
+                  { value: 'none', label: t('pelican.fingerprint.effortNone') },
+                  { value: 'minimal', label: t('pelican.fingerprint.effortMinimal') },
+                  ...['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map((value) => ({
+                    value,
+                    label: t(`codex.wakeup.reasoningEfforts.${value}`),
+                  })),
+                ]}
+                onChange={(value) => { setFingerprintEffort(value); fieldChanged(); }}
+              />
+            </label>
             <label>{t('pelican.concurrency')}
               <input
                 data-field="concurrency"
@@ -455,6 +474,23 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
                 )}
               </label>
             )}
+            <label>{t('pelican.effort')}
+              <SingleSelectDropdown
+                value={fingerprintEffort}
+                ariaLabel={t('pelican.effort')}
+                disabled={busy}
+                options={[
+                  { value: '', label: t('pelican.fingerprint.effortDefault') },
+                  { value: 'none', label: t('pelican.fingerprint.effortNone') },
+                  { value: 'minimal', label: t('pelican.fingerprint.effortMinimal') },
+                  ...['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map((value) => ({
+                    value,
+                    label: t(`codex.wakeup.reasoningEfforts.${value}`),
+                  })),
+                ]}
+                onChange={(value) => { setFingerprintEffort(value); fieldChanged(); }}
+              />
+            </label>
             <label>{t('pelican.concurrency')}
               <input
                 data-field="concurrency"

@@ -370,7 +370,10 @@
         "stopped": "Остановлено раньше",
         "unavailable": "Нет данных по токенам",
         "failed": "Сбой зонда"
-      }
+      },
+      "effortDefault": "По умолчанию (не задавать)",
+      "effortNone": "Откл.",
+      "effortMinimal": "Минимальный"
     }
   },
   "proxyManagement": {

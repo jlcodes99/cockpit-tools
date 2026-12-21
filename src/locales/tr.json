@@ -370,7 +370,10 @@
         "stopped": "Erken durduruldu",
         "unavailable": "Kullanım bilgisi yok",
         "failed": "Yoklama başarısız"
-      }
+      },
+      "effortDefault": "Varsayılan (gönderme)",
+      "effortNone": "Kapalı",
+      "effortMinimal": "En düşük"
     }
   },
   "proxyManagement": {

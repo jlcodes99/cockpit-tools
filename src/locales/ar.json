@@ -370,7 +370,10 @@
         "stopped": "أُوقف مبكراً",
         "unavailable": "بيانات الاستخدام غير متوفرة",
         "failed": "فشل الفحص"
-      }
+      },
+      "effortDefault": "الافتراضي (عدم الإرسال)",
+      "effortNone": "إيقاف",
+      "effortMinimal": "الحد الأدنى"
     }
   },
   "proxyManagement": {

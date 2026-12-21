@@ -339,7 +339,10 @@
   margin-left: auto;
 }
 .pelican-fp-fields {
-  grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr) minmax(100px, 1fr);
+}
+.pelican-provider-mode .pelican-fp-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .pelican-fp-advanced {
   border: 1px solid var(--border-color, #e1e5eb);

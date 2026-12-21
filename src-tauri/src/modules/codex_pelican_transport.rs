@@ -703,6 +703,7 @@ impl PelicanFingerprintAccount {
         }
         let request = request
             .header(AUTHORIZATION, authorization)
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
             .header(USER_AGENT, DEFAULT_CODEX_USER_AGENT)
             .header("Originator", DEFAULT_CODEX_ORIGINATOR)
             .json(body);

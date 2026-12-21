@@ -370,7 +370,10 @@
         "stopped": "途中で停止",
         "unavailable": "入力トークン情報なし",
         "failed": "調査失敗"
-      }
+      },
+      "effortDefault": "デフォルト（未指定）",
+      "effortNone": "なし",
+      "effortMinimal": "最小"
     }
   },
   "proxyManagement": {

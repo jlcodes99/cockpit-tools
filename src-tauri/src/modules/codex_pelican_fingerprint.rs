@@ -224,9 +224,15 @@ fn body(
     prompt: &str,
     image: Option<&PreparedImagePrompt>,
     probe: bool,
+    effort: Option<&str>,
 ) -> Value {
     let text = image.map_or(prompt, |i| i.caption.as_str());
     let png = |i: &PreparedImagePrompt| format!("data:image/png;base64,{}", i.png_base64);
+    let effort = if probe {
+        None
+    } else {
+        effort.map(str::trim).filter(|e| !e.is_empty() && *e != "default")
+    };
     match api {
         Api::Responses => {
             let mut content = vec![json!({"type":"input_text","text":text})];
@@ -237,6 +243,9 @@ fn body(
             if official {
                 b["instructions"] = json!("");
             }
+            if let Some(e) = effort {
+                b["reasoning"] = json!({"effort": e});
+            }
             b
         }
         Api::Chat => {
@@ -245,7 +254,11 @@ fn body(
             } else {
                 json!(text)
             };
-            json!({"model":model,"messages":[{"role":"user","content":content}],"stream":true,"stream_options":{"include_usage":true}})
+            let mut b = json!({"model":model,"messages":[{"role":"user","content":content}],"stream":true,"stream_options":{"include_usage":true}});
+            if let Some(e) = effort {
+                b["reasoning_effort"] = json!(e);
+            }
+            b
         }
         Api::Anthropic => {
             let content = if let Some(i) = image {
@@ -253,7 +266,16 @@ fn body(
             } else {
                 json!(text)
             };
-            json!({"model":model,"messages":[{"role":"user","content":content}],"stream":true,"max_tokens":if probe{16}else{8192}})
+            let mut b = json!({"model":model,"messages":[{"role":"user","content":content}],"stream":true,"max_tokens":if probe{16}else{8192}});
+            if let Some(e) = effort {
+                if e == "none" {
+                    b["thinking"] = json!({"type": "disabled"});
+                } else {
+                    b["thinking"] = json!({"type": "adaptive"});
+                    b["output_config"] = json!({"effort": e});
+                }
+            }
+            b
         }
     }
 }
@@ -273,11 +295,17 @@ struct Target {
     route: Route,
     api: Api,
     model: String,
+    effort: Option<String>,
     profile: String,
     quota: Mutex<Option<PelicanQuotaSnapshot>>,
 }
 impl Target {
-    async fn prepare(item: &Item, batch_id: &str, model: String) -> Result<Self, String> {
+    async fn prepare(
+        item: &Item,
+        batch_id: &str,
+        model: String,
+        effort: Option<String>,
+    ) -> Result<Self, String> {
         let (route, api, profile) = if let Some(source) = &item.provider {
             let cfg = provider::request(source, batch_id, "").await?;
             let base = cfg.base_url.trim_end_matches('/');
@@ -333,6 +361,7 @@ impl Target {
             route,
             api,
             model,
+            effort,
             profile,
             quota: Mutex::new(None),
         })
@@ -358,6 +387,7 @@ impl Target {
             text,
             image,
             expected.is_none(),
+            self.effort.as_deref(),
         );
         let call = async {
             let (response, start, key) = match &self.route {
@@ -585,7 +615,8 @@ pub(super) async fn run(job: &ActiveBatch, index: usize, batch: &Batch) -> Resul
         .claimed_model
         .clone();
     let group = std::mem::take(&mut *runtime.challenges[index].lock().map_err(|_| lock_error())?);
-    let target = Box::pin(Target::prepare(item, &batch.id, claimed.clone())).await?;
+    let effort = (!batch.effort.trim().is_empty()).then(|| batch.effort.trim().to_owned());
+    let target = Box::pin(Target::prepare(item, &batch.id, claimed.clone(), effort)).await?;
     let before = if target.oauth() {
         quota(&item.account_id).await
     } else {
@@ -851,20 +882,23 @@ mod tests {
             caption: "read".into(),
             png_base64: "abc".into(),
         };
-        let official = body(Api::Responses, true, "x", "probe", None, true);
+        let official = body(Api::Responses, true, "x", "probe", None, true, Some("high"));
         assert_eq!(
             official,
             json!({"model":"x","stream":true,"store":false,"instructions":"",
             "input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"probe"}]}]})
         );
         for api in [Api::Responses, Api::Chat, Api::Anthropic] {
-            let b = body(api, false, "x", "hidden prompt", Some(&image), false);
+            let b = body(api, false, "x", "hidden prompt", Some(&image), false, None);
             assert!(!b.to_string().contains("hidden prompt"));
             for key in [
                 "system",
                 "instructions",
                 "tools",
                 "reasoning",
+                "reasoning_effort",
+                "thinking",
+                "output_config",
                 "tool_choice",
                 "max_output_tokens",
                 "seed",
@@ -894,10 +928,27 @@ mod tests {
                         b["messages"][0]["content"][1]["source"],
                         json!({"type":"base64","media_type":"image/png","data":"abc"})
                     );
-                    assert_eq!(body(api, false, "x", "probe", None, true)["max_tokens"], 16);
+                    assert_eq!(
+                        body(api, false, "x", "probe", None, true, Some("low"))["max_tokens"],
+                        16
+                    );
                 }
             }
         }
+        assert_eq!(
+            body(Api::Responses, true, "x", "p", None, false, Some("low"))["reasoning"],
+            json!({"effort": "low"})
+        );
+        assert_eq!(
+            body(Api::Chat, false, "x", "p", None, false, Some("medium"))["reasoning_effort"],
+            json!("medium")
+        );
+        let anth_high = body(Api::Anthropic, false, "x", "p", None, false, Some("high"));
+        assert_eq!(anth_high["thinking"], json!({"type": "adaptive"}));
+        assert_eq!(anth_high["output_config"], json!({"effort": "high"}));
+        let anth_none = body(Api::Anthropic, false, "x", "p", None, false, Some("none"));
+        assert_eq!(anth_none["thinking"], json!({"type": "disabled"}));
+        assert!(anth_none.get("output_config").is_none());
     }
     #[test]
     fn missing_usage_stays_missing() {

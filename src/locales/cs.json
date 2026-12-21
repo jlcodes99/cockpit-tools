@@ -370,7 +370,10 @@
         "stopped": "Předčasně zastaveno",
         "unavailable": "Chybí údaje o tokenech",
         "failed": "Sonda selhala"
-      }
+      },
+      "effortDefault": "Výchozí (vynechat)",
+      "effortNone": "Žádné",
+      "effortMinimal": "Minimální"
     }
   },
   "proxyManagement": {

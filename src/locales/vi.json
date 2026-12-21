@@ -370,7 +370,10 @@
         "stopped": "Đã dừng sớm",
         "unavailable": "Thiếu thống kê token",
         "failed": "Thăm dò thất bại"
-      }
+      },
+      "effortDefault": "Mặc định (bỏ qua)",
+      "effortNone": "Tắt",
+      "effortMinimal": "Tối thiểu"
     }
   },
   "proxyManagement": {

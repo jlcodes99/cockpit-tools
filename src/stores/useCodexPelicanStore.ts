@@ -23,6 +23,7 @@ interface PelicanState {
   sourceMode: 'accounts' | 'providers';
   providerTargets: CodexPelicanProviderTarget[];
   fingerprintOptions: BatchFingerprintConfig;
+  fingerprintEffort: string;
   draft: Pick<CodexPelicanRequest, 'model' | 'effort' | 'concurrency'> & { prompt?: string };
   dismissedIds: Set<string>;
   starting: boolean;
@@ -34,6 +35,7 @@ interface PelicanState {
   setSelectedAccountIds: (accountIds: string[]) => void;
   setProviderTargets: (targets: CodexPelicanProviderTarget[]) => void;
   updateFingerprintOptions: (options: Partial<BatchFingerprintConfig>) => void;
+  setFingerprintEffort: (effort: string) => void;
   updateDraft: (draft: Partial<PelicanState['draft']>) => void;
   editBatch: (batch: CodexPelicanBatch) => void;
   show: (view: View) => void;
@@ -56,6 +58,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   sourceMode: 'accounts',
   providerTargets: [],
   fingerprintOptions: { image: false, tokenizer: false },
+  fingerprintEffort: '',
   draft: { model: CODEX_PELICAN_DEFAULT_MODEL, effort: 'medium', concurrency: 3 },
   dismissedIds: new Set(),
   starting: false,
@@ -89,6 +92,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   setProviderTargets: (providerTargets) => set({ providerTargets }),
   updateFingerprintOptions: (options) =>
     set((state) => ({ fingerprintOptions: { ...state.fingerprintOptions, ...options } })),
+  setFingerprintEffort: (fingerprintEffort) => set({ fingerprintEffort }),
   updateDraft: (draft) => set((state) => ({ draft: { ...state.draft, ...draft } })),
   editBatch: (batch) => {
     if (get().starting || isPelicanRunning(get().active) || isPelicanRunning(batch)) return;
@@ -110,10 +114,11 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       fingerprintOptions: batch.fingerprint
         ? { image: Boolean(batch.fingerprint.image), tokenizer: Boolean(batch.fingerprint.tokenizer) }
         : { image: false, tokenizer: false },
+      ...(mode === 'fingerprint' ? { fingerprintEffort: batch.effort || '' } : {}),
       draft: {
         ...(mode === 'benchmark' ? { prompt: batch.prompt } : {}),
         model: batch.model || CODEX_PELICAN_DEFAULT_MODEL,
-        effort: batch.effort || 'medium',
+        effort: mode === 'benchmark' ? (batch.effort || 'medium') : get().draft.effort,
         concurrency: batch.concurrency,
       },
     });

@@ -370,7 +370,10 @@
         "stopped": "已提前停止",
         "unavailable": "通路未提供輸入用量",
         "failed": "探測失敗"
-      }
+      },
+      "effortDefault": "預設（不傳送）",
+      "effortNone": "關閉",
+      "effortMinimal": "極低"
     }
   },
   "proxyManagement": {

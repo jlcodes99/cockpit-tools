@@ -45,7 +45,15 @@ export function PelicanHistory() {
   const describeBatch = (batch: CodexPelicanBatch) => {
     const models = [...new Set(batch.items.map((item) => item.provider?.model ?? batch.model).filter(Boolean))].join(', ');
     if (isFingerprintBatch(batch)) {
+      const effortLabel = batch.effort
+        ? (batch.effort === 'none'
+          ? t('pelican.fingerprint.effortNone')
+          : batch.effort === 'minimal'
+            ? t('pelican.fingerprint.effortMinimal')
+            : t(`codex.wakeup.reasoningEfforts.${batch.effort}`, { defaultValue: batch.effort }))
+        : null;
       const flags = [
+        effortLabel,
         batch.fingerprint?.image ? t('pelican.fingerprint.imageModeBadge') : null,
         batch.fingerprint?.tokenizer ? t('pelican.fingerprint.tokenizerLabel') : null,
       ].filter(Boolean);

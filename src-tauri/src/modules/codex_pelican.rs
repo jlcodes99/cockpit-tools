@@ -295,7 +295,17 @@ pub async fn start(app: AppHandle, mut request: StartRequest) -> Result<Batch, S
             return Err("pelican.error.invalidRequest".into());
         }
         request.prompt.clear();
-        request.effort.clear();
+        let effort = request.effort.trim().to_ascii_lowercase();
+        request.effort = if effort.is_empty() || effort == "default" {
+            String::new()
+        } else if matches!(
+            effort.as_str(),
+            "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
+        ) {
+            effort
+        } else {
+            return Err("pelican.error.invalidRequest".into());
+        };
     } else if request.prompt.trim().is_empty()
         || request.prompt.len() > 100_000
         || request.model.trim().is_empty()

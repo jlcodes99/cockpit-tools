@@ -370,7 +370,10 @@
         "stopped": "Detenido antes",
         "unavailable": "Uso no disponible",
         "failed": "Sonda fallida"
-      }
+      },
+      "effortDefault": "Predeterminado (omitir)",
+      "effortNone": "Ninguno",
+      "effortMinimal": "Mínimo"
     }
   },
   "proxyManagement": {
