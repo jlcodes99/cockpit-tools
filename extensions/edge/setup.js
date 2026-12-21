@@ -9,7 +9,7 @@ const retry = el("retry");
 const reload = el("reload");
 retry.textContent = tr("重新检查", "Check again");
 reload.textContent = tr("重新加载扩展", "Reload extension");
-el("installed").textContent = tr("自动填充组件", "Autofill component");
+el("installed").textContent = tr("自动填充组件", "Autofill component") + " · " + chrome.runtime.getManifest().version;
 el("desktop").textContent = tr("本机连接程序", "Native messaging host");
 el("scope").textContent = tr(
   "在 Cockpit 中选择一个账号并打开 Edge。扩展仅在本次 OpenAI 官方登录页逐步填入邮箱、密码和动态码。请核对后自行点击继续或确认登录。",
@@ -37,16 +37,32 @@ async function checkWorker(current) {
   field.textContent = checking;
   reload.hidden = true;
   el("workerHint").hidden = true;
-  const reply = await probe(() => chrome.runtime.sendMessage({ action: "autofill_status" }));
+  // The in-memory manifest and worker can both be stale after a desktop update.
+  const [reply, bundled] = await Promise.all([
+    probe(() => chrome.runtime.sendMessage({ action: "autofill_status" })),
+    probe(async () => {
+      const response = await fetch(chrome.runtime.getURL("manifest.json"), {
+        cache: "no-store", redirect: "error", credentials: "omit",
+      });
+      if (!response.ok) return;
+      const { version } = await response.json();
+      return typeof version === "string" && /^\d+(?:\.\d+){0,3}$/.test(version) ? version : undefined;
+    }),
+  ]);
   if (revision !== current) return;
   const manifest = chrome.runtime.getManifest();
-  const ready = reply?.version === manifest.version && reply.nativeHost === nativeHost &&
-    reply?.script === chrome.runtime.getURL(manifest.background.service_worker);
-  field.dataset.state = ready ? "on" : reply === timeout ? "timeout" : "error";
-  field.textContent = ready ? tr("已就绪", "Ready") :
-    reply === timeout ? tr("检查超时", "Timed out") : tr("未就绪", "Unavailable");
+  const changed = typeof bundled === "string" && bundled !== manifest.version;
+  const timedOut = reply === timeout || bundled === timeout;
+  const ready = bundled === manifest.version && reply?.version === manifest.version &&
+    reply.nativeHost === nativeHost && reply.script === chrome.runtime.getURL(manifest.background.service_worker);
+  field.dataset.state = ready ? "on" : changed ? "stale" : timedOut ? "timeout" : "error";
+  field.textContent = ready ? tr("已就绪", "Ready") : changed ? tr("需要重新加载", "Reload required") :
+    timedOut ? tr("检查超时", "Timed out") : tr("未就绪", "Unavailable");
   el("workerHint").hidden = ready;
-  el("workerHint").textContent = tr(
+  el("workerHint").textContent = changed ? tr(
+    "安装目录中的扩展版本为 " + bundled + "。请点「重新加载扩展」，再从 Cockpit 打开登录页。",
+    "The installed extension is version " + bundled + ". Reload it, then reopen sign-in from Cockpit.",
+  ) : tr(
     "自动填充组件未响应，或与当前的 Cockpit 不匹配。请点「重新加载扩展」，再从 Cockpit 打开登录页。",
     "The autofill component is unavailable or does not match this Cockpit installation. Reload the extension, then reopen sign-in from Cockpit.",
   );

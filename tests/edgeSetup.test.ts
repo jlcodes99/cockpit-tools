@@ -168,7 +168,7 @@ test("startup registers the login worker without opening a competing setup tab",
 test("InPrivate setup distinguishes denial from failure, handles a blocked link and rechecks on return", async () => {
   const callbacks: Record<string, () => Promise<void>> = {};
   const addEventListener = (event: string, fn: () => Promise<void>) => { callbacks[event] = fn; };
-  const fields: Record<string, { dataset: Record<string, string>; hidden: boolean; disabled?: boolean; addEventListener: typeof addEventListener }> = {};
+  const fields: Record<string, { dataset: Record<string, string>; hidden: boolean; disabled?: boolean; textContent?: string; addEventListener: typeof addEventListener }> = {};
   for (const match of file("setup.html").matchAll(/id="([^"]+)"/g)) {
     fields[match[1]] = { dataset: {}, hidden: true, addEventListener: (type, fn) => {
       callbacks[match[1] + type] = fn;
@@ -178,11 +178,20 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
   const root = "chrome-extension://fixture/";
   const manifest = JSON.parse(file("manifest.json"));
   const ready = { script: root + manifest.background.service_worker, version: manifest.version, nativeHost: "tools.cockpit.edge" };
+  let bundledVersion: unknown = manifest.version;
   let worker: unknown = ready;
   let reloads = 0;
   let permission: boolean | undefined | Promise<boolean>;
   const links: string[] = [];
   vm.runInNewContext(file("setup.js"), {
+    fetch: async (url: string, options: { cache: string; redirect: string; credentials: string }) => {
+      assert.equal(url, root + "manifest.json");
+      assert.equal(options.cache, "no-store");
+      assert.equal(options.redirect, "error");
+      assert.equal(options.credentials, "omit");
+      if (bundledVersion === null) throw new Error("unreadable manifest");
+      return { ok: true, json: async () => ({ version: bundledVersion }) };
+    },
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, protocol === -1 || permission instanceof Promise ? 1 : ms), clearTimeout,
     document: { documentElement: {}, getElementById: (id: string) => fields[id], addEventListener },
     window: { addEventListener },
@@ -246,6 +255,25 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
   await callbacks.focus();
   assert.equal(fields.connection.dataset.state, "on");
   assert.equal(fields.repair.hidden, true);
+  assert.equal(fields.done.dataset.state, "on");
+  assert.equal(fields.reload.hidden, true);
+  assert.ok(fields.installed.textContent?.includes(manifest.version));
+  // The loaded worker still matches the old manifest after an in-place update.
+  bundledVersion = "8.4.1";
+  await callbacks.focus();
+  assert.equal(fields.connection.dataset.state, "on");
+  assert.equal(fields.done.dataset.state, "stale");
+  assert.equal(fields.reload.hidden, false);
+  assert.ok(fields.workerHint.textContent?.includes("8.4.1"));
+  assert.equal(reloads, 0);
+  for (const broken of [null, undefined, 42, "", "9.9.not-a-version"]) {
+    bundledVersion = broken;
+    await callbacks.focus();
+    assert.equal(fields.done.dataset.state, "error");
+    assert.equal(fields.reload.hidden, false);
+  }
+  bundledVersion = manifest.version;
+  await callbacks.focus();
   assert.equal(fields.done.dataset.state, "on");
   assert.equal(fields.reload.hidden, true);
   for (const stale of [
