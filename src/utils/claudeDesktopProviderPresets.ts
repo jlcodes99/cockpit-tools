@@ -928,6 +928,20 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       'claude-haiku-5.5',
     ),
   },
+  {
+    id: 'bullmodel',
+    name: 'BullModel',
+    baseUrls: ['https://api.bullmodel.com'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://www.bullmodel.com',
+    apiKeyUrl: 'https://www.bullmodel.com/console/',
+    modelMappings: roleMappedRoutes(
+      'claude-sonnet-5.5',
+      'claude-opus-5.5',
+      'claude-haiku-5.5',
+    ),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {
