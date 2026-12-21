@@ -11,6 +11,50 @@
   const N = "[A-Za-z_$][\\w$]*";
   const esc = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+  // 26.1212 splits the RPC accessor out of the host and bundles the same
+  // settings factory in three lazy routes. Whichever loads first owns SrY2.
+  const desktop261212 = new Map([
+    [508658, "initial"], [917589, "composer"], [785732, "host"],
+    [23815, "settings"], [526419, "settings"], [905476, "settings"],
+  ]);
+
+  function transform261212(source, kind) {
+    const runtime = P + ".runtime";
+    const patch = (pattern, render, count = 1) => {
+      const matches = [...source.matchAll(pattern)];
+      if (matches.length !== count) throw Error(kind + "-contract");
+      source = source.replace(pattern, render);
+    };
+    if (kind === "initial") {
+      patch(/(\w+\(\w+\.J,"4290031608"\))&&(\w+\.C\(\w+,\w+\.W\(\)\.enabled\))&&(null!=\w+\.appServices\.cumberbatch)/g,
+        (_, gate, pref, service) => `(${gate}||${runtime}.allow())&&${pref}&&(${service}||${runtime}.allow())`);
+    } else if (kind === "composer") {
+      if (!source.includes('generationTrigger:"catch_up"')) throw Error("composer-contract");
+      patch(/(hostId:(\w+),pluginHostId:\w+,roots:\w+\}\)\{let (\w+)=\w+\.g\(\w+\.P\),\w+=\w+\.y\(\w+\.b\),\w+=\w+\.y\(\w+\.a\),\w+=)(\w+\.appServices\.cumberbatch)/g,
+        (_, prefix, host, scope, service) => `${prefix}${runtime}.rspackServiceFor(${scope},${host},${service})`);
+    } else if (kind === "host") {
+      if (!source.includes("Cumberbatch background prediction did not finish")) throw Error("host-contract");
+      // Register at host initialization. The RPC accessor is no longer defined here.
+      patch(/Vo7E:\(function\(\w+,\w+,(\w+)\)\{/g,
+        (signature, req) => signature + `${runtime}.register({sampleViaManager:true,managerForHost:(...args)=>${req}("Dgwo").V(...args),nativeEnabled:scope=>${req}("RxZZ").C(scope.get.bind(scope),${req}("B4HU").W().enabled)===true});`);
+      let gate, host;
+      patch(/(async function\((\w+),\w+,(\w+),\w+\)\{let \w+=)(\w+\.appServices\?\.cumberbatch);/g,
+        (_, prefix, scope, target, service) => {
+          gate = new RegExp(`\\w+\\.i\\(${scope},"4290031608"\\)`, "g");
+          host = target + ".hostId";
+          return `${prefix}${runtime}.rspackServiceFor(${scope},${host},${service});`;
+        });
+      patch(gate, check => `(${check}||${runtime}.allow(${host}))`, 2);
+    } else {
+      if (!source.includes('SrY2(')) throw Error("settings-contract");
+      patch(/(\(\{get:\w+,scope:(\w+)\}\)=>\{let [^;]{1,150};return\{queryKey:\["cumberbatch-availability",[^\]]+\],queryFn:async\(\{signal:\w+\}\)=>\{var \w+;)return null!=(\w+\.appServices\.cumberbatch)\?\3\.isEnabledByRemoteConfig\(\):/g,
+        (_, prefix, scope, service) => `${prefix}const cockpitService=${runtime}.rspackServiceFor(${scope},"local",${service});`
+          + 'return null!=cockpitService?cockpitService.isEnabledByRemoteConfig():');
+      patch(/\w+\("search"===\w+\?\w+\.P:\w+\.J,"4290031608"\)/g, gate => `(${gate}||${runtime}.allow())`);
+    }
+    return { ok: true, source };
+  }
+
   function transform(source, kind, id = chunks[kind], sameOrigin = false) {
     const original = source;
     const serviceFor = sameOrigin ? "rspackServiceFor" : "serviceFor";
@@ -22,6 +66,7 @@
     try {
       if (typeof source !== "string" || source.length > 24 * 1024 * 1024
         || !hasChunkId(source, id)) throw Error("unsupported-chunk");
+      if (sameOrigin && desktop261212.get(id) === kind) return transform261212(source, kind);
       if (kind === "initial") {
         replace(new RegExp(`(${N}\\(${N}\\.${N},"4290031608"\\))(&&\\(0,${N}\\.${N}\\)\\(${N},\\(0,${N}\\.${N}\\)\\(\\)\\.enabled\\)&&null!=${N}\\.appServices\\.cumberbatch)`, "g"),
           (_, gate, rest) => {
@@ -87,7 +132,7 @@
       if (manifestHashes) return manifestHashes;
       const hashes = new Map();
       for (const url of entries) {
-        for (const [, manifest] of read(url).matchAll(/\.u=\w+=>"assets\/async\/"\+\w+\+"\."\+\(\{([^}]+)\}/g)) {
+        for (const [, manifest] of read(url).matchAll(/(?:\.u=\w+=>"assets\/async\/"\+\w+\+"\."\+\(|`assets\/async\/\$\{\w+\}\.\$\{\()\{([^}]+)\}/g)) {
           for (const [, id, hash] of manifest.matchAll(/(?:^|,)(\d+):"([a-f0-9]+)"/g)) {
             hashes.set(id, hashes.has(id) && hashes.get(id) !== hash ? null : hash);
           }
@@ -138,6 +183,16 @@
     if (assets?.entryScripts.length !== reader.entryScripts.length ||
         !assets.entryScripts.every((name, index) => name === reader.entryScripts[index]))
       throw Error("prediction-assets-build-mismatch");
+    if (reader.has("508658")) {
+      return Array.from(desktop261212, ([id, kind]) => {
+        const url = reader.urlFor(String(id));
+        if (!assets.predictions.includes(url.split("/").at(-1))) throw Error("prediction-chunks-unavailable");
+        const { source } = reader(String(id));
+        const result = transform(source, kind, id, true);
+        if (!result.ok) throw Error(result.reason);
+        return { url, source: result.source };
+      });
+    }
     const kinds = ["initial", "composer", "host", "settings"];
     const matches = new Map();
     for (const name of assets.predictions) {
