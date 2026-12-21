@@ -9,6 +9,33 @@ pub use super::multi_agent_compat::{ModelProfile, Options as MultiAgentOptions};
 
 pub(crate) const MIXED_MODEL_ROUTING_CALLER_ID: &str = "mixed_model_routing";
 
+/// Maximum time that the native gateway may keep a request alive while every
+/// eligible account is cooling after a real 429. The normal retry setting is
+/// intentionally short for generic failures. Rate-limit recovery needs a
+/// separate bounded window so long-running conversations do not immediately
+/// surface a terminal 429 when the next account will become usable shortly.
+pub(crate) const MAX_RECOVERABLE_RATE_LIMIT_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// Return the bounded wait used by a cooldown round. Only upstream 429s get
+/// the extended window. Other status codes retain the configured retry cap.
+pub(crate) fn recoverable_cooldown_wait_limit(configured: Duration, status: u16) -> Duration {
+    if status == 429 && configured >= Duration::from_secs(10) {
+        configured.max(MAX_RECOVERABLE_RATE_LIMIT_WAIT)
+    } else {
+        configured
+    }
+}
+
+/// Route selection uses typed cooldown errors before a request has a status
+/// code. Apply the same bounded window to those explicit account/quota states.
+pub(crate) fn recoverable_route_cooldown_wait_limit(configured: Duration) -> Duration {
+    if configured >= Duration::from_secs(10) {
+        configured.max(MAX_RECOVERABLE_RATE_LIMIT_WAIT)
+    } else {
+        configured
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct MultiAgentPolicy {
     pub options: MultiAgentOptions,

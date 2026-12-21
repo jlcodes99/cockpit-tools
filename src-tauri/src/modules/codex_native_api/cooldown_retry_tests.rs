@@ -16,6 +16,27 @@ use super::super::{contract::*, start, Options};
 #[path = "request_fault_tests.rs"]
 mod request_fault_tests;
 
+#[test]
+fn rate_limit_cooldown_uses_a_bounded_recovery_window() {
+    let configured = Duration::from_secs(10);
+    assert_eq!(
+        recoverable_cooldown_wait_limit(configured, 429),
+        MAX_RECOVERABLE_RATE_LIMIT_WAIT
+    );
+    assert_eq!(
+        recoverable_cooldown_wait_limit(configured, 503),
+        configured
+    );
+    assert_eq!(
+        recoverable_cooldown_wait_limit(Duration::from_secs(1), 429),
+        Duration::from_secs(1)
+    );
+    assert_eq!(
+        recoverable_route_cooldown_wait_limit(configured),
+        MAX_RECOVERABLE_RATE_LIMIT_WAIT
+    );
+}
+
 #[tokio::test]
 async fn parity22_runtime_compact_cooldown_matches_default_go_conductor() {
     use std::sync::atomic::{AtomicUsize, Ordering};
