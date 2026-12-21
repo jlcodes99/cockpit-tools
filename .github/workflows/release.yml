@@ -304,6 +304,12 @@ jobs:
           set -euo pipefail
           node scripts/tauri.cjs build --ci --target "${WINDOWS_TARGET}" --bundles "${WINDOWS_BUNDLES}" --config src-tauri/tauri.prebuilt-frontend.conf.json
 
+      - name: Check Windows runtime imports
+        shell: pwsh
+        run: |
+          $release = "target/$env:WINDOWS_TARGET/release"
+          ./scripts/release/verify-windows-runtime.ps1 -Executable "$release/cockpit-tools.exe","$release/cockpit-cli.exe"
+
       - name: 📦 Build Windows portable archive
         if: matrix.arch == 'x64'
         shell: bash
