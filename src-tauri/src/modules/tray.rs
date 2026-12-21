@@ -1118,6 +1118,9 @@ fn normalize_antigravity_model_for_match(value: &str) -> String {
     if normalized.starts_with("gemini-4-hydrogen") {
         return "gemini-4-hydrogen".into();
     }
+    if normalized.starts_with("gemini-4-helium") || normalized.starts_with("gemini-helium") {
+        return "gemini-4-helium".into();
+    }
     if normalized.starts_with("claude-sonnet-5-5") {
         return "claude-sonnet-5-5".into();
     }

@@ -23,6 +23,16 @@ const MODEL_DISPLAY_NAMES: Record<string, string> = {
   'gemini-4-hydrogen-extra-high': 'Gemini 4 Hydrogen (XHigh)',
   'gemini-4-hydrogen-tiered-high': 'Gemini 4 Hydrogen (High)',
   'gemini-4-hydrogen-tiered-xhigh': 'Gemini 4 Hydrogen (XHigh)',
+  'gemini-4-helium': 'Gemini 4 Helium',
+  'gemini-4-helium-low': 'Gemini 4 Helium (Low)',
+  'gemini-4-helium-medium': 'Gemini 4 Helium (Medium)',
+  'gemini-4-helium-high': 'Gemini 4 Helium (High)',
+  'gemini-4-helium-xhigh': 'Gemini 4 Helium (XHigh)',
+  'gemini-helium-low': 'Gemini 4 Helium (Low)',
+  'gemini-helium-medium': 'Gemini 4 Helium (Medium)',
+  'gemini-helium-high': 'Gemini 4 Helium (High)',
+  'gemini-helium-xhigh': 'Gemini 4 Helium (XHigh)',
+  'gemini-helium-tiered-xhigh': 'Gemini 4 Helium (XHigh)',
   'gemini-3.8-flash': 'Gemini 3.8 Flash',
   'gemini-3.8-flash-low': 'Gemini 3.8 Flash (Low)',
   'gemini-3.8-flash-medium': 'Gemini 3.8 Flash (Medium)',
@@ -47,6 +57,10 @@ const MODEL_DISPLAY_NAMES: Record<string, string> = {
   'MODEL_PLACEHOLDER_M528': 'Gemini 4 Hydrogen (XHigh)',
   'MODEL_PLACEHOLDER_M530': 'Gemini 4 Hydrogen (High)',
   'MODEL_PLACEHOLDER_M531': 'Gemini 4 Hydrogen (XHigh)',
+  'MODEL_PLACEHOLDER_M556': 'Gemini 4 Helium (High)',
+  'MODEL_PLACEHOLDER_M557': 'Gemini 4 Helium (Medium)',
+  'MODEL_PLACEHOLDER_M558': 'Gemini 4 Helium (Low)',
+  'MODEL_PLACEHOLDER_M559': 'Gemini 4 Helium (XHigh)',
   'MODEL_PLACEHOLDER_M578': 'Gemini 4 Hydrogen',
   'MODEL_PLACEHOLDER_M669': 'Gemini 4 Hydrogen (Orchestrator)',
   'MODEL_PLACEHOLDER_M402': 'Claude Opus 5.5 (High)',
@@ -150,7 +164,11 @@ const DEFAULT_GROUP_PREFIX_MATCHERS: Record<string, GroupPrefixMatcher> = {
     GEMINI_ANY_FLASH_ID_PATTERN.test(normalizedModelId) ||
     GEMINI_ANY_FLASH_NAME_PATTERN.test(normalizedModelName) ||
     normalizedModelId.startsWith('gemini-4-hydrogen') ||
-    normalizedModelName.startsWith('gemini 4 hydrogen'),
+    normalizedModelName.startsWith('gemini 4 hydrogen') ||
+    normalizedModelId.startsWith('gemini-4-helium') ||
+    normalizedModelId.startsWith('gemini-helium') ||
+    normalizedModelName.startsWith('gemini 4 helium') ||
+    normalizedModelName.startsWith('gemini helium'),
 };
 
 /**
@@ -288,6 +306,16 @@ export function getDefaultGroups(): DefaultGroup[] {
         'gemini-4-hydrogen-medium',
         'gemini-4-hydrogen-high',
         'gemini-4-hydrogen-xhigh',
+        'gemini-4-helium',
+        'gemini-4-helium-low',
+        'gemini-4-helium-medium',
+        'gemini-4-helium-high',
+        'gemini-4-helium-xhigh',
+        'gemini-helium-low',
+        'gemini-helium-medium',
+        'gemini-helium-high',
+        'gemini-helium-xhigh',
+        'gemini-helium-tiered-xhigh',
 
         'gemini-3-flash',
       ],
@@ -299,6 +327,10 @@ export function getDefaultGroups(): DefaultGroup[] {
         'MODEL_PLACEHOLDER_M526',
         'MODEL_PLACEHOLDER_M527',
         'MODEL_PLACEHOLDER_M528',
+        'MODEL_PLACEHOLDER_M556',
+        'MODEL_PLACEHOLDER_M557',
+        'MODEL_PLACEHOLDER_M558',
+        'MODEL_PLACEHOLDER_M559',
 
         'MODEL_PLACEHOLDER_M18',
       ],
