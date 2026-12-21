@@ -559,6 +559,96 @@ pub(in crate::modules) fn tick(task_id: &str) -> Result<Tick, String> {
     Ok(outcome)
 }
 
+fn start_manual_round_in(
+    db: &Connection,
+    task: &CodexWakeupTask,
+    quota: Option<&CodexQuota>,
+    now: i64,
+) -> rusqlite::Result<Claim> {
+    recover(db, &task.id)?;
+    close(db, &task.id, "expired")?;
+    let seconds = interval(task);
+    let round = Uuid::new_v4().to_string();
+    let claim_id = Uuid::new_v4().to_string();
+    db.execute(
+        "INSERT INTO stagger_rounds(round_id,task_id,config_hash,anchor_account_id,anchor_reset_at,status)
+         VALUES(?1,?2,?3,?4,?5,'active')",
+        params![round, task.id, config_hash(task), task.account_ids[0], now],
+    )?;
+    let mut insert = db.prepare(
+        "INSERT INTO stagger_items(round_id,position,account_id,planned_at,status,claim_id,claimed_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7)",
+    )?;
+    for (pos, id) in task.account_ids.iter().enumerate() {
+        let planned = now.saturating_add(seconds.saturating_mul(pos as i64));
+        if pos == 0 {
+            insert.execute(params![
+                round,
+                0i64,
+                id,
+                planned,
+                "dispatching",
+                claim_id,
+                now
+            ])?;
+        } else {
+            insert.execute(params![
+                round,
+                pos as i64,
+                id,
+                planned,
+                "pending",
+                Option::<String>::None,
+                Option::<i64>::None
+            ])?;
+        }
+    }
+    if let Some(q) = quota {
+        let mut anchor = Anchor::read(db, task)?;
+        let before = anchor.clone();
+        if let Some((reset, _)) = anchor.observe(task, q, now).filter(|(_, due)| *due <= now) {
+            anchor.consumed = anchor.consumed.max(reset);
+            anchor.observe(task, q, now);
+        }
+        if anchor != before {
+            anchor.write(db, task)?;
+        }
+    }
+    Ok(Claim {
+        id: claim_id,
+        account_id: task.account_ids[0].clone(),
+    })
+}
+
+pub(in crate::modules) fn start_manual_round(
+    task_id: &str,
+) -> Result<Option<(CodexWakeupTask, Claim)>, String> {
+    let _lock = super::TASKS_LOCK.lock().map_err(|_| "CODEX_WAKEUP_LOCK")?;
+    let _file = super::task_state::lock_task_state()?;
+    let mut state = super::read_state_file()?;
+    let Some(task) = state
+        .tasks
+        .iter()
+        .find(|t| t.id == task_id && state.enabled && t.enabled && is_staggered_quota_reset(t))
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let anchor = codex_account::load_account_checked(&task.account_ids[0])?;
+    let quota = anchor.as_ref().and_then(|a| a.quota.as_ref());
+    let now = super::now_ts();
+    let mut db = super::run_store()?.open()?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(error)?;
+    let claim = start_manual_round_in(&tx, &task, quota, now).map_err(error)?;
+    let claimed = super::task_state::claim_in_state(&mut state, task_id, None, false, now)
+        .ok_or_else(super::cancelled_error)?;
+    RunStore::save_run_in(&tx, &claimed)?;
+    tx.commit().map_err(error)?;
+    Ok(Some((claimed, claim)))
+}
+
 // Fence the actual send after confirmation and local validation. Rejections,
 // skipped items and failed preflight checks never advance the dispatch clock.
 pub(super) fn record_dispatch(claim_id: &str) -> Result<(), String> {
@@ -958,5 +1048,36 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn manual_start_opens_round_consumes_past_anchor_and_queues_followers() {
+        let (_dir, store) = store();
+        let db = store.open().unwrap();
+        let t = task();
+        let step = interval(&t);
+        assert_eq!(step, 600);
+        let stale_quota = quota(500);
+        let c1 = start_manual_round_in(&db, &t, Some(&stale_quota), 1_000).unwrap();
+        assert_eq!(c1.account_id, "z");
+        dispatched(&db, &c1.id, 1_000).unwrap();
+        finish(&db, &c1.id, true).unwrap();
+
+        advance_anchor(&db, &t, &stale_quota, 1_030).unwrap();
+        let p = progress(&db, &t).unwrap().unwrap();
+        assert_eq!(p.total_count, 5);
+        assert_eq!(p.completed_count, 1);
+        assert_eq!(p.success_count, 1);
+        assert_eq!(p.next_account_id.as_deref(), Some("b"));
+        assert_eq!(p.next_due_at, Some(1_000 + step));
+
+        assert!(claim(&db, &t, 1_000 + step - 1).is_none());
+        let c2 = claim(&db, &t, 1_000 + step).unwrap();
+        assert_eq!(c2.account_id, "b");
+        dispatched(&db, &c2.id, 1_000 + step).unwrap();
+        finish(&db, &c2.id, true).unwrap();
+        let p2 = progress(&db, &t).unwrap().unwrap();
+        assert_eq!(p2.next_account_id.as_deref(), Some("a"));
+        assert_eq!(p2.next_due_at, Some(1_000 + step * 2));
     }
 }

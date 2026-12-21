@@ -5529,7 +5529,8 @@
         "xhigh": "超高",
         "max": "最大",
         "ultra": "极致"
-      }
+      },
+      "manualRunStaggerConfirm": "确定立即启动错峰唤醒“{{name}}”吗？将立即唤醒 1 号账号，其余 {{rest}} 个账号每隔 {{minutes}} 分钟由后台依次唤醒。"
     },
     "sessionManager": {
       "title": "会话管理",

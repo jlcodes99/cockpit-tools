@@ -4573,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "např. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Cesta k node",
       "runtimeConfigNodePlaceholder": "např. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Po úpravě klikněte na „Znovu zkontrolovat CLI“ a změny se ihned uloží i použijí."
+      "runtimeConfigApplyHint": "Po úpravě klikněte na „Znovu zkontrolovat CLI“ a změny se ihned uloží i použijí.",
+      "manualRunStaggerConfirm": "Spustit nyní rozložené probuzení „{{name}}“? Účet č. 1 se probudí ihned a zbývajících {{rest}} na pozadí každých {{minutes}} min."
     },
     "sessionManager": {
       "title": "Správce relací",

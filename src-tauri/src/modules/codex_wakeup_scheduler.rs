@@ -416,13 +416,38 @@ async fn run_task(
             }
         }
         other => {
-            let due_at = if let Some(ScheduledRun::Due(at)) = other { Some(at) } else { None };
-            let Some((task, blocked)) = codex_wakeup::run_state_task(move || {
-                codex_wakeup::claim_task_run(&claim_task, due_at, require_enabled)
-            }).await? else {
-                return Ok(None);
-            };
-            (task, None, blocked)
+            if other.is_none() && trigger_type == "manual_task" {
+                let manual_task = claim_task.clone();
+                if let Some((task, claim)) =
+                    codex_wakeup::run_state_task(move || stagger::start_manual_round(&manual_task))
+                        .await?
+                {
+                    (task, Some(claim), HashMap::new())
+                } else {
+                    let Some((task, blocked)) = codex_wakeup::run_state_task(move || {
+                        codex_wakeup::claim_task_run(&claim_task, None, require_enabled)
+                    })
+                    .await?
+                    else {
+                        return Ok(None);
+                    };
+                    (task, None, blocked)
+                }
+            } else {
+                let due_at = if let Some(ScheduledRun::Due(at)) = other {
+                    Some(at)
+                } else {
+                    None
+                };
+                let Some((task, blocked)) = codex_wakeup::run_state_task(move || {
+                    codex_wakeup::claim_task_run(&claim_task, due_at, require_enabled)
+                })
+                .await?
+                else {
+                    return Ok(None);
+                };
+                (task, None, blocked)
+            }
         }
     };
     let context = codex_wakeup::TaskRunContext {

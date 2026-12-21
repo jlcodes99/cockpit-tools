@@ -4573,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "ví dụ: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Đường dẫn node",
       "runtimeConfigNodePlaceholder": "ví dụ: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Sau khi chỉnh sửa, bấm \"Kiểm tra lại CLI\" để lưu và áp dụng ngay."
+      "runtimeConfigApplyHint": "Sau khi chỉnh sửa, bấm \"Kiểm tra lại CLI\" để lưu và áp dụng ngay.",
+      "manualRunStaggerConfirm": "Bắt đầu đánh thức lệch giờ \"{{name}}\" ngay bây giờ? Tài khoản số 1 sẽ chạy ngay, {{rest}} tài khoản còn lại sẽ chạy nền lần lượt mỗi {{minutes}} phút."
     },
     "sessionManager": {
       "title": "Quản lý phiên",

@@ -4573,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "ex. : /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Chemin de node",
       "runtimeConfigNodePlaceholder": "ex. : /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Après modification, cliquez sur « Vérifier à nouveau CLI » pour enregistrer et appliquer immédiatement."
+      "runtimeConfigApplyHint": "Après modification, cliquez sur « Vérifier à nouveau CLI » pour enregistrer et appliquer immédiatement.",
+      "manualRunStaggerConfirm": "Démarrer le réveil échelonné « {{name}} » maintenant ? Le compte n°1 sera réveillé immédiatement et les {{rest}} autre(s) suivront en arrière-plan toutes les {{minutes}} minute(s)."
     },
     "sessionManager": {
       "title": "Gestion des sessions",

@@ -4573,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "例: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node パス",
       "runtimeConfigNodePlaceholder": "例: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "変更後に「CLI を再チェック」をクリックすると保存され、すぐ反映されます。"
+      "runtimeConfigApplyHint": "変更後に「CLI を再チェック」をクリックすると保存され、すぐ反映されます。",
+      "manualRunStaggerConfirm": "時差ウェイクアップ「{{name}}」を今すぐ開始しますか？1番目のアカウントを直ちに起動し、残り {{rest}} 件は {{minutes}} 分ごとにバックグラウンドで順次起動します。"
     },
     "sessionManager": {
       "title": "セッション管理",

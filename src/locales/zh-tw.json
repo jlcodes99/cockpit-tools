@@ -4705,7 +4705,8 @@
       "runtimeConfigCodexCliPlaceholder": "例如：/opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node 路徑",
       "runtimeConfigNodePlaceholder": "例如：/opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "修改後點擊「重新檢測 CLI」會儲存並立即生效。"
+      "runtimeConfigApplyHint": "修改後點擊「重新檢測 CLI」會儲存並立即生效。",
+      "manualRunStaggerConfirm": "確定立即啟動錯峰喚醒「{{name}}」嗎？將立即喚醒 1 號帳號，其餘 {{rest}} 個帳號每隔 {{minutes}} 分鐘由背景依序喚醒。"
     },
     "sessionManager": {
       "title": "會話管理",

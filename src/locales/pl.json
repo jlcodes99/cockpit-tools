@@ -4573,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "np. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Ścieżka node",
       "runtimeConfigNodePlaceholder": "np. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Po zmianie kliknij „Sprawdź CLI ponownie”, aby zapisać i natychmiast zastosować."
+      "runtimeConfigApplyHint": "Po zmianie kliknij „Sprawdź CLI ponownie”, aby zapisać i natychmiast zastosować.",
+      "manualRunStaggerConfirm": "Uruchomić teraz wybudzanie z odstępem „{{name}}”? Konto nr 1 zostanie wybudzone od razu, a pozostałe {{rest}} w tle co {{minutes}} min."
     },
     "sessionManager": {
       "title": "Menedżer sesji",

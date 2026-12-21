@@ -2455,11 +2455,25 @@ export function CodexWakeupContent({
         });
         return;
       }
+      const staggerMinutes = task.schedule.account_stagger_minutes ?? 0;
+      const isStaggeredManualRound =
+        state.enabled &&
+        task.enabled &&
+        task.schedule.kind === 'quota_reset' &&
+        !task.use_api_service_pool &&
+        staggerMinutes > 0 &&
+        accountIds.length >= 2;
       const confirmed = await confirmDialog(
-        t('codex.wakeup.manualRunConfirm', {
-          name: task.name,
-          count: accountIds.length,
-        }),
+        isStaggeredManualRound
+          ? t('codex.wakeup.manualRunStaggerConfirm', {
+              name: task.name,
+              rest: accountIds.length - 1,
+              minutes: staggerMinutes,
+            })
+          : t('codex.wakeup.manualRunConfirm', {
+              name: task.name,
+              count: accountIds.length,
+            }),
         {
           title: t('common.confirm', '确认'),
           kind: 'warning',
@@ -2477,7 +2491,7 @@ export function CodexWakeupContent({
         buildExecutionSession(
           runId,
           'manual_task',
-          accountIds,
+          isStaggeredManualRound ? [accountIds[0]] : accountIds,
           task.prompt,
           task.id,
           task.name,
@@ -2539,7 +2553,7 @@ export function CodexWakeupContent({
         );
       }
     },
-    [buildExecutionSession, onRefreshAccounts, refreshHistory, resolveTaskAccountIds, runTask, t],
+    [buildExecutionSession, onRefreshAccounts, refreshHistory, resolveTaskAccountIds, runTask, state.enabled, t],
   );
 
   const handleRunTest = useCallback(async () => {

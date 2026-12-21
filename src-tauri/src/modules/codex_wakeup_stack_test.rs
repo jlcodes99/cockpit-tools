@@ -361,7 +361,14 @@ async fn staggered_scheduler_with_mock_proxy(
     let manual = run_task_now(None, &task.id, "manual_task", None)
         .await
         .unwrap();
-    assert_eq!(manual.records.len(), 2);
+    assert_eq!(manual.records.len(), 1);
+    assert_eq!(manual.records[0].account_id, anchor.id);
+    let after_manual = codex_wakeup::get_task(&task.id).unwrap().unwrap();
+    let mp = after_manual.stagger_progress.unwrap();
+    assert_ne!(mp.round_id, p.round_id);
+    assert_eq!(mp.completed_count, 1);
+    assert_eq!(mp.next_account_id.as_ref(), Some(&other.id));
+    assert!(mp.next_due_at.unwrap() >= now + 600);
     let cancelled = codex_wakeup::cancel_stagger_round(&task.id).unwrap();
     assert!(cancelled
         .tasks

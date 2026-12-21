@@ -4573,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "например: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Путь к node",
       "runtimeConfigNodePlaceholder": "например: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "После изменения нажмите «Проверить CLI снова», чтобы сразу сохранить и применить."
+      "runtimeConfigApplyHint": "После изменения нажмите «Проверить CLI снова», чтобы сразу сохранить и применить.",
+      "manualRunStaggerConfirm": "Запустить поочерёдное пробуждение «{{name}}» сейчас? Аккаунт №1 будет пробуждён сразу, а остальные {{rest}} — в фоне каждые {{minutes}} мин."
     },
     "sessionManager": {
       "title": "Управление сессиями",

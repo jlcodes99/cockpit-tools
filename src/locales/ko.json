@@ -4573,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "예: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node 경로",
       "runtimeConfigNodePlaceholder": "예: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "변경 후 \"CLI 다시 확인\"을 누르면 저장되고 즉시 적용됩니다."
+      "runtimeConfigApplyHint": "변경 후 \"CLI 다시 확인\"을 누르면 저장되고 즉시 적용됩니다.",
+      "manualRunStaggerConfirm": "시차 깨우기 \"{{name}}\"을(를) 지금 시작할까요? 1번 계정을 즉시 깨우고, 나머지 {{rest}}개 계정은 {{minutes}}분 간격으로 백그라운드에서 순차 실행합니다."
     },
     "sessionManager": {
       "title": "세션 관리",

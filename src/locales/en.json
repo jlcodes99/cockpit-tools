@@ -5529,7 +5529,8 @@
         "xhigh": "XHigh",
         "max": "Max",
         "ultra": "Ultra"
-      }
+      },
+      "manualRunStaggerConfirm": "Start staggered wakeup \"{{name}}\" now? Account #1 will wake immediately, and the remaining {{rest}} account(s) will wake in the background every {{minutes}} minute(s)."
     },
     "sessionManager": {
       "title": "Session Manager",

@@ -4573,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "z. B. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node-Pfad",
       "runtimeConfigNodePlaceholder": "z. B. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Klicken Sie nach Änderungen auf „CLI erneut prüfen“, um sie zu speichern und sofort anzuwenden."
+      "runtimeConfigApplyHint": "Klicken Sie nach Änderungen auf „CLI erneut prüfen“, um sie zu speichern und sofort anzuwenden.",
+      "manualRunStaggerConfirm": "Gestaffeltes Aufwecken „{{name}}“ jetzt starten? Konto Nr. 1 wird sofort geweckt, die übrigen {{rest}} Konten folgen im Hintergrund alle {{minutes}} Minuten."
     },
     "sessionManager": {
       "title": "Sitzungsverwaltung",

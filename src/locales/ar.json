@@ -4620,7 +4620,8 @@
       "runtimeConfigCodexCliPlaceholder": "مثال: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "مسار node",
       "runtimeConfigNodePlaceholder": "مثال: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "بعد التعديل، انقر \"إعادة فحص CLI\" للحفظ والتطبيق فورًا."
+      "runtimeConfigApplyHint": "بعد التعديل، انقر \"إعادة فحص CLI\" للحفظ والتطبيق فورًا.",
+      "manualRunStaggerConfirm": "هل تريد بدء الإيقاظ المتدرج «{{name}}» الآن؟ سيتم إيقاظ الحساب رقم 1 فوراً، وإيقاظ الحسابات الـ {{rest}} المتبقية في الخلفية كل {{minutes}} دقيقة."
     },
     "sessionManager": {
       "title": "إدارة الجلسات",

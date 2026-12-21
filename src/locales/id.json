@@ -4752,7 +4752,8 @@
         "xhigh": "Sangat Tinggi",
         "max": "Maks",
         "ultra": "Tertinggi"
-      }
+      },
+      "manualRunStaggerConfirm": "Mulai bangun bertahap \"{{name}}\" sekarang? Akun #1 akan dibangunkan segera, dan {{rest}} akun lainnya di latar belakang setiap {{minutes}} menit."
     },
     "sessionManager": {
       "title": "Manajer Sesi",
