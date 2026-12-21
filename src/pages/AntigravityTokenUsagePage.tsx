@@ -68,6 +68,7 @@ import type {
   TimeGranularity,
 } from '../types/antigravityTokenUsage';
 import type { Page } from '../types/navigation';
+import { getAntigravityTierBadge } from '../utils/account';
 import { buildAntigravityConversationContext } from '../utils/antigravityConversationContext';
 import { formatAntigravityCacheHitRate } from '../utils/antigravityUsageMetrics';
 import {
@@ -127,6 +128,11 @@ function KindBadge({ kind }: { kind: ConversationKind }) {
   return <span className={`ag-kind-badge is-${kind}`}>{label}</span>;
 }
 
+function toLocalYmd(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function AntigravityTokenUsagePage({
   onNavigate,
 }: {
@@ -136,11 +142,17 @@ export function AntigravityTokenUsagePage({
   const lang = i18n.resolvedLanguage || i18n.language || 'en';
 
   const [range, setRange] = useAntigravityUsageRange();
+  const [useCustomRange, setUseCustomRange] = useState<boolean>(false);
+  const [customFrom, setCustomFrom] = useState<string>(() =>
+    toLocalYmd(new Date(Date.now() - 6 * 86_400_000)),
+  );
+  const [customTo, setCustomTo] = useState<string>(() => toLocalYmd(new Date()));
   const [granularity, setGranularity] = useState<TimeGranularity>('day');
   const [kindFilter, setKindFilter] = useState<string>('');
   const [modelFilter, setModelFilter] = useState<string>('');
   const [workspaceFilter, setWorkspaceFilter] = useState<string>('');
   const [sourceFilter, setSourceFilter] = useState('');
+  const [accountFilter, setAccountFilter] = useState<string>('');
   const [usagePage, setUsagePage] = useState(1);
   const [searchInput, setSearchInput] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
@@ -214,7 +226,10 @@ export function AntigravityTokenUsagePage({
   const latestQueryRef = useRef<DashboardQueryRequest | null>(null);
   const detailReqRef = useRef(0);
   const detailDialogRef = useRef<HTMLDivElement>(null);
-  const hourly = selectedHeatmapDate !== null || range === 'today';
+  const hourly =
+    selectedHeatmapDate !== null ||
+    (!useCustomRange && range === 'today') ||
+    (useCustomRange && Boolean(customFrom) && customFrom === customTo);
 
   const resetUsagePages = useCallback(() => {
     setPage(1);
@@ -231,14 +246,15 @@ export function AntigravityTokenUsagePage({
 
   const queryPayload = useMemo<DashboardQueryRequest>(
     () => ({
-      preset: selectedHeatmapDate ? 'custom' : range,
-      from: selectedHeatmapDate ?? undefined,
-      to: selectedHeatmapDate ?? undefined,
+      preset: selectedHeatmapDate || useCustomRange ? 'custom' : range,
+      from: selectedHeatmapDate ?? (useCustomRange ? customFrom || undefined : undefined),
+      to: selectedHeatmapDate ?? (useCustomRange ? customTo || undefined : undefined),
       granularity: hourly ? 'hour' : granularity,
       kind: kindFilter,
       model: modelFilter,
       workspace: workspaceFilter,
       source: sourceFilter,
+      accountId: accountFilter || undefined,
       search: debouncedSearch,
       sort: sortField,
       order: sortOrder,
@@ -247,6 +263,9 @@ export function AntigravityTokenUsagePage({
       usagePage,
     }),
     [
+      accountFilter,
+      customFrom,
+      customTo,
       debouncedSearch,
       granularity,
       hourly,
@@ -259,6 +278,7 @@ export function AntigravityTokenUsagePage({
       sortOrder,
       sourceFilter,
       usagePage,
+      useCustomRange,
       workspaceFilter,
     ],
   );
@@ -506,6 +526,7 @@ export function AntigravityTokenUsagePage({
       { value: '30d', label: t('antigravityTokenUsage.range.30d', 'Last 30 Days') },
       { value: 'month', label: t('antigravityTokenUsage.range.month', 'This Month') },
       { value: 'all', label: t('antigravityTokenUsage.range.all', 'All Time') },
+      { value: 'custom', label: t('antigravityTokenUsage.range.custom', 'Custom Range') },
     ],
     [t],
   );
@@ -553,6 +574,34 @@ export function AntigravityTokenUsagePage({
     ],
     [bundle?.summary.catalog.workspaces, t],
   );
+
+  const accountOptions = useMemo<SingleSelectOption[]>(() => {
+    const base: SingleSelectOption[] = [
+      {
+        value: '',
+        label: t('antigravityTokenUsage.filters.allAccounts', 'All Accounts'),
+      },
+    ];
+    for (const acc of bundle?.summary.catalog.accounts ?? []) {
+      const badge = getAntigravityTierBadge({
+        subscription_tier: acc.subscriptionTier ?? undefined,
+      });
+      base.push({
+        value: acc.accountId,
+        label: acc.email,
+        title: acc.email,
+        badge: (
+          <span
+            className={`tier-badge ${badge.className}`}
+            title={badge.rawTier || badge.label}
+          >
+            {badge.label}
+          </span>
+        ),
+      });
+    }
+    return base;
+  }, [bundle?.summary.catalog.accounts, t]);
 
   const summary = bundle?.summary;
   const instanceDataDirs = summary?.scan.instanceDataDirs;
@@ -718,7 +767,13 @@ export function AntigravityTokenUsagePage({
         </div>
 
         {activeTab === 'calibration' ? (
-          <AntigravityQuotaCalibration />
+          <AntigravityQuotaCalibration
+            onInspectAccount={(accountId) => {
+              resetUsagePages();
+              setAccountFilter(accountId);
+              setActiveTab('usage');
+            }}
+          />
         ) : (
           <>
 
@@ -834,21 +889,57 @@ export function AntigravityTokenUsagePage({
               {t('antigravityTokenUsage.range.label', 'Time Range')}
             </span>
             <SingleSelectDropdown variant="compact"
-              value={range}
+              value={useCustomRange ? 'custom' : range}
               options={rangeOptions}
               onChange={(val) => {
                 resetUsagePages();
                 setSelectedHeatmapDate(null);
-                setRange(normalizeAntigravityUsageRange(val));
+                if (val === 'custom') {
+                  setUseCustomRange(true);
+                } else {
+                  setUseCustomRange(false);
+                  setRange(normalizeAntigravityUsageRange(val));
+                }
               }}
               ariaLabel={t(
                 'antigravityTokenUsage.range.label',
                 'Time Range',
               )}
               menuWidth={150}
-              menuMaxHeight={240}
+              menuMaxHeight={260}
             />
           </label>
+
+          {useCustomRange && !selectedHeatmapDate ? (
+            <div className="ag-token-usage__field ag-token-usage__custom-range-field">
+              <span>
+                {t('antigravityTokenUsage.range.customInterval', 'Date Range')}
+              </span>
+              <div className="ag-cal-custom-range">
+                <input
+                  type="date"
+                  className="ag-cal-datetime-input"
+                  value={customFrom}
+                  onChange={(e) => {
+                    resetUsagePages();
+                    setCustomFrom(e.target.value);
+                  }}
+                  aria-label={t('antigravityTokenUsage.range.customFrom', 'From Date')}
+                />
+                <span className="ag-cal-range-sep">→</span>
+                <input
+                  type="date"
+                  className="ag-cal-datetime-input"
+                  value={customTo}
+                  onChange={(e) => {
+                    resetUsagePages();
+                    setCustomTo(e.target.value);
+                  }}
+                  aria-label={t('antigravityTokenUsage.range.customTo', 'To Date')}
+                />
+              </div>
+            </div>
+          ) : null}
 
           {!hourly && <label className="ag-token-usage__field">
             <span>
@@ -947,6 +1038,24 @@ export function AntigravityTokenUsagePage({
               menuWidth={220}
             />
           </label>
+
+          {accountOptions.length > 1 ? (
+            <label className="ag-token-usage__field">
+              <span>{t('antigravityTokenUsage.filters.accountLabel', 'Account')}</span>
+              <SingleSelectDropdown
+                variant="compact"
+                value={accountFilter}
+                options={accountOptions}
+                onChange={(value) => {
+                  resetUsagePages();
+                  setAccountFilter(value);
+                }}
+                ariaLabel={t('antigravityTokenUsage.filters.accountLabel', 'Account')}
+                menuWidth={270}
+                menuMaxHeight={280}
+              />
+            </label>
+          ) : null}
 
           <div className="ag-conv-search ag-usage-filter-search">
             <Search size={14} aria-hidden="true" />

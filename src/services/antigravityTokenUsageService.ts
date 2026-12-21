@@ -136,6 +136,7 @@ function buildQueryKey(q: DashboardQueryRequest, calendarKey: string): string {
     q.kind ?? '',
     q.search ?? '',
     q.source ?? '',
+    q.accountId ?? '',
     q.usagePage ?? null,
     calendarKey,
     q.sort ?? 'lastModifiedTime',
@@ -154,6 +155,7 @@ function isUnfilteredPresetQuery(q: DashboardQueryRequest): boolean {
     !q.workspace &&
     !q.kind &&
     !q.source &&
+    !q.accountId &&
     !q.search
   );
 }

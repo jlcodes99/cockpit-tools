@@ -10398,7 +10398,11 @@
       "7d": "آخر 7 أيام",
       "30d": "آخر 30 يومًا",
       "month": "هذا الشهر",
-      "all": "كل الأوقات"
+      "all": "كل الأوقات",
+      "custom": "نطاق مخصص",
+      "customInterval": "نطاق التاريخ",
+      "customFrom": "تاريخ البداية",
+      "customTo": "تاريخ النهاية"
     },
     "granularity": {
       "label": "التفصيل الزمني",
@@ -10418,7 +10422,9 @@
       "workspaceLabel": "مساحة العمل",
       "allModels": "جميع النماذج",
       "allWorkspaces": "جميع مساحات العمل",
-      "searchPlaceholder": "ابحث عن العنوان أو معرف الجلسة أو المجلد أو النموذج…"
+      "searchPlaceholder": "ابحث عن العنوان أو معرف الجلسة أو المجلد أو النموذج…",
+      "accountLabel": "الحساب",
+      "allAccounts": "جميع الحسابات"
     },
     "dataDir": {
       "label": "مجلد البيانات:",
@@ -10603,6 +10609,45 @@
         "weeklyRemaining": "المتبقي أسبوعياً",
         "resetAt": "إعادة التعيين الأسبوعية",
         "windowDrop": "انخفاض النافذة"
+      },
+      "smart": {
+        "subtitle": "يقدّر تلقائياً قيمة API الأسبوعية ورموز Gemini 4 Neon لباقات Pro و Ultra من استهلاك الحصص الأخير دون اختيار دورات يدوياً.",
+        "tierCardTitle": "المكافئ الأسبوعي لباقة {{tier}}",
+        "accountCountShort": "{{count}} حسابات",
+        "carpoolBadge": "حصة مشتركة",
+        "carpoolTag": "مجموعة عائلية / مشتركة",
+        "carpoolShort": "مشترك",
+        "carpoolTooltip": "تم رصد استخدام مشترك (~{{pct}}% من الخصم دون نشاط محلي). تتم المعايرة تلقائياً من ساعات الذروة المحلية.",
+        "weeklyApiValue": "قيمة API الأسبوعية (100%)",
+        "h5PoolInline": "حصة 5س {{usd}} · النسبة {{ratio}}×",
+        "pendingSample": "جارٍ جمع عينات الحصة…",
+        "neonWeeklyTokens": "رموز Gemini 4 Neon المكافئة (أسبوعي)",
+        "neonH5Inline": "5س {{h5}} · {{rate}}/1M",
+        "neonRateOnly": "السعر المرجح {{rate}}/1M",
+        "cacheBasis": "الذاكرة المؤقتة {{pct}}% · معايرة {{days}} يوم",
+        "remainingNeon": "المتبقي المقدر: {{tokens}} Neon",
+        "carpoolSectionTitle": "حصة Ultra المشتركة · استهلاك هذا الجهاز",
+        "carpoolSectionHint": "يفصل استهلاك هذا الجهاز عن إجمالي استهلاك المجموعة العائلية في النافذة الحالية",
+        "viewAccountUsage": "عرض الاستخدام",
+        "localWeeklyUsed": "هذا الجهاز (أسبوعياً)",
+        "localH5Used": "هذا الجهاز (نافذة 5س)",
+        "poolTotalUsed": "إجمالي المجموعة {{pct}}",
+        "weeklyResetLabel": "إعادة الضبط الأسبوعي: {{time}}",
+        "h5ResetLabel": "إعادة ضبط 5س: {{time}}",
+        "local7dSummary": "هذا الجهاز 7 أيام: {{usd}} ({{tokens}})",
+        "modelTableTitle": "سعة الرموز المكافئة حسب النموذج ({{tier}})",
+        "showNeonOnly": "Neon فقط",
+        "showAllModels": "جميع النماذج",
+        "accountsTitle": "حصص الحسابات واستهلاك هذا الجهاز",
+        "accountsHint": "{{total}} حسابات · انقر لتصفية جلسات الحساب",
+        "colLocalQuota": "هذا الجهاز (أسبوع / 5س)",
+        "colLocal7d": "هذا الجهاز (7 أيام)",
+        "colLocalWindow": "هذا الجهاز (النطاق)",
+        "range14d": "آخر 14 يوماً",
+        "customStart": "وقت البداية",
+        "customEnd": "وقت النهاية",
+        "local7dTitle": "{{turns}} جولات · {{tokens}}",
+        "inspectBtn": "الاستخدام"
       }
     },
     "forecast": {

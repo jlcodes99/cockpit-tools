@@ -10398,7 +10398,11 @@
       "7d": "최근 7일",
       "30d": "최근 30일",
       "month": "이번 달",
-      "all": "전체 기간"
+      "all": "전체 기간",
+      "custom": "사용자 지정 기간",
+      "customInterval": "날짜 범위",
+      "customFrom": "시작 날짜",
+      "customTo": "종료 날짜"
     },
     "granularity": {
       "label": "집계 단위",
@@ -10418,7 +10422,9 @@
       "workspaceLabel": "작업 공간",
       "allModels": "모든 모델",
       "allWorkspaces": "모든 작업 공간",
-      "searchPlaceholder": "제목, 세션 ID, 작업 공간, 모델 검색…"
+      "searchPlaceholder": "제목, 세션 ID, 작업 공간, 모델 검색…",
+      "accountLabel": "계정",
+      "allAccounts": "전체 계정"
     },
     "dataDir": {
       "label": "데이터 폴더:",
@@ -10603,6 +10609,45 @@
         "weeklyRemaining": "주간 잔여",
         "resetAt": "주간 초기화",
         "windowDrop": "구간 감소"
+      },
+      "smart": {
+        "subtitle": "최근 할당량 차감과 로컬 사용량을 자동 결합해 Pro / Ultra 100% 주간 API 환산 가치와 Gemini 4 Neon 토큰을 계산합니다.",
+        "tierCardTitle": "{{tier}} 주간 할당량 환산",
+        "accountCountShort": "{{count}}개 계정",
+        "carpoolBadge": "공유 풀",
+        "carpoolTag": "가족 / 공유 풀",
+        "carpoolShort": "공유",
+        "carpoolTooltip": "공유 사용 패턴이 감지되었습니다(약 {{pct}}% 차감이 로컬 유휴 시간에 발생). 단독 고부하 구간으로 100% 용량을 보정합니다.",
+        "weeklyApiValue": "100% 주간 API 환산 가치",
+        "h5PoolInline": "5h 풀 {{usd}} · 5h/주 {{ratio}}×",
+        "pendingSample": "할당량 표본 수집 중…",
+        "neonWeeklyTokens": "Gemini 4 Neon 환산 토큰 (100% 주간)",
+        "neonH5Inline": "5h {{h5}} · 가중 {{rate}}/1M",
+        "neonRateOnly": "가중 단가 {{rate}}/1M",
+        "cacheBasis": "캐시 적중 {{pct}}% · 최근 {{days}}일 자동 보정",
+        "remainingNeon": "예상 잔여: {{tokens}} Neon",
+        "carpoolSectionTitle": "Ultra 공유 풀 · 이 기기 사용량",
+        "carpoolSectionHint": "현재 주기에서 공유 풀 전체 소모량과 이 기기의 사용 비중을 분리해 표시합니다",
+        "viewAccountUsage": "사용량 보기",
+        "localWeeklyUsed": "이 기기 사용 (주간)",
+        "localH5Used": "이 기기 사용 (5시간)",
+        "poolTotalUsed": "풀 전체 {{pct}}",
+        "weeklyResetLabel": "주간 초기화: {{time}}",
+        "h5ResetLabel": "5h 초기화: {{time}}",
+        "local7dSummary": "이 기기 최근 7일: {{usd}} ({{tokens}})",
+        "modelTableTitle": "{{tier}} 모델별 환산 토큰 용량",
+        "showNeonOnly": "Neon만 보기",
+        "showAllModels": "전체 모델",
+        "accountsTitle": "계정별 할당량 및 이 기기 사용 내역",
+        "accountsHint": "총 {{total}}개 계정 · 우측 버튼으로 해당 계정 세션 사용량 필터링",
+        "colLocalQuota": "이 기기 사용 (주 / 5h)",
+        "colLocal7d": "이 기기 (7일)",
+        "colLocalWindow": "이 기기 (선택 기간)",
+        "range14d": "최근 14일",
+        "customStart": "시작 시간",
+        "customEnd": "종료 시간",
+        "local7dTitle": "{{turns}}턴 · {{tokens}}",
+        "inspectBtn": "사용량"
       }
     },
     "forecast": {

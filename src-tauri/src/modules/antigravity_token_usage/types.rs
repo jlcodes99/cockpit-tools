@@ -363,9 +363,20 @@ pub struct CatalogWorkspaceOption {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CatalogAccountOption {
+    pub account_id: String,
+    pub email: String,
+    pub tier: String,
+    pub subscription_tier: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FilterOptionsCatalog {
     pub models: Vec<CatalogModelOption>,
     pub workspaces: Vec<CatalogWorkspaceOption>,
+    #[serde(default)]
+    pub accounts: Vec<CatalogAccountOption>,
     pub min_date: Option<String>,
     pub max_date: Option<String>,
 }
@@ -408,6 +419,8 @@ pub struct AppliedFilters {
     pub search: String,
     #[serde(default)]
     pub source: String,
+    #[serde(default)]
+    pub account_id: String,
     pub tz_offset_minutes: i32,
 }
 
@@ -533,6 +546,7 @@ pub struct DashboardQueryRequest {
     pub kind: Option<String>,
     pub search: Option<String>,
     pub source: Option<String>,
+    pub account_id: Option<String>,
     pub usage_page: Option<usize>,
     /// A fixed offset for callers that explicitly request one. Otherwise use the system time zone.
     pub tz_offset_minutes: Option<i32>,

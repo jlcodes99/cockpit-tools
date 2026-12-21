@@ -10398,7 +10398,11 @@
       "7d": "Son 7 Gün",
       "30d": "Son 30 Gün",
       "month": "Bu Ay",
-      "all": "Tüm Zamanlar"
+      "all": "Tüm Zamanlar",
+      "custom": "Özel Aralık",
+      "customInterval": "Tarih Aralığı",
+      "customFrom": "Başlangıç Tarihi",
+      "customTo": "Bitiş Tarihi"
     },
     "granularity": {
       "label": "Ayrıntı Düzeyi",
@@ -10418,7 +10422,9 @@
       "workspaceLabel": "Çalışma Alanı",
       "allModels": "Tüm Modeller",
       "allWorkspaces": "Tüm Çalışma Alanları",
-      "searchPlaceholder": "Başlık, oturum kimliği, klasör, model ara…"
+      "searchPlaceholder": "Başlık, oturum kimliği, klasör, model ara…",
+      "accountLabel": "Hesap",
+      "allAccounts": "Tüm Hesaplar"
     },
     "dataDir": {
       "label": "Veri Klasörü:",
@@ -10603,6 +10609,45 @@
         "weeklyRemaining": "Kalan Haftalık",
         "resetAt": "Haftalık Sıfırlama",
         "windowDrop": "Aralık Düşüşü"
+      },
+      "smart": {
+        "subtitle": "Manuel döngü seçimi olmadan Pro / Ultra haftalık API karşılığını ve Gemini 4 Neon token kapasitesini otomatik hesaplar.",
+        "tierCardTitle": "{{tier}} Haftalık Kota Karşılığı",
+        "accountCountShort": "{{count}} hesap",
+        "carpoolBadge": "Paylaşımlı Havuz",
+        "carpoolTag": "Aile / Paylaşımlı",
+        "carpoolShort": "Ortak",
+        "carpoolTooltip": "Paylaşımlı havuz algılandı (düşüşlerin ~%{{pct}}'i yerel işlem yokken gerçekleşti). Kapasite yoğun yerel saatlerden kalibre edilir.",
+        "weeklyApiValue": "%100 Haftalık API Değeri",
+        "h5PoolInline": "5s havuz {{usd}} · 5s/hf {{ratio}}×",
+        "pendingSample": "Kota örnekleri toplanıyor…",
+        "neonWeeklyTokens": "Gemini 4 Neon Token (%100 Haftalık)",
+        "neonH5Inline": "5s {{h5}} · {{rate}}/1M",
+        "neonRateOnly": "Karma fiyat {{rate}}/1M",
+        "cacheBasis": "Önbellek %{{pct}} · {{days}} gün oto kalibrasyon",
+        "remainingNeon": "Tahmini Kalan: {{tokens}} Neon",
+        "carpoolSectionTitle": "Ultra Ortak Havuz · Bu Cihaz Kullanımı",
+        "carpoolSectionHint": "Bu makinenin tüketimini aile grubu toplam kullanımından ayırır",
+        "viewAccountUsage": "Kullanımı Gör",
+        "localWeeklyUsed": "Bu Cihaz (Haftalık)",
+        "localH5Used": "Bu Cihaz (5s Penceresi)",
+        "poolTotalUsed": "Toplam havuz {{pct}}",
+        "weeklyResetLabel": "Haftalık sıfırlama: {{time}}",
+        "h5ResetLabel": "5s sıfırlama: {{time}}",
+        "local7dSummary": "Bu cihaz 7g: {{usd}} ({{tokens}})",
+        "modelTableTitle": "{{tier}} Model Bazlı Token Kapasitesi",
+        "showNeonOnly": "Sadece Neon",
+        "showAllModels": "Tüm Modeller",
+        "accountsTitle": "Hesap Bazlı Kota ve Cihaz Kullanımı",
+        "accountsHint": "{{total}} hesap · Oturum kullanımını filtrelemek için hesaba tıklayın",
+        "colLocalQuota": "Bu Cihaz (Hf / 5s)",
+        "colLocal7d": "Bu Cihaz (7g)",
+        "colLocalWindow": "Bu Cihaz (Aralık)",
+        "range14d": "Son 14 Gün",
+        "customStart": "Başlangıç",
+        "customEnd": "Bitiş",
+        "local7dTitle": "{{turns}} tur · {{tokens}}",
+        "inspectBtn": "Kullanım"
       }
     },
     "forecast": {

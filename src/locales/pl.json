@@ -10398,7 +10398,11 @@
       "7d": "Ostatnie 7 dni",
       "30d": "Ostatnie 30 dni",
       "month": "Ten miesiąc",
-      "all": "Cały okres"
+      "all": "Cały okres",
+      "custom": "Własny zakres",
+      "customInterval": "Zakres dat",
+      "customFrom": "Data od",
+      "customTo": "Data do"
     },
     "granularity": {
       "label": "Szczegółowość",
@@ -10418,7 +10422,9 @@
       "workspaceLabel": "Obszar roboczy",
       "allModels": "Wszystkie modele",
       "allWorkspaces": "Wszystkie obszary",
-      "searchPlaceholder": "Szukaj tytułu, ID sesji, folderu, modelu…"
+      "searchPlaceholder": "Szukaj tytułu, ID sesji, folderu, modelu…",
+      "accountLabel": "Konto",
+      "allAccounts": "Wszystkie konta"
     },
     "dataDir": {
       "label": "Folder danych:",
@@ -10603,6 +10609,45 @@
         "weeklyRemaining": "Pozostało tyg.",
         "resetAt": "Reset tygodniowy",
         "windowDrop": "Spadek w oknie"
+      },
+      "smart": {
+        "subtitle": "Automatycznie szacuje tygodniową równowartość API i tokeny Gemini 4 Neon dla Pro / Ultra bez ręcznego wybierania cykli.",
+        "tierCardTitle": "Tygodniowy ekwiwalent {{tier}}",
+        "accountCountShort": "{{count}} kont",
+        "carpoolBadge": "Pula współdzielona",
+        "carpoolTag": "Rodzinna / współdzielona",
+        "carpoolShort": "Wspólna",
+        "carpoolTooltip": "Wykryto pulę współdzieloną (~{{pct}}% spadków bez aktywności lokalnej). Pojemność kalibrowana na godzinach lokalnego obciążenia.",
+        "weeklyApiValue": "Tygodniowa wartość API (100%)",
+        "h5PoolInline": "Pula 5h {{usd}} · 5h/tydz {{ratio}}×",
+        "pendingSample": "Zbieranie próbek limitów…",
+        "neonWeeklyTokens": "Tokeny Gemini 4 Neon (100% tydz.)",
+        "neonH5Inline": "5 godz. {{h5}} · {{rate}}/1M",
+        "neonRateOnly": "Stawka {{rate}}/1M",
+        "cacheBasis": "Cache {{pct}}% · Kalibracja {{days}} dni",
+        "remainingNeon": "Szac. pozostało: {{tokens}} Neon",
+        "carpoolSectionTitle": "Wspólna pula Ultra · Zużycie tego urządzenia",
+        "carpoolSectionHint": "Oddziela zużycie lokalnego komputera od łącznego zużycia grupy rodzinnej",
+        "viewAccountUsage": "Zobacz zużycie",
+        "localWeeklyUsed": "To urządzenie (Tydzień)",
+        "localH5Used": "To urządzenie (Okno 5h)",
+        "poolTotalUsed": "Łącznie w puli {{pct}}",
+        "weeklyResetLabel": "Reset tygodniowy: {{time}}",
+        "h5ResetLabel": "Reset 5h: {{time}}",
+        "local7dSummary": "To urządzenie 7d: {{usd}} ({{tokens}})",
+        "modelTableTitle": "Równoważna pojemność modeli ({{tier}})",
+        "showNeonOnly": "Tylko Neon",
+        "showAllModels": "Wszystkie modele",
+        "accountsTitle": "Limity i lokalne zużycie wg konta",
+        "accountsHint": "{{total}} kont · Kliknij, aby przefiltrować sesje danego konta",
+        "colLocalQuota": "To urządzenie (Tydz. / 5h)",
+        "colLocal7d": "To urządzenie (7d)",
+        "colLocalWindow": "To urządzenie (Zakres)",
+        "range14d": "Ostatnie 14 dni",
+        "customStart": "Początek",
+        "customEnd": "Koniec",
+        "local7dTitle": "{{turns}} tur · {{tokens}}",
+        "inspectBtn": "Zużycie"
       }
     },
     "forecast": {

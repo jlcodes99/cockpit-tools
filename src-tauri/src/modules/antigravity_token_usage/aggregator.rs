@@ -12,18 +12,21 @@ use chrono::{
     DateTime, Datelike, Days, FixedOffset, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc,
 };
 
+use crate::modules::{account, account_usage_attribution};
+
 use super::models::format_model_display_name;
 use super::pricing::estimate_exact_cost_usd_at;
 use super::protobuf::format_utc_ms;
+use super::quota_calibration::load_account_session_intervals;
 use super::scanner::{get_workspace_key_from_path, normalize_timestamp};
 use super::types::{
-    AggregatedDashboardBundle, AppliedFilters, CatalogModelOption, CatalogWorkspaceOption,
-    ClientSourceKind, ConversationKind, ConversationListResponse, ConversationSortField,
-    ConversationSummaryItem, DashboardQueryRequest, DashboardSummaryResponse, DatePreset,
-    EstimatedTokenTotals, ExactTokenTotals, FilterOptionsCatalog, HeatmapDayPoint,
-    KindUsageSummary, KpiSummary, ModelUsageSummary, ResolvedTurnGroup, ScanResult,
-    ScannedConversation, SortDirection, TimeBucketPoint, TimeGranularity, UsageActivityPage,
-    UsageActivityRow, WorkspaceUsageSummary,
+    AggregatedDashboardBundle, AppliedFilters, CatalogAccountOption, CatalogModelOption,
+    CatalogWorkspaceOption, ClientSourceKind, ConversationKind, ConversationListResponse,
+    ConversationSortField, ConversationSummaryItem, DashboardQueryRequest,
+    DashboardSummaryResponse, DatePreset, EstimatedTokenTotals, ExactTokenTotals,
+    FilterOptionsCatalog, HeatmapDayPoint, KindUsageSummary, KpiSummary, ModelUsageSummary,
+    ResolvedTurnGroup, ScanResult, ScannedConversation, SortDirection, TimeBucketPoint,
+    TimeGranularity, UsageActivityPage, UsageActivityRow, WorkspaceUsageSummary,
 };
 
 const MAX_ZERO_FILL_BUCKETS: i64 = 400;
@@ -361,9 +364,51 @@ fn build_catalog(
             .then_with(|| a.workspace_key.cmp(&b.workspace_key))
     });
 
+    let accounts: Vec<CatalogAccountOption> = account::list_accounts()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|acc| {
+            let subscription_tier = acc.quota.as_ref().and_then(|q| {
+                q.subscription_tier
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("unknown"))
+                    .map(ToString::to_string)
+                    .or_else(|| {
+                        q.tier_id
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("unknown"))
+                            .map(ToString::to_string)
+                    })
+            });
+            let lower = subscription_tier
+                .as_deref()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let tier = if lower.contains("ultra") {
+                "ultra"
+            } else if lower.contains("pro") {
+                "pro"
+            } else if lower.contains("free") {
+                "free"
+            } else {
+                "unknown"
+            }
+            .to_string();
+            CatalogAccountOption {
+                account_id: acc.id,
+                email: acc.email,
+                tier,
+                subscription_tier,
+            }
+        })
+        .collect();
+
     FilterOptionsCatalog {
         models,
         workspaces,
+        accounts,
         min_date: min_date.map(|d| d.format("%Y-%m-%d").to_string()),
         max_date: max_date.map(|d| d.format("%Y-%m-%d").to_string()),
     }
@@ -663,6 +708,11 @@ fn aggregate_dashboard_with_calendar(
     let preset = parse_preset(query.and_then(|q| q.preset.as_deref()));
     let requested_granularity = parse_granularity(query.and_then(|q| q.granularity.as_deref()));
     let source_filter = query.and_then(|q| q.source.as_deref()).unwrap_or("");
+    let account_filter = query
+        .and_then(|q| q.account_id.as_deref())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
     let usage_page = query.and_then(|q| q.usage_page);
     let kind_filter = parse_kind_filter(query.and_then(|q| q.kind.as_deref()));
     let model_filter = query
@@ -720,8 +770,25 @@ fn aggregate_dashboard_with_calendar(
     };
     let catalog = build_catalog(&scan_result.conversations, &mut calendar);
 
-    let has_date_or_model_filter =
-        from_date.is_some() || to_date.is_some() || !model_filter.is_empty();
+    let has_date_or_model_filter = from_date.is_some()
+        || to_date.is_some()
+        || !model_filter.is_empty()
+        || !account_filter.is_empty();
+
+    let live_spans = if !account_filter.is_empty() {
+        account_usage_attribution::snapshot("antigravity").ok()
+    } else {
+        None
+    };
+    let drop_sessions = if !account_filter.is_empty() {
+        Some(load_account_session_intervals(now.timestamp_millis()))
+    } else {
+        None
+    };
+    let mut root_span_cache: HashMap<
+        std::path::PathBuf,
+        Option<Vec<account_usage_attribution::Span>>,
+    > = HashMap::new();
 
     let mut filtered_conversations: Vec<ConversationSummaryItem> =
         Vec::with_capacity(scan_result.conversations.len());
@@ -794,6 +861,9 @@ fn aggregate_dashboard_with_calendar(
         }
 
         if conv.turn_groups.is_empty() {
+            if !account_filter.is_empty() {
+                continue;
+            }
             if !model_filter.is_empty()
                 && conv.summary.primary_model_id != model_filter
                 && !conv.summary.models.iter().any(|m| m == &model_filter)
@@ -822,9 +892,65 @@ fn aggregate_dashboard_with_calendar(
             continue;
         }
 
-        // Accumulate into 365-day calendar heatmap (respects kind / workspace / search / model filters, independent of preset range)
+        let conv_root = scan_result
+            .companion_data_dirs
+            .get(&conv.summary.conversation_id)
+            .map(AsRef::as_ref)
+            .unwrap_or(scan_result.data_dir.as_path());
+        let root_spans_opt = if !account_filter.is_empty() {
+            root_span_cache
+                .entry(conv_root.to_path_buf())
+                .or_insert_with(|| {
+                    live_spans.as_ref().and_then(|sp| {
+                        account_usage_attribution::source_key("antigravity", conv_root)
+                            .and_then(|k| sp.get(&k).cloned())
+                    })
+                })
+                .as_deref()
+        } else {
+            None
+        };
+
+        let group_matches_account = |g: &ResolvedTurnGroup| -> bool {
+            if account_filter.is_empty() {
+                return true;
+            }
+            let Some(to) = g.max_ts_ms.or_else(|| g.minute_slot.map(|s| s * 60_000)) else {
+                return false;
+            };
+            if let Some(root_spans) = root_spans_opt {
+                let from = if g.exact_turn_count + g.estimated_turn_count > 1 {
+                    to.div_euclid(60_000) * 60_000
+                } else {
+                    to
+                };
+                if let Some(owner) = account_usage_attribution::owner_at(root_spans, from, to) {
+                    return owner == account_filter;
+                }
+            }
+            if let Some(ref sessions_map) = drop_sessions {
+                let mut best: Option<(&str, i64)> = None;
+                for (aid, sess) in sessions_map {
+                    let idx = sess.partition_point(|s| s.1.saturating_add(60_000) < to);
+                    if let Some(&(a, b, d)) = sess.get(idx) {
+                        if to >= a.saturating_sub(60_000) && to <= b.saturating_add(60_000) {
+                            if best.is_none_or(|(_, bd)| d > bd) {
+                                best = Some((aid.as_str(), d));
+                            }
+                        }
+                    }
+                }
+                return best.is_some_and(|(aid, _)| aid == account_filter);
+            }
+            false
+        };
+
+        // Accumulate into 365-day calendar heatmap (respects kind / workspace / search / model / account filters, independent of preset range)
         for g in &conv.turn_groups {
             if !model_filter.is_empty() && g.model_id != model_filter {
+                continue;
+            }
+            if !group_matches_account(g) {
                 continue;
             }
             let Some((d, _)) = group_local_bucket(g, conv, &mut calendar) else {
@@ -869,6 +995,9 @@ fn aggregate_dashboard_with_calendar(
         matching_groups.clear();
         for g in &conv.turn_groups {
             if !model_filter.is_empty() && g.model_id != model_filter {
+                continue;
+            }
+            if !group_matches_account(g) {
                 continue;
             }
             let local_bucket = group_local_bucket(g, conv, &mut calendar);
@@ -1298,6 +1427,7 @@ fn aggregate_dashboard_with_calendar(
         kind: kind_filter,
         search: search_filter,
         source: source_filter.to_string(),
+        account_id: account_filter,
         tz_offset_minutes: now_offset.local_minus_utc() / 60,
     };
 

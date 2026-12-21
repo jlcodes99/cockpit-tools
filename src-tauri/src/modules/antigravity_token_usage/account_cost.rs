@@ -33,7 +33,27 @@ pub(crate) fn observe_desktop_usage() -> Vec<(String, String, u32)> {
 
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn observe_desktop_usage() -> Vec<(String, String, u32)> {
-    Vec::new()
+    let entries = crate::modules::process::collect_antigravity_process_entries();
+    let Some((pid, _)) = entries.first() else {
+        return Vec::new();
+    };
+    let account_id = crate::modules::account::get_current_account_id()
+        .ok()
+        .flatten()
+        .or_else(|| {
+            crate::modules::account::get_current_account()
+                .ok()
+                .flatten()
+                .map(|acc| acc.id)
+        });
+    let Some(account_id) = account_id else {
+        return Vec::new();
+    };
+    let root = super::scanner::get_default_antigravity_data_dir();
+    let Some(key) = source_key(PLATFORM, &root) else {
+        return Vec::new();
+    };
+    vec![(key, account_id, *pid)]
 }
 
 #[derive(Clone, Deserialize)]
