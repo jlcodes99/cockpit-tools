@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ExternalLink, Loader2, Plus } from 'lucide-react';
+import { ChevronDown, Copy, ExternalLink, Loader2, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
@@ -24,11 +24,12 @@ interface Props {
   onSelect: (browser: AuthorizationBrowser | null) => void;
   onRemember: (remember: boolean) => void;
   onOpenAuthorization: () => void;
+  onCopyLink?: () => void;
 }
 
 export function AuthorizationBrowserButton({
   label, busy, disabled = false, variant = 'primary', rememberLabel,
-  browser, remember, onSelect, onRemember, onOpenAuthorization,
+  browser, remember, onSelect, onRemember, onOpenAuthorization, onCopyLink,
 }: Props) {
   const { t } = useTranslation();
   const id = useId();
@@ -151,6 +152,12 @@ export function AuthorizationBrowserButton({
             />
           ) : (
             <>
+              {onCopyLink && (
+                <button type="button" className="btn btn-secondary authorization-browser-custom"
+                  onClick={() => { close(); onCopyLink(); }}>
+                  <Copy size={15} /> {t('common.shared.oauth.copyAuthLink')}
+                </button>
+              )}
               <div role="radiogroup" aria-label={caption}>
                 {options.map((option) => (
                   <label key={option.value?.id ?? ''} className="authorization-browser-option">

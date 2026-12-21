@@ -27,16 +27,21 @@ function shellScripts(job) {
     .map((match) => match[1].replace(/^          /gm, "").replace(/\r/g, ""));
 }
 
-test("release remains draft until all assets, manifests, and checksums are ready", () => {
-  const prepare = jobBody("prepare-release", "build-windows");
+test("first publication is independent of slower builds but finalization waits for every platform", () => {
+  const prepare = jobBody("prepare-release", "publish-first");
+  const first = jobBody("publish-first", "prepare-frontend");
   const finalize = jobBody("finalize-legacy-latest", "publish-release");
-  const publish = jobBody("publish-release", "update-homebrew-cask");
-
   assert.match(prepare, /gh release create "\$\{TAG\}" --draft/);
-  assert.doesNotMatch(prepare, /--draft=false/);
-  assert.doesNotMatch(finalize, /--draft=false/);
-  assert.match(publish, /needs:[\s\S]*finalize-legacy-latest/);
-  assert.match(publish, /gh release edit "\$\{TAG\}" --draft=false --prerelease=false --latest/);
+  assert.match(prepare, /staged_release\.cjs prepare/);
+  assert.match(prepare, /previous-updaters\//);
+  assert.match(first, /needs: prepare-release/);
+  assert.match(first, /staged_release\.cjs publish/);
+  assert.doesNotMatch(first, /needs:.*build-/);
+  for (const name of ["publish-first", "build-windows", "build-macos-aarch64", "build-macos-x86_64",
+    "build-macos-universal", "build-linux", "build-linux-cli"]) {
+    assert.ok(finalize.includes("      - " + name));
+  }
+  assert.doesNotMatch(workflow, /--draft=false/);
 });
 
 test("public updater verification and Homebrew run only after publication", () => {
@@ -48,7 +53,7 @@ test("public updater verification and Homebrew run only after publication", () =
   assert.match(homebrew, /needs:[\s\S]*publish-release/);
 });
 
-test("every release upload uses the draft-safe retry helper", () => {
+test("every release upload uses the staged release ID and retry helper", () => {
   assert.doesNotMatch(workflow, /gh release upload/);
   for (const [job, next] of [
     ["build-windows", "build-macos-aarch64"],
@@ -62,6 +67,7 @@ test("every release upload uses the draft-safe retry helper", () => {
     const body = jobBody(job, next);
     assert.match(body, /actions\/checkout@v4/);
     assert.match(body, /actions\/setup-node@v4/);
+    assert.match(body, /STAGED_RELEASE_ID: .*needs.prepare-release.outputs.release_id/);
     assert.match(body, /node scripts\/release\/upload_release_assets\.cjs/);
   }
 });
@@ -213,65 +219,14 @@ test("finalizes from one download, checksums the freshly generated manifest and 
   assert.doesNotMatch(missing.stdout, /UPLOAD/);
 });
 
-function runPublishJob(overrides = {}) {
+test("retrying the final public check verifies legacy and all updater targets without republishing", () => {
   const scripts = shellScripts(jobBody("publish-release", "update-homebrew-cask"));
-  assert.equal(scripts.length, 2, "expected publication and verification shell steps");
-  const result = spawnSync(bash, ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", `
-    gh() {
-      case "$1 $2" in
-        "release view") printf '%s\\n' "$TEST_DRAFT"; return "$TEST_VIEW_STATUS" ;;
-        "release edit") echo "EDIT $*"; return "$TEST_EDIT_STATUS" ;;
-        *) echo "Unexpected gh command: $*" >&2; return 99 ;;
-      esac
-    }
-    node() { echo "VERIFY $*"; return "$TEST_VERIFY_STATUS"; }
-    ${scripts.join("\n")}
-  `], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      VERSION: "1.2.3",
-      GITHUB_REPOSITORY: "example/cockpit-tools",
-      TEST_DRAFT: "true",
-      TEST_VIEW_STATUS: "0",
-      TEST_EDIT_STATUS: "0",
-      TEST_VERIFY_STATUS: "0",
-      ...overrides,
-    },
-  });
-  assert.ifError(result.error);
-  return result;
-}
-
-test("failed public verification can be retried without republishing the release", () => {
-  const first = runPublishJob({ TEST_VERIFY_STATUS: "1" });
-  assert.equal(first.status, 1, first.stderr);
-  assert.match(first.stdout, /EDIT release edit v1\.2\.3 --draft=false --prerelease=false --latest/);
-  assert.match(first.stdout, /VERIFY scripts\/release\/verify_published_updater_manifests\.cjs/);
-
-  const retry = runPublishJob({ TEST_DRAFT: "false" });
-  assert.equal(retry.status, 0, retry.stderr);
-  assert.doesNotMatch(retry.stdout, /EDIT /);
-  assert.match(retry.stdout, /VERIFY scripts\/release\/verify_published_updater_manifests\.cjs --version 1\.2\.3 --repo example\/cockpit-tools/);
-  assert.match(retry.stdout, /--legacy/);
-});
-
-test("verification failure still fails a retry of an already public release", () => {
-  const result = runPublishJob({ TEST_DRAFT: "false", TEST_VERIFY_STATUS: "1" });
-  assert.equal(result.status, 1, result.stderr);
-  assert.doesNotMatch(result.stdout, /EDIT /);
-  assert.match(result.stdout, /VERIFY /);
-});
-
-test("release lookup and publication failures stop before public verification", () => {
-  for (const overrides of [
-    { TEST_VIEW_STATUS: "1" },
-    { TEST_EDIT_STATUS: "1" },
-    { TEST_DRAFT: "null" },
-  ]) {
-    const result = runPublishJob(overrides);
-    assert.equal(result.status, 1, result.stderr);
-    assert.doesNotMatch(result.stdout, /VERIFY /);
+  assert.equal(scripts.length, 1);
+  assert.match(scripts[0], /verify_published_updater_manifests\.cjs/);
+  assert.match(scripts[0], /--legacy/);
+  assert.doesNotMatch(scripts[0], /gh release edit/);
+  for (const target of Object.keys(require("./build_target_latest_json.cjs").TARGET_SPECS)) {
+    assert.ok(scripts[0].includes(target));
   }
 });
 

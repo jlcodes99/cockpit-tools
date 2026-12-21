@@ -308,19 +308,6 @@ fn normalize_usage(bytes: &[u8], stderr: &[u8], success: bool) -> Result<QuotaDa
         .ok_or(QuotaError::UnsupportedResponse)
 }
 
-pub(super) async fn fill_missing_subscription_tier(
-    quota: &mut QuotaData,
-    read_tier: impl std::future::Future<Output = Result<Option<String>, String>>,
-) -> Result<(), String> {
-    if quota.subscription_tier.as_deref().map(str::trim).is_some_and(|tier| {
-        !tier.is_empty() && !tier.eq_ignore_ascii_case("unknown")
-    }) {
-        return Ok(());
-    }
-    quota.subscription_tier = read_tier.await?;
-    Ok(())
-}
-
 fn cli_profile(home: &Path) -> PathBuf {
     home.join(".gemini").join("antigravity-cli")
 }
@@ -432,7 +419,12 @@ fn verify_profile(path: &Path, email: &str) -> Result<(), QuotaError> {
 }
 
 fn read_renewed_token(path: &Path, stored: &TokenData) -> Option<TokenData> {
-    let file = File::open(path.join("antigravity-oauth-token")).ok()?;
+    let filename = if stored.is_unified_oauth() {
+        super::antigravity_credential::CLI_UNIFIED_TOKEN_FILE
+    } else {
+        super::antigravity_credential::CLI_TOKEN_FILE
+    };
+    let file = File::open(path.join(filename)).ok()?;
     let payload: Value = serde_json::from_reader(file.take(OUTPUT_LIMIT)).ok()?;
     let token = payload.get("token")?;
     let expiry = chrono::DateTime::parse_from_rfc3339(token.get("expiry")?.as_str()?)
@@ -497,7 +489,7 @@ async fn read_output(pipe: impl AsyncRead + Unpin) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-async fn run(
+pub(super) async fn run(
     command: Command,
     timeout: Duration,
 ) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), QuotaError> {
@@ -516,6 +508,40 @@ async fn run(
     .await
     .map_err(|_| QuotaError::Timeout)?
     .map_err(|_| QuotaError::Io)
+}
+
+pub(super) async fn profile_command(
+    account: Account,
+) -> Result<(tempfile::TempDir, Command), String> {
+    let binary = super::antigravity_unified_oauth::resolve_unified_cli().await?;
+    let proxy = super::antigravity_proxy::launch_proxy(&account.id).await?;
+    let home = tokio::task::spawn_blocking(move || {
+        let home = create_profile_home().map_err(|_| QuotaError::Io.code())?;
+        let data = super::account::get_data_dir()?;
+        write_account_profile(home.path(), &data, &account).map_err(|e| e.code())?;
+        Ok::<_, String>(home)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let mut cmd = command(&binary, home.path()).map_err(|e| e.code())?;
+    cmd.envs(antigravity_cli_proxy_pairs(&proxy).into_iter().flatten());
+    Ok((home, cmd))
+}
+
+pub(super) async fn list_models(account: Account) -> Result<Vec<u8>, String> {
+    let _slot = CLI_SLOTS
+        .acquire()
+        .await
+        .map_err(|_| QuotaError::Io.code())?;
+    let (_home, mut cmd) = profile_command(account).await?;
+    cmd.arg("models");
+    let (status, stdout, _) = run(cmd, Duration::from_secs(25))
+        .await
+        .map_err(|e| e.code())?;
+    if !status.success() {
+        return Err("WAKEUP_ACP_PROCESS_FAILED".into());
+    }
+    Ok(stdout)
 }
 
 pub(super) async fn fetch(
@@ -613,6 +639,11 @@ async fn fetch_with_cli(
         })
         .await?;
     *cli_version = Some(detected.clone());
+    // The version probe is shared per binary. Check the account-specific
+    // requirement after the cache lookup, never inside the shared probe.
+    if account.token.is_unified_oauth() && !super::antigravity_cli_install::supports_unified(Some(detected)) {
+        return Err(QuotaError::CliOutdated.into());
+    }
     if account.pending_oauth || account.token.refresh_token.trim().is_empty() {
         return Err(QuotaError::AuthRequired.into());
     }
@@ -893,27 +924,6 @@ echo 1.5.29
         assert_eq!(windows[0].percentage, 72);
         assert_eq!(windows[0].reset_time, "2026-12-03T20:00:00Z");
         assert_eq!(windows[1].summary_exhausted, Some(true));
-    }
-
-    #[tokio::test]
-    async fn successful_cli_usage_fills_missing_subscription_without_replacing_quota() {
-        let payload = json!({
-            "status": "SUCCESS",
-            "command": {"name": "usage", "data": {"description": "Quota", "groups": [
-                {"name": "Gemini", "buckets": [{"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.75}]}
-            ]}}
-        });
-        let mut quota = normalize_usage(payload.to_string().as_bytes(), b"", true).unwrap();
-        assert_eq!(quota.subscription_tier, None);
-
-        assert!(fill_missing_subscription_tier(&mut quota, async { Err("timeout".into()) }).await.is_err());
-        assert_eq!(quota.subscription_tier, None);
-
-        fill_missing_subscription_tier(&mut quota, async { Ok(Some("G1_ULTRA_LITE_TIER".into())) }).await.unwrap();
-        assert_eq!(quota.subscription_tier.as_deref(), Some("G1_ULTRA_LITE_TIER"));
-        assert_eq!(quota.quota_summary_groups.as_ref().unwrap()[0].windows[0].percentage, 75);
-
-        fill_missing_subscription_tier(&mut quota, async { panic!("known tiers do not make another request") }).await.unwrap();
     }
 
     #[test]

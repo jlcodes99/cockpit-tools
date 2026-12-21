@@ -1,16 +1,13 @@
 use super::*;
 use crate::error::{AppError, AppResult};
 use crate::models::account::AgyQuotaError;
-use crate::modules::antigravity_cli_quota::{fill_missing_subscription_tier, QuotaSnapshot};
+use crate::modules::antigravity_cli_quota::QuotaSnapshot;
 
 pub(super) async fn finish(
     account: &mut Account,
     started_at: i64,
     result: Result<QuotaSnapshot, AgyQuotaError>,
-    agy_only: bool,
     persist: impl AsyncFnOnce(&mut Account, &TokenData, Option<AgyQuotaCheck>) -> AppResult<()>,
-    fallback: impl AsyncFnOnce(&mut Account, AgyQuotaCheck) -> AppResult<QuotaData>,
-    read_tier: impl AsyncFnOnce(&TokenData) -> Result<Option<String>, String>,
 ) -> AppResult<QuotaData> {
     let snapshot = match result {
         Ok(snapshot) => snapshot,
@@ -25,9 +22,6 @@ pub(super) async fn finish(
                 error: Some(error),
                 fallback_succeeded: false,
             };
-            if !agy_only {
-                return fallback(account, check).await;
-            }
             account.quota_error = Some(QuotaErrorInfo {
                 code: None,
                 message: reason.clone(),
@@ -66,16 +60,6 @@ pub(super) async fn finish(
     quota.credits = credits;
     quota.project_id = account.token.project_id.clone().or(quota.project_id);
     quota.is_gcp_tos = account.token.is_gcp_tos.or(quota.is_gcp_tos);
-    if !agy_only {
-        if let Err(error) =
-            fill_missing_subscription_tier(&mut quota, read_tier(&account.token)).await
-        {
-            modules::logger::log_warn(&format!(
-                "Antigravity subscription lookup failed: account_id={}, reason={error}",
-                account.id
-            ));
-        }
-    }
     Ok(quota)
 }
 
@@ -105,11 +89,7 @@ mod tests {
     #[tokio::test]
     async fn agy_only_failure_does_not_call_legacy_or_tier() {
         let mut account = account();
-        let fallback_calls = Arc::new(AtomicUsize::new(0));
-        let tier_calls = Arc::new(AtomicUsize::new(0));
         let persist_calls = Arc::new(AtomicUsize::new(0));
-        let fallback_count = fallback_calls.clone();
-        let tier_count = tier_calls.clone();
         let persist_count = persist_calls.clone();
         let error = AgyQuotaError {
             reason: "ANTIGRAVITY_QUOTA_CLI_TIMEOUT".into(),
@@ -117,28 +97,12 @@ mod tests {
             exit_code: None,
             cli: None,
         };
-        let result = finish(
-            &mut account,
-            7,
-            Err(error),
-            true,
-            async move |_, _, _| {
-                persist_count.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            },
-            async move |_, _| {
-                fallback_count.fetch_add(1, Ordering::SeqCst);
-                Ok(QuotaData::new())
-            },
-            async move |_| {
-                tier_count.fetch_add(1, Ordering::SeqCst);
-                Ok(None)
-            },
-        )
+        let result = finish(&mut account, 7, Err(error), async move |_, _, _| {
+            persist_count.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
         .await;
         assert!(result.is_err());
-        assert_eq!(fallback_calls.load(Ordering::SeqCst), 0);
-        assert_eq!(tier_calls.load(Ordering::SeqCst), 0);
         assert_eq!(persist_calls.load(Ordering::SeqCst), 1);
     }
 
@@ -149,23 +113,9 @@ mod tests {
         previous.subscription_tier = Some("PRO".into());
         previous.tier_id = Some("g1-pro-tier".into());
         account.quota = Some(previous);
-        let tier_calls = Arc::new(AtomicUsize::new(0));
-        let tier_count = tier_calls.clone();
-        let result = finish(
-            &mut account,
-            8,
-            Ok(snapshot()),
-            true,
-            async |_, _, _| Ok(()),
-            async |_, _| panic!("agy-only must not fall back"),
-            async move |_| {
-                tier_count.fetch_add(1, Ordering::SeqCst);
-                Ok(Some("FREE".into()))
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(tier_calls.load(Ordering::SeqCst), 0);
+        let result = finish(&mut account, 8, Ok(snapshot()), async |_, _, _| Ok(()))
+            .await
+            .unwrap();
         assert_eq!(result.subscription_tier.as_deref(), Some("PRO"));
         assert_eq!(result.tier_id.as_deref(), Some("g1-pro-tier"));
     }
@@ -177,49 +127,34 @@ mod tests {
             let mut fresh = snapshot();
             fresh.quota.subscription_tier = plan.map(str::to_owned);
             fresh.quota.tier_id = plan.map(str::to_owned);
-            let result = finish(
-                &mut account,
-                9,
-                Ok(fresh),
-                true,
-                async |_, _, _| Ok(()),
-                async |_, _| panic!("unexpected fallback"),
-                async |_| panic!("unexpected subscription lookup"),
-            )
-            .await
-            .unwrap();
+            let result = finish(&mut account, 9, Ok(fresh), async |_, _, _| Ok(()))
+                .await
+                .unwrap();
             assert_eq!(result.subscription_tier.as_deref(), plan);
             assert_eq!(result.tier_id.as_deref(), plan);
             account.quota = Some(result);
         }
     }
 
-    #[tokio::test]
-    async fn compatible_mode_uses_fallback_after_cli_failure() {
-        let mut account = account();
-        let calls = Arc::new(AtomicUsize::new(0));
-        let count = calls.clone();
-        let error = AgyQuotaError {
-            reason: "ANTIGRAVITY_QUOTA_CLI_TIMEOUT".into(),
-            detail: None,
-            exit_code: None,
-            cli: None,
+    #[test]
+    fn later_agy_success_supersedes_an_older_failure() {
+        let mut account = Account::new(
+            "test-account".to_owned(),
+            "quota@example.invalid".to_owned(),
+            TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
+        );
+        let old_failure = AgyQuotaCheck {
+            started_at: 10,
+            error: Some(modules::antigravity_cli_quota::QuotaError::RegionIneligible.into()),
+            fallback_succeeded: true,
         };
-        let result = finish(
-            &mut account,
-            9,
-            Err(error),
-            false,
-            async |_, _, _| Ok(()),
-            async move |_, _| {
-                count.fetch_add(1, Ordering::SeqCst);
-                Ok(QuotaData::new())
-            },
-            async |_| Ok(None),
-        )
-        .await
-        .unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(result.subscription_tier.is_none());
+        let success = AgyQuotaCheck {
+            started_at: 11,
+            error: None,
+            fallback_succeeded: false,
+        };
+        account.agy_quota_check = Some(success.clone());
+        assert!(quota_check_is_newer(&account, Some(&old_failure)));
+        assert!(!quota_check_is_newer(&account, Some(&success)));
     }
 }

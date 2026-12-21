@@ -2186,3 +2186,26 @@ async fn regression_image_input_skips_text_only_relay_but_text_keeps_it() {
         assert_eq!(selected.account_id, expected);
     }
 }
+
+#[tokio::test]
+async fn astra_audio_rejected_candidate_keeps_cursor_and_session_until_accepted() {
+    let (_root, mut host, mut request) = fixture(None);
+    host.collection_override.as_mut().unwrap().session_affinity = true;
+    host.session_affinity_enabled.store(true, Ordering::Release);
+    request.preferred_account_id = None;
+    request.excluded_account_ids.push("pool-a".into());
+    request.capability_fallback_from = Some("pool-a".into());
+    request.required_capabilities.push("audio_input".into());
+    let caller = caller();
+    let key = native_soft_binding_key(&caller.id, &request.model, request.session_id.as_ref().unwrap());
+    host.bindings.lock().await.bind(key.clone(), "pool-a", now_ms());
+    let (route, commit) = native_contract::Host::route_audio_candidate(&host, &caller, request.clone()).await.unwrap();
+    assert_eq!(route.account_id, "pool-b");
+    drop((route, commit));
+    assert_eq!(host.bindings.lock().await.entries[key.as_str()].account, "pool-a");
+    assert!(host.routing_cursors.lock().unwrap().is_empty());
+    let (_route, commit) = native_contract::Host::route_audio_candidate(&host, &caller, request).await.unwrap();
+    assert!(commit.unwrap().await.is_some());
+    assert_eq!(host.bindings.lock().await.entries[key.as_str()].account, "pool-b");
+    assert_eq!(host.routing_cursors.lock().unwrap().len(), 1);
+}

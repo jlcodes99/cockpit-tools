@@ -1,7 +1,6 @@
 use crate::error::{AppError, AppResult};
 use crate::models;
 use crate::modules;
-use std::path::PathBuf;
 use std::time::Duration;
 use tauri::AppHandle;
 use tauri::Emitter;
@@ -23,12 +22,6 @@ enum AntigravitySwitchFlow {
     LocalNoLaunch,
     DualNoRestart,
     Restart,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AntigravityDesktopAuthMode {
-    LegacyStateDb,
-    SystemCredential,
 }
 
 pub(crate) fn normalize_antigravity_runtime_target(raw: Option<&str>) -> AntigravityRuntimeTarget {
@@ -73,116 +66,6 @@ fn resolve_antigravity_switch_flow(
     }
 }
 
-fn parse_version_parts(value: &str) -> Vec<u64> {
-    value
-        .trim()
-        .trim_start_matches(|ch| ch == 'v' || ch == 'V')
-        .split(|ch: char| !ch.is_ascii_digit())
-        .filter(|part| !part.is_empty())
-        .filter_map(|part| part.parse::<u64>().ok())
-        .collect()
-}
-
-fn compare_versions(left: &str, right: &str) -> Option<std::cmp::Ordering> {
-    let left_parts = parse_version_parts(left);
-    let right_parts = parse_version_parts(right);
-    if left_parts.is_empty() || right_parts.is_empty() {
-        return None;
-    }
-    let max_len = left_parts.len().max(right_parts.len());
-    for index in 0..max_len {
-        let left_value = left_parts.get(index).copied().unwrap_or(0);
-        let right_value = right_parts.get(index).copied().unwrap_or(0);
-        match left_value.cmp(&right_value) {
-            std::cmp::Ordering::Equal => {}
-            ordering => return Some(ordering),
-        }
-    }
-    Some(std::cmp::Ordering::Equal)
-}
-
-#[allow(dead_code)]
-fn resolve_antigravity_desktop_auth_mode_from_info(
-    info: crate::commands::system::AntigravityInstalledVersionInfo,
-) -> AntigravityDesktopAuthMode {
-    ag_diag::event(format_args!("stage=detect desktop={}", ag_diag::version(&info.version)));
-    match compare_versions(&info.version, "2.0.0") {
-        Some(std::cmp::Ordering::Less) => AntigravityDesktopAuthMode::LegacyStateDb,
-        Some(_) => AntigravityDesktopAuthMode::SystemCredential,
-        None => {
-            modules::logger::log_warn("[Antigravity] 无法解析安装版本，默认采用系统凭据认证模式");
-            AntigravityDesktopAuthMode::SystemCredential
-        }
-    }
-}
-
-#[allow(dead_code)]
-fn resolve_antigravity_desktop_auth_mode() -> Result<AntigravityDesktopAuthMode, String> {
-    if let Some(info) =
-        crate::commands::system::resolve_antigravity_installed_version_info_for_target(Some(
-            "antigravity",
-        ))
-    {
-        return Ok(resolve_antigravity_desktop_auth_mode_from_info(info));
-    }
-
-    if let Some(info) =
-        crate::commands::system::get_cached_antigravity_installed_version_info_for_target(Some(
-            "antigravity",
-        ))
-    {
-        return Ok(resolve_antigravity_desktop_auth_mode_from_info(info));
-    }
-
-    modules::logger::log_warn(
-        "[Antigravity] 无法确认 Antigravity 安装版本，将默认采用系统凭据认证模式",
-    );
-    Ok(AntigravityDesktopAuthMode::SystemCredential)
-}
-
-fn legacy_antigravity_user_data_dir() -> Result<PathBuf, String> {
-    #[cfg(target_os = "macos")]
-    {
-        let home = dirs::home_dir().ok_or("无法获取用户主目录")?;
-        return Ok(home.join("Library/Application Support/Antigravity"));
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let appdata =
-            std::env::var("APPDATA").map_err(|_| "无法获取 APPDATA 环境变量".to_string())?;
-        return Ok(PathBuf::from(appdata).join("Antigravity"));
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        let home = dirs::home_dir().ok_or("无法获取用户主目录")?;
-        return Ok(home.join(".config/Antigravity"));
-    }
-
-    #[allow(unreachable_code)]
-    Err("无法确定 Antigravity 默认目录".to_string())
-}
-
-fn legacy_antigravity_state_db_path() -> Result<PathBuf, String> {
-    let path = legacy_antigravity_user_data_dir()?
-        .join("User")
-        .join("globalStorage")
-        .join("state.vscdb");
-    if !path.exists() {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(conn) = rusqlite::Connection::open(&path) {
-            let _ = conn.execute(
-                "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value TEXT)",
-                [],
-            );
-        }
-    }
-    Ok(path)
-}
-
 #[tauri::command]
 pub async fn list_accounts() -> Result<Vec<models::Account>, String> {
     tauri::async_runtime::spawn_blocking(modules::list_accounts)
@@ -202,28 +85,11 @@ pub async fn add_account(
     refresh_token: String,
     refresh_quota: Option<bool>,
 ) -> Result<models::Account, String> {
-    let token_res = modules::oauth::refresh_access_token(&refresh_token).await?;
-    let user_info = modules::oauth::get_user_info(&token_res.access_token).await?;
-
-    let token = models::TokenData::new(
-        token_res.access_token,
-        token_res
-            .refresh_token
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or(refresh_token),
-        token_res.expires_in,
-        Some(user_info.email.clone()),
-        None,
-        None,
-    )
-    .with_oauth_metadata(token_res.oauth_client_key, token_res.id_token)
-    .with_granted_scopes(token_res.scope);
-
-    let account = tauri::async_runtime::spawn_blocking(move || {
-        modules::upsert_account(user_info.email.clone(), user_info.get_display_name(), token)
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+    let (token, email) = modules::import::unified_import_token(refresh_token, None).await?;
+    let account =
+        tauri::async_runtime::spawn_blocking(move || modules::upsert_account(email, None, token))
+            .await
+            .map_err(|error| error.to_string())??;
     modules::logger::log_info(&format!("添加账号成功: {}", account.email));
     if refresh_quota == Some(true) {
         super::import::refresh_imported_quotas(&app, std::slice::from_ref(&account));
@@ -719,6 +585,10 @@ fn is_antigravity_desktop_restart_required(error: &str) -> bool {
 
 #[tauri::command]
 pub async fn antigravity_launch_current(runtime_target: Option<String>) -> Result<(), String> {
+    match normalize_antigravity_runtime_target(runtime_target.as_deref()) {
+        AntigravityRuntimeTarget::Legacy => super::system::antigravity_client_version::desktop().await?,
+        AntigravityRuntimeTarget::Ide => super::system::antigravity_client_version::ide().await?,
+    }
     let account = tokio::task::spawn_blocking(modules::account::get_current_account)
         .await
         .map_err(|error| error.to_string())??;

@@ -218,6 +218,7 @@ fn auth_mode_for_version(version: Option<&str>) -> AntigravityDesktopAuthMode {
 
 pub fn inject_account_to_profile(profile_dir: &Path, account_id: &str) -> Result<(), String> {
     let account = modules::load_account(account_id)?;
+    account.require_saved_login()?;
     match resolve_auth_mode() {
         AntigravityDesktopAuthMode::SystemCredential => {
             modules::antigravity_credential::write_antigravity_system_credential(&account)

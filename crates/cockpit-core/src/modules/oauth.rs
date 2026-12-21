@@ -7,6 +7,8 @@ const USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v2/userinfo";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const DEFAULT_OAUTH_CLIENT_KEY: &str = "antigravity_enterprise";
 const TOKEN_REFRESH_SKEW_SECONDS: i64 = 900;
+pub const FLEXIBLE_API_SCOPE: &str = "https://www.googleapis.com/auth/flexible-api";
+pub const UNIFIED_OAUTH_CLIENT_KEY: &str = "antigravity_unified";
 #[path = "../../../../src-tauri/src/modules/oauth_agent.rs"]
 mod oauth_agent;
 
@@ -68,9 +70,30 @@ fn normalize_oauth_client_key(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
+pub fn scope_has_flexible_api(scope: Option<&str>) -> bool {
+    scope.is_some_and(|raw| {
+        raw.split_whitespace()
+            .any(|item| item.eq_ignore_ascii_case(FLEXIBLE_API_SCOPE))
+    })
+}
+
+pub fn is_unified_oauth_metadata(
+    oauth_client_key: Option<&str>,
+    granted_scopes: Option<&str>,
+    _id_token: Option<&str>,
+) -> bool {
+    oauth_client_key
+        .map(normalize_oauth_client_key)
+        .is_some_and(|key| key == UNIFIED_OAUTH_CLIENT_KEY)
+        || scope_has_flexible_api(granted_scopes)
+}
+
 fn resolve_oauth_client_key(preferred: Option<&str>) -> Result<String, String> {
     match preferred.map(normalize_oauth_client_key) {
         Some(key) if key == DEFAULT_OAUTH_CLIENT_KEY => Ok(key),
+        Some(key) if key == UNIFIED_OAUTH_CLIENT_KEY => Err(
+            "统一授权 OAuth Token 需通过 agy 刷新，不支持旧版 client_secret 通道".to_string(),
+        ),
         Some(key) if key.is_empty() => Ok(DEFAULT_OAUTH_CLIENT_KEY.to_string()),
         Some(key) => Err(format!(
             "未知 OAuth client: {}，当前版本仅支持 {}",

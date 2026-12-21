@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthorizationBrowserPreference } from '../../hooks/useAuthorizationBrowserPreference';
 import { browserErrorKey, openAuthorizationLink } from '../../services/authorizationBrowserService';
 import { AuthorizationBrowserButton } from './AuthorizationBrowserButton';
+import { OperationErrorDialog } from '../DiagnosticDialog';
 import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
 
 interface Props {
@@ -12,11 +13,12 @@ interface Props {
   label?: string;
   disabled?: boolean;
   variant?: 'primary' | 'secondary';
+  onCopyLink?: () => void;
   onOpen?: (browserId: string | null) => Promise<void>;
 }
 
 export function ExternalAuthorizationAction({
-  platform, accountId = null, url, label, disabled, variant, onOpen,
+  platform, accountId = null, url, label, disabled, variant, onOpen, onCopyLink,
 }: Props) {
   const { t } = useTranslation();
   const error = useModalErrorState();
@@ -55,9 +57,12 @@ export function ExternalAuthorizationAction({
         rememberLabel={accountId ? undefined : t('common.shared.authorizationBrowser.rememberPlatform')}
         onSelect={(browser) => { error.clear(); preference.select(browser); }}
         onRemember={(remember) => { error.clear(); preference.setRemember(remember); }}
+        onCopyLink={onCopyLink}
         onOpenAuthorization={() => void open()}
       />
-      <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} />
+      {platform === 'antigravity'
+        ? <OperationErrorDialog message={error.message} onClose={error.clear} />
+        : <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} />}
     </div>
   );
 }

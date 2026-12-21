@@ -35,12 +35,15 @@ async fn switch_antigravity_cli_inner(
     let permit =
         modules::account::try_begin_antigravity_switch(&modules::account::ANTIGRAVITY_SWITCH_GATE)?;
     ag_diag::acquired();
+    modules::antigravity_unified_oauth::resolve_unified_cli().await?;
     if !launch {
         modules::account::ensure_antigravity_proxy_no_restart_switch(&account_id).await?;
     }
-    let shared_ide = tokio::task::spawn_blocking(super::super::system::antigravity_ide_uses_shared_credentials)
-        .await.map_err(|error| error.to_string())?;
-    let account = modules::account::prepare_antigravity_switch(&account_id, shared_ide).await?;
+    let shared_ide =
+        tokio::task::spawn_blocking(super::super::system::antigravity_ide_uses_shared_credentials)
+            .await
+            .map_err(|error| error.to_string())?;
+    let account = modules::account::prepare_antigravity_switch(&account_id).await?;
     // Resolve the stable account entry before credentials or terminal state change.
     let launch_proxy = if launch {
         modules::antigravity_proxy::launch_proxy(&account.id).await?
@@ -93,10 +96,10 @@ pub(crate) async fn launch_isolated_antigravity_cli(
 ) -> Result<(), String> {
     let status = modules::antigravity_cli_install::status(false).await;
     let binary = status.resolved_path.ok_or("ANTIGRAVITY_CLI_NOT_FOUND")?;
-    if !status.ready {
+    if !status.unified_ready {
         return Err("ANTIGRAVITY_CLI_INCOMPATIBLE".into());
     }
-    let account = modules::account::prepare_antigravity_switch(&account_id, false).await?;
+    let account = modules::account::prepare_antigravity_switch(&account_id).await?;
     let proxy = modules::antigravity_proxy::launch_proxy(&account.id).await?;
     tokio::task::spawn_blocking(move || {
         let dir = resolve_directory(working_dir)?;
@@ -163,6 +166,7 @@ pub(crate) async fn launch_antigravity_cli(
     terminal: Option<String>,
     custom_command: Option<String>,
 ) -> Result<(), String> {
+    modules::antigravity_unified_oauth::resolve_unified_cli().await?;
     let account = tokio::task::spawn_blocking(modules::account::get_current_account)
         .await
         .map_err(|error| error.to_string())??;
@@ -210,6 +214,7 @@ pub(crate) async fn antigravity_cli_launch_command(
     custom_command: Option<String>,
     account_id: Option<String>,
 ) -> Result<String, String> {
+    modules::antigravity_unified_oauth::resolve_unified_cli().await?;
     let target_account_id = match account_id
         .as_deref()
         .map(str::trim)

@@ -8,6 +8,8 @@ test('desktop switch errors use localized keys while path recovery remains intac
   assert.equal(formatAntigravitySwitchError(t, new Error('ANTIGRAVITY_SWITCH_BUSY')), 'localized:messages.antigravitySwitchBusy');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_ACCOUNT_USED_BY_MAIN_INSTANCE'), 'localized:accounts.desktopInstanceUsage.mainConflict');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_ACCOUNT_USED_BY_NAMED_INSTANCE'), 'localized:accounts.desktopInstanceUsage.namedConflict');
+  assert.equal(formatAntigravitySwitchError(t, '[transient_transport] agy usage'), 'localized:messages.antigravityRenewalFailed');
+  assert.equal(formatAntigravitySwitchError(t, 'error_code=invalid_grant: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE'), 'localized:messages.antigravityUnifiedLoginUnavailable');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT'), 'localized:messages.antigravitySwitchPrepareTimeout');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_PROXY_RESTART_REQUIRED'), 'localized:antigravity.proxy.restartHint');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_PROXY_STORAGE'), 'localized:codex.proxy.unified.errorFailed');

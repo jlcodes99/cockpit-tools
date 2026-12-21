@@ -347,8 +347,7 @@ pub async fn run_batch(
     let total = selected_accounts.len();
     let model_owned = model.to_string();
     let prompt_owned = prompt.to_string();
-    let transport_mode = modules::wakeup::configured_wakeup_transport_mode()
-        .unwrap_or(modules::wakeup::WakeupTransportMode::LanguageServer);
+    let transport_mode = modules::wakeup::WakeupTransportMode::Acp;
 
     let mut completed = 0usize;
     let mut success_count = 0usize;

@@ -31,7 +31,9 @@ fn reason(error: &str) -> &'static str {
     match error.split(':').next().unwrap_or("") {
         "ANTIGRAVITY_SWITCH_BUSY" => "busy_or_conflict",
         "ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED" => "state_save",
-        "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE" => "unified_login",
+        "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE" | "ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED" => "unified_login",
+        "ANTIGRAVITY_DESKTOP_OUTDATED" | "ANTIGRAVITY_IDE_OUTDATED"
+        | "ANTIGRAVITY_VERSION_UNKNOWN" => "client_version",
         "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT" => "prepare_timeout",
         "ANTIGRAVITY_WINDOWS_CREDENTIAL_STORE_CAPACITY" => "store_capacity",
         "ANTIGRAVITY_WINDOWS_CREDENTIAL_TOO_LARGE" => "credential_size",

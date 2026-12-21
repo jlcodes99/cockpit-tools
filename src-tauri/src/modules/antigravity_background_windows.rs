@@ -189,6 +189,9 @@ fn spawn_cli(
     let application = wide(binary);
     let mut command_line = command_line(binary, args)?;
 
+    if std::env::var_os("COCKPIT_PLAN_TERMINAL").is_some() {
+        return spawn_plan_terminal(desktop, &application, &mut command_line);
+    }
     let stdin = unsafe { GetStdHandle(STD_INPUT_HANDLE) }.ok();
     let stdout = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }.ok();
     // The ACP worker keeps stderr for the PID and discards CLI diagnostics.
@@ -236,6 +239,88 @@ fn spawn_cli(
             &startup,
             &mut child,
         )?;
+        drop(OwnedHandle::from_raw_handle(child.hThread.0));
+        Ok((
+            OwnedHandle::from_raw_handle(child.hProcess.0),
+            child.dwProcessId,
+        ))
+    }
+}
+
+// The statusLine callback only runs with a terminal. Reuse the hidden
+// worker's pipes and kill-on-close job so no console window is shown.
+fn spawn_plan_terminal(
+    desktop: &mut [u16],
+    application: &[u16],
+    command_line: &mut [u16],
+) -> io::Result<(OwnedHandle, u32)> {
+    use windows::Win32::System::{
+        Console::{ClosePseudoConsole, CreatePseudoConsole, COORD, HPCON},
+        Threading::{
+            DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
+            UpdateProcThreadAttribute, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
+            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTUPINFOEXW,
+        },
+    };
+    let mut size = 0;
+    unsafe {
+        let _ = InitializeProcThreadAttributeList(Default::default(), 1, 0, &mut size);
+    }
+    if size == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut storage = vec![0usize; size.div_ceil(size_of::<usize>())];
+    let list = LPPROC_THREAD_ATTRIBUTE_LIST(storage.as_mut_ptr().cast());
+    let startup = STARTUPINFOEXW {
+        StartupInfo: STARTUPINFOW {
+            cb: size_of::<STARTUPINFOEXW>() as u32,
+            lpDesktop: PWSTR(desktop.as_mut_ptr()),
+            ..Default::default()
+        },
+        lpAttributeList: list,
+    };
+    let mut child = PROCESS_INFORMATION::default();
+    // SAFETY: startup data and the attribute list live through CreateProcessW.
+    // This single-use worker owns the console for its entire lifetime.
+    unsafe {
+        let input = GetStdHandle(STD_INPUT_HANDLE)?;
+        let output = GetStdHandle(STD_OUTPUT_HANDLE)?;
+        InitializeProcThreadAttributeList(list, 1, 0, &mut size)?;
+        let mut console = None;
+        let created = CreatePseudoConsole(COORD { X: 134, Y: 40 }, input, output, 0)
+            .and_then(|pty| {
+                console = Some(pty);
+                UpdateProcThreadAttribute(
+                    list,
+                    0,
+                    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
+                    Some(pty.0 as *const _),
+                    size_of::<HPCON>(),
+                    None,
+                    None,
+                )
+            })
+            .and_then(|_| {
+                CreateProcessW(
+                    PCWSTR(application.as_ptr()),
+                    PWSTR(command_line.as_mut_ptr()),
+                    None,
+                    None,
+                    false,
+                    CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+                    None,
+                    PCWSTR::null(),
+                    &startup.StartupInfo,
+                    &mut child,
+                )
+            });
+        DeleteProcThreadAttributeList(list);
+        if let Err(error) = created {
+            if let Some(pty) = console {
+                ClosePseudoConsole(pty);
+            }
+            return Err(error.into());
+        }
         drop(OwnedHandle::from_raw_handle(child.hThread.0));
         Ok((
             OwnedHandle::from_raw_handle(child.hProcess.0),

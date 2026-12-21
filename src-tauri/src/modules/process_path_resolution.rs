@@ -2524,7 +2524,7 @@ fn resolve_antigravity_configured_path(custom: &str, legacy: bool) -> Option<std
     }
 }
 
-fn resolve_antigravity_launch_path() -> Result<std::path::PathBuf, String> {
+pub(crate) fn resolve_antigravity_launch_path() -> Result<std::path::PathBuf, String> {
     inspect_preview_desktop_path("antigravity")
         .and_then(|path| path.resolved_path)
         .ok_or_else(|| app_path_missing_error("antigravity"))

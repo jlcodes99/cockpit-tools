@@ -896,15 +896,13 @@ async fn handle_client_message(
             auth_token,
             email,
             refresh_token,
-            access_token,
-            expires_at,
+            ..
         } => {
-            crate::modules::logger::log_info("[WS] 收到添加账号请求");
-
-            let response =
-                match require_ws_auth(auth_token.as_deref(), "add_account").and_then(|_| {
-                    handle_add_account(&email, &refresh_token, access_token.as_deref(), expires_at)
-                }) {
+            let result = match require_ws_auth(auth_token.as_deref(), "add_account") {
+                Ok(()) => handle_add_account(&email, refresh_token).await,
+                Err(error) => Err(error),
+            };
+            let response = match result {
                     Ok(msg) => {
                         // 广播数据变更（同时发送 Tauri 事件通知前端）
                         broadcast_data_changed("extension_add_account");
@@ -1102,35 +1100,14 @@ fn get_current_account_info() -> Result<Option<AccountInfo>, String> {
 }
 
 /// 处理添加账号请求
-fn handle_add_account(
-    email: &str,
-    refresh_token: &str,
-    access_token: Option<&str>,
-    expires_at: Option<i64>,
-) -> Result<String, String> {
-    use crate::models::TokenData;
-    use crate::modules::account;
-
-    // 计算 expires_in（如果提供了 expires_at，计算距离现在的秒数）
-    let expires_in = expires_at
-        .map(|ts| ts - chrono::Utc::now().timestamp())
-        .filter(|&secs| secs > 0)
-        .unwrap_or(3600); // 默认 1 小时
-
-    // 使用 TokenData::new 构建
-    let token = TokenData::new(
-        access_token.unwrap_or("").to_string(),
-        refresh_token.to_string(),
-        expires_in,
-        Some(email.to_string()),
-        None,
-        None,
-    );
-
-    // 使用 upsert_account 添加或更新账号
-    account::upsert_account(email.to_string(), None, token)?;
-
-    crate::modules::logger::log_info("[WS] 账号已同步");
+async fn handle_add_account(email: &str, refresh_token: String) -> Result<String, String> {
+    let (token, verified_email) =
+        crate::modules::import::unified_import_token(refresh_token, Some(email)).await?;
+    tokio::task::spawn_blocking(move || {
+        crate::modules::account::upsert_account(verified_email, None, token)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(format!("账号已同步: {}", email))
 }
 

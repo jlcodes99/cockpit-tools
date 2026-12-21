@@ -21,11 +21,9 @@ export interface AntigravityDesktopSettings {
   antigravity_desktop_layout: 'software_engineering' | 'knowledge_work';
   antigravity_desktop_permission: 'request_review' | 'default' | 'auto' | 'turbo';
   antigravity_desktop_quota_capsule_enabled: boolean;
-  antigravity_quota_agy_only: boolean;
 }
 
-// Restoring client preferences must not change how Cockpit queries quota.
-const clientDefaults: Omit<AntigravityDesktopSettings, 'antigravity_quota_agy_only'> = {
+const clientDefaults: AntigravityDesktopSettings = {
   antigravity_desktop_chinese_enabled: false,
   antigravity_desktop_layout: 'software_engineering',
   antigravity_desktop_permission: 'request_review',
@@ -34,7 +32,6 @@ const clientDefaults: Omit<AntigravityDesktopSettings, 'antigravity_quota_agy_on
 
 export function readAntigravityDesktopSettings(config?: Partial<AntigravityDesktopSettings>): AntigravityDesktopSettings {
   return {
-    antigravity_quota_agy_only: config?.antigravity_quota_agy_only ?? false,
     antigravity_desktop_chinese_enabled: config?.antigravity_desktop_chinese_enabled ?? false,
     antigravity_desktop_layout: config?.antigravity_desktop_layout ?? 'software_engineering',
     antigravity_desktop_permission: config?.antigravity_desktop_permission ?? 'auto',
@@ -112,10 +109,6 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
       set: (value: string) => onChange({ antigravity_desktop_quota_capsule_enabled: value === 'enabled' }),
     },
   ];
-  const quick = variant === 'quick';
-  const quotaLabel = t('antigravityLaunch.quotaAgyOnly');
-  const quotaHint = t('antigravityLaunch.quotaSourceTooltip');
-  const quotaHintId = useId();
   const classes = {
     overview: ['antigravity-common-setting', 'antigravity-common-setting-label', 'antigravity-common-setting-control', 'antigravity-common-select'],
     general: ['settings-row', 'row-label row-title', 'row-control', 'settings-dropdown'],
@@ -153,31 +146,6 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
           </div>
         </div>
       ))}
-      {!overview && (
-        <>
-          <div className={rowClass}>
-            <div className={quick ? 'qs-row-label' : 'row-label'} title={quotaLabel}>
-              <div className={quick ? undefined : 'row-title'}>{quotaLabel}</div>
-              {!quick && <div className="row-desc" id={quotaHintId}>{quotaHint}</div>}
-            </div>
-            <div className={controlClass}>
-              <label className={quick ? 'qs-switch' : 'switch'}>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label={quotaLabel}
-                  aria-describedby={quotaHintId}
-                  checked={settings.antigravity_quota_agy_only}
-                  disabled={disabled}
-                  onChange={event => onChange({ antigravity_quota_agy_only: event.currentTarget.checked })}
-                />
-                <span className={quick ? 'qs-switch-slider' : 'slider'} />
-              </label>
-            </div>
-          </div>
-          {quick && <div className="qs-hint" id={quotaHintId}>{quotaHint}</div>}
-        </>
-      )}
       <div className={overview ? 'antigravity-common-settings-action' : rowClass}>
         <button
           type="button"

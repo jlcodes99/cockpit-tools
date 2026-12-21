@@ -3,7 +3,7 @@ import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGui
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AccountRecycleBinButton, AccountRecycleBinModal } from '../components/AccountRecycleBinModal';
 import { AccountRecycleJob } from '../components/AccountRecycleJob';
 import { useAccountStore } from '../stores/useAccountStore';
@@ -17,13 +17,15 @@ import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
 import { PaginationControls } from '../components/PaginationControls';
 import { SingleSelectFilterDropdown } from '../components/SingleSelectFilterDropdown';
+import { OperationErrorDialog } from '../components/DiagnosticDialog';
+import { formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
 import { ModalErrorMessage } from '../components/ModalErrorMessage';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
 import { ANTIGRAVITY_RESET_SORT_PREFIX } from '../utils/antigravityAccountSort';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { AntigravityCommonSettings } from '../components/antigravity/AntigravityDesktopSettings';
 import { DiagnosticStatus, DiagnosticText } from '../components/DiagnosticDialog';
-import { AntigravityCliGuideBanner, AntigravityCliInstallModal } from '../components/antigravity/AntigravityCliInstallGuide';
+import { AntigravityCliGuideBanner, AntigravityCliInstallModal, AntigravityCliUpgradeAction } from '../components/antigravity/AntigravityCliInstallGuide';
 import { AntigravityTokenUsageSummary } from '../components/antigravity/AntigravityTokenUsageSummary';
 import { FileCorruptedModal } from '../components/FileCorruptedModal';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
@@ -38,8 +40,13 @@ import type { AccountsFilterType, useAccountsPageController } from "./AccountsPa
 export type AccountsOverviewViewProps = Omit<ReturnType<typeof useAccountsPageController>,
   'launchAccount' | 'closeLaunchDialog' | 'confirmLaunchSwitch'>;
 
+function revealOAuthError(node: HTMLDivElement | null) {
+  node?.scrollIntoView({ block: 'nearest' });
+}
+
 /** 渲染 AccountsPage 的界面；业务状态与动作统一由 Controller 提供。 */
 export function AccountsOverviewView(props: AccountsOverviewViewProps) {
+  const authorizationCode = useRef<HTMLInputElement>(null);
   const {
     grouping,
     accountNoteCopiedKey,
@@ -115,8 +122,9 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     handleImportFromFiles,
     handleImportFromLocal,
     handleImportFromTools,
-    handleOAuthComplete,
     handleOAuthStart,
+    oauthPrepareError,
+    retryOAuthPrepare,
     handleRefresh,
     handleRefreshAll,
     handleSaveAccountNote,
@@ -141,7 +149,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     moveCustomSortAccount,
     oauthAccountNoteForm,
     oauthAccountNoteMode,
-    oauthCallbackError,
+    dismissAddFailure,
     oauthCallbackInput,
     oauthCallbackSubmitting,
     oauthUrl,
@@ -233,6 +241,14 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     viewMode,
     wakeupRunning,
   } = props;
+  const [dismissedPreparation, setDismissedPreparation] = useState(false);
+  const prepareFailure = showAddModal && addTab === 'oauth' && oauthPrepareError
+    && oauthPrepareError !== 'ANTIGRAVITY_UNIFIED_CLI_REQUIRED' && oauthPrepareError !== 'ANTIGRAVITY_UNIFIED_CLI_OUTDATED'
+    ? oauthPrepareError : null;
+  useEffect(() => {
+    if (!prepareFailure) setDismissedPreparation(false);
+    else if (addStatus === 'error') setDismissedPreparation(true);
+  }, [prepareFailure, addStatus]);
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
   const [cliSetupModalOpen, setCliSetupModalOpen] = useState(false);
   const [copiedErrorModalKey, setCopiedErrorModalKey] = useState<string | null>(null);
@@ -265,7 +281,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
       )}
       {cliSetupModalOpen && (
         <AntigravityCliInstallModal
-          onClose={() => setCliSetupModalOpen(false)}
+          onClose={() => { setCliSetupModalOpen(false); if (oauthPrepareError) retryOAuthPrepare(); }}
           onRefreshAllQuota={handleRefreshAll}
           refreshingAllQuota={refreshingAll}
         />
@@ -647,7 +663,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
       {showAddModal && (
         <div className="modal-overlay">
           <div
-            className="modal modal-lg add-account-modal platform-account-add-modal"
+            className="modal add-account-modal platform-account-add-modal antigravity-add-modal"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
@@ -677,7 +693,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                     resetAddModalState()
                   }}
                 >
-                  <Globe size={14} /> {t('accounts.tabs.oauth')}
+                  <Globe size={14} /> {t('accounts.oauth.modeUnified')}
                 </button>
                 <button
                   className={`add-tab ${addTab === 'token' ? 'active' : ''}`}
@@ -701,6 +717,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
 
               {addTab === 'oauth' && (
                 <div className="add-panel antigravity-oauth-panel">
+                  <p className="add-panel-desc">{t('accounts.oauth.unifiedHint')}</p>
                   <div className="codex-pending-oauth-draft antigravity-pending-oauth-draft">
                     <div className="oauth-link">
                       <label>{t('codex.pendingAuth.emailLabel', '待授权账号')}</label>
@@ -740,75 +757,66 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                       </button>
                     ) : null}
                   </div>
-                  <div className="oauth-link">
-                    <label>{t('accounts.oauth.linkLabel')}</label>
-                    <div className="oauth-link-row">
-                      <input
-                        type="text"
-                        value={oauthUrl || t('accounts.oauth.generatingLink')}
-                        title={oauthUrl || undefined}
-                        readOnly
-                      />
-                      <button
-                        className="btn btn-secondary icon-only"
-                        onClick={handleCopyOauthUrl}
-                        disabled={!oauthUrl}
-                        title={t('common.copy')}
-                      >
-                        {oauthUrlCopied ? (
-                          <Check size={14} />
-                        ) : (
-                          <Copy size={14} />
-                        )}
-                      </button>
-                    </div>
-                  </div>
                   <div className="antigravity-oauth-actions">
                     <ExternalAuthorizationAction
                       platform="antigravity"
                       accountId={pendingOAuthAccount?.id}
-                      label={t('accounts.oauth.start')}
-                      onOpen={handleOAuthStart}
-                      disabled={addStatus === 'loading'}
+                      label={t(!oauthUrl && !oauthPrepareError ? 'common.shared.oauth.preparing' : 'accounts.oauth.openGoogle')}
+                      variant={addStatus === 'loading' || oauthCallbackInput.trim() ? 'secondary' : 'primary'}
+                      onOpen={async (browserId) => {
+                        authorizationCode.current?.focus()
+                        void handleOAuthStart(browserId)
+                      }}
+                      onCopyLink={handleCopyOauthUrl}
+                      disabled={!oauthUrl || addStatus === 'loading' || addStatus === 'success' || oauthCallbackSubmitting}
+                    />
+                    {oauthUrlCopied && <span role="status">{t('common.copied')}</span>}
+                  </div>
+                  {oauthPrepareError && (
+                    <div ref={revealOAuthError} key={oauthPrepareError}>
+                      {oauthPrepareError === 'ANTIGRAVITY_UNIFIED_CLI_REQUIRED' || oauthPrepareError === 'ANTIGRAVITY_UNIFIED_CLI_OUTDATED' ? (
+                        <AntigravityCliUpgradeAction
+                          onReady={retryOAuthPrepare}
+                          setup={{
+                            outdated: oauthPrepareError === 'ANTIGRAVITY_UNIFIED_CLI_OUTDATED',
+                            onConfigure: () => setCliSetupModalOpen(true),
+                          }}
+                        />
+                      ) : (
+                        <button type="button" className="btn btn-secondary btn-full" onClick={retryOAuthPrepare}>
+                          {t('common.shared.oauth.retry')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="oauth-link antigravity-auth-code">
+                    <label htmlFor="antigravity-auth-code">{t('common.shared.oauth.codeLabel')}</label>
+                    <input
+                      id="antigravity-auth-code"
+                      ref={authorizationCode}
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={oauthCallbackInput}
+                      onChange={(e) => setOauthCallbackInput(e.target.value)}
+                      placeholder={t('accounts.oauth.unifiedCallbackPlaceholder')}
+                      readOnly={oauthCallbackSubmitting || addStatus === 'success'}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                        event.preventDefault()
+                        void handleSubmitOauthCallbackUrl()
+                      }}
                     />
                     <button
                       type="button"
-                      className="btn btn-secondary"
-                      onClick={handleOAuthComplete}
-                      disabled={!oauthUrl || addStatus === 'loading'}
+                      className="btn btn-primary"
+                      onClick={handleSubmitOauthCallbackUrl}
+                      disabled={!oauthUrl || !oauthCallbackInput.trim() || oauthCallbackSubmitting || addStatus === 'success'}
                     >
-                      <Check size={16} /> {t('accounts.oauth.continue')}
+                      {oauthCallbackSubmitting ? <RefreshCw size={16} className="loading-spinner" /> : <Check size={16} />}
+                      {t(oauthCallbackSubmitting ? 'accounts.oauth.authorizing' : 'common.shared.oauth.confirmCode')}
                     </button>
                   </div>
-                  <div className="oauth-link">
-                    <label>{t('common.shared.oauth.manualCallbackLabel', '手动输入回调地址')}</label>
-                    <div className="oauth-link-row oauth-manual-input">
-                      <input
-                        type="text"
-                        value={oauthCallbackInput}
-                        onChange={(e) => setOauthCallbackInput(e.target.value)}
-                        placeholder={t('common.shared.oauth.manualCallbackPlaceholder', '粘贴完整回调地址，例如：http://localhost:1455/auth/callback?code=...&state=...')}
-                      />
-                      <button
-                        className="btn btn-secondary"
-                        onClick={handleSubmitOauthCallbackUrl}
-                        disabled={!oauthCallbackInput.trim() || oauthCallbackSubmitting}
-                      >
-                        {oauthCallbackSubmitting ? (
-                          <RefreshCw size={16} className="loading-spinner" />
-                        ) : (
-                          <Check size={16} />
-                        )}{' '}
-                        {t('common.confirm')}
-                      </button>
-                    </div>
-                  </div>
-                  {oauthCallbackError && (
-                    <div className="add-status error">
-                      <CircleAlert size={16} />
-                      <span>{oauthCallbackError}</span>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -933,9 +941,23 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                 </div>
               )}
 
-              {addMessage && (
+              {addMessage && addStatus !== 'error' && (
                 <div className={`add-feedback ${addStatus}`}>{addMessage}</div>
               )}
+              {addStatus === 'error' ? (
+                <OperationErrorDialog
+                  title={t(addTab === 'oauth' ? 'common.shared.oauth.failed' : 'common.shared.externalImport.statusFailed')}
+                  message={addMessage}
+                  onClose={dismissAddFailure}
+                />
+              ) : prepareFailure && !dismissedPreparation ? (
+                <OperationErrorDialog
+                  title={t('common.shared.oauth.failed')}
+                  message={formatAntigravitySwitchError(t, prepareFailure)}
+                  onClose={() => setDismissedPreparation(true)}
+                  primaryAction={<button type="button" className="btn btn-primary" onClick={retryOAuthPrepare}>{t('common.retry')}</button>}
+                />
+              ) : null}
             </div>
           </div>
         </div>
@@ -1597,6 +1619,8 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           const agyCheck = account.agy_quota_check
           const agyError = agyCheck?.error
           const cli = agyError?.cli
+          const cliIssue = [errorInfo?.reason, agyError?.reason].find(reason =>
+            reason && /^ANTIGRAVITY_(UNIFIED|QUOTA)_CLI_(OUTDATED|REQUIRED)$/.test(reason))
           const networkClosed = isAgyUserinfoConnectionClosed(account)
           const errorTime = errorInfo?.timestamp ?? (agyCheck && agyError ? agyCheck.started_at / 1_000_000 : undefined)
           const tierBadge = getAntigravityTierBadge(account.quota)
@@ -1671,6 +1695,12 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                       <DiagnosticStatus title={t(networkClosed
                         ? 'accounts.agyQuota.userinfoConnectionClosed'
                         : agyError ? 'accounts.agyQuota.queryFailed' : 'common.shared.quota.queryFailed')} />
+                      {cliIssue && !agyCheck?.fallback_succeeded && (
+                        <div className="antigravity-oauth-prepare-error">
+                          <span>{t(cliIssue.endsWith('_OUTDATED') ? 'accounts.agyQuota.cliOutdated' : 'accounts.agyQuota.cliRequired')}</span>
+                          <AntigravityCliUpgradeAction key={account.id} onReady={() => void handleRefresh(account.id)} />
+                        </div>
+                      )}
                       {cli && (
                         <DiagnosticText label={t('accounts.agyQuota.cliDiagnostic')} text={formatAgyCliDiagnostic(cli, t)} />
                       )}

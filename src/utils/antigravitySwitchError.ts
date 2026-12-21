@@ -4,6 +4,12 @@ export class AntigravityPostSwitchLaunchError extends Error {}
 
 export function formatAntigravitySwitchError(t: TFunction, error: unknown): string {
   const raw = String(error).replace(/^Error:\s*/, '').trim();
+  if (raw === 'invalid_grant') return t('messages.antigravityUnifiedLoginUnavailable');
+  if (raw === 'ANTIGRAVITY_OAUTH_CODE_REJECTED') return t('common.shared.oauth.codeRejected');
+  if (raw === 'ANTIGRAVITY_OAUTH_TIMEOUT') return t('common.shared.oauth.sessionTimeout');
+  if (raw === 'ANTIGRAVITY_OAUTH_DENIED') return t('common.shared.oauth.denied');
+  if (raw === 'ANTIGRAVITY_OAUTH_NETWORK') return t('common.networkErrors.directConnection', { target: 'Google' });
+  if (raw === 'ANTIGRAVITY_OAUTH_FAILED') return t('common.shared.oauth.retryLogin');
   if (raw === 'ANTIGRAVITY_ACCOUNT_USED_BY_MAIN_INSTANCE') return t('accounts.desktopInstanceUsage.mainConflict');
   if (raw === 'ANTIGRAVITY_ACCOUNT_USED_BY_NAMED_INSTANCE') return t('accounts.desktopInstanceUsage.namedConflict');
   if (raw === 'ANTIGRAVITY_PROXY_RESTART_REQUIRED') return t('antigravity.proxy.restartHint');
@@ -11,8 +17,15 @@ export function formatAntigravitySwitchError(t: TFunction, error: unknown): stri
   if (raw === 'ANTIGRAVITY_PROXY_ENTRY_UNAVAILABLE') return t('antigravity.proxy.entryUnavailable');
   if (/^ANTIGRAVITY_PROXY_(STORAGE|ACCOUNT_MISSING|TIMEOUT|BUSY|STALE|CLIENT_FAILED)$/.test(raw)) return t('codex.proxy.unified.errorFailed');
   if (raw === 'ANTIGRAVITY_SWITCH_BUSY') return t('messages.antigravitySwitchBusy');
+  if (raw === 'ANTIGRAVITY_RENEWAL_FAILED' || raw.includes('[transient_transport]')) return t('messages.antigravityRenewalFailed');
   if (raw === 'ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT') return t('messages.antigravitySwitchPrepareTimeout');
-  if (raw === 'ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE') return t('messages.antigravityUnifiedLoginUnavailable');
+  if (raw.endsWith('ANTIGRAVITY_UNIFIED_CLI_REQUIRED')) return t('accounts.oauth.unifiedCliRequired');
+  if (raw.endsWith('ANTIGRAVITY_UNIFIED_CLI_OUTDATED')) return t('accounts.oauth.unifiedCliOutdated');
+  if (raw === 'ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH') return t('common.shared.oauth.reauthorizationAccountMismatch');
+  if (raw === 'ANTIGRAVITY_DESKTOP_OUTDATED') return t('accounts.oauth.updateClient', { client: 'Antigravity', version: '2.42.0' });
+  if (raw === 'ANTIGRAVITY_IDE_OUTDATED') return t('accounts.oauth.updateClient', { client: 'Antigravity IDE', version: '2.7.0' });
+  if (raw === 'ANTIGRAVITY_VERSION_UNKNOWN') return t('accounts.oauth.versionUnknown');
+  if (raw === 'ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED' || raw.endsWith('ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE')) return t('messages.antigravityUnifiedLoginUnavailable');
   if (raw === 'ANTIGRAVITY_WINDOWS_CREDENTIAL_STORE_CAPACITY') return t('messages.antigravityWindowsCredentialStoreCapacity');
   if (raw === 'ANTIGRAVITY_WINDOWS_CREDENTIAL_TOO_LARGE') return t('messages.antigravityWindowsCredentialTooLarge');
   if (raw === 'ANTIGRAVITY_IDE_INITIALIZATION_REQUIRED') return t('antigravityLaunch.initializeHint');

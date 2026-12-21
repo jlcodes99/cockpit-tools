@@ -12,11 +12,10 @@ use tokio::{
 
 use super::{await_with_cancel, WakeupResponse};
 use crate::modules::{
-    account, antigravity_background, antigravity_proxy, oauth, t3code_account, t3code_instance,
+    account, antigravity_background, antigravity_proxy, t3code_account, t3code_instance,
     t3code_provider_bindings::{
         antigravity_identity::{observed_identity, FORCE_PROFILE_TOKEN},
         launch_paths::managed_antigravity_runtime,
-        write_antigravity_acp_profile,
     },
 };
 
@@ -152,7 +151,7 @@ pub(super) async fn wake(
         cancel,
         tokio::task::spawn_blocking(move || {
             let account = account::load_account(&account_id)?;
-            if account.pending_oauth || account.token.refresh_token.trim().is_empty() {
+            if account.require_saved_login().is_err() {
                 return Err(AUTH_REQUIRED.into());
             }
             let temp = tempfile::Builder::new()
@@ -161,14 +160,16 @@ pub(super) async fn wake(
                 .map_err(|error| error.to_string())?;
             std::fs::create_dir(temp.path().join("workspace"))
                 .map_err(|error| error.to_string())?;
-            let (client_id, client_secret, _) =
-                oauth::oauth_client_config(account.token.oauth_client_key.as_deref())?;
-            write_antigravity_acp_profile(
-                &temp.path().join("profile"),
-                &account,
-                client_id,
-                client_secret,
-            )?;
+            std::fs::create_dir_all(temp.path().join("profile/antigravity-acp/tmp"))
+                .map_err(|error| error.to_string())?;
+            let dir = temp.path().join("profile/antigravity-acp");
+            crate::modules::antigravity_credential::write_cli_profile_token(&dir, &account)
+                .map_err(|error| error.to_string())?;
+            std::fs::write(
+                dir.join("settings.json"),
+                r#"{"auth":{"type":"oauth-personal"}}"#,
+            )
+            .map_err(|error| error.to_string())?;
             Ok::<_, String>((temp, account.email))
         }),
     )
@@ -214,9 +215,7 @@ pub(super) async fn wake(
     }
     #[cfg(windows)]
     command.env("TEMP", &tmp).env("TMP", &tmp);
-    if let Some(pairs) =
-        crate::commands::account::cli_launch::antigravity_cli_proxy_pairs(&proxy)
-    {
+    if let Some(pairs) = crate::commands::account::cli_launch::antigravity_cli_proxy_pairs(&proxy) {
         command.envs(pairs);
     }
 
@@ -489,6 +488,77 @@ mod tests {
         assert_eq!(
             resolve_candidates([unsupported]).await.unwrap_err(),
             CLI_UNAVAILABLE
+        );
+    }
+}
+
+#[cfg(test)]
+mod protocol_tests {
+    use super::*;
+
+    #[test]
+    fn model_selection_keeps_cli_reasoning_level_without_substituting_models() {
+        let session = json!({"configOptions":[{"type":"select","id":"model","options":[
+            {"options":[{"value":"gemini-4-neon"}]}
+        ]}]});
+        let (method, params) = model_selection(&session, "s", "gemini-4-neon-high").unwrap();
+        assert_eq!(method, "session/set_config_option");
+        assert_eq!(params["value"], "gemini-4-neon-high");
+        assert!(model_selection(&session, "s", "missing-model").is_err());
+    }
+
+    #[tokio::test]
+    async fn prompt_uses_only_matching_session_and_rejects_interactive_tools() {
+        let mut input = Vec::new();
+        let mut reply = String::new();
+        let stream = concat!(
+            r#"{"method":"session/update","params":{"sessionId":"other","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"ignore"}}}}"#,
+            "\n",
+            r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"ok"}}}}"#,
+            "\n",
+            r#"{"id":5,"result":{"stopReason":"end_turn"}}"#,
+            "\n",
+            r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call"}}}"#,
+            "\n",
+        );
+        let mut output = BufReader::new(stream.as_bytes()).lines();
+        let result = request(
+            &mut input,
+            &mut output,
+            5,
+            "session/prompt",
+            json!({"sessionId":"s"}),
+            Some(("s", &mut reply)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reply, "ok");
+        assert_eq!(result["stopReason"], "end_turn");
+        let sent: Value = serde_json::from_slice(&input).unwrap();
+        assert_eq!(sent["method"], "session/prompt");
+        assert_eq!(
+            request(
+                &mut input,
+                &mut output,
+                6,
+                "session/prompt",
+                json!({}),
+                None
+            )
+            .await
+            .unwrap_err(),
+            INTERACTIVE
+        );
+    }
+
+    #[tokio::test]
+    async fn cancelled_wakeup_does_not_start_a_cli() {
+        let (_sender, cancel) = watch::channel(true);
+        assert_eq!(
+            wake("missing", "missing", "hi", Some(&cancel))
+                .await
+                .unwrap_err(),
+            super::super::wakeup_cancelled_error()
         );
     }
 }

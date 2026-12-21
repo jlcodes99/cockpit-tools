@@ -136,12 +136,9 @@ export const getAntigravityModelDisplayName = (value: string): string => {
   return found?.displayName || value;
 };
 
+// agy models is authoritative. Local aliases only supply display metadata.
 export const filterAntigravityModelOptions = (
   models: AntigravityModelOption[],
-  options?: {
-    allowedModelKeys?: Iterable<string>;
-    includeNonRecommended?: boolean;
-  },
 ): AntigravityModelOption[] => {
   if (!Array.isArray(models) || models.length === 0) {
     return [];
@@ -151,13 +148,11 @@ export const filterAntigravityModelOptions = (
   const seen = new Set<string>();
 
   models.forEach((model) => {
-    if (options?.includeNonRecommended === false && model.recommended === false) return;
     const canonical = resolveCanonicalModel({
       id: model.id,
       modelConstant: model.modelConstant,
       displayName: model.displayName,
     });
-    if (!canonical && !(model.recommended === true && model.modelConstant)) return;
     const id = model.id.trim();
     if (!id || seen.has(id)) return;
     seen.add(id);
@@ -165,7 +160,7 @@ export const filterAntigravityModelOptions = (
       id,
       displayName: (model.displayName || '').trim() || canonical?.displayName || id,
       modelConstant: model.modelConstant || canonical?.modelConstant,
-      recommended: true,
+      recommended: model.recommended,
     });
   });
 
@@ -179,20 +174,6 @@ export const getPreferredAntigravityWakeupModelId = (models: AntigravityModelOpt
   || models.find((model) => /flash/i.test(model.displayName || model.id))?.id
   || models[0]?.id
   || '';
-
-export const collectAntigravityQuotaModelKeys = (accounts: Account[]): string[] => {
-  const keys: string[] = [];
-  const seen = new Set<string>();
-  accounts.forEach((account) => {
-    (account.quota?.models || []).forEach((model) => {
-      const key = normalize(model.name);
-      if (!key || seen.has(key)) return;
-      seen.add(key);
-      keys.push(model.name);
-    });
-  });
-  return keys;
-};
 
 export const buildAntigravityFallbackModelOptions = (_accounts: Account[]): AntigravityModelOption[] =>
   [];

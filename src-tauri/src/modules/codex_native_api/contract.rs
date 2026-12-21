@@ -420,6 +420,9 @@ pub struct WorkbuddyDelegateSelection {
     pub antigravity_source: Option<crate::models::Account>,
 }
 
+/// Publishing the cursor and session preference is deferred until a candidate is accepted.
+pub type RouteCommit<'a> = BoxFuture<'a, Option<crate::models::codex_local_access::CodexSessionAffinity>>;
+
 pub trait Host: Send + Sync + 'static {
     /// Only a confirmed pool removal retires a manual choice. A paused,
     /// temporarily unavailable or incompatible member is still in the pool.
@@ -668,6 +671,16 @@ pub trait Host: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Option<Route>, ServiceError>> {
         Box::pin(async { Ok(None) })
     }
+    fn route_audio_candidate<'a>(
+        &'a self, caller: &'a Caller, request: RouteRequest,
+    ) -> BoxFuture<'a, Result<(Route, Option<RouteCommit<'a>>), ServiceError>> {
+        Box::pin(async move { self.route(caller, request).await.map(|route| (route, None)) })
+    }
+
+    /// Transient routing evidence only. This must never change authorization,
+    /// quota state, or routing of requests without audio.
+    fn note_astra_audio_rejection(&self, _caller: &Caller, _route: &Route) {}
+
     fn capability_fallback_decision<'a>(
         &'a self,
         _caller: &'a Caller,

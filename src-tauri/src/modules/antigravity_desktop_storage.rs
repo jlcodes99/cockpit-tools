@@ -98,11 +98,20 @@ pub(super) fn read_selected(
 
 pub(super) fn switch(dir: &Path, account: &Account, cli: CliSync) -> Result<(), String> {
     let route = resolve(dir)?;
+    let scope = if route.unified || account.token.is_unified_oauth() {
+        Some(
+            crate::modules::antigravity_paths::legacy_default_user_data_dir()?
+                .join("credential-user-scope"),
+        )
+    } else {
+        None
+    };
     switch_selected(
         dir,
         route,
         account,
         cli,
+        scope.as_deref(),
         read_system_secret_for,
         |text| {
             // macOS wraps keychain entries in go-keyring-base64. Do not wrap
@@ -125,11 +134,21 @@ fn switch_selected(
     route: Route,
     account: &Account,
     cli: CliSync,
+    scope: Option<&Path>,
     read_keychain: impl Fn(&str) -> Result<Option<String>, String>,
     write_unified: impl Fn(&str) -> Result<(), String>,
     write_legacy: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
+    let unified = account.token.is_unified_oauth();
+    let marker = dir.join(if forced() {
+        FILE_FLAG
+    } else {
+        "antigravity-unified-session"
+    });
     let sync = || {
+        if unified {
+            return Ok(());
+        }
         let session = match cli {
             CliSync::Skip => None,
             CliSync::IfInitialized => initialized_cli_session_path(dir)?,
@@ -140,44 +159,129 @@ fn switch_selected(
         if !route.file_only {
             validate_windows_credential_size(payload.len())?;
         }
-        write_antigravity_credential_payload(
-            &payload,
-            &dir.join(DESKTOP_FALLBACK_FILE),
-            session.as_deref(),
-            |text| {
-                if route.file_only {
-                    Ok(())
-                } else {
-                    write_legacy(text)
-                }
-            },
-        )
+        // A standard grant belongs to the personal store even if the previous
+        // user was unified. Leave the other grant intact and switch the selectors.
+        let mut changes = Vec::new();
+        if let Some(file) = &session {
+            changes.push((file.with_file_name(CLI_UNIFIED_SESSION_FILE), None));
+        }
+        if route.unified {
+            changes.push((marker.clone(), None));
+        }
+        crate::modules::antigravity_login_files::publish(changes, || {
+            write_antigravity_credential_payload(
+                &payload,
+                &dir.join(DESKTOP_FALLBACK_FILE),
+                session.as_deref(),
+                |text| {
+                    if route.file_only {
+                        Ok(())
+                    } else {
+                        write_legacy(text)
+                    }
+                },
+            )
+        })
     };
-    if !route.unified {
+    let old_scope = match scope {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(value) => Some((path, value)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.to_string()),
+        },
+        None => None,
+    };
+    let sync = || match &old_scope {
+        Some((path, old)) => sync_without_old_scope(path, old, sync),
+        None => sync(),
+    };
+    if !unified {
         return sync();
     }
-    let path = route.file(dir);
+    let mut files = Vec::new();
+    let cli_dir = dir.join("antigravity-cli");
+    if matches!(cli, CliSync::Always) || (matches!(cli, CliSync::IfInitialized) && cli_dir.is_dir())
+    {
+        std::fs::create_dir_all(&cli_dir).map_err(|e| e.to_string())?;
+        files.push((
+            cli_dir.join(CLI_UNIFIED_TOKEN_FILE),
+            Some(build_unified_credential_payload(account)?),
+        ));
+        files.push((cli_dir.join(CLI_UNIFIED_SESSION_FILE), Some(String::new())));
+    }
+    if !route.unified {
+        files.push((marker.clone(), Some(String::new())));
+    }
+    let path = dir.join(UNIFIED_FILE);
     let mirror = path.try_exists().map_err(|e| e.to_string())?;
+    if route.file_only && !mirror {
+        files.insert(
+            0,
+            (
+                path.clone(),
+                Some(build_unified_credential_payload(account)?),
+            ),
+        );
+    }
     let sync_files = || {
-        if !route.file_only && !mirror {
-            return sync();
+        if mirror {
+            switch_unified_file(&path, account, sync)
+        } else {
+            sync()
         }
-        switch_unified_file(&path, account, sync)
     };
-    if route.file_only {
-        return sync_files();
+    // Prepare reversible file writes first. The system store is the final write
+    // for a new slot, so a failed CLI/marker write cannot leave a new login.
+    crate::modules::antigravity_login_files::publish(files, || {
+        if route.file_only {
+            return sync_files();
+        }
+        let current = read_keychain(UNIFIED_USER)?;
+        if current.is_none() {
+            if mirror {
+                return sync_files();
+            }
+            let payload = build_unified_credential_payload(account)?;
+            let write = || {
+                write_verified_personal_payload(
+                    &payload,
+                    || read_keychain(UNIFIED_USER),
+                    |text| write_unified(text),
+                )
+            };
+            return match &old_scope {
+                Some((path, old)) => sync_without_old_scope(path, old, write),
+                None => write(),
+            };
+        }
+        switch_unified(
+            account,
+            current,
+            || read_keychain(UNIFIED_USER),
+            |_, text| write_unified(text),
+            sync_files,
+        )
+    })
+}
+
+fn sync_without_old_scope(
+    path: &Path,
+    old: &str,
+    sync: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if !replace_secret_string_if_matches(path, Some(old), None)? {
+        return Err("ANTIGRAVITY_SWITCH_BUSY".into());
     }
-    let current = read_keychain(UNIFIED_USER)?;
-    if current.is_none() && mirror {
-        return sync_files();
+    if let Err(error) = sync() {
+        // Do not overwrite a new pointer created by an external login.
+        replace_secret_string_if_matches(path, None, Some(old))
+            .map_err(|e| format!("{error} (rollback: {e})"))?;
+        return Err(error);
     }
-    switch_unified(
-        account,
-        current,
-        || read_keychain(UNIFIED_USER),
-        |_, text| write_unified(text),
-        sync_files,
-    )
+    diag::event(format_args!(
+        "stage=cleanup credential_user_scope_removed=1"
+    ));
+    Ok(())
 }
 
 fn switch_unified_file(
@@ -216,15 +320,30 @@ pub(super) fn instance_file(dir: &Path) -> Result<PathBuf, String> {
 #[cfg(any(test, target_os = "windows"))]
 pub(super) fn write_instance(dir: &Path, account: &Account) -> Result<(), String> {
     let route = select(dir, true, SystemTime::now())?;
-    let path = route.file(dir);
-    if route.unified {
-        return switch_unified_file(&path, account, || Ok(()));
+    if account.token.is_unified_oauth() {
+        if route.unified {
+            return switch_unified_file(&dir.join(UNIFIED_FILE), account, || Ok(()));
+        }
+        return crate::modules::antigravity_login_files::publish(
+            vec![
+                (
+                    dir.join(UNIFIED_FILE),
+                    Some(build_unified_credential_payload(account)?),
+                ),
+                (dir.join(FILE_FLAG), Some(String::new())),
+            ],
+            || Ok(()),
+        );
     }
-    write_antigravity_credential_payload(
-        &build_antigravity_credential_payload(account)?,
-        &path,
-        None,
-        |_| Ok(()),
+    crate::modules::antigravity_login_files::publish(
+        vec![
+            (
+                dir.join(DESKTOP_FALLBACK_FILE),
+                Some(build_antigravity_credential_payload(account)?),
+            ),
+            (dir.join(FILE_FLAG), None),
+        ],
+        || Ok(()),
     )
 }
 
@@ -234,6 +353,33 @@ mod tests {
     use super::*;
     use std::{cell::RefCell, fs};
     const ORIGINAL: &str = " { \"token\":{\"refresh_token\":\"before\"},\"other\":42 }\n";
+
+    #[test]
+    fn failed_sync_restores_only_the_original_desktop_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credential-user-scope");
+        fs::write(&path, "external").unwrap();
+        assert_eq!(
+            sync_without_old_scope(&path, "old", || panic!()).unwrap_err(),
+            "ANTIGRAVITY_SWITCH_BUSY"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+        for concurrent in [false, true] {
+            fs::write(&path, "old").unwrap();
+            let result = sync_without_old_scope(&path, "old", || {
+                assert!(!path.exists());
+                if concurrent {
+                    fs::write(&path, "new").unwrap();
+                }
+                Err("sync failed".into())
+            });
+            assert_eq!(result.unwrap_err(), "sync failed");
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                if concurrent { "new" } else { "old" }
+            );
+        }
+    }
 
     #[test]
     fn timeout_expires_at_one_hour_without_switching_flag_paths() {
@@ -272,106 +418,95 @@ mod tests {
     }
 
     #[test]
-    fn default_cli_updates_active_unified_login_and_creates_cli_file() {
+    fn standard_switch_preserves_unified_store_and_rolls_back_selectors_on_failure() {
         for file_only in [true, false] {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path();
-            let route = Route { file_only, unified: true };
-            let key = std::cell::RefCell::new(ORIGINAL.to_owned());
-            if file_only {
+            for fail in [false, true] {
+                if file_only && fail {
+                    continue;
+                }
+                let dir = tempfile::tempdir().unwrap();
+                let root = dir.path();
+                let cli = root.join("antigravity-cli");
+                fs::create_dir_all(&cli).unwrap();
+                let desktop_marker = root.join(if forced() {
+                    FILE_FLAG
+                } else {
+                    "antigravity-unified-session"
+                });
+                let cli_marker = cli.join(CLI_UNIFIED_SESSION_FILE);
+                let scope = root.join("credential-user-scope");
+                for marker in [&desktop_marker, &cli_marker, &scope] {
+                    fs::write(marker, "old").unwrap();
+                }
                 fs::write(root.join(UNIFIED_FILE), ORIGINAL).unwrap();
-            }
-            let read = |user: &str| {
-                assert!(!file_only);
-                assert_eq!(user, UNIFIED_USER);
-                Ok(Some(key.borrow().clone()))
-            };
-            switch_selected(root, route, &account_with_id_token(None), CliSync::Always,
-                read, |text| { key.replace(text.to_owned()); Ok(()) },
-                |_| { assert!(!file_only); Ok(()) }).unwrap();
-            let active = read_selected(root, route, read).unwrap().unwrap();
-            let cli = read_antigravity_credential_file(&cli_session_path(&root.join("antigravity-cli"))).unwrap().unwrap();
-            assert_eq!(active.refresh_token, "fixture-refresh");
-            assert_eq!(active.refresh_token, cli.refresh_token);
-        }
-    }
-
-    #[test]
-    fn file_mode_never_uses_keychain_and_imports_the_selected_slot() {
-        for unified in [true, false] {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path();
-            let route = Route {
-                file_only: true,
-                unified,
-            };
-            fs::write(root.join(UNIFIED_FILE), ORIGINAL).unwrap();
-            fs::create_dir(root.join("antigravity-cli")).unwrap();
-            switch_selected(
-                root,
-                route,
-                &account_with_id_token(None),
-                CliSync::IfInitialized,
-                |_| panic!(),
-                |_| panic!(),
-                |_| panic!(),
-            )
-            .unwrap();
-            let active = read_selected(root, route, |_| panic!()).unwrap().unwrap();
-            assert_eq!(active.refresh_token, "fixture-refresh");
-            assert!(cli_session_path(&root.join("antigravity-cli")).is_file());
-            let raw = fs::read_to_string(root.join(UNIFIED_FILE)).unwrap();
-            if unified {
-                let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
-                assert_eq!(value["other"], 42);
-            } else {
-                assert_eq!(raw, ORIGINAL);
+                fs::write(cli.join(CLI_UNIFIED_TOKEN_FILE), ORIGINAL).unwrap();
+                let result = switch_selected(
+                    root,
+                    Route {
+                        file_only,
+                        unified: true,
+                    },
+                    &account_with_id_token(None),
+                    CliSync::Always,
+                    Some(&scope),
+                    |_| panic!("unified read"),
+                    |_| panic!("unified write"),
+                    |_| {
+                        assert!(!file_only);
+                        if fail {
+                            Err("system store failed".into())
+                        } else {
+                            Ok(())
+                        }
+                    },
+                );
+                assert_eq!(result.is_err(), fail);
+                for marker in [&desktop_marker, &cli_marker, &scope] {
+                    assert_eq!(marker.exists(), fail);
+                }
+                assert_eq!(
+                    fs::read_to_string(root.join(UNIFIED_FILE)).unwrap(),
+                    ORIGINAL
+                );
+                assert_eq!(
+                    fs::read_to_string(cli.join(CLI_UNIFIED_TOKEN_FILE)).unwrap(),
+                    ORIGINAL
+                );
+                for path in [root.join(DESKTOP_FALLBACK_FILE), cli.join(CLI_TOKEN_FILE)] {
+                    if fail {
+                        assert!(!path.exists());
+                    } else {
+                        let login = read_antigravity_credential_file(&path).unwrap().unwrap();
+                        assert_eq!(login.refresh_token, "fixture-refresh");
+                        assert!(!login.is_unified_oauth());
+                    }
+                }
             }
         }
     }
 
     #[test]
-    fn unified_file_and_keychain_rollback_do_not_overwrite_external_login() {
+    fn unified_file_rollback_preserves_external_login() {
         for changed in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join(UNIFIED_FILE);
             fs::write(&path, ORIGINAL).unwrap();
-            let slot = RefCell::new(ORIGINAL.to_owned());
-            let result = switch_selected(
-                dir.path(),
-                Route {
-                    file_only: false,
-                    unified: true,
-                },
-                &account_with_id_token(None),
-                CliSync::IfInitialized,
-                |_| Ok(Some(slot.borrow().clone())),
-                |value| {
-                    slot.replace(value.to_owned());
-                    Ok(())
-                },
-                |_| {
-                    assert!(fs::read_to_string(&path)
-                        .unwrap()
-                        .contains("fixture-refresh"));
-                    if changed {
-                        fs::write(&path, "external").unwrap();
-                    }
-                    Err("failure".into())
-                },
-            );
+            let result = switch_unified_file(&path, &account_with_id_token(None), || {
+                if changed {
+                    fs::write(&path, "external").unwrap();
+                }
+                Err("failure".into())
+            });
             assert_eq!(result.unwrap_err(), "failure");
             assert_eq!(
-                fs::read_to_string(&path).unwrap(),
+                fs::read_to_string(path).unwrap(),
                 if changed { "external" } else { ORIGINAL }
             );
-            assert_eq!(slot.into_inner(), ORIGINAL);
-            assert!(!dir.path().join(DESKTOP_FALLBACK_FILE).exists());
         }
     }
 
     #[test]
-    fn missing_unified_file_never_imports_legacy_or_creates_a_session() {
+    fn missing_unified_file_never_imports_legacy() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(DESKTOP_FALLBACK_FILE), ORIGINAL).unwrap();
         let route = Route {
@@ -381,16 +516,6 @@ mod tests {
         assert!(read_selected(dir.path(), route, |_| panic!())
             .unwrap()
             .is_none());
-        assert!(switch_selected(
-            dir.path(),
-            route,
-            &account_with_id_token(None),
-            CliSync::IfInitialized,
-            |_| panic!(),
-            |_| panic!(),
-            |_| panic!()
-        )
-        .is_err());
         assert!(!route.file(dir.path()).exists());
     }
 
@@ -406,7 +531,7 @@ mod tests {
         let active = read_antigravity_instance_credential(dir).unwrap().unwrap();
         assert_eq!(active.refresh_token, "fixture-refresh");
         assert_eq!(
-            fs::read_to_string(dir.join(DESKTOP_FALLBACK_FILE)).unwrap(),
+            fs::read_to_string(dir.join(UNIFIED_FILE)).unwrap(),
             ORIGINAL
         );
         assert!(!dir.join("antigravity-cli").exists());
@@ -415,15 +540,8 @@ mod tests {
             validate_windows_credential_size(2561).unwrap_err(),
             "ANTIGRAVITY_WINDOWS_CREDENTIAL_TOO_LARGE"
         );
-        fs::remove_file(dir.join(FILE_FLAG)).unwrap();
-        fs::write(dir.join("antigravity-unified-session"), "").unwrap();
-        assert_eq!(
-            read_antigravity_instance_credential(dir)
-                .unwrap()
-                .unwrap()
-                .refresh_token,
-            "before"
-        );
+        assert!(!dir.join(FILE_FLAG).exists());
+        assert!(!active.is_unified_oauth());
     }
 
     #[test]
@@ -443,6 +561,7 @@ mod tests {
             route,
             &account_with_id_token(None),
             CliSync::Skip,
+            None,
             |user| {
                 assert_eq!(user, UNIFIED_USER);
                 Ok(Some(slot.borrow().clone()))
@@ -490,5 +609,128 @@ mod tests {
         );
         assert_eq!(read(Ok(None)).unwrap().unwrap().refresh_token, "before");
         assert!(read(Err("denied".into())).is_err());
+    }
+
+    #[test]
+    fn standard_credentials_cannot_overwrite_a_cloud_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UNIFIED_FILE);
+        let original =
+            r#"{"token":{"refresh_token":"old-refresh"},"auth_method":"consumer","unified":true}"#;
+        fs::write(&path, original).unwrap();
+        assert!(switch_unified_file(&path, &account_with_id_token(None), || Ok(())).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+}
+
+#[cfg(test)]
+mod unified_login_tests {
+    use super::super::instance_credential_tests::account_with_id_token;
+    use super::*;
+    use std::{cell::RefCell, fs};
+
+    fn unified_account() -> Account {
+        let mut account = account_with_id_token(None);
+        account.token.oauth_client_key =
+            Some(crate::modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
+        account
+    }
+
+    #[test]
+    fn antigravity_dual_login_roundtrip_keeps_other_channel_out_of_public_payloads() {
+        let mut account = account_with_id_token(None);
+        account.token.refresh_token = "personal-only".into();
+        account.replace_login(unified_account().token);
+        assert!(!serde_json::to_string(&account)
+            .unwrap()
+            .contains("personal-only"));
+        let stored = crate::modules::account::storage_value(&account).unwrap();
+        let mut loaded: Account = serde_json::from_value(stored).unwrap();
+        assert!(loaded.select_login(false));
+        assert_eq!(loaded.token.refresh_token, "personal-only");
+        let mut updated = loaded.token.clone();
+        updated.refresh_token = "rotated".into();
+        loaded.replace_login(updated);
+        assert!(loaded.select_login(true));
+        assert_eq!(loaded.token.refresh_token, "fixture-refresh");
+        assert!(loaded.select_login(false));
+        assert_eq!(loaded.token.refresh_token, "rotated");
+    }
+
+    #[test]
+    fn antigravity_first_unified_login_rolls_back_files_on_system_failure() {
+        for fail in [true, false] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            let scope = root.join("credential-user-scope");
+            fs::write(&scope, "old").unwrap();
+            let store = RefCell::new(None);
+            let result = switch_selected(
+                root,
+                Route {
+                    file_only: false,
+                    unified: false,
+                },
+                &unified_account(),
+                CliSync::Always,
+                Some(&scope),
+                |_| Ok(store.borrow().clone()),
+                |value| {
+                    if fail {
+                        return Err("denied".into());
+                    }
+                    store.replace(Some(value.to_owned()));
+                    Ok(())
+                },
+                |_| panic!("legacy write"),
+            );
+            assert_eq!(result.is_err(), fail);
+            assert_eq!(scope.exists(), fail);
+            for file in [CLI_UNIFIED_TOKEN_FILE, CLI_UNIFIED_SESSION_FILE] {
+                assert_eq!(root.join("antigravity-cli").join(file).exists(), !fail);
+            }
+            assert_eq!(
+                root.join(if forced() {
+                    FILE_FLAG
+                } else {
+                    "antigravity-unified-session"
+                })
+                .exists(),
+                !fail
+            );
+            if let Some(value) = store.into_inner() {
+                assert!(parse_antigravity_system_credential(&value)
+                    .unwrap()
+                    .is_unified_oauth());
+            }
+        }
+    }
+
+    #[test]
+    fn antigravity_signed_out_slot_can_be_restored_only_with_unified_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UNIFIED_FILE);
+        let raw = r#"{"token":null,"unified":true,"auth_method":"consumer"}"#;
+        fs::write(&path, raw).unwrap();
+        assert!(switch_unified_file(&path, &account_with_id_token(None), || Ok(())).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), raw);
+        switch_unified_file(&path, &unified_account(), || Ok(())).unwrap();
+        let stored = read_antigravity_credential_file(&path).unwrap().unwrap();
+        assert!(stored.is_unified_oauth());
+        assert_eq!(stored.refresh_token, "fixture-refresh");
+    }
+
+    #[test]
+    fn antigravity_unified_instance_uses_own_file_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write_instance(root, &unified_account()).unwrap();
+        assert!(instance_uses_unified(root).unwrap());
+        assert!(!root.join("antigravity-unified-session").exists());
+        assert!(!root.join("antigravity-cli").exists());
+        assert!(read_antigravity_instance_credential(root)
+            .unwrap()
+            .unwrap()
+            .is_unified_oauth());
     }
 }

@@ -102,7 +102,8 @@ pub(crate) fn match_account_id_for_credential(
         let token_matches: Vec<&Account> = eligible
             .iter()
             .copied()
-            .filter(|account| account.token.refresh_token.trim() == token)
+            .filter(|account| account.token.refresh_token.trim() == token
+                || account.alternate_login.as_ref().is_some_and(|other| other.refresh_token.trim() == token))
             .collect();
         if token_matches.len() == 1 {
             return Some(token_matches[0].id.clone());
