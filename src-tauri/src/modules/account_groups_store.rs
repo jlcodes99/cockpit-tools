@@ -16,7 +16,7 @@ use std::{
 
 pub(crate) const ANTIGRAVITY: &str = "antigravity";
 pub(crate) const CODEX: &str = "codex";
-const CONFLICT: &str = "ACCOUNT_GROUPS_CHANGED";
+pub(crate) const CONFLICT: &str = "ACCOUNT_GROUPS_CHANGED";
 const DATABASE: &str = "account_groups.sqlite";
 
 pub(crate) fn filename(platform: &str) -> String {

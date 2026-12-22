@@ -54,6 +54,7 @@ pub const RESPONSE_TYPE: &str = "response.automation";
 pub const CODEBUDDY_CN_CLI_TARGET: &str = "codebuddy_cn_cli";
 pub const CLIENT_ACTIONS_FEATURE: &str = "client_actions_v1";
 pub const PELICAN_TESTS_FEATURE: &str = "pelican_tests_v1";
+pub const CODEX_ACCOUNT_ORGANIZATION_FEATURE: &str = "codex_account_organization_v1";
 
 impl AccountPlatform {
     fn requires_client_actions(self) -> bool {
@@ -140,6 +141,25 @@ pub enum Operation {
     CodexPelicanCancel {
         batch_id: String,
     },
+    CodexAccountTagsUpdate {
+        account_ids: Vec<String>,
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    CodexAccountGroupsList,
+    CodexAccountGroupAdd {
+        group: String,
+        account_ids: Vec<String>,
+    },
+    CodexAccountGroupRemove {
+        group: String,
+        account_ids: Vec<String>,
+    },
+    CodexAccountGroupMove {
+        from_group: String,
+        to_group: String,
+        account_ids: Vec<String>,
+    },
 }
 
 fn default_pelican_history_limit() -> usize {
@@ -165,6 +185,11 @@ impl Operation {
             | Self::CodexPelicanGet { .. }
             | Self::CodexPelicanHistory { .. }
             | Self::CodexPelicanCancel { .. } => Some(PELICAN_TESTS_FEATURE),
+            Self::CodexAccountTagsUpdate { .. }
+            | Self::CodexAccountGroupsList
+            | Self::CodexAccountGroupAdd { .. }
+            | Self::CodexAccountGroupRemove { .. }
+            | Self::CodexAccountGroupMove { .. } => Some(CODEX_ACCOUNT_ORGANIZATION_FEATURE),
             _ => None,
         }
     }
