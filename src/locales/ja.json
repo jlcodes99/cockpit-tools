@@ -9951,6 +9951,8 @@
       "extra": "追加利用",
       "empty": "上限データなし",
       "unsupported": "更新不可",
+      "sessionInvalid": "ログイン無効",
+      "sessionInvalidHint": "ログインが無効になったため、表示中のクォータは古い情報です。再度ログインしてください。ログインできない場合は、アカウントが無効化された可能性があります。",
       "updatedAt": "更新：{{time}}",
       "resetAt": "{{label}} リセット：{{time}}",
       "refreshSuccess": "上限を更新しました",

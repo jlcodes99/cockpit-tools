@@ -1,5 +1,5 @@
 import type { Account } from '../types/account';
-import type { ClaudeAccount } from '../types/claude';
+import { isClaudeSessionInvalid, type ClaudeAccount } from '../types/claude';
 import type { CodebuddyAccount } from '../types/codebuddy';
 import { getCodebuddyExtraCreditSummary, getCodebuddyOfficialQuotaModel, getCodebuddyResourceSummary } from '../types/codebuddy';
 import { type CodexAccount, getCodexQuotaWindows, isCodexAgentIdentityAccount, isCodexWebSessionAccount } from '../types/codex';
@@ -104,7 +104,10 @@ export function getRecommendedClaudeAccount(
   currentId: string | null | undefined,
 ): ClaudeAccount | null {
   if (accounts.length <= 1) return null;
-  const others = accounts.filter((account) => account.id !== currentId);
+  // Quota saved before the login was rejected must not win the recommendation.
+  const others = accounts.filter(
+    (account) => account.id !== currentId && !isClaudeSessionInvalid(account),
+  );
   if (others.length === 0) return null;
 
   const getScore = (account: ClaudeAccount) => {

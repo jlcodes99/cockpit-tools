@@ -10266,6 +10266,8 @@
       "extra": "Extra usage",
       "empty": "No quota",
       "unsupported": "Not refreshable",
+      "sessionInvalid": "Login expired",
+      "sessionInvalidHint": "This login is no longer valid, so the quota shown is out of date. Sign in again. If you cannot, the account may have been disabled.",
       "updatedAt": "Updated: {{time}}",
       "resetAt": "{{label}} resets: {{time}}",
       "refreshSuccess": "Quota refreshed",

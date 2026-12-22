@@ -9951,6 +9951,8 @@
       "extra": "Uso extra",
       "empty": "Sem cota",
       "unsupported": "Não atualiza",
+      "sessionInvalid": "Login inválido",
+      "sessionInvalidHint": "Este login não é mais válido, então a cota exibida está desatualizada. Entre novamente. Se não conseguir, a conta pode ter sido desativada.",
       "updatedAt": "Atualizado: {{time}}",
       "resetAt": "{{label}} reinicia: {{time}}",
       "refreshSuccess": "Cota atualizada",

@@ -103,6 +103,7 @@ import type {
 } from '../types/claude';
 import { isMenuVisiblePlatform, type PlatformId } from '../types/platform';
 import { getClaudePlanPresentation } from '../presentation/editorPlanBadge';
+import { getClaudeQuotaErrorMessage } from '../presentation/platformAccountPresentation';
 import {
   formatClaudeResetTime,
   getClaudeAccountDisplayEmail,
@@ -112,6 +113,7 @@ import {
   isClaudeProviderApiKeyAccount,
   isClaudeDesktopOAuthAccount,
   isClaudeDesktopRuntimeAccount,
+  isClaudeSessionInvalid,
   normalizeClaudeAuthMode,
 } from '../types/claude';
 import {
@@ -1992,10 +1994,11 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     try {
       await store.refreshToken(accountId);
       const refreshed = useClaudeAccountStore.getState().accounts.find((account) => account.id === accountId);
-      if (refreshed?.quota_error?.message) {
+      const refreshError = refreshed && getClaudeQuotaErrorMessage(refreshed, t);
+      if (refreshError) {
         setMessage({
           text: t('claude.quota.refreshWithWarning', '额度刷新失败：{{error}}', {
-            error: refreshed.quota_error.message,
+            error: refreshError,
           }),
           tone: 'error',
         });
@@ -2277,6 +2280,13 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     return <span className={`tier-badge ${className}`} title={label}>{label}</span>;
   };
 
+  const renderSessionInvalidTag = (account: ClaudeAccount) => isClaudeSessionInvalid(account) && (
+    <span className="codex-status-pill quota-error" title={getClaudeQuotaErrorMessage(account, t)}>
+      <CircleAlert size={12} />
+      {t('claude.quota.sessionInvalid', '登录已失效')}
+    </span>
+  );
+
   const getDesktopGatewayProviderTitle = (account: ClaudeAccount) => (
     account.api_provider_name?.trim()
     || account.organization_name?.trim()
@@ -2336,7 +2346,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
 
   const renderQuotaSummary = (account: ClaudeAccount, variant: 'card' | 'table') => {
     const items = buildClaudeQuotaSummaryItems(account, t);
-    const errorMessage = account.quota_error?.message?.trim();
+    const errorMessage = getClaudeQuotaErrorMessage(account, t);
     const isDesktopAccount = isClaudeDesktopOAuthAccount(account);
     const isApiKey = normalizeClaudeAuthMode(account.auth_mode) === 'api_key';
     const canOpenVerificationWindow = isDesktopAccount && isClaudeCloudflareError(errorMessage);
@@ -2742,6 +2752,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                             {maskAccountText(cardTitle)}
                           </span>
                           {isCurrent && <span className="current-tag">{t('accounts.status.current', '当前')}</span>}
+                          {renderSessionInvalidTag(account)}
                           {!isProviderAccount && renderPlanControl(account)}
                         </div>
                         {isProviderAccount ? (
@@ -2862,6 +2873,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                                     {maskAccountText(tableTitle)}
                                   </span>
                                   {isCurrent && <span className="mini-tag current">{t('accounts.status.current', '当前')}</span>}
+                                  {renderSessionInvalidTag(account)}
                                 </div>
                                 <div className="account-sub-line codex-account-meta-inline">
                                   {account.organization_name && !isProviderAccount && (

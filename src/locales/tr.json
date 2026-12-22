@@ -9951,6 +9951,8 @@
       "extra": "Ek kullanım",
       "empty": "Kota yok",
       "unsupported": "Yenilenemez",
+      "sessionInvalid": "Oturum geçersiz",
+      "sessionInvalidHint": "Bu oturum artık geçerli değil, bu nedenle gösterilen kota güncel değil. Yeniden giriş yapın. Giriş yapamıyorsanız hesap devre dışı bırakılmış olabilir.",
       "updatedAt": "Güncellendi: {{time}}",
       "resetAt": "{{label}} sıfırlanır: {{time}}",
       "refreshSuccess": "Kota yenilendi",

@@ -10266,6 +10266,8 @@
       "extra": "额外用量",
       "empty": "暂无额度",
       "unsupported": "不可刷新",
+      "sessionInvalid": "登录已失效",
+      "sessionInvalidHint": "登录已失效，显示的是失效前的额度。请重新登录；如果无法登录，账号可能已被停用。",
       "updatedAt": "更新：{{time}}",
       "resetAt": "{{label}} 重置：{{time}}",
       "refreshSuccess": "额度已刷新",

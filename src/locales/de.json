@@ -9951,6 +9951,8 @@
       "extra": "Zusatznutzung",
       "empty": "Kein Kontingent",
       "unsupported": "Nicht aktualisierbar",
+      "sessionInvalid": "Anmeldung ungültig",
+      "sessionInvalidHint": "Diese Anmeldung ist nicht mehr gültig, das angezeigte Kontingent ist daher veraltet. Melden Sie sich erneut an. Falls das nicht möglich ist, wurde das Konto möglicherweise deaktiviert.",
       "updatedAt": "Aktualisiert: {{time}}",
       "resetAt": "{{label}} zurückgesetzt: {{time}}",
       "refreshSuccess": "Kontingent aktualisiert",
