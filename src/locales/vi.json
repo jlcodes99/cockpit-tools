@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window thường tương ứng với hạn mức 5 giờ. Với người dùng miễn phí, primary_window có thể tương ứng với hạn mức tuần và thay đổi theo gói đăng ký.",
       "quotaResetDelayLabel": "Chờ sau khi đặt lại",
       "quotaResetDelayInvalid": "Nhập số phút nguyên không âm trong phạm vi cho phép.",
+      "accountStaggerLabel": "Khoảng cách đánh thức từng tài khoản",
+      "accountStaggerHint": "Khi lớn hơn 0, chỉ bắt đầu lượt khi tài khoản thứ 1 đặt lại hạn mức, rồi đánh thức lần lượt các tài khoản còn lại sau khoảng thời gian này.",
+      "accountStaggerInvalid": "Nhập số nguyên từ 0 đến 1440 phút.",
+      "accountStaggerDisabledPoolHint": "Hàng đợi giãn cách không khả dụng với nhóm dịch vụ API; hãy chuyển sang chọn tài khoản thủ công.",
+      "accountStaggerNeedTwoAccountsHint": "Chọn ít nhất 2 tài khoản để áp dụng đánh thức giãn cách.",
+      "accountStaggerWindowWarn": "{{count}} tài khoản × {{minutes}} phút = {{total}} phút vượt quá khung 5 giờ thông thường; hãy kiểm tra lại.",
+      "accountStaggerOrderLabel": "Thứ tự đánh thức (tài khoản thứ 1 kích hoạt khi đặt lại)",
+      "accountStaggerAnchorBadge": "Tài khoản mốc",
+      "accountStaggerMoveUp": "Di chuyển lên",
+      "accountStaggerMoveDown": "Di chuyển xuống",
+      "scheduleStaggerBadge": "Giãn cách {{minutes}} phút",
+      "staggerProgressLabel": "Hàng đợi giãn cách {{completed}}/{{total}}",
+      "staggerNextAccount": "Tiếp theo: {{account}} ({{time}})",
+      "cancelStaggerRound": "Dừng hàng đợi",
+      "noticeStaggerCancelled": "Đã dừng hàng đợi đánh thức giãn cách đang chạy",
       "quotaResetWindowOptions": {
         "either": "Kích hoạt khi primary_window hoặc secondary_window được đặt lại",
         "primary_window": "Chỉ kích hoạt khi primary_window được đặt lại",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "ví dụ: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Đường dẫn node",
       "runtimeConfigNodePlaceholder": "ví dụ: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Sau khi chỉnh sửa, bấm \"Kiểm tra lại CLI\" để lưu và áp dụng ngay."
+      "runtimeConfigApplyHint": "Sau khi chỉnh sửa, bấm \"Kiểm tra lại CLI\" để lưu và áp dụng ngay.",
+      "manualRunStaggerConfirm": "Bắt đầu đánh thức lệch giờ \"{{name}}\" ngay bây giờ? Tài khoản số 1 sẽ chạy ngay, {{rest}} tài khoản còn lại sẽ chạy nền lần lượt mỗi {{minutes}} phút."
     },
     "sessionManager": {
       "title": "Quản lý phiên",

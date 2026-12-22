@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window zwykle odpowiada limitowi 5-godzinnemu. U użytkowników darmowych primary_window może odpowiadać limitowi tygodniowemu i różnić się zależnie od subskrypcji.",
       "quotaResetDelayLabel": "Opóźnienie po resecie",
       "quotaResetDelayInvalid": "Wpisz nieujemną całkowitą liczbę minut z dozwolonego zakresu.",
+      "accountStaggerLabel": "Odstęp między kontami",
+      "accountStaggerHint": "Gdy większy od 0, uruchamia serię dopiero po resecie limitu 1. konta, a pozostałe wybudza kolejno po zadanym odstępie.",
+      "accountStaggerInvalid": "Wpisz liczbę całkowitą od 0 do 1440 minut.",
+      "accountStaggerDisabledPoolHint": "Kolejka stopniowa jest niedostępna dla puli usługi API; przełącz na ręczny wybór kont.",
+      "accountStaggerNeedTwoAccountsHint": "Wybierz co najmniej 2 konta, aby włączyć wybudzanie z odstępem.",
+      "accountStaggerWindowWarn": "{{count}} kont × {{minutes}} min = {{total}} min przekracza typowe okno 5-godzinne; sprawdź odstęp.",
+      "accountStaggerOrderLabel": "Kolejność wybudzania (1. konto wyzwala po resecie)",
+      "accountStaggerAnchorBadge": "Główne",
+      "accountStaggerMoveUp": "Przesuń w górę",
+      "accountStaggerMoveDown": "Przesuń w dół",
+      "scheduleStaggerBadge": "Odstęp {{minutes}} min",
+      "staggerProgressLabel": "Kolejka {{completed}}/{{total}}",
+      "staggerNextAccount": "Następne: {{account}} ({{time}})",
+      "cancelStaggerRound": "Zatrzymaj kolejkę",
+      "noticeStaggerCancelled": "Zatrzymano aktywną kolejkę wybudzania",
       "quotaResetWindowOptions": {
         "either": "Uruchom, gdy zresetuje się primary_window lub secondary_window",
         "primary_window": "Uruchom tylko przy resecie primary_window",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "np. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Ścieżka node",
       "runtimeConfigNodePlaceholder": "np. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Po zmianie kliknij „Sprawdź CLI ponownie”, aby zapisać i natychmiast zastosować."
+      "runtimeConfigApplyHint": "Po zmianie kliknij „Sprawdź CLI ponownie”, aby zapisać i natychmiast zastosować.",
+      "manualRunStaggerConfirm": "Uruchomić teraz wybudzanie z odstępem „{{name}}”? Konto nr 1 zostanie wybudzone od razu, a pozostałe {{rest}} w tle co {{minutes}} min."
     },
     "sessionManager": {
       "title": "Menedżer sesji",

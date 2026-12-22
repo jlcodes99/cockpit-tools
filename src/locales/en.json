@@ -5393,6 +5393,21 @@
       "quotaResetWindowHint": "primary_window usually maps to the 5-hour quota. For free users it may map to weekly quota, and can vary by subscription.",
       "quotaResetDelayLabel": "Delay after reset",
       "quotaResetDelayInvalid": "Enter a non-negative whole number of minutes within the supported range.",
+      "accountStaggerLabel": "Per-account stagger interval",
+      "accountStaggerHint": "When greater than 0, starts a round only when the 1st account resets, then wakes each remaining account sequentially after this interval.",
+      "accountStaggerInvalid": "Enter an integer between 0 and 1440 minutes.",
+      "accountStaggerDisabledPoolHint": "Staggered queue is unavailable with API Service pool; switch to manual account selection.",
+      "accountStaggerNeedTwoAccountsHint": "Select at least 2 accounts for staggered wake-up to take effect.",
+      "accountStaggerWindowWarn": "{{count}} accounts × {{minutes}} min = {{total}} min exceeds a typical 5-hour window; verify this interval.",
+      "accountStaggerOrderLabel": "Wake-up order (1st account triggers on reset)",
+      "accountStaggerAnchorBadge": "Anchor",
+      "accountStaggerMoveUp": "Move up",
+      "accountStaggerMoveDown": "Move down",
+      "scheduleStaggerBadge": "Stagger {{minutes}} min",
+      "staggerProgressLabel": "Stagger queue {{completed}}/{{total}}",
+      "staggerNextAccount": "Next: {{account}} ({{time}})",
+      "cancelStaggerRound": "Stop queue",
+      "noticeStaggerCancelled": "Stopped active staggered wake-up queue",
       "quotaResetWindowOptions": {
         "either": "Trigger when either primary_window or secondary_window resets",
         "primary_window": "Trigger only on primary_window reset",
@@ -5514,7 +5529,8 @@
         "xhigh": "XHigh",
         "max": "Max",
         "ultra": "Ultra"
-      }
+      },
+      "manualRunStaggerConfirm": "Start staggered wakeup \"{{name}}\" now? Account #1 will wake immediately, and the remaining {{rest}} account(s) will wake in the background every {{minutes}} minute(s)."
     },
     "sessionManager": {
       "title": "Session Manager",

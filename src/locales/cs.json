@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window obvykle odpovídá 5hodinové kvótě. U bezplatných uživatelů může primary_window odpovídat týdenní kvótě a lišit se podle předplatného.",
       "quotaResetDelayLabel": "Prodleva po obnovení",
       "quotaResetDelayInvalid": "Zadejte nezáporný celý počet minut v povoleném rozsahu.",
+      "accountStaggerLabel": "Rozestup mezi účty",
+      "accountStaggerHint": "Je-li větší než 0, spustí kolo až po resetu kvóty 1. účtu a zbývající účty probouzí postupně s tímto odstupem.",
+      "accountStaggerInvalid": "Zadejte celé číslo od 0 do 1440 minut.",
+      "accountStaggerDisabledPoolHint": "Postupná fronta není dostupná pro fond API služby; přepněte na ruční výběr účtů.",
+      "accountStaggerNeedTwoAccountsHint": "Vyberte alespoň 2 účty, aby se postupné probouzení projevilo.",
+      "accountStaggerWindowWarn": "{{count}} účtů × {{minutes}} min = {{total}} min přesahuje běžné 5hodinové okno; zkontrolujte interval.",
+      "accountStaggerOrderLabel": "Pořadí probouzení (1. účet spouští při resetu)",
+      "accountStaggerAnchorBadge": "Hlavní",
+      "accountStaggerMoveUp": "Posunout nahoru",
+      "accountStaggerMoveDown": "Posunout dolů",
+      "scheduleStaggerBadge": "Odstup {{minutes}} min",
+      "staggerProgressLabel": "Fronta {{completed}}/{{total}}",
+      "staggerNextAccount": "Další: {{account}} ({{time}})",
+      "cancelStaggerRound": "Zastavit frontu",
+      "noticeStaggerCancelled": "Aktivní fronta postupného probouzení byla zastavena",
       "quotaResetWindowOptions": {
         "either": "Spustit při resetu primary_window nebo secondary_window",
         "primary_window": "Spustit pouze při resetu primary_window",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "např. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Cesta k node",
       "runtimeConfigNodePlaceholder": "např. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Po úpravě klikněte na „Znovu zkontrolovat CLI“ a změny se ihned uloží i použijí."
+      "runtimeConfigApplyHint": "Po úpravě klikněte na „Znovu zkontrolovat CLI“ a změny se ihned uloží i použijí.",
+      "manualRunStaggerConfirm": "Spustit nyní rozložené probuzení „{{name}}“? Účet č. 1 se probudí ihned a zbývajících {{rest}} na pozadí každých {{minutes}} min."
     },
     "sessionManager": {
       "title": "Správce relací",

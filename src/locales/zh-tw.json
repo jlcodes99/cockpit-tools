@@ -4677,6 +4677,21 @@
       "quotaResetWindowHint": "primary_window 一般指 5 小時配額；免費用戶下 primary_window 可能對應週配額，不同訂閱可能不同。",
       "quotaResetDelayLabel": "重設後延遲",
       "quotaResetDelayInvalid": "請輸入有效範圍內的非負整數分鐘。",
+      "accountStaggerLabel": "帳號間錯峰間隔",
+      "accountStaggerHint": "大於 0 時，僅在清單第 1 個帳號額度重置後啟動本輪喚醒，並依此間隔依序喚醒後續帳號。",
+      "accountStaggerInvalid": "請輸入 0 到 1440 之間的整數分鐘。",
+      "accountStaggerDisabledPoolHint": "使用 API 服務帳號池時暫不支援錯峰佇列，請切換為手動選擇帳號。",
+      "accountStaggerNeedTwoAccountsHint": "選擇至少 2 個帳號後錯峰佇列才會生效。",
+      "accountStaggerWindowWarn": "目前 {{count}} 個帳號 × {{minutes}} 分鐘 = {{total}} 分鐘，超過常見 5 小時視窗，請確認間隔設定。",
+      "accountStaggerOrderLabel": "喚醒順序（第 1 個為重置觸發帳號）",
+      "accountStaggerAnchorBadge": "首號觸發",
+      "accountStaggerMoveUp": "上移",
+      "accountStaggerMoveDown": "下移",
+      "scheduleStaggerBadge": "錯峰間隔 {{minutes}} 分鐘",
+      "staggerProgressLabel": "錯峰佇列 {{completed}}/{{total}}",
+      "staggerNextAccount": "下一號：{{account}}（{{time}}）",
+      "cancelStaggerRound": "中止佇列",
+      "noticeStaggerCancelled": "已中止目前的錯峰喚醒佇列",
       "quotaResetWindowOptions": {
         "either": "primary_window 或 secondary_window 任一重置",
         "primary_window": "僅 primary_window 重置時觸發",
@@ -4690,7 +4705,8 @@
       "runtimeConfigCodexCliPlaceholder": "例如：/opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node 路徑",
       "runtimeConfigNodePlaceholder": "例如：/opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "修改後點擊「重新檢測 CLI」會儲存並立即生效。"
+      "runtimeConfigApplyHint": "修改後點擊「重新檢測 CLI」會儲存並立即生效。",
+      "manualRunStaggerConfirm": "確定立即啟動錯峰喚醒「{{name}}」嗎？將立即喚醒 1 號帳號，其餘 {{rest}} 個帳號每隔 {{minutes}} 分鐘由背景依序喚醒。"
     },
     "sessionManager": {
       "title": "會話管理",

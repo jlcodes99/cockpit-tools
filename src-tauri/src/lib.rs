@@ -1435,6 +1435,7 @@ pub fn run() {
             commands::codex::codex_wakeup_pending_confirmations,
             commands::codex::codex_wakeup_respond_confirmation,
             commands::codex::codex_wakeup_run_task,
+            commands::codex::codex_wakeup_cancel_stagger_round,
             commands::codex::codex_wakeup_run_enabled_tasks,
             commands::codex::load_codex_account_groups,
             commands::codex::save_codex_account_groups,

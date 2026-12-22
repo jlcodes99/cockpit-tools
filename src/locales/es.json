@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window suele corresponder a la cuota de 5 horas. En usuarios gratuitos, primary_window puede corresponder a la cuota semanal y variar según la suscripción.",
       "quotaResetDelayLabel": "Espera tras el reinicio",
       "quotaResetDelayInvalid": "Introduce un número entero de minutos no negativo dentro del intervalo admitido.",
+      "accountStaggerLabel": "Intervalo escalonado entre cuentas",
+      "accountStaggerHint": "Si es mayor que 0, inicia la ronda solo cuando se restablece la 1.ª cuenta y despierta las demás secuencialmente tras este intervalo.",
+      "accountStaggerInvalid": "Introduce un número entero entre 0 y 1440 minutos.",
+      "accountStaggerDisabledPoolHint": "La cola escalonada no está disponible con el pool del servicio API; cambia a selección manual.",
+      "accountStaggerNeedTwoAccountsHint": "Selecciona al menos 2 cuentas para activar el despertar escalonado.",
+      "accountStaggerWindowWarn": "{{count}} cuentas × {{minutes}} min = {{total}} min supera una ventana habitual de 5 horas; revisa el intervalo.",
+      "accountStaggerOrderLabel": "Orden de activación (la 1.ª cuenta dispara al restablecer)",
+      "accountStaggerAnchorBadge": "Cuenta guía",
+      "accountStaggerMoveUp": "Subir",
+      "accountStaggerMoveDown": "Bajar",
+      "scheduleStaggerBadge": "Escalonado {{minutes}} min",
+      "staggerProgressLabel": "Cola escalonada {{completed}}/{{total}}",
+      "staggerNextAccount": "Siguiente: {{account}} ({{time}})",
+      "cancelStaggerRound": "Detener cola",
+      "noticeStaggerCancelled": "Cola activa de despertar escalonado detenida",
       "quotaResetWindowOptions": {
         "either": "Activar cuando se reinicie primary_window o secondary_window",
         "primary_window": "Activar solo al reiniciar primary_window",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "p. ej. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Ruta de node",
       "runtimeConfigNodePlaceholder": "p. ej. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Después de cambiarlo, pulsa \"Volver a comprobar CLI\" para guardar y aplicar de inmediato."
+      "runtimeConfigApplyHint": "Después de cambiarlo, pulsa \"Volver a comprobar CLI\" para guardar y aplicar de inmediato.",
+      "manualRunStaggerConfirm": "¿Iniciar ahora la activación escalonada «{{name}}»? La cuenta n.º 1 se activará de inmediato y las {{rest}} restante(s) en segundo plano cada {{minutes}} minuto(s)."
     },
     "sessionManager": {
       "title": "Gestor de sesiones",

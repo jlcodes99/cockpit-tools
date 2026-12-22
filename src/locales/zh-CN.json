@@ -5393,6 +5393,21 @@
       "quotaResetWindowHint": "primary_window 一般指 5 小时配额；免费用户下 primary_window 可能对应周配额，不同订阅可能不同。",
       "quotaResetDelayLabel": "重置后延迟",
       "quotaResetDelayInvalid": "请输入有效范围内的非负整数分钟。",
+      "accountStaggerLabel": "账号间错峰间隔",
+      "accountStaggerHint": "大于 0 时，仅在列表第 1 个账号额度重置后开启本轮唤醒，并按该间隔依次唤醒后续账号。",
+      "accountStaggerInvalid": "请输入 0 到 1440 之间的整数分钟。",
+      "accountStaggerDisabledPoolHint": "使用 API 服务账号池时暂不支持错峰排队，请切换为手动选账号。",
+      "accountStaggerNeedTwoAccountsHint": "选择至少 2 个账号后错峰排队才会生效。",
+      "accountStaggerWindowWarn": "当前 {{count}} 个账号 × {{minutes}} 分钟 = {{total}} 分钟，超过常见 5 小时窗口，请确认间隔设置。",
+      "accountStaggerOrderLabel": "唤醒顺序（第 1 个为重置触发账号）",
+      "accountStaggerAnchorBadge": "首号触发",
+      "accountStaggerMoveUp": "上移",
+      "accountStaggerMoveDown": "下移",
+      "scheduleStaggerBadge": "错峰间隔 {{minutes}} 分钟",
+      "staggerProgressLabel": "错峰队列 {{completed}}/{{total}}",
+      "staggerNextAccount": "下一号：{{account}}（{{time}}）",
+      "cancelStaggerRound": "中止队列",
+      "noticeStaggerCancelled": "已中止当前错峰唤醒队列",
       "quotaResetWindowOptions": {
         "either": "primary_window 或 secondary_window 任一重置",
         "primary_window": "仅 primary_window 重置时触发",
@@ -5514,7 +5529,8 @@
         "xhigh": "超高",
         "max": "最大",
         "ultra": "极致"
-      }
+      },
+      "manualRunStaggerConfirm": "确定立即启动错峰唤醒“{{name}}”吗？将立即唤醒 1 号账号，其余 {{rest}} 个账号每隔 {{minutes}} 分钟由后台依次唤醒。"
     },
     "sessionManager": {
       "title": "会话管理",

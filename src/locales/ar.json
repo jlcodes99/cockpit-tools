@@ -4592,6 +4592,21 @@
       "quotaResetWindowHint": "عادةً ما يشير primary_window إلى حصة 5 ساعات. لدى المستخدم المجاني قد يشير primary_window إلى الحصة الأسبوعية، وقد يختلف حسب الاشتراك.",
       "quotaResetDelayLabel": "التأخير بعد التجديد",
       "quotaResetDelayInvalid": "أدخل عدد دقائق صحيحًا غير سالب ضمن النطاق.",
+      "accountStaggerLabel": "الفاصل الزمني المتتابع بين الحسابات",
+      "accountStaggerHint": "عندما يكون أكبر من 0، تبدأ الجولة فقط بعد إعادة تعيين حصة الحساب الأول، ثم يتم إيقاظ بقية الحسابات بالتتابع وفق هذا الفاصل.",
+      "accountStaggerInvalid": "أدخل عدداً صحيحاً بين 0 و1440 دقيقة.",
+      "accountStaggerDisabledPoolHint": "الطابور المتتابع غير متاح مع تجمع خدمة API؛ بدّل إلى الاختيار اليدوي للحسابات.",
+      "accountStaggerNeedTwoAccountsHint": "اختر حسابين على الأقل لتفعيل الإيقاظ المتتابع.",
+      "accountStaggerWindowWarn": "{{count}} حسابات × {{minutes}} دقيقة = {{total}} دقيقة يتجاوز نافذة 5 ساعات المعتادة؛ يرجى التحقق.",
+      "accountStaggerOrderLabel": "ترتيب الإيقاظ (الحساب الأول يبدأ عند إعادة التعيين)",
+      "accountStaggerAnchorBadge": "الحساب المرجعي",
+      "accountStaggerMoveUp": "تحريك لأعلى",
+      "accountStaggerMoveDown": "تحريك لأسفل",
+      "scheduleStaggerBadge": "تتابع كل {{minutes}} د",
+      "staggerProgressLabel": "طابور التتابع {{completed}}/{{total}}",
+      "staggerNextAccount": "التالي: {{account}} ({{time}})",
+      "cancelStaggerRound": "إيقاف الطابور",
+      "noticeStaggerCancelled": "تم إيقاف طابور الإيقاظ المتتابع النشط",
       "quotaResetWindowOptions": {
         "either": "التفعيل عند إعادة تعيين أيٍّ من primary_window أو secondary_window",
         "primary_window": "التفعيل فقط عند إعادة تعيين primary_window",
@@ -4605,7 +4620,8 @@
       "runtimeConfigCodexCliPlaceholder": "مثال: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "مسار node",
       "runtimeConfigNodePlaceholder": "مثال: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "بعد التعديل، انقر \"إعادة فحص CLI\" للحفظ والتطبيق فورًا."
+      "runtimeConfigApplyHint": "بعد التعديل، انقر \"إعادة فحص CLI\" للحفظ والتطبيق فورًا.",
+      "manualRunStaggerConfirm": "هل تريد بدء الإيقاظ المتدرج «{{name}}» الآن؟ سيتم إيقاظ الحساب رقم 1 فوراً، وإيقاظ الحسابات الـ {{rest}} المتبقية في الخلفية كل {{minutes}} دقيقة."
     },
     "sessionManager": {
       "title": "إدارة الجلسات",

@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window genellikle 5 saatlik kotayı ifade eder. Ücretsiz kullanıcılar için primary_window haftalık kotayı ifade edebilir ve aboneliğe göre değişebilir.",
       "quotaResetDelayLabel": "Sıfırlama sonrası bekleme",
       "quotaResetDelayInvalid": "Desteklenen aralıkta sıfır veya daha büyük bir tam dakika sayısı girin.",
+      "accountStaggerLabel": "Hesaplar arası kademeli aralık",
+      "accountStaggerHint": "0'dan büyükse, tur yalnızca 1. hesabın kotası sıfırlandığında başlar ve diğer hesapları bu aralıkla sırayla uyandırır.",
+      "accountStaggerInvalid": "0 ile 1440 dakika arasında bir tam sayı girin.",
+      "accountStaggerDisabledPoolHint": "Kademeli kuyruk API Servis havuzunda kullanılamaz; manuel hesap seçimine geçin.",
+      "accountStaggerNeedTwoAccountsHint": "Kademeli uyandırmanın geçerli olması için en az 2 hesap seçin.",
+      "accountStaggerWindowWarn": "{{count}} hesap × {{minutes}} dk = {{total}} dk, tipik 5 saatlik pencereyi aşıyor; aralığı kontrol edin.",
+      "accountStaggerOrderLabel": "Uyandırma sırası (1. hesap sıfırlamada tetikler)",
+      "accountStaggerAnchorBadge": "Tetikleyici",
+      "accountStaggerMoveUp": "Yukarı taşı",
+      "accountStaggerMoveDown": "Aşağı taşı",
+      "scheduleStaggerBadge": "Kademeli {{minutes}} dk",
+      "staggerProgressLabel": "Kademeli kuyruk {{completed}}/{{total}}",
+      "staggerNextAccount": "Sıradaki: {{account}} ({{time}})",
+      "cancelStaggerRound": "Kuyruğu durdur",
+      "noticeStaggerCancelled": "Etkin kademeli uyandırma kuyruğu durduruldu",
       "quotaResetWindowOptions": {
         "either": "primary_window veya secondary_window sıfırlandığında tetikle",
         "primary_window": "Yalnızca primary_window sıfırlandığında tetikle",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "örn. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node yolu",
       "runtimeConfigNodePlaceholder": "örn. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Değişiklikten sonra \"CLI’yi yeniden kontrol et\"e tıklayarak hemen kaydedip uygulayın."
+      "runtimeConfigApplyHint": "Değişiklikten sonra \"CLI’yi yeniden kontrol et\"e tıklayarak hemen kaydedip uygulayın.",
+      "manualRunStaggerConfirm": "“{{name}}” kademeli uyandırma şimdi başlatılsın mı? 1. hesap hemen uyandırılacak, kalan {{rest}} hesap arka planda her {{minutes}} dakikada bir sırayla uyandırılacak."
     },
     "sessionManager": {
       "title": "Oturum yöneticisi",

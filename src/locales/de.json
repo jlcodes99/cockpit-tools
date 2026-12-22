@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window entspricht in der Regel dem 5‑Stunden-Kontingent. Bei kostenlosen Nutzern kann primary_window dem Wochenkontingent entsprechen und je nach Abo variieren.",
       "quotaResetDelayLabel": "Verzögerung nach Reset",
       "quotaResetDelayInvalid": "Gib eine nichtnegative ganze Minutenzahl im zulässigen Bereich ein.",
+      "accountStaggerLabel": "Abstand zwischen Konten",
+      "accountStaggerHint": "Bei einem Wert über 0 startet eine Runde erst nach dem Kontingent-Reset des 1. Kontos und weckt die übrigen Konten nacheinander in diesem Abstand.",
+      "accountStaggerInvalid": "Bitte eine ganze Zahl zwischen 0 und 1440 Minuten eingeben.",
+      "accountStaggerDisabledPoolHint": "Gestaffelte Warteschlange ist im API-Service-Pool nicht verfügbar; bitte auf manuelle Kontoauswahl wechseln.",
+      "accountStaggerNeedTwoAccountsHint": "Wählen Sie mindestens 2 Konten, damit das gestaffelte Wecken greift.",
+      "accountStaggerWindowWarn": "{{count}} Konten × {{minutes}} Min. = {{total}} Min. überschreitet ein übliches 5-Stunden-Fenster; bitte prüfen.",
+      "accountStaggerOrderLabel": "Weckreihenfolge (1. Konto startet bei Reset)",
+      "accountStaggerAnchorBadge": "Startkonto",
+      "accountStaggerMoveUp": "Nach oben",
+      "accountStaggerMoveDown": "Nach unten",
+      "scheduleStaggerBadge": "Abstand {{minutes}} Min.",
+      "staggerProgressLabel": "Warteschlange {{completed}}/{{total}}",
+      "staggerNextAccount": "Nächstes: {{account}} ({{time}})",
+      "cancelStaggerRound": "Warteschlange stoppen",
+      "noticeStaggerCancelled": "Aktive gestaffelte Weck-Warteschlange gestoppt",
       "quotaResetWindowOptions": {
         "either": "Auslösen, wenn primary_window oder secondary_window zurückgesetzt wird",
         "primary_window": "Nur bei Reset von primary_window auslösen",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "z. B. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node-Pfad",
       "runtimeConfigNodePlaceholder": "z. B. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Klicken Sie nach Änderungen auf „CLI erneut prüfen“, um sie zu speichern und sofort anzuwenden."
+      "runtimeConfigApplyHint": "Klicken Sie nach Änderungen auf „CLI erneut prüfen“, um sie zu speichern und sofort anzuwenden.",
+      "manualRunStaggerConfirm": "Gestaffeltes Aufwecken „{{name}}“ jetzt starten? Konto Nr. 1 wird sofort geweckt, die übrigen {{rest}} Konten folgen im Hintergrund alle {{minutes}} Minuten."
     },
     "sessionManager": {
       "title": "Sitzungsverwaltung",

@@ -68,6 +68,8 @@ const LEGACY_CODEX_MODEL_PRESET_MODELS: &[&str] = &[
 
 #[path = "codex_wakeup_run_store.rs"]
 mod run_store;
+#[path = "codex_wakeup_stagger.rs"]
+pub(super) mod stagger;
 #[path = "codex_wakeup_task_state.rs"]
 mod task_state;
 pub use task_state::{
@@ -165,7 +167,26 @@ pub struct CodexWakeupSchedule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_reset_delay_minutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_stagger_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_delay_minutes: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexWakeupStaggerProgress {
+    pub round_id: String,
+    pub anchor_account_id: String,
+    pub anchor_reset_at: i64,
+    pub total_count: u32,
+    pub completed_count: u32,
+    pub success_count: u32,
+    pub failure_count: u32,
+    pub skipped_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_due_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,6 +242,8 @@ pub struct CodexWakeupTask {
     pub last_duration_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_run_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stagger_progress: Option<CodexWakeupStaggerProgress>,
     #[serde(skip)]
     pub(super) quota_reset_plan: Option<QuotaResetPlan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,6 +340,7 @@ pub struct CodexWakeupOverview {
 
 #[derive(Debug, Clone)]
 pub struct TaskRunContext {
+    pub(crate) stagger_claim_id: Option<String>,
     pub trigger_type: String,
     pub task_id: Option<String>,
     pub task_name: Option<String>,
@@ -2066,6 +2090,9 @@ fn normalize_schedule(raw: &CodexWakeupSchedule) -> CodexWakeupSchedule {
         quota_reset_delay_minutes: raw.quota_reset_delay_minutes.filter(|&minutes| {
             normalized_kind == "quota_reset" && minutes > 0
         }),
+        account_stagger_minutes: raw.account_stagger_minutes
+            .filter(|&minutes| normalized_kind == "quota_reset" && minutes > 0)
+            .map(|minutes| minutes.min(1440)),
         startup_delay_minutes: if normalized_kind == "startup" {
             Some(startup_delay_minutes.unwrap_or(0))
         } else {
@@ -2188,6 +2215,13 @@ fn remove_task_account_refs(remove_ids: &HashSet<String>) -> Result<(), String> 
     Ok(())
 }
 
+pub(crate) fn is_staggered_quota_reset(task: &CodexWakeupTask) -> bool {
+    task.schedule.kind == "quota_reset"
+        && !task.use_api_service_pool
+        && task.schedule.account_stagger_minutes.is_some_and(|m| m > 0)
+        && task.account_ids.len() >= 2
+}
+
 fn normalize_task(raw: &CodexWakeupTask) -> CodexWakeupTask {
     let now = now_ts();
     let mut account_ids: Vec<String> = raw
@@ -2196,10 +2230,16 @@ fn normalize_task(raw: &CodexWakeupTask) -> CodexWakeupTask {
         .map(|item| item.trim().to_string())
         .filter(|item| !item.is_empty())
         .collect();
-    account_ids.sort();
-    account_ids.dedup();
+    let mut schedule = normalize_schedule(&raw.schedule);
     if raw.use_api_service_pool {
+        schedule.account_stagger_minutes = None;
         account_ids.clear();
+    } else if schedule.account_stagger_minutes.is_some() {
+        let mut seen = HashSet::new();
+        account_ids.retain(|id| seen.insert(id.clone()));
+    } else {
+        account_ids.sort();
+        account_ids.dedup();
     }
 
     let name = raw.name.trim();
@@ -2222,7 +2262,6 @@ fn normalize_task(raw: &CodexWakeupTask) -> CodexWakeupTask {
         .model_reasoning_effort
         .as_ref()
         .and_then(|item| normalize_reasoning_effort(item));
-    let schedule = normalize_schedule(&raw.schedule);
 
     CodexWakeupTask {
         id: raw.id.trim().to_string(),
@@ -2256,6 +2295,7 @@ fn normalize_task(raw: &CodexWakeupTask) -> CodexWakeupTask {
         last_failure_count: raw.last_failure_count,
         last_duration_ms: raw.last_duration_ms,
         next_run_at: raw.next_run_at,
+        stagger_progress: raw.stagger_progress.clone(),
         quota_reset_plan: raw.quota_reset_plan.clone(),
         execution_mode: raw
             .execution_mode
@@ -2337,6 +2377,7 @@ fn read_state_file() -> Result<CodexWakeupState, String> {
     task_state::recover_interrupted_runs(&mut state, &store)?;
     if migration_changed || account_prune_changed {
         store.save_rules(&state, &[])?;
+        state = store.load()?;
     }
     Ok(state)
 }
@@ -2363,6 +2404,17 @@ pub fn load_state() -> Result<CodexWakeupState, String> {
 
 pub fn load_state_for_scheduler() -> Result<CodexWakeupState, String> {
     load_state_inner()
+}
+
+pub fn cancel_stagger_round(task_id: &str) -> Result<CodexWakeupState, String> {
+    let mut state = {
+        let _lock = TASKS_LOCK.lock().map_err(|_| "CODEX_WAKEUP_LOCK")?;
+        let _file = task_state::lock_task_state()?;
+        stagger::cancel(&mut run_store()?.open()?, task_id.trim())?;
+        read_state_file()?
+    };
+    refresh_next_run_at(&mut state);
+    Ok(state)
 }
 
 pub(super) use task_state::save_quota_reset_plans;
@@ -2421,7 +2473,9 @@ pub fn save_state(next_state: &CodexWakeupState) -> Result<CodexWakeupState, Str
         .iter()
         .filter(|task| !existing.contains(task.id.as_str()))
         .collect();
-    run_store()?.save_rules(&state, &new_tasks)?;
+    let store = run_store()?;
+    store.save_rules(&state, &new_tasks)?;
+    state = store.load()?;
     crate::modules::codex_wakeup_scheduler::cancel_disabled_tasks(&state);
     drop(_file_lock);
     drop(_lock);
@@ -2984,6 +3038,15 @@ async fn run_api_single_account(
         };
     }
 
+    if let Some(claim_id) = context.stagger_claim_id.clone() {
+        if let Err(error) = run_state_task(move || stagger::record_dispatch(&claim_id)).await {
+            return create_failure_record(
+                run_id, &context.trigger_type, context.task_id.as_deref(),
+                context.task_name.as_deref(), account_id, existing.email,
+                existing_context_text, prompt_value, execution_config, error, None,
+            );
+        }
+    }
     let started_at = std::time::Instant::now();
     let mut record = match Box::pin(task_state::await_with_cancel(
         cancel_flag,
@@ -3479,6 +3542,7 @@ mod wakeup_stack_tests {
             model_reasoning_effort: None,
         };
         let context = TaskRunContext {
+            stagger_claim_id: None,
             trigger_type: "scheduled".to_string(),
             task_id: Some("task-1".to_string()),
             task_name: Some("test".to_string()),

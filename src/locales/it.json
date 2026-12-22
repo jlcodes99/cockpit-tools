@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window di solito corrisponde alla quota di 5 ore. Per gli utenti gratuiti, primary_window può corrispondere alla quota settimanale e variare in base all'abbonamento.",
       "quotaResetDelayLabel": "Ritardo dopo il ripristino",
       "quotaResetDelayInvalid": "Inserisci un numero intero di minuti non negativo nell’intervallo consentito.",
+      "accountStaggerLabel": "Intervallo scaglionato tra account",
+      "accountStaggerHint": "Se maggiore di 0, avvia un ciclo solo al reset della quota del 1° account, poi risveglia gli altri in sequenza dopo questo intervallo.",
+      "accountStaggerInvalid": "Inserisci un intero tra 0 e 1440 minuti.",
+      "accountStaggerDisabledPoolHint": "La coda scaglionata non è disponibile con il pool del servizio API; passa alla selezione manuale.",
+      "accountStaggerNeedTwoAccountsHint": "Seleziona almeno 2 account per attivare il risveglio scaglionato.",
+      "accountStaggerWindowWarn": "{{count}} account × {{minutes}} min = {{total}} min supera la tipica finestra di 5 ore; verifica l'intervallo.",
+      "accountStaggerOrderLabel": "Ordine di risveglio (il 1° account avvia al reset)",
+      "accountStaggerAnchorBadge": "Principale",
+      "accountStaggerMoveUp": "Sposta su",
+      "accountStaggerMoveDown": "Sposta giù",
+      "scheduleStaggerBadge": "Scaglionato {{minutes}} min",
+      "staggerProgressLabel": "Coda scaglionata {{completed}}/{{total}}",
+      "staggerNextAccount": "Prossimo: {{account}} ({{time}})",
+      "cancelStaggerRound": "Ferma coda",
+      "noticeStaggerCancelled": "Coda attiva di risveglio scaglionato fermata",
       "quotaResetWindowOptions": {
         "either": "Attiva quando si resetta primary_window o secondary_window",
         "primary_window": "Attiva solo al reset di primary_window",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "es. /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Percorso node",
       "runtimeConfigNodePlaceholder": "es. /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Dopo la modifica, fai clic su \"Ricontrolla CLI\" per salvare e applicare subito."
+      "runtimeConfigApplyHint": "Dopo la modifica, fai clic su \"Ricontrolla CLI\" per salvare e applicare subito.",
+      "manualRunStaggerConfirm": "Avviare ora il risveglio scaglionato «{{name}}»? L’account n. 1 verrà risvegliato subito e i restanti {{rest}} in background ogni {{minutes}} minuti."
     },
     "sessionManager": {
       "title": "Gestione sessioni",

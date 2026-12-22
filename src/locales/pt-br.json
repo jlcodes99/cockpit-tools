@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window normalmente corresponde à cota de 5 horas. Em usuários gratuitos, primary_window pode corresponder à cota semanal e variar conforme a assinatura.",
       "quotaResetDelayLabel": "Espera após redefinição",
       "quotaResetDelayInvalid": "Insira um número inteiro de minutos não negativo dentro do intervalo aceito.",
+      "accountStaggerLabel": "Intervalo escalonado entre contas",
+      "accountStaggerHint": "Quando maior que 0, inicia uma rodada apenas quando a 1ª conta redefine a cota e desperta as demais em sequência após esse intervalo.",
+      "accountStaggerInvalid": "Informe um número inteiro entre 0 e 1440 minutos.",
+      "accountStaggerDisabledPoolHint": "A fila escalonada não está disponível no pool do serviço API; alterne para seleção manual.",
+      "accountStaggerNeedTwoAccountsHint": "Selecione pelo menos 2 contas para ativar o despertar escalonado.",
+      "accountStaggerWindowWarn": "{{count}} contas × {{minutes}} min = {{total}} min excede a janela típica de 5 horas; verifique o intervalo.",
+      "accountStaggerOrderLabel": "Ordem de despertar (a 1ª conta dispara no reset)",
+      "accountStaggerAnchorBadge": "Âncora",
+      "accountStaggerMoveUp": "Mover para cima",
+      "accountStaggerMoveDown": "Mover para baixo",
+      "scheduleStaggerBadge": "Escalonado {{minutes}} min",
+      "staggerProgressLabel": "Fila escalonada {{completed}}/{{total}}",
+      "staggerNextAccount": "Próxima: {{account}} ({{time}})",
+      "cancelStaggerRound": "Parar fila",
+      "noticeStaggerCancelled": "Fila ativa de despertar escalonado interrompida",
       "quotaResetWindowOptions": {
         "either": "Disparar quando primary_window ou secondary_window for redefinida",
         "primary_window": "Disparar apenas na redefinição de primary_window",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "ex.: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Caminho do node",
       "runtimeConfigNodePlaceholder": "ex.: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Após alterar, clique em \"Verificar CLI novamente\" para salvar e aplicar na hora."
+      "runtimeConfigApplyHint": "Após alterar, clique em \"Verificar CLI novamente\" para salvar e aplicar na hora.",
+      "manualRunStaggerConfirm": "Iniciar o despertar escalonado \"{{name}}\" agora? A conta nº 1 será ativada imediatamente e as {{rest}} restante(s) em segundo plano a cada {{minutes}} minuto(s)."
     },
     "sessionManager": {
       "title": "Gerenciador de sessões",

@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window correspond généralement au quota de 5 heures. Pour les utilisateurs gratuits, primary_window peut correspondre au quota hebdomadaire et varier selon l’abonnement.",
       "quotaResetDelayLabel": "Délai après réinitialisation",
       "quotaResetDelayInvalid": "Saisissez un nombre entier de minutes positif ou nul dans la plage autorisée.",
+      "accountStaggerLabel": "Intervalle de décalage par compte",
+      "accountStaggerHint": "Si supérieur à 0, lance un cycle uniquement lorsque le 1er compte réinitialise son quota, puis réveille les autres comptes successivement après cet intervalle.",
+      "accountStaggerInvalid": "Veuillez saisir un entier entre 0 et 1440 minutes.",
+      "accountStaggerDisabledPoolHint": "La file décalée n'est pas disponible avec le pool du service API ; passez en sélection manuelle.",
+      "accountStaggerNeedTwoAccountsHint": "Sélectionnez au moins 2 comptes pour activer le réveil décalé.",
+      "accountStaggerWindowWarn": "{{count}} comptes × {{minutes}} min = {{total}} min dépasse une fenêtre classique de 5 heures ; vérifiez l'intervalle.",
+      "accountStaggerOrderLabel": "Ordre de réveil (le 1er compte déclenche au reset)",
+      "accountStaggerAnchorBadge": "Référence",
+      "accountStaggerMoveUp": "Monter",
+      "accountStaggerMoveDown": "Descendre",
+      "scheduleStaggerBadge": "Décalage {{minutes}} min",
+      "staggerProgressLabel": "File décalée {{completed}}/{{total}}",
+      "staggerNextAccount": "Suivant : {{account}} ({{time}})",
+      "cancelStaggerRound": "Arrêter la file",
+      "noticeStaggerCancelled": "File de réveil décalé active arrêtée",
       "quotaResetWindowOptions": {
         "either": "Déclencher quand primary_window ou secondary_window est réinitialisé",
         "primary_window": "Déclencher uniquement lors de la réinitialisation de primary_window",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "ex. : /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Chemin de node",
       "runtimeConfigNodePlaceholder": "ex. : /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "Après modification, cliquez sur « Vérifier à nouveau CLI » pour enregistrer et appliquer immédiatement."
+      "runtimeConfigApplyHint": "Après modification, cliquez sur « Vérifier à nouveau CLI » pour enregistrer et appliquer immédiatement.",
+      "manualRunStaggerConfirm": "Démarrer le réveil échelonné « {{name}} » maintenant ? Le compte n°1 sera réveillé immédiatement et les {{rest}} autre(s) suivront en arrière-plan toutes les {{minutes}} minute(s)."
     },
     "sessionManager": {
       "title": "Gestion des sessions",

@@ -4616,6 +4616,21 @@
       "quotaResetWindowHint": "primary_window biasanya memetakan ke kuota 5 jam. Untuk pengguna gratis mungkin memetakan ke kuota mingguan, dan dapat bervariasi berdasarkan langganan.",
       "quotaResetDelayLabel": "Jeda setelah reset",
       "quotaResetDelayInvalid": "Masukkan jumlah menit bulat yang tidak negatif dalam rentang yang didukung.",
+      "accountStaggerLabel": "Jeda bertahap antar akun",
+      "accountStaggerHint": "Jika lebih dari 0, putaran hanya dimulai saat kuota akun pertama direset, lalu membangunkan akun berikutnya secara berurutan sesuai jeda ini.",
+      "accountStaggerInvalid": "Masukkan bilangan bulat antara 0 dan 1440 menit.",
+      "accountStaggerDisabledPoolHint": "Antrean bertahap tidak tersedia pada pool Layanan API; beralihlah ke pemilihan akun manual.",
+      "accountStaggerNeedTwoAccountsHint": "Pilih minimal 2 akun agar bangun bertahap berlaku.",
+      "accountStaggerWindowWarn": "{{count}} akun × {{minutes}} mnt = {{total}} mnt melebihi jendela 5 jam biasa; periksa kembali jeda ini.",
+      "accountStaggerOrderLabel": "Urutan bangun (akun ke-1 memicu saat reset)",
+      "accountStaggerAnchorBadge": "Pemicu",
+      "accountStaggerMoveUp": "Pindah ke atas",
+      "accountStaggerMoveDown": "Pindah ke bawah",
+      "scheduleStaggerBadge": "Bertahap {{minutes}} mnt",
+      "staggerProgressLabel": "Antrean bertahap {{completed}}/{{total}}",
+      "staggerNextAccount": "Berikutnya: {{account}} ({{time}})",
+      "cancelStaggerRound": "Hentikan antrean",
+      "noticeStaggerCancelled": "Antrean bangun bertahap aktif dihentikan",
       "quotaResetWindowOptions": {
         "either": "Picu saat primary_window atau secondary_window direset",
         "primary_window": "Picu hanya pada reset primary_window",
@@ -4737,7 +4752,8 @@
         "xhigh": "Sangat Tinggi",
         "max": "Maks",
         "ultra": "Tertinggi"
-      }
+      },
+      "manualRunStaggerConfirm": "Mulai bangun bertahap \"{{name}}\" sekarang? Akun #1 akan dibangunkan segera, dan {{rest}} akun lainnya di latar belakang setiap {{minutes}} menit."
     },
     "sessionManager": {
       "title": "Manajer Sesi",

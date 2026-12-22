@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window는 일반적으로 5시간 할당량을 의미합니다. 무료 사용자에서는 primary_window가 주간 할당량을 의미할 수 있으며, 구독에 따라 달라질 수 있습니다.",
       "quotaResetDelayLabel": "초기화 후 대기",
       "quotaResetDelayInvalid": "지원 범위 내에서 0 이상의 정수 분을 입력하세요.",
+      "accountStaggerLabel": "계정 간 순차 간격",
+      "accountStaggerHint": "0보다 크면 1번 계정의 할당량 초기화 시에만 라운드를 시작하고, 나머지 계정을 이 간격으로 차례대로 깨웁니다.",
+      "accountStaggerInvalid": "0에서 1440 사이의 정수(분)를 입력하세요.",
+      "accountStaggerDisabledPoolHint": "API 서비스 풀 모드에서는 순차 대기열을 사용할 수 없습니다. 수동 계정 선택으로 전환하세요.",
+      "accountStaggerNeedTwoAccountsHint": "순차 깨우기를 적용하려면 최소 2개 계정을 선택하세요.",
+      "accountStaggerWindowWarn": "{{count}}개 계정 × {{minutes}}분 = {{total}}분으로 일반적인 5시간 주기를 초과합니다. 간격을 확인하세요.",
+      "accountStaggerOrderLabel": "깨우기 순서 (1번 계정이 초기화 기준)",
+      "accountStaggerAnchorBadge": "기준 계정",
+      "accountStaggerMoveUp": "위로 이동",
+      "accountStaggerMoveDown": "아래로 이동",
+      "scheduleStaggerBadge": "순차 간격 {{minutes}}분",
+      "staggerProgressLabel": "순차 대기열 {{completed}}/{{total}}",
+      "staggerNextAccount": "다음: {{account}} ({{time}})",
+      "cancelStaggerRound": "대기열 중지",
+      "noticeStaggerCancelled": "진행 중인 순차 깨우기 대기열을 중지했습니다",
       "quotaResetWindowOptions": {
         "either": "primary_window 또는 secondary_window 중 하나가 리셋되면 실행",
         "primary_window": "primary_window 리셋 시에만 실행",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "예: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node 경로",
       "runtimeConfigNodePlaceholder": "예: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "변경 후 \"CLI 다시 확인\"을 누르면 저장되고 즉시 적용됩니다."
+      "runtimeConfigApplyHint": "변경 후 \"CLI 다시 확인\"을 누르면 저장되고 즉시 적용됩니다.",
+      "manualRunStaggerConfirm": "시차 깨우기 \"{{name}}\"을(를) 지금 시작할까요? 1번 계정을 즉시 깨우고, 나머지 {{rest}}개 계정은 {{minutes}}분 간격으로 백그라운드에서 순차 실행합니다."
     },
     "sessionManager": {
       "title": "세션 관리",

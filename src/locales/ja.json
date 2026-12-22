@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window は通常 5時間枠の配額を指します。無料ユーザーでは primary_window が週次配額を指す場合があり、サブスクリプションによって異なることがあります。",
       "quotaResetDelayLabel": "リセット後の待機",
       "quotaResetDelayInvalid": "対応範囲内で、0 以上の整数を分単位で入力してください。",
+      "accountStaggerLabel": "アカウント間の間隔（時差起動）",
+      "accountStaggerHint": "0 より大きい場合、先頭アカウントのクォータリセット時にのみ開始し、後続アカウントをこの間隔で順番に起動します。",
+      "accountStaggerInvalid": "0〜1440 の整数（分）を入力してください。",
+      "accountStaggerDisabledPoolHint": "API サービスプール使用時は時差キューを利用できません。手動アカウント選択に切り替えてください。",
+      "accountStaggerNeedTwoAccountsHint": "時差起動を有効にするには 2 つ以上のアカウントを選択してください。",
+      "accountStaggerWindowWarn": "{{count}} アカウント × {{minutes}} 分 = {{total}} 分となり、一般的な 5 時間枠を超えています。設定を確認してください。",
+      "accountStaggerOrderLabel": "起動順（1 番目がリセット基準アカウント）",
+      "accountStaggerAnchorBadge": "基準",
+      "accountStaggerMoveUp": "上へ移動",
+      "accountStaggerMoveDown": "下へ移動",
+      "scheduleStaggerBadge": "時差 {{minutes}} 分",
+      "staggerProgressLabel": "時差キュー {{completed}}/{{total}}",
+      "staggerNextAccount": "次: {{account}}（{{time}}）",
+      "cancelStaggerRound": "キュー中止",
+      "noticeStaggerCancelled": "進行中の時差起動キューを中止しました",
       "quotaResetWindowOptions": {
         "either": "primary_window または secondary_window のいずれかがリセットされたときに実行",
         "primary_window": "primary_window がリセットされたときのみ実行",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "例: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "node パス",
       "runtimeConfigNodePlaceholder": "例: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "変更後に「CLI を再チェック」をクリックすると保存され、すぐ反映されます。"
+      "runtimeConfigApplyHint": "変更後に「CLI を再チェック」をクリックすると保存され、すぐ反映されます。",
+      "manualRunStaggerConfirm": "時差ウェイクアップ「{{name}}」を今すぐ開始しますか？1番目のアカウントを直ちに起動し、残り {{rest}} 件は {{minutes}} 分ごとにバックグラウンドで順次起動します。"
     },
     "sessionManager": {
       "title": "セッション管理",

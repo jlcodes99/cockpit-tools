@@ -4545,6 +4545,21 @@
       "quotaResetWindowHint": "primary_window обычно соответствует 5-часовой квоте. У бесплатных пользователей primary_window может соответствовать недельной квоте и отличаться в зависимости от подписки.",
       "quotaResetDelayLabel": "Задержка после сброса",
       "quotaResetDelayInvalid": "Введите целое неотрицательное число минут в допустимом диапазоне.",
+      "accountStaggerLabel": "Интервал поочерёдного пробуждения",
+      "accountStaggerHint": "Если больше 0, цикл запускается только после сброса квоты 1-го аккаунта, а остальные пробуждаются по очереди с этим интервалом.",
+      "accountStaggerInvalid": "Введите целое число от 0 до 1440 минут.",
+      "accountStaggerDisabledPoolHint": "Поочерёдная очередь недоступна в режиме пула API-сервиса; переключитесь на ручной выбор.",
+      "accountStaggerNeedTwoAccountsHint": "Выберите минимум 2 аккаунта для поочерёдного пробуждения.",
+      "accountStaggerWindowWarn": "{{count}} акк. × {{minutes}} мин = {{total}} мин превышает обычное 5-часовое окно; проверьте интервал.",
+      "accountStaggerOrderLabel": "Порядок пробуждения (1-й запускает цикл по сбросу)",
+      "accountStaggerAnchorBadge": "Опорный",
+      "accountStaggerMoveUp": "Вверх",
+      "accountStaggerMoveDown": "Вниз",
+      "scheduleStaggerBadge": "Интервал {{minutes}} мин",
+      "staggerProgressLabel": "Очередь {{completed}}/{{total}}",
+      "staggerNextAccount": "Далее: {{account}} ({{time}})",
+      "cancelStaggerRound": "Остановить очередь",
+      "noticeStaggerCancelled": "Активная очередь поочерёдного пробуждения остановлена",
       "quotaResetWindowOptions": {
         "either": "Запускать при сбросе primary_window или secondary_window",
         "primary_window": "Запускать только при сбросе primary_window",
@@ -4558,7 +4573,8 @@
       "runtimeConfigCodexCliPlaceholder": "например: /opt/homebrew/bin/codex",
       "runtimeConfigNodeLabel": "Путь к node",
       "runtimeConfigNodePlaceholder": "например: /opt/homebrew/bin/node",
-      "runtimeConfigApplyHint": "После изменения нажмите «Проверить CLI снова», чтобы сразу сохранить и применить."
+      "runtimeConfigApplyHint": "После изменения нажмите «Проверить CLI снова», чтобы сразу сохранить и применить.",
+      "manualRunStaggerConfirm": "Запустить поочерёдное пробуждение «{{name}}» сейчас? Аккаунт №1 будет пробуждён сразу, а остальные {{rest}} — в фоне каждые {{minutes}} мин."
     },
     "sessionManager": {
       "title": "Управление сессиями",

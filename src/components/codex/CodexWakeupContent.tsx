@@ -115,6 +115,7 @@ interface TaskDraft {
   intervalHours: string;
   quotaResetWindow: CodexWakeupQuotaResetWindow;
   quotaResetDelayMinutes: string;
+  accountStaggerMinutes: string;
   startupDelayMode: 'immediate' | 'delayed';
   startupDelayMinutes: string;
   executionMode: 'auto' | 'confirm';
@@ -241,6 +242,8 @@ const REASONING_EFFORT_OPTIONS: CodexWakeupReasoningEffort[] = ['low', 'medium',
 // 所有唤醒默认落在 GPT-5.6 Luna；5.5 之前的模型不再作为唤醒目标。
 const DEFAULT_WAKEUP_REASONING_EFFORT: CodexWakeupReasoningEffort = 'medium';
 const MAX_STARTUP_DELAY_MINUTES = 1440;
+const MAX_ACCOUNT_STAGGER_MINUTES = 1440;
+const QUICK_STAGGER_OPTIONS = [0, 30, 60, 120] as const;
 const CODEX_WAKEUP_MODEL_SELECTION_STORAGE_KEY = 'agtools.codex.wakeup.model_selection';
 const buildWakeupTestScopeId = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -367,6 +370,7 @@ function createEmptyTaskDraft(defaultPreset?: CodexWakeupModelPreset | null): Ta
     intervalHours: '6',
     quotaResetWindow: 'either',
     quotaResetDelayMinutes: '0',
+    accountStaggerMinutes: '0',
     startupDelayMode: 'immediate',
     startupDelayMinutes: '1',
     executionMode: 'auto',
@@ -460,6 +464,7 @@ function buildTaskDraft(
     intervalHours: String(task.schedule.interval_hours ?? 6),
     quotaResetWindow: task.schedule.quota_reset_window ?? 'either',
     quotaResetDelayMinutes: String(task.schedule.quota_reset_delay_minutes ?? 0),
+    accountStaggerMinutes: String(task.schedule.account_stagger_minutes ?? 0),
     startupDelayMode: startupDelayMinutes > 0 ? 'delayed' : 'immediate',
     startupDelayMinutes: String(startupDelayMinutes > 0 ? startupDelayMinutes : 1),
     executionMode: task.execution_mode ?? 'auto',
@@ -532,11 +537,18 @@ function scheduleSummary(task: CodexWakeupTask, t: ReturnType<typeof useTranslat
     });
   }
   if (schedule.kind === 'quota_reset') {
-    const summary = t('codex.wakeup.scheduleQuotaResetSummary', {
-      window: quotaResetWindowLabel(schedule.quota_reset_window, t),
-    });
-    const delay = schedule.quota_reset_delay_minutes;
-    return delay ? `${summary} +${delay} ${t('settings.general.minutes')}` : summary;
+    const parts = [
+      t('codex.wakeup.scheduleQuotaResetSummary', {
+        window: quotaResetWindowLabel(schedule.quota_reset_window, t),
+      }),
+    ];
+    if (schedule.quota_reset_delay_minutes) {
+      parts.push(`+${schedule.quota_reset_delay_minutes} ${t('settings.general.minutes')}`);
+    }
+    if (!task.use_api_service_pool && schedule.account_stagger_minutes && schedule.account_stagger_minutes > 0) {
+      parts.push(t('codex.wakeup.scheduleStaggerBadge', { minutes: schedule.account_stagger_minutes }));
+    }
+    return parts.join(' · ');
   }
   return t('codex.wakeup.scheduleIntervalSummary', {
     hours: schedule.interval_hours ?? 6,
@@ -905,6 +917,7 @@ export function CodexWakeupContent({
     runTest,
     cancelTestScope,
     releaseTestScope,
+    cancelStaggerRound,
     clearHistory,
   } = useCodexWakeupStore();
   const {
@@ -2285,6 +2298,31 @@ export function CodexWakeupContent({
     [persistTasks, state.tasks],
   );
 
+  const handleCancelStaggerRound = useCallback(
+    async (task: CodexWakeupTask) => {
+      try {
+        await cancelStaggerRound(task.id);
+        setNotice({ tone: 'success', text: t('codex.wakeup.noticeStaggerCancelled') });
+      } catch (error) {
+        setNotice({ tone: 'error', text: String(error) });
+      }
+    },
+    [cancelStaggerRound, t],
+  );
+
+  const moveTaskDraftAccount = useCallback((index: number, delta: -1 | 1) => {
+    setTaskDraft((current) => {
+      const targetIndex = index + delta;
+      if (targetIndex < 0 || targetIndex >= current.accountIds.length) {
+        return current;
+      }
+      const nextIds = [...current.accountIds];
+      const [moved] = nextIds.splice(index, 1);
+      nextIds.splice(targetIndex, 0, moved);
+      return { ...current, accountIds: nextIds };
+    });
+  }, []);
+
   const handleSaveTask = useCallback(async () => {
     setTaskModalError(null);
     taskValidation.clear();
@@ -2318,6 +2356,17 @@ export function CodexWakeupContent({
     if (quotaResetDelay !== undefined &&
         (!Number.isInteger(quotaResetDelay) || quotaResetDelay < 0 || quotaResetDelay > 0xffff_ffff)) {
       taskValidation.report('quotaResetDelay', t('codex.wakeup.quotaResetDelayInvalid'));
+      return;
+    }
+    const accountStagger =
+      taskDraft.scheduleKind === 'quota_reset' && !taskDraft.useApiServicePool
+        ? Number(taskDraft.accountStaggerMinutes)
+        : undefined;
+    if (
+      accountStagger !== undefined &&
+      (!Number.isInteger(accountStagger) || accountStagger < 0 || accountStagger > MAX_ACCOUNT_STAGGER_MINUTES)
+    ) {
+      taskValidation.report('accountStagger', t('codex.wakeup.accountStaggerInvalid'));
       return;
     }
     setTaskModalError(null);
@@ -2362,6 +2411,7 @@ export function CodexWakeupContent({
         quota_reset_window:
           taskDraft.scheduleKind === 'quota_reset' ? taskDraft.quotaResetWindow : undefined,
         quota_reset_delay_minutes: quotaResetDelay,
+        account_stagger_minutes: accountStagger && accountStagger > 0 ? accountStagger : undefined,
         startup_delay_minutes: startupDelayMinutes,
       },
       created_at: existingTask?.created_at ?? taskDraft.createdAt ?? now,
@@ -2405,11 +2455,25 @@ export function CodexWakeupContent({
         });
         return;
       }
+      const staggerMinutes = task.schedule.account_stagger_minutes ?? 0;
+      const isStaggeredManualRound =
+        state.enabled &&
+        task.enabled &&
+        task.schedule.kind === 'quota_reset' &&
+        !task.use_api_service_pool &&
+        staggerMinutes > 0 &&
+        accountIds.length >= 2;
       const confirmed = await confirmDialog(
-        t('codex.wakeup.manualRunConfirm', {
-          name: task.name,
-          count: accountIds.length,
-        }),
+        isStaggeredManualRound
+          ? t('codex.wakeup.manualRunStaggerConfirm', {
+              name: task.name,
+              rest: accountIds.length - 1,
+              minutes: staggerMinutes,
+            })
+          : t('codex.wakeup.manualRunConfirm', {
+              name: task.name,
+              count: accountIds.length,
+            }),
         {
           title: t('common.confirm', '确认'),
           kind: 'warning',
@@ -2427,7 +2491,7 @@ export function CodexWakeupContent({
         buildExecutionSession(
           runId,
           'manual_task',
-          accountIds,
+          isStaggeredManualRound ? [accountIds[0]] : accountIds,
           task.prompt,
           task.id,
           task.name,
@@ -2489,7 +2553,7 @@ export function CodexWakeupContent({
         );
       }
     },
-    [buildExecutionSession, onRefreshAccounts, refreshHistory, resolveTaskAccountIds, runTask, t],
+    [buildExecutionSession, onRefreshAccounts, refreshHistory, resolveTaskAccountIds, runTask, state.enabled, t],
   );
 
   const handleRunTest = useCallback(async () => {
@@ -2818,6 +2882,47 @@ export function CodexWakeupContent({
                     <span>{t('codex.wakeup.lastRunLabel', { time: formatDateTime(task.last_run_at) })}</span>
                     <span>{t('codex.wakeup.nextRunLabel', { time: formatDateTime(task.next_run_at) })}</span>
                   </div>
+                  {task.stagger_progress && (() => {
+                    const progress = task.stagger_progress;
+                    const nextMeta = progress.next_account_id
+                      ? wakeupAccountMetaMap.get(progress.next_account_id)
+                      : undefined;
+                    const nextEmail = progress.next_account_id
+                      ? maskAccountText(
+                          nextMeta?.email ||
+                            accountMap.get(progress.next_account_id)?.email ||
+                            progress.next_account_id,
+                        )
+                      : null;
+                    return (
+                      <div className="codex-wakeup-stagger-progress">
+                        <div className="codex-wakeup-stagger-progress-copy">
+                          <span className="pill pill-info">
+                            {t('codex.wakeup.staggerProgressLabel', {
+                              completed: progress.completed_count,
+                              total: progress.total_count,
+                            })}
+                          </span>
+                          {nextEmail && (
+                            <span>
+                              {t('codex.wakeup.staggerNextAccount', {
+                                account: nextEmail,
+                                time: formatDateTime(progress.next_due_at),
+                              })}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={saving}
+                          onClick={() => void handleCancelStaggerRound(task)}
+                        >
+                          {t('codex.wakeup.cancelStaggerRound')}
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );
@@ -3321,6 +3426,125 @@ export function CodexWakeupContent({
                         <span>{t('settings.general.minutes')}</span>
                       </div>
                       {taskValidation.message('quotaResetDelay')}
+                    </div>
+                    <div className="wakeup-form-group" data-wakeup-field="accountStagger">
+                      <label htmlFor="codex-wakeup-account-stagger">{t('codex.wakeup.accountStaggerLabel')}</label>
+                      <div className="wakeup-inline-row">
+                        <input
+                          id="codex-wakeup-account-stagger"
+                          type="number"
+                          min={0}
+                          max={MAX_ACCOUNT_STAGGER_MINUTES}
+                          step={1}
+                          disabled={taskDraft.useApiServicePool}
+                          className="wakeup-input wakeup-input-small"
+                          value={taskDraft.accountStaggerMinutes}
+                          aria-invalid={taskValidation.invalid('accountStagger')}
+                          aria-describedby={taskValidation.invalid('accountStagger') ? 'wakeup-field-accountStagger-error' : undefined}
+                          onChange={(event) => setTaskDraft((current) => ({ ...current, accountStaggerMinutes: event.target.value }))}
+                        />
+                        <span>{t('settings.general.minutes')}</span>
+                        <div className="wakeup-chip-grid codex-wakeup-stagger-chips">
+                          {QUICK_STAGGER_OPTIONS.map((minutes) => (
+                            <button
+                              key={minutes}
+                              type="button"
+                              disabled={taskDraft.useApiServicePool}
+                              className={`wakeup-chip ${Number(taskDraft.accountStaggerMinutes) === minutes ? 'selected' : ''}`}
+                              onClick={() =>
+                                setTaskDraft((current) => ({
+                                  ...current,
+                                  accountStaggerMinutes: String(minutes),
+                                }))
+                              }
+                            >
+                              {minutes === 0 ? '0' : `${minutes}${t('settings.general.minutes')}`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {taskValidation.message('accountStagger')}
+                      {taskDraft.useApiServicePool ? (
+                        <p className="wakeup-hint">{t('codex.wakeup.accountStaggerDisabledPoolHint')}</p>
+                      ) : (
+                        <>
+                          <p className="wakeup-hint">{t('codex.wakeup.accountStaggerHint')}</p>
+                          {(() => {
+                            const staggerValue = Number(taskDraft.accountStaggerMinutes);
+                            if (!Number.isInteger(staggerValue) || staggerValue <= 0) return null;
+                            if (taskDraft.accountIds.length < 2) {
+                              return (
+                                <p className="wakeup-hint">{t('codex.wakeup.accountStaggerNeedTwoAccountsHint')}</p>
+                              );
+                            }
+                            const totalMinutes = staggerValue * taskDraft.accountIds.length;
+                            return (
+                              <>
+                                {totalMinutes > 300 && (
+                                  <p className="codex-wakeup-quota-reset-tip">
+                                    <CircleAlert size={14} />
+                                    <span>
+                                      {t('codex.wakeup.accountStaggerWindowWarn', {
+                                        count: taskDraft.accountIds.length,
+                                        minutes: staggerValue,
+                                        total: totalMinutes,
+                                      })}
+                                    </span>
+                                  </p>
+                                )}
+                                <div className="codex-wakeup-stagger-order">
+                                  <span className="codex-wakeup-stagger-order-title">
+                                    {t('codex.wakeup.accountStaggerOrderLabel')}
+                                  </span>
+                                  <div className="codex-wakeup-stagger-order-list">
+                                    {taskDraft.accountIds.map((accountId, index) => {
+                                      const meta = wakeupAccountMetaMap.get(accountId);
+                                      const label = maskAccountText(
+                                        meta?.email || accountMap.get(accountId)?.email || accountId,
+                                      );
+                                      return (
+                                        <div key={accountId} className="codex-wakeup-stagger-order-item">
+                                          <span className="codex-wakeup-stagger-order-index">#{index + 1}</span>
+                                          <span className="codex-wakeup-stagger-order-email">{label}</span>
+                                          {index === 0 ? (
+                                            <span className="pill pill-info">{t('codex.wakeup.accountStaggerAnchorBadge')}</span>
+                                          ) : (
+                                            <span className="codex-wakeup-stagger-order-offset">
+                                              +{index * staggerValue}{t('settings.general.minutes')}
+                                            </span>
+                                          )}
+                                          <div className="codex-wakeup-stagger-order-actions">
+                                            <button
+                                              type="button"
+                                              className="btn btn-secondary icon-only"
+                                              disabled={index === 0}
+                                              title={t('codex.wakeup.accountStaggerMoveUp')}
+                                              aria-label={t('codex.wakeup.accountStaggerMoveUp')}
+                                              onClick={() => moveTaskDraftAccount(index, -1)}
+                                            >
+                                              <ArrowUp size={12} />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="btn btn-secondary icon-only"
+                                              disabled={index === taskDraft.accountIds.length - 1}
+                                              title={t('codex.wakeup.accountStaggerMoveDown')}
+                                              aria-label={t('codex.wakeup.accountStaggerMoveDown')}
+                                              onClick={() => moveTaskDraftAccount(index, 1)}
+                                            >
+                                              <ArrowDown size={12} />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              </>
+                            );
+                          })()}
+                        </>
+                      )}
                     </div>
                   </>
                 )}

@@ -152,6 +152,7 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
             interval_hours: Some(1),
             quota_reset_window: None,
             quota_reset_delay_minutes: None,
+            account_stagger_minutes: None,
             startup_delay_minutes: None,
         },
         created_at: now - 7200,
@@ -163,6 +164,7 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
         last_failure_count: None,
         last_duration_ms: None,
         next_run_at: None,
+        stagger_progress: None,
         quota_reset_plan: None,
         execution_mode: Some("auto".to_string()),
         confirm_timeout_minutes: None,
@@ -223,7 +225,7 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
         // The proxy rejects the live quota request. A cached zero must not
         // suppress the actual wakeup or turn a transport failure into a skip.
         let due = run_task(
-            None, "task-wakeup-stack-test", "scheduled", None, Some(now - 3600),
+            None, "task-wakeup-stack-test", "scheduled", None, Some(ScheduledRun::Due(now - 3600)),
         ).await.unwrap().unwrap();
         assert_eq!(due.failure_count, 1);
         assert!(due.records[0].quota_refresh_error.is_some());
@@ -259,12 +261,150 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
     assert_eq!(saved_task.last_failure_count, Some(1));
 
     let batch = rt
-        .block_on(run_task(None, "reset", "quota_reset", None, Some(now - 60)))
+        .block_on(run_task(
+            None,
+            "reset",
+            "quota_reset",
+            None,
+            Some(ScheduledRun::Due(now - 60)),
+        ))
         .unwrap()
         .unwrap();
     assert_eq!(batch.records.len(), 1);
     assert_eq!(batch.records[0].account_id, ready.id);
 
+    rt.block_on(async {
+        tokio::spawn(staggered_scheduler_with_mock_proxy(account, saved_task))
+            .await
+            .unwrap();
+    });
+
     stop_proxy.store(true, Ordering::Release);
     let _ = proxy_thread.join();
+}
+
+async fn run_stagger_tick(task_id: &str) -> Option<codex_wakeup::CodexWakeupBatchResult> {
+    run_task(
+        None,
+        task_id,
+        "quota_reset",
+        None,
+        Some(ScheduledRun::Stagger),
+    )
+    .await
+    .unwrap()
+}
+
+// Runs only in the isolated child above, with all HTTP requests pointed at its
+// loopback proxy. Exercise the scheduler, native batch, history and rules together.
+async fn staggered_scheduler_with_mock_proxy(
+    mut anchor: crate::models::codex::CodexAccount,
+    mut task: codex_wakeup::CodexWakeupTask,
+) {
+    let now = chrono::Utc::now().timestamp();
+    let quota = |reset: i64| -> CodexQuota {
+        serde_json::from_value(serde_json::json!({
+            "hourly_percentage": 100, "weekly_percentage": 100, "hourly_reset_time": reset
+        }))
+        .unwrap()
+    };
+    let mut other = anchor.clone();
+    other.id = "aaa-follower".into();
+    other.email = "follower@example.invalid".into();
+    other.quota = Some(quota(now - 300));
+    codex_account::save_account(&other).unwrap();
+    let mut index = codex_account::load_account_index();
+    let mut summary = index
+        .accounts
+        .iter()
+        .find(|a| a.id == anchor.id)
+        .unwrap()
+        .clone();
+    summary.id = other.id.clone();
+    summary.email = other.email.clone();
+    index.accounts.push(summary);
+    codex_account::save_account_index(&index).unwrap();
+
+    anchor.quota = Some(quota(now + 3600));
+    codex_account::save_account(&anchor).unwrap();
+    task.id = "stagger-proxy".into();
+    task.schedule.kind = "quota_reset".into();
+    task.schedule.account_stagger_minutes = Some(10);
+    task.account_ids = vec![anchor.id.clone(), other.id.clone(), anchor.id.clone()];
+    let mut state = codex_wakeup::load_state().unwrap();
+    state.tasks.push(task.clone());
+    let saved = codex_wakeup::save_state(&state).unwrap();
+    let saved = saved.tasks.iter().find(|t| t.id == task.id).unwrap();
+    assert_eq!(saved.account_ids, [anchor.id.clone(), other.id.clone()]);
+    assert_eq!(saved.next_run_at, Some(now + 3600));
+    assert!(run_stagger_tick(&task.id).await.is_none());
+    anchor.quota = Some(quota(now - 60));
+    codex_account::save_account(&anchor).unwrap();
+    let batch = run_stagger_tick(&task.id)
+        .await
+        .expect("only the anchor should run");
+    assert_eq!(batch.records.len(), 1);
+    assert_eq!(batch.records[0].account_id, anchor.id);
+    assert_eq!(batch.failure_count, 1);
+    assert!(codex_wakeup::load_history(false)
+        .unwrap()
+        .records
+        .iter()
+        .any(|row| row.run_id == batch.run_id && row.account_id == anchor.id));
+    let current = codex_wakeup::get_task(&task.id).unwrap().unwrap();
+    let p = current.stagger_progress.unwrap();
+    assert_eq!(p.failure_count, 1);
+    assert_eq!(p.next_account_id.as_ref(), Some(&other.id));
+    assert_eq!(current.next_run_at, p.next_due_at);
+    assert!(p.next_due_at.unwrap() >= now + 600);
+    assert!(run_stagger_tick(&task.id).await.is_none());
+    let manual = run_task_now(None, &task.id, "manual_task", None)
+        .await
+        .unwrap();
+    assert_eq!(manual.records.len(), 1);
+    assert_eq!(manual.records[0].account_id, anchor.id);
+    let after_manual = codex_wakeup::get_task(&task.id).unwrap().unwrap();
+    let mp = after_manual.stagger_progress.unwrap();
+    assert_ne!(mp.round_id, p.round_id);
+    assert_eq!(mp.completed_count, 1);
+    assert_eq!(mp.next_account_id.as_ref(), Some(&other.id));
+    assert!(mp.next_due_at.unwrap() >= now + 600);
+    let cancelled = codex_wakeup::cancel_stagger_round(&task.id).unwrap();
+    assert!(cancelled
+        .tasks
+        .iter()
+        .find(|t| t.id == task.id)
+        .unwrap()
+        .stagger_progress
+        .is_none());
+    assert!(run_stagger_tick(&task.id).await.is_none());
+
+    // A subsequent reset inherits the previous send's cooldown. Deleting the
+    // follower must retire the queue even though the task itself survives.
+    anchor.quota = Some(quota(now - 30));
+    codex_account::save_account(&anchor).unwrap();
+    assert!(run_stagger_tick(&task.id).await.is_none());
+    let pending = codex_wakeup::get_task(&task.id).unwrap().unwrap();
+    let round = pending.stagger_progress.unwrap();
+    assert_eq!(round.next_account_id.as_ref(), Some(&anchor.id));
+    codex_wakeup::remove_deleted_accounts_from_tasks(&[other.id])
+        .await
+        .unwrap();
+    let pruned = codex_wakeup::get_task(&task.id).unwrap().unwrap();
+    assert_eq!(pruned.account_ids, [anchor.id]);
+    assert!(pruned.stagger_progress.is_none());
+    let db = rusqlite::Connection::open(
+        crate::modules::account::get_data_dir()
+            .unwrap()
+            .join("codex_wakeup_state.sqlite"),
+    )
+    .unwrap();
+    let status: String = db
+        .query_row(
+            "SELECT status FROM stagger_rounds WHERE round_id=?1",
+            [round.round_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "cancelled");
 }
