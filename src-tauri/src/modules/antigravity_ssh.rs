@@ -29,7 +29,7 @@ pub struct TargetSelection {
     identity: String,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Outcome {
@@ -47,30 +47,30 @@ enum Outcome {
     Failed,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Serialize)]
 pub struct SwitchResult {
     label: String,
     outcome: Outcome,
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 #[derive(Serialize)]
 pub enum SwitchResult {}
 
 #[tauri::command]
 pub async fn list_antigravity_ssh_targets() -> Result<Vec<DiscoveredTarget>, String> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     return switching::discover(None).await;
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     Ok(Vec::new())
 }
 
 #[tauri::command]
 pub async fn get_antigravity_ssh_sync_config(app: AppHandle) -> Result<SyncConfig, String> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     return settings::load(&settings::path(&app)?).await;
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = app;
         Ok(SyncConfig::default())
@@ -84,29 +84,44 @@ pub async fn save_antigravity_ssh_sync_config(
     enabled: bool,
     targets: Option<Vec<TargetSelection>>,
 ) -> Result<SyncConfig, String> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     return settings::save(&settings::path(&app)?, revision, enabled, targets).await;
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = (app, revision, enabled, targets);
         Err("ANTIGRAVITY_SSH_UNSUPPORTED".into())
     }
 }
 
-#[cfg(target_os = "windows")]
-#[path = "antigravity_ssh/settings.rs"]
-mod settings;
+// Shared SSH parsing and host-key proof logic is platform neutral. It also
+// compiles under `test` so Linux CI can exercise it.
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+#[cfg_attr(
+    all(test, not(any(target_os = "windows", target_os = "macos"))),
+    allow(dead_code)
+)]
+#[path = "antigravity_ssh/common.rs"]
+mod common;
 
 #[cfg(target_os = "windows")]
 #[path = "antigravity_ssh/windows.rs"]
 mod windows;
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "macos", all(test, unix)))]
+#[cfg_attr(all(test, not(target_os = "macos")), allow(dead_code))]
+#[path = "antigravity_ssh/macos.rs"]
+mod macos;
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[path = "antigravity_ssh/settings.rs"]
+mod settings;
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 #[path = "antigravity_ssh/switching.rs"]
 mod switching;
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) use switching::prepare_for_switch;
 
-#[cfg(target_os = "windows")]
-pub(crate) use windows::try_record_host_key_proof;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) use common::try_record_host_key_proof;

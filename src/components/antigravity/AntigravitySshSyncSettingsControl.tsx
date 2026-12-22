@@ -3,7 +3,7 @@ import { Server, Settings2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAntigravitySshSyncStore } from '../../stores/useAntigravitySshSyncStore';
 import type { AntigravitySshSyncConfig } from '../../services/antigravitySshService';
-import { isWindowsRuntime } from '../../utils/windowsOperationError';
+import { isPlatformRuntimeSupported } from '../../utils/platformRuntimeSupport';
 import { AntigravitySshSyncModal } from './AntigravitySshSyncModal';
 
 export function AntigravitySshSyncSettingsControl({ variant = 'settings' }: {
@@ -13,7 +13,7 @@ export function AntigravitySshSyncSettingsControl({ variant = 'settings' }: {
   const { config, loading, loadFailed, saving, load, save } = useAntigravitySshSyncStore();
   const [editing, setEditing] = useState<AntigravitySshSyncConfig | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
-  const supported = isWindowsRuntime();
+  const supported = isPlatformRuntimeSupported('windows-or-macos');
   const quick = variant === 'quick';
 
   useEffect(() => {
