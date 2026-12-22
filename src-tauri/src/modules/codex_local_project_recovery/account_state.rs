@@ -446,13 +446,32 @@ fn merge_local_pins(
 }
 
 // Add verified local entries; existing target cloud/remote entries and settings win.
-fn merge_local(target: &mut Value, view: &Value) {
+fn merge_local(home: &Path, target: &mut Value, view: &Value) {
     for key in [PINNED_PROJECTS, PROJECT_APPEARANCES, THREAD_ORDERS, PINNED_THREADS, PROJECTLESS_THREADS] {
         if let Some(value) = view.get(key) {
             target[key] = value.clone();
         }
     }
-    for key in ["local-projects", ASSIGN, HOSTS] {
+    // The legacy archive can still name the project from the last time this
+    // account was open. Only replace it for two verified local registry IDs.
+    let verified = &view[MAP][format!("local:{}", home.display())];
+    let mut assignments = object(&target[ASSIGN]);
+    for (id, entry) in object(&view[ASSIGN]) {
+        if let Some(previous) = assignments.get(&id) {
+            let local = |value: &Value| {
+                value["projectKind"] == "local"
+                    && value["projectId"]
+                        .as_str()
+                        .is_some_and(|project| verified.get(project).is_some())
+            };
+            if previous["projectId"] == entry["projectId"] || !local(previous) || !local(&entry) {
+                continue;
+            }
+        }
+        assignments.insert(id, entry);
+    }
+    set_map(target, ASSIGN, assignments);
+    for key in ["local-projects", HOSTS] {
         let mut entries = object(&target[key]);
         for (id, entry) in object(&view[key]) {
             entries.entry(id).or_insert(entry);
@@ -589,7 +608,7 @@ fn prepare_legacy(home: &Path, owner: Option<&str>) -> Result<bool, String> {
         let view = local_view(home, &sources, &projects, &threads)?;
         // Finish the read transaction before writing the renderer state.
         drop(db);
-        merge_local(&mut target["globals"], &view);
+        merge_local(home, &mut target["globals"], &view);
     }
     ssh::verify_threads(home, &mut ssh_state)?;
     ssh::merge(&mut target["globals"], &ssh_state)?;
@@ -640,6 +659,39 @@ fn finish_prepare(home: &Path, bytes: &[u8], before: &Value, after: &Value) -> R
     }
     ssh::prepare_startup(home, after);
     Ok(true)
+}
+
+#[test]
+fn legacy_switch_respects_registry_moves_between_local_projects() {
+    let home = std::env::temp_dir();
+    let projects = ["a", "b"].map(|id| Project {
+        id: id.into(),
+        name: id.into(),
+        created: 1,
+        updated: 2,
+        roots: vec![home.join(id).to_string_lossy().into_owned()],
+        metadata: json!({}),
+    });
+    let mut target = json!({
+        "local-projects":{"a":{"rootPaths":projects[0].roots},"b":{"rootPaths":projects[1].roots}},
+        (ASSIGN):{
+            "t":{"projectKind":"local","projectId":"a"},
+            "remote":{"projectKind":"remote","projectId":"a"}
+        }
+    });
+    let current = json!({(ASSIGN):{"t":{"projectKind":"local","projectId":"b"}}});
+    let threads = ["t", "remote"].map(|id| Thread {
+        id: id.into(),
+        project: Some("b".into()),
+        cwd: Some(projects[0].roots[0].clone()),
+        root: true,
+        section: None,
+    });
+    let view = local_view(&home, &[&target, &current], &projects, &threads).unwrap();
+    merge_local(&home, &mut target, &view);
+    assert_eq!(target[ASSIGN]["t"], current[ASSIGN]["t"]);
+    assert_eq!(target[ASSIGN]["remote"]["projectKind"], "remote");
+    assert_eq!(target[ASSIGN]["remote"]["projectId"], "a");
 }
 
 #[test]

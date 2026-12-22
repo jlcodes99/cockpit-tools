@@ -24,7 +24,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
   const currentFetchCalls: unknown[] = [];
   const errors: unknown[] = [];
   let callbackSubscriptions = 0;
-  let receiveCallback: () => void = () => {};
+  let receiveCallback: (event: { payload: string }) => void = () => {};
   let onRefresh: (event: { payload: string }) => Promise<void>;
   const noop = () => {};
   const window = new EventTarget();
@@ -59,7 +59,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
       },
     },
     '../utils/tauriEventListener': {
-      subscribeTauriEvent: (name: string, callback: () => void) => {
+      subscribeTauriEvent: (name: string, callback: typeof receiveCallback) => {
         if (name === 'oauth-callback-received') {
           callbackSubscriptions++;
           receiveCallback = callback;
@@ -138,7 +138,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
     wakeups,
     recycleMoves,
     assigned,
-    callbackReceived: () => receiveCallback(),
+    callbackReceived: (flowId: string) => receiveCallback({ payload: flowId }),
     callbackSubscriptions: () => callbackSubscriptions,
     accountFetchCalls,
     currentFetchCalls,
@@ -159,8 +159,16 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     let links = 0;
     let attempts = 0;
     let submissions = 0;
-    mockIPC((name) => {
-      if (name === 'prepare_oauth_url') return `link-${++links}`;
+    let flowId = '';
+    mockIPC((name, args) => {
+      const id = (args as { flowId: string }).flowId;
+      if (name === 'prepare_oauth_url') {
+        assert.ok(id);
+        assert.notEqual(id, flowId);
+        flowId = id;
+        return `link-${++links}`;
+      }
+      assert.equal(id, flowId);
       if (name === 'submit_oauth_callback_url') { submissions++; return; }
       if (name === 'cancel_oauth_login') { cancellations++; return cancellation.promise; }
       if (name === 'complete_oauth_login' && submissions === 2) { attempts++; return retried.promise; }
@@ -177,7 +185,7 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     const waiting = command === 'start_oauth_login' ? modal.handleOAuthStart(null) : undefined;
     fixture.flush().setOauthCallbackInput('first-code');
     await fixture.flush().handleSubmitOauthCallbackUrl();
-    fixture.callbackReceived();
+    fixture.callbackReceived(flowId);
     assert.equal(fixture.flush().oauthCallbackSubmitting, true);
     await fixture.flush().handleSubmitOauthCallbackUrl();
     assert.equal(submissions, 1);
@@ -186,7 +194,7 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     pending.reject(new Error(command === 'start_oauth_login' ? 'ANTIGRAVITY_OAUTH_CODE_REJECTED' : officialFailure));
     await settlePromises();
     assert.equal(cancellations, 1);
-    fixture.callbackReceived();
+    fixture.callbackReceived(flowId);
     const cancelling = fixture.flush();
     assert.equal(cancelling.addStatus, 'loading');
     assert.equal(cancelling.oauthUrl, 'link-1');
@@ -207,13 +215,15 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     assert.equal(fixture.flush().oauthUrl, 'link-2');
     assert.equal(retry.oauthCallbackInput, '');
     assert.equal(retry.oauthCallbackSubmitting, false);
+    fixture.callbackReceived('stale-flow');
+    assert.equal(attempts, 1);
     retry.setOauthCallbackInput('second-code');
     await fixture.flush().handleSubmitOauthCallbackUrl();
     assert.equal(submissions, 2);
     // The IPC acknowledgement can arrive before the callback event.
     assert.equal(attempts, 2);
     assert.equal(fixture.flush().addStatus, 'loading');
-    fixture.callbackReceived();
+    fixture.callbackReceived(flowId);
     assert.equal(attempts, 2);
     assert.equal(fixture.callbackSubscriptions(), 1);
     retried.reject(new Error('retry failed'));
@@ -221,6 +231,46 @@ for (const command of ['start_oauth_login', 'complete_oauth_login']) {
     assert.equal(fixture.flush().oauthCallbackSubmitting, false);
   });
 }
+
+test('closing an unfinished Google login cannot cancel or submit to a reopened dialog', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const old = deferred<string>();
+  const opened: string[] = [];
+  const cancelled: string[] = [];
+  mockIPC((name, args) => {
+    const { flowId, accountId } = args as { flowId: string; accountId?: string };
+    if (name === 'prepare_oauth_url') {
+      opened.push(flowId);
+      if (opened.length === 1) {
+        assert.equal(accountId, undefined);
+        return old.promise;
+      }
+      assert.equal(accountId, accounts[0].id);
+      return 'new-link';
+    }
+    if (name === 'cancel_oauth_login') { cancelled.push(flowId); return; }
+    assert.fail(name);
+  });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  fixture.overview.openAddModal('oauth');
+  fixture.flush();
+  await settlePromises();
+  fixture.flush().closeAddModal();
+  fixture.flush();
+  fixture.overview.openPendingOAuthAccount(accounts[0]);
+  fixture.flush();
+  await settlePromises();
+  assert.equal(fixture.flush().oauthUrl, 'new-link');
+  old.resolve('old-link');
+  await settlePromises();
+  fixture.callbackReceived(opened[0]);
+  assert.equal(fixture.flush().oauthUrl, 'new-link');
+  assert.equal(opened.length, 2);
+  assert.notEqual(opened[0], opened[1]);
+  assert.ok(cancelled.length > 0 && cancelled.every(id => id === opened[0]));
+});
 
 test('rejected Google code from a copied link is cleared and the draft survives dismissal', async (t) => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
@@ -486,7 +536,10 @@ test('saved standard accounts can switch and manual reauthorization preserves no
   t.after(fixture.unmount);
   let loginArgs: Record<string, unknown> | undefined;
   mockIPC((command, args) => {
-    if (command === 'prepare_oauth_url') return 'link';
+    if (command === 'prepare_oauth_url') {
+      assert.equal((args as { accountId: string }).accountId, original.id);
+      return 'link';
+    }
     if (command === 'start_oauth_login') {
       loginArgs = args as Record<string, unknown>;
       return original;

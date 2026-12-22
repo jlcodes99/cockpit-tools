@@ -10,7 +10,7 @@ import { SingleSelectDropdown } from "../components/SingleSelectDropdown";
 import { PaginationControls } from "../components/PaginationControls";
 import { CodexRequestProxyLabel } from "../components/codex/CodexRequestProxyLabel";
 import { CodexRequestDetailModal } from "../components/codex/CodexRequestDetailModal";
-import { authorizationFallbackReasonKey, authorizationFallbackSummaryKey, hasRequestFirstResponse, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestedServiceTierLabelKey } from "../utils/codexRequestDiagnostics";
+import { requestUsageStatus, authorizationFallbackReasonKey, authorizationFallbackSummaryKey, hasRequestFirstResponse, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestedServiceTierLabelKey } from "../utils/codexRequestDiagnostics";
 import { resolveCodexApiServiceLogModelPair } from "../utils/codexApiServiceLogModel";
 import type { CodexLocalAccessUsageEvent } from "../types/codexLocalAccess";
 import type { RequestLogKindFilter, RequestLogStatusFilter } from "./CodexApiServicePage";
@@ -472,7 +472,7 @@ export function CodexApiRequestLogs(props: Props) {
                         const contextUsage = acp?.context_used != null
                           ? [acp.context_used, acp.context_window].filter((n): n is number => n != null).map(formatCompactNumber).join(" / ")
                           : null;
-                        const knownTokens = event.tokenBreakdown?.quality !== "unknown";
+                        const usageStatus = requestUsageStatus(event);
                         const fullErrorDetail = cleanRequestLogErrorDetail(event.errorMessage);
                         const fallbackSummaryKey = authorizationFallbackSummaryKey(event.authorizationFallback);
                         const fallbackAccount = event.authorizationFallback ? maskAccountText(resolveCodexAccountReferenceDisplayName(event.authorizationFallback.fromAccountId, null, accountDisplayNames, t("common.apiKeyAccount"))) : "";
@@ -530,8 +530,10 @@ export function CodexApiRequestLogs(props: Props) {
                           </div></td>}
                           {columnVisible("account") && <td><span className="codex-request-log-truncate" title={maskedAccount}>{maskedAccount}</span></td>}
                           {columnVisible("tokens") && <td><div className="codex-request-log-token-grid">
-                            {([["tokenInput", event.inputTokens], ["tokenOutput", event.outputTokens], ["tokenCache", event.cachedTokens], ["tokenTotal", event.totalTokens]] as const).map(([key, count]) => <span key={key} className={key === "tokenTotal" ? "codex-request-log-token-total" : undefined}>
-                              <span className="codex-request-log-label" title={t(`codex.apiService.logs.${key}`)}>{t(`codex.apiService.logs.${key}`)}</span><span className="codex-request-log-token-value" title={knownTokens ? String(count) : undefined}>{knownTokens ? formatCompactNumber(count) : "—"}</span>
+                            {usageStatus ? (
+                              <span className="codex-request-log-truncate" title={t(usageStatus)}>{t(usageStatus)}</span>
+                            ) : ([["tokenInput", event.inputTokens], ["tokenOutput", event.outputTokens], ["tokenCache", event.cachedTokens], ["tokenTotal", event.totalTokens]] as const).map(([key, count]) => <span key={key} className={key === "tokenTotal" ? "codex-request-log-token-total" : undefined}>
+                              <span className="codex-request-log-label" title={t(`codex.apiService.logs.${key}`)}>{t(`codex.apiService.logs.${key}`)}</span><span className="codex-request-log-token-value" title={String(count)}>{formatCompactNumber(count)}</span>
                             </span>)}
                             {contextUsage && (
                               <span title={[acp?.context_used, acp?.context_window].filter((n) => n != null).join(" / ")}>
@@ -560,7 +562,7 @@ export function CodexApiRequestLogs(props: Props) {
                           </div></td>}
                           {columnVisible("cost") && <td className="numeric">{acp?.cost
                             ? <span className="codex-request-log-truncate" title={String(acp.cost.amount) + " " + acp.cost.currency}>{acp.cost.amount.toLocaleString(undefined, { maximumFractionDigits: 6 })} {acp.cost.currency}</span>
-                            : formatUsdCost(event.estimatedCostUsd)}</td>}
+                            : usageStatus && !event.estimatedCostUsd ? "—" : formatUsdCost(event.estimatedCostUsd)}</td>}
                           {columnVisible("performance") && <td><div className="codex-request-log-stack codex-request-log-performance">
                             <span title={t("codex.requestDiagnostics.firstResponseHint")}><span className="codex-request-log-label" title={t("codex.requestDiagnostics.firstResponse")}>{t("codex.requestDiagnostics.firstResponse")}</span><span>{hasRequestFirstResponse(event.firstResponseMs) ? formatLatencyMs(event.firstResponseMs) : "—"}</span></span>
                             <span><span className="codex-request-log-label" title={t("codex.requestDiagnostics.totalLatency")}>{t("codex.requestDiagnostics.totalLatency")}</span><span>{formatLatencyMs(event.latencyMs)}</span></span>

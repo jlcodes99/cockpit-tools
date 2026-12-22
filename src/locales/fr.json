@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "Transport WebSocket",
+    "hint": "Si chaque réponse nécessite des reconnexions de 1/5 à 5/5, désactivez cette option pour essayer le flux HTTP.",
+    "target": "Cible {{name}}",
+    "title": "Réglages par défaut",
+    "description": "Réinitialise config.toml en conservant la connexion, les discussions et la dernière sauvegarde locale.",
+    "backup": "Dernière réinitialisation {{time}}",
+    "undo": "Annuler la réinitialisation",
+    "reset": "Réinitialiser",
+    "enable": "Activer WebSocket",
+    "disable": "Désactiver WebSocket",
+    "resetConfirm": "Les réglages personnalisés, dont MCP et les modèles, seront supprimés. Les services liés seront reconfigurés au démarrage. Enregistrez votre travail.",
+    "undoConfirm": "La dernière sauvegarde remplacera config.toml. Les modifications ultérieures seront perdues.",
+    "enableConfirm": "Autoriser WebSocket et rétablir la connexion intégrée des comptes officiels. Enregistrez votre travail.",
+    "disableConfirm": "Les comptes officiels utiliseront un profil HTTPS distinct. Certains échanges pourraient être masqués. Enregistrez votre travail.",
+    "restart": "Appliquer et redémarrer",
+    "prepare": "Préparer la CLI",
+    "saved": "Réglages appliqués.",
+    "changed": "Réglages modifiés. Vérifiez et réessayez.",
+    "conflict": "Ce nom de fournisseur HTTP est déjà pris.",
+    "invalid": "Connexion inconnue. Vérifiez ou réinitialisez config.toml."
+  },
   "switchNotice": {
     "label": "Avis de changement",
     "inherit": "Par défaut ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Somme des pourcentages restants, sans pondération par capacité du forfait. Couleurs identiques à la vue des comptes : ≥80 % vert, ≥40 % jaune, ≥10 % orange, moins de 10 % rouge. Aucune couleur de quota pour les valeurs inconnues.",
       "waiting": "En attente des données d’utilisation",
       "refreshFailed": "Échec de l’actualisation du quota. Les résultats précédents sont conservés. Réessayez.",
+      "accountRefreshFailed": "Échec de la mise à jour des quotas des comptes. Réessayez.",
+      "quotaReadFailed": "Impossible de charger les derniers quotas. Réessayez.",
+      "quotaReadAfterRefreshFailed": "Quotas des comptes mis à jour, mais le dernier bilan n’a pas pu être chargé.",
       "refreshPartial": "Certains quotas n’ont pas pu être actualisés. Les résultats disponibles sont conservés.",
       "hostUnavailable": "Cockpit Tools est déconnecté. L’actualisation est suspendue.",
       "refreshing": "Actualisation…",
@@ -889,6 +914,8 @@
         "denied": "Google n’a pas accordé l’accès. Réessayez de vous connecter.",
         "copyError": "Copier l’erreur",
         "retryLogin": "Connexion impossible. Rouvrez le navigateur pour réessayer.",
+        "exchangeNetwork": "Impossible de joindre Google pour terminer la connexion. Vérifiez le réseau et le proxy, puis demandez un nouveau code.",
+        "emptyCode": "agy n’a reçu aucun code. Rouvrez le lien de connexion et collez le nouveau code en entier.",
         "codeLabel": "Code d’autorisation",
         "confirmCode": "Confirmer la connexion",
         "manualCallbackLabel": "Saisir l'URL de callback manuellement",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Disponible",
-      "disabled": "Indisponible",
-      "unknown": "État inconnu",
-      "promoLimit": "60 min/semaine · solde inconnu",
+      "trial": "Essai",
       "trialRemaining": "≈{{minutes}} / 60 min restantes",
-      "resetAt": "Réinitialisation {{date}}",
-      "shared": "Quota partagé avec Codex et ChatGPT Work",
-      "limitUnknown": "Limite inconnue"
+      "resetAt": "Réinitialisation {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Défini par le modèle",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "Codex gère la clé de cette connexion. Elle ne peut pas être renouvelée séparément."
     },
     "activeSwitch": {
+      "pendingSessions": "Sessions en attente",
+      "attention": "Voir le détail",
+      "subagentOf": "Sous-agent {{agent}} · Session parente {{parent}}",
       "deferFailed": "Impossible de suspendre le changement. Le compte à rebours continue. Réessayez.",
       "enable": "Autoriser le changement automatique de compte pendant les tâches",
       "hint": "Après le redémarrage de l’instance de bureau par défaut, seules les tâches interrompues par ce changement reprennent. La consigne de reprise de session est utilisée si elle est activée, sinon la consigne par défaut s’applique.",
@@ -3354,6 +3379,7 @@
       "pending": "En attente de confirmation"
     },
     "desktopResume": {
+      "observed": "Nouveau tour détecté",
       "cancel": "Annuler la reprise",
       "cancelled": "Le client a démarré. La reprise de la session a été annulée.",
       "waiting": "En attente de la conversation d’origine…",
@@ -3496,6 +3522,22 @@
       "token": "Jeton PushPlus",
       "settingsError": "Impossible de charger ou d’enregistrer les paramètres d’alerte."
     },
+    "accountAlias": {
+      "edit": "Modifier le nom du compte",
+      "name": "Nom affiché",
+      "placeholder": "Laisser vide pour afficher l’adresse e-mail",
+      "error": "Impossible d’enregistrer le nom"
+    },
+    "switchOrder": {
+      "title": "Priorité de bascule",
+      "default": "Ordre par défaut",
+      "plan": "Forfait",
+      "expiry": "Échéance la plus proche",
+      "hint": "Comparer les comptes éligibles dans cet ordre. Utiliser le solde à court terme ou, à défaut de cette période, le solde hebdomadaire. À égalité, privilégier le compte inutilisé depuis le plus longtemps.",
+      "limits": "Seuils de bascule",
+      "global": "Réglages globaux",
+      "limitHint": "Basculer dès qu’un solde atteint son seuil ou passe en dessous. 0 % permet de tout utiliser."
+    },
     "thresholds": {
       "shortCycle": "Quota court",
       "weekly": "Quota hebdomadaire",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "Autoriser via proxy",
       "hint": "La fenêtre intégrée, l’échange du jeton et le premier contrôle de quota utilisent ce proxy. Désactivez cette option si la connexion nécessite une fenêtre surgissante.",
-      "macUnavailable": "Cette version macOS ne prend pas en charge le proxy dans la fenêtre intégrée.",
+      "macUnavailable": "Le proxy dans la fenêtre de connexion intégrée nécessite macOS 14 ou une version ultérieure.",
       "reauthExit": "Cette connexion utilise cette sortie : {{name}}",
       "urlLabel": "Lien proxy",
       "urlPlaceholder": "HTTP(S), SOCKS5 ou lien de nœud",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "Veuillez saisir un entier entre 0 et 1440 minutes.",
       "accountStaggerDisabledPoolHint": "La file décalée n'est pas disponible avec le pool du service API ; passez en sélection manuelle.",
       "accountStaggerNeedTwoAccountsHint": "Sélectionnez au moins 2 comptes pour activer le réveil décalé.",
-      "accountStaggerWindowWarn": "{{count}} comptes × {{minutes}} min = {{total}} min dépasse une fenêtre classique de 5 heures ; vérifiez l'intervalle.",
+      "accountStaggerWindowWarn": "({{count}} − 1) comptes × {{minutes}} min = {{total}} min dépasse une fenêtre classique de 5 heures ; vérifiez l'intervalle.",
       "accountStaggerOrderLabel": "Ordre de réveil (le 1er compte déclenche au reset)",
       "accountStaggerAnchorBadge": "Référence",
       "accountStaggerMoveUp": "Monter",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "Après confirmation, enregistrez les paramètres pour appliquer la modification.",
         "sessionAffinity": "Affinité session",
         "sessionAffinityTtl": "Expiration (secondes)",
+        "chatToolSearch": "Recherche d’outils Chat",
+        "chatToolSearchHint": "Codex charge les outils à la demande si le fournisseur Chat accepte les appels de fonctions. La recherche web reste inchangée.",
         "responsesWebsockets": "Responses via WebSocket",
         "maxRetryCredentials": "Comptes retry",
         "maxRetryInterval": "Attente retry",
@@ -6077,6 +6121,7 @@
         "tokenInput": "Entrée",
         "tokenOutput": "Sortie",
         "tokenCache": "Cache",
+        "turnAccounting": "Total par tour",
         "acpContext": "Contexte",
         "acpCredits": "Crédits utilisés",
         "tokenTotal": "Total",
@@ -8777,7 +8822,7 @@
       "title": "Informations sur la gestion des comptes CodeBuddy CN (cliquer pour developper/reduire)",
       "desc": "Le changement de compte necessite la lecture du stockage d'authentification local de CodeBuddy CN et l'appel aux services d'identifiants du systeme pour dechiffrer/rechiffrer. Les donnees sont traitees uniquement en local.",
       "permission": "Portee des autorisations : lire la base d'authentification CodeBuddy CN (state.vscdb), appeler les capacites d'identifiants du systeme (Trousseau macOS / DPAPI Windows / Secret Service Linux) pour le dechiffrement et la reecriture.",
-      "network": "Portee reseau : la connexion OAuth et l'actualisation du jeton necessitent des requetes vers codebuddy.cn / copilot.tencent.com ; les requetes de quota appellent les API de facturation. Aucune cle locale ni information d'identification n'est televersee."
+      "network": "La connexion, le renouvellement et la vérification du quota envoient les jetons nécessaires à copilot.tencent.com ou codebuddy.cn. La connexion par code QR utilise aussi WeChat. Les fichiers de connexion et les clés système restent sur cet appareil."
     },
     "import": {
       "localDesc": "Importez les donnees de compte depuis le client CodeBuddy CN local ou depuis un fichier JSON.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Réinitialisation quotidienne · {{time}}",
     "search": "Rechercher des comptes WorkBuddy AI",
     "noAccounts": "Aucun compte WorkBuddy AI",
     "addAccount": "Ajouter un compte WorkBuddy AI",
@@ -10408,6 +10454,7 @@
     "addBackup": "Ajouter un secours",
     "backupEmpty": "Choisissez des secours dans le groupe actuel du service API avant l’activation.",
     "declarations": "Déclarations de capacités",
+    "chatWebSearch": "Si la passerelle prend en charge la recherche autonome, définissez standalone_web_search = true dans [features] de config.toml. Pour désactiver la recherche web, définissez web_search = \"disabled\" à la racine.",
     "declarationHint": "Les éléments non déclarés héritent des déclarations pour tous les modèles, sinon ils sont inconnus. Un compte aux capacités requises inconnues ne peut pas servir de secours. Les déclarations du modèle exact priment. Les déclarations manuelles ne sont pas testées et ne contournent pas les restrictions du protocole.",
     "addDeclaration": "Ajouter une déclaration",
     "account": "Choisir un compte",

@@ -25,15 +25,15 @@ export interface CodexOAuthProxyUse {
 /**
  * 重新授权已有账号是否默认沿用该账号生效出口。
  *
- * 首次添加没有账号记录，macOS 当前构建不支持内置授权窗口代理，
+ * 首次添加没有账号记录，旧系统可能不支持内置授权窗口代理，
  * API 卡片的代理只控制桌面启动，不用于 OAuth 授权，这几种情况都保持原有默认行为。
  */
 export function shouldDefaultReauthProxy(options: {
   active: boolean;
-  isMacOS: boolean;
+  browserProxySupported: boolean | null;
   account: CodexAccount | null | undefined;
 }): boolean {
-  if (!options.active || options.isMacOS || !options.account) return false;
+  if (!options.active || !options.browserProxySupported || !options.account) return false;
   return canUseCodexOAuthAccountProxy(options.account);
 }
 

@@ -544,6 +544,7 @@ async fn capability_no_backup_explains_preflight_and_preserves_upstream_rejectio
         assert!(text.contains("web_search"), "{text}");
         if sends == 0 {
             assert!(text.contains("Chat") && text.contains("capability_fallback_no_compatible_account"), "{text}");
+            assert!(text.contains("standalone_web_search") && text.contains("web_search"), "{text}");
         } else {
             assert!(text.contains("unsupported_tool") && text.contains("tools[0]"), "{text}");
         }

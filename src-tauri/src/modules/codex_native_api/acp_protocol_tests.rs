@@ -197,6 +197,43 @@ async fn exchange(
     doc
 }
 
+#[tokio::test]
+async fn acp_accounting_books_each_tool_once_and_preserves_public_inference() {
+    for platform in ["workbuddy", "antigravity"] {
+        let temp = tempfile::tempdir().unwrap();
+        let reg = registry(temp.path());
+        let (_running, signal) = watch::channel(false);
+        let stop = StopSignal(signal);
+        let mut source = platform_config(platform);
+        source.turn_id = Some("accounting-turn".into());
+        let model = format!("{platform}/fixture-model");
+        let mut body = json!({"model":model,"input":"accounting handoff fixture","tools":tools()});
+        let mut total = 0;
+        for expected in [12, 17, 21] {
+            let mut doc = exchange(&reg, &source, &body, &stop).await;
+            let id = doc["id"].as_str().unwrap().to_owned();
+            assert_eq!(exchange(&reg, &source, &body, &stop).await, doc);
+            let usage = crate::modules::codex_native_api::acp_usage::split_response_usage(&mut doc);
+            assert!(reg.claim_accounting("another-key", &id, usage.clone()).is_err());
+            let charge = reg.claim_accounting("key", &id, usage.clone()).unwrap().unwrap();
+            assert_eq!(charge["total_tokens"], expected);
+            assert!(reg.claim_accounting("key", &id, usage).unwrap().is_none());
+            total += charge["total_tokens"].as_u64().unwrap();
+            if expected == 21 {
+                assert_eq!(doc["usage"]["input_tokens"], 18);
+                assert_eq!(doc["usage"]["total_tokens"], 21);
+            } else {
+                assert!(doc.get("usage").is_none());
+                body = json!({"model":model,"previous_response_id":id,"tools":tools(),"input":[
+                    {"type":"function_call_output","call_id":doc["output"][0]["call_id"],"output":"ok"}
+                ]});
+            }
+        }
+        assert_eq!(total, 50);
+        reg.shutdown().await;
+    }
+}
+
 #[test]
 fn acp_interrupted_usage_is_captured_when_the_pending_request_is_dropped() {
     use std::future::Future;

@@ -26,6 +26,9 @@ pub(crate) struct DesktopResumeAnchor {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecoveryResult {
     thread_id: Uuid,
+    parent_thread_id: Option<Uuid>,
+    #[serde(skip)]
+    previous_turn: Option<String>,
     name: Option<String>,
     pub status: &'static str,
     action_id: Option<Uuid>,
@@ -191,6 +194,8 @@ pub(crate) async fn run_active_desktop_recovery(
         .iter()
         .map(|thread| RecoveryResult {
             thread_id: thread.thread_id,
+            parent_thread_id: thread.parent_thread_id,
+            previous_turn: thread.turn.clone(),
             name: thread.name.clone(),
             status: if thread.waiting {
                 "approval"
@@ -242,6 +247,68 @@ pub(crate) async fn run_active_desktop_recovery(
     rows
 }
 
+/// Only observe unconfirmed sends. The delivery record and retry guard are
+/// deliberately unchanged: a newer turn does not establish who started it.
+pub(crate) fn observe_desktop_recovery(
+    pid: u32,
+    port: u16,
+    stop: StopWindow,
+    rows: Vec<RecoveryResult>,
+    update: impl Fn(Vec<Uuid>) + Send + Sync + 'static,
+) {
+    let mut pending: Vec<_> = rows.into_iter()
+        .filter(|row| matches!(row.status, "uncertain" | "submitted"))
+        .filter_map(|row| Some((row.thread_id, row.previous_turn?)))
+        .collect();
+    if pending.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let Some(client) = activity::local_desktop_client() else { return };
+        for delay in [5, 10, 15] {
+            sleep(Duration::from_secs(delay)).await;
+            let check = async {
+                let owned = tauri::async_runtime::spawn_blocking(move || {
+                    super::remote_debugging_port_for_pid(pid)
+                }).await.ok().flatten();
+                if owned != Some(port) {
+                    return None;
+                }
+                let url = query_targets(&client, port).await.into_iter()
+                    .filter(is_codex_app_target)
+                    .find_map(|target| target.websocket_url)?;
+                let observed = stream::iter(pending.iter().cloned())
+                    .map(|(thread, turn)| {
+                        let settings = json!({"stop": stop, "expectedTurn": turn});
+                        let script = format!(r#"({SCRIPT})("observe", {settings}, {}, {SESSION_RPC})"#, json!(thread));
+                        let target = &url;
+                        async move {
+                            let reply = activity::evaluate_owned_target(target, &script).await?;
+                            (status(&reply) == Some("observed")).then_some(thread)
+                        }
+                    })
+                    .buffer_unordered(4)
+                    .filter_map(|id| async move { id })
+                    .collect::<HashSet<_>>()
+                    .await;
+                Some(observed)
+            };
+            match timeout(Duration::from_secs(8), check).await {
+                Ok(Some(observed)) if !observed.is_empty() => {
+                    pending.retain(|(thread, _)| !observed.contains(thread));
+                    update(observed.into_iter().collect());
+                    if pending.is_empty() {
+                        return;
+                    }
+                }
+                Ok(None) => return,
+                Err(_) => logger::log_warn("[Codex Session Resume] observation timeout"),
+                _ => {}
+            }
+        }
+    });
+}
+
 fn can_retry_active(status: &str) -> bool {
     codex_session_resume::can_retry(status) || matches!(status, "rejected" | "unavailableThread")
 }
@@ -267,6 +334,7 @@ pub(crate) async fn retry_desktop_resume(instance: &str, retry_id: Option<Uuid>)
 }
 
 async fn execute(instance: &str, job: ResumeJob) -> &'static str {
+    let selected = job.selected;
     let result = match resume(instance, &job).await {
         Ok(result) => result,
         Err(error) => {
@@ -285,7 +353,7 @@ async fn execute(instance: &str, job: ResumeJob) -> &'static str {
         };
         jobs.insert((instance.to_owned(), job.retry_id), job);
     }
-    logger::log_info(&format!("[Codex Session Resume] {result}"));
+    logger::log_info(&format!("[Codex Session Resume] {result} thread={selected:?}"));
     result
 }
 
@@ -393,7 +461,7 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         Ok(Err(error)) => return Err(error.into()),
         Err(_) => {
             logger::log_warn(&format!(
-                "[Codex Session Resume] timeout stage={stage} elapsed_ms={} limit_s={}",
+                "[Codex Session Resume] timeout stage={stage} thread={selected:?} elapsed_ms={} limit_s={}",
                 started.elapsed().as_millis(),
                 wait.as_secs()
             ));
@@ -507,6 +575,7 @@ async fn cancellations_apply_to_individual_queued_turns_before_any_network_acces
         threads: (0..7)
             .map(|index| codex_session_resume::ActiveDesktopThread {
                 thread_id: Uuid::new_v4(),
+                parent_thread_id: None,
                 name: None,
                 turn: (index != 0).then(|| index.to_string()),
                 waiting: index == 0,

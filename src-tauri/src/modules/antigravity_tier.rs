@@ -80,6 +80,10 @@ mod tests {
             }
         }
         for (value, expected) in [
+            ("Gemini Teams Standard", "TEAM"),
+            ("Gemini Team Standard", "TEAM"),
+            ("Gemini Enterprise Standard", "ENTERPRISE"),
+            ("standard-tier", "FREE"),
             ("G1-ULTRA-LITE-TIER", "ULTRA 5X"),
             ("G1_ULTRA_TIER", "ULTRA 20X"),
             ("Google AI Ultra 5x", "ULTRA 5X"),

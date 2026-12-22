@@ -33,19 +33,20 @@ async fn native_image_route(
     caller: &native_contract::Caller,
     request: native_contract::ImageRouteRequest,
 ) -> Result<native_contract::ImageRoute, native_contract::ServiceError> {
-    let first = native_image_route_once(host, caller, request.clone()).await;
+    let mut cooldown = None;
+    let first = native_image_route_once(host, caller, request.clone(), &mut cooldown).await;
     let Err(error) = &first else {
         return first;
     };
-    let max_wait = crate::modules::codex_native_api::contract::recoverable_route_cooldown_wait_limit(
-        Duration::from_millis(host.collection().await?.max_retry_interval_ms),
-    );
-    if let Some(wait) = error
-        .retry_after
-        .filter(|wait| !wait.is_zero() && *wait <= max_wait)
-    {
+    let configured = Duration::from_millis(host.collection().await?.max_retry_interval_ms);
+    let max_wait = native_contract::recoverable_route_cooldown_wait_limit(configured);
+    let wait = match cooldown {
+        Some(candidate) => candidate.within(configured, max_wait),
+        None => error.retry_after.filter(|wait| *wait <= configured),
+    };
+    if let Some(wait) = wait.filter(|wait| !wait.is_zero()) {
         tokio::time::sleep(wait).await;
-        return native_image_route_once(host, caller, request).await;
+        return native_image_route_once(host, caller, request, &mut cooldown).await;
     }
     first
 }
@@ -54,6 +55,7 @@ async fn native_image_route_once(
     host: &NativeHostBridge,
     caller: &native_contract::Caller,
     request: native_contract::ImageRouteRequest,
+    cooldown: &mut Option<NativeRetryWait>,
 ) -> Result<native_contract::ImageRoute, native_contract::ServiceError> {
     let collection = host.collection().await?;
     let key = native_caller_key(&collection, caller)?;
@@ -184,21 +186,22 @@ async fn native_image_route_once(
         accounts.retain(|account| {
             let upstream = native_image_source_model(&collection, account, selection)
                 .unwrap_or_else(|| model.clone());
-            let wait = native_cooldown_wait(
+            let (quota, soft) = native_cooldown_waits(
                 &cooldowns,
                 &account.id,
                 &upstream,
                 collection.disable_cooling,
                 Instant::now(),
             );
+            let wait = quota.max(soft);
             if request
                 .preferred_account_id
                 .as_ref()
                 .is_none_or(|id| id == &account.id)
             {
-                if let Some(wait) = wait {
-                    closest_cooldown =
-                        Some(closest_cooldown.map_or(wait, |current: Duration| current.min(wait)));
+                if wait.is_some() {
+                    let candidate = NativeRetryWait::new(quota.unwrap_or_default(), soft.unwrap_or_default());
+                    closest_cooldown = Some(closest_cooldown.map_or(candidate, |current: NativeRetryWait| current.earlier(candidate)));
                 }
             }
             wait.is_none()
@@ -211,12 +214,13 @@ async fn native_image_route_once(
         accounts.retain(|account| &account.id == preferred);
     }
     if accounts.is_empty() {
+        *cooldown = closest_cooldown;
         return Err(native_error(
             404,
             "image_source_unavailable",
             "No selected image source supports this model",
         )
-        .with_retry_after(closest_cooldown));
+        .with_retry_after(closest_cooldown.map(|wait| wait.delay)));
     }
     let (position, account_permit, image_permit) =
         native_acquire_image_source_permits(host, &collection, &accounts).await?;

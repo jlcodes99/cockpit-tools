@@ -1,3 +1,43 @@
+// A 429 on one account must not extend an unrelated transport or auth cooldown.
+#[derive(Clone, Copy)]
+struct NativeRetryWait {
+    delay: Duration,
+    quota_limited: bool,
+}
+
+impl NativeRetryWait {
+    fn new(quota: Duration, soft: Duration) -> Self {
+        Self { delay: quota.max(soft), quota_limited: !quota.is_zero() && quota >= soft }
+    }
+
+    fn earlier(self, other: Self) -> Self {
+        if (self.delay, !self.quota_limited) <= (other.delay, !other.quota_limited) {
+            self
+        } else {
+            other
+        }
+    }
+
+    fn within(self, configured: Duration, maximum: Duration) -> Option<Duration> {
+        let limit = if self.quota_limited { maximum } else { configured.min(maximum) };
+        (self.delay <= limit).then_some(self.delay)
+    }
+}
+
+#[test]
+fn native_extended_wait_only_follows_quota() {
+    let sec = Duration::from_secs;
+    let max = native_contract::recoverable_route_cooldown_wait_limit(sec(10));
+    let quota = NativeRetryWait::new(sec(90), sec(15));
+    let soft = NativeRetryWait::new(sec(0), sec(30));
+    assert_eq!(quota.within(sec(10), max), Some(sec(90)));
+    assert_eq!(quota.earlier(soft).within(sec(10), max), None);
+    assert_eq!(NativeRetryWait::new(sec(15), sec(30)).within(sec(10), max), None);
+    assert_eq!(NativeRetryWait::new(sec(0), sec(8)).within(sec(10), max), Some(sec(8)));
+    assert_eq!(NativeRetryWait::new(sec(301), sec(0)).within(sec(10), max), None);
+    assert_eq!(quota.within(sec(10), sec(10)), None);
+}
+
 async fn native_retry_cooldown_wait(
     host: &NativeHostBridge,
     caller: &native_contract::Caller,
@@ -107,22 +147,21 @@ async fn native_retry_cooldown_wait(
         .map_err(|_| native_error(503, "service_unavailable", "Account state is unavailable"))?;
     let mut closest = None;
     for (account_id, upstream, quota_wait, official) in candidates {
-        let wait = if official {
-            Duration::ZERO
+        let (quota, soft) = if official {
+            (None, None)
         } else {
-            native_cooldown_wait(
+            native_cooldown_waits(
                 &states,
                 &account_id,
                 &upstream,
                 collection.disable_cooling,
                 Instant::now(),
             )
-            .unwrap_or(Duration::ZERO)
-        }
-        .max(quota_wait);
-        closest = Some(closest.map_or(wait, |current: Duration| current.min(wait)));
+        };
+        let wait = NativeRetryWait::new(quota.unwrap_or_default().max(quota_wait), soft.unwrap_or_default());
+        closest = Some(closest.map_or(wait, |current: NativeRetryWait| current.earlier(wait)));
     }
-    Ok(closest.filter(|wait| *wait <= max_wait))
+    Ok(closest.and_then(|wait| wait.within(Duration::from_millis(collection.max_retry_interval_ms), max_wait)))
 }
 
 async fn native_image_retry_cooldown_wait(
@@ -192,15 +231,15 @@ async fn native_image_retry_cooldown_wait(
         let Some(upstream) = native_image_source_model(collection, &account, &model) else {
             continue;
         };
-        let wait = native_cooldown_wait(
+        let (quota, soft) = native_cooldown_waits(
             &states,
             &account.id,
             &upstream,
             collection.disable_cooling,
             Instant::now(),
-        )
-        .unwrap_or(Duration::ZERO);
-        closest = Some(closest.map_or(wait, |current: Duration| current.min(wait)));
+        );
+        let wait = NativeRetryWait::new(quota.unwrap_or_default(), soft.unwrap_or_default());
+        closest = Some(closest.map_or(wait, |current: NativeRetryWait| current.earlier(wait)));
     }
-    Ok(closest.filter(|wait| *wait <= max_wait))
+    Ok(closest.and_then(|wait| wait.within(Duration::from_millis(collection.max_retry_interval_ms), max_wait)))
 }

@@ -1,0 +1,27 @@
+.codex-repair-row, .codex-repair-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.codex-repair-row {
+  padding-block: 12px;
+  border-top: 1px solid var(--border-light);
+}
+.codex-repair-copy { flex: 1 1 160px; min-width: 0; }
+.codex-repair-copy h3 { font-size: 13px; margin: 0; color: var(--text-primary); }
+.codex-repair-copy p, .codex-repair-target, .codex-repair-feedback {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.codex-repair-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codex-repair-actions { justify-content: flex-end; margin-inline-start: auto; }
+.codex-repair-toggle.qs-switch { flex: 0 0 36px; margin: 0 0 0 auto; }
+.codex-repair-feedback { padding-block: 8px; }
+.codex-repair-feedback strong { color: var(--text-primary); }
+.codex-repair-error { color: var(--danger); }
+.codex-repair-actions .btn { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }

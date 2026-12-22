@@ -141,6 +141,7 @@ export interface CodexAccount {
   account_name?: string;
   account_structure?: string;
   account_note?: string;
+  auto_switch_thresholds?: [number, number];
   /** 账号级出口代理；留空时使用现有全局/API 服务代理。 */
   egress_proxy_url?: string | null;
   /** Explicit direct mode; absent on older accounts means follow existing defaults. */
@@ -184,6 +185,7 @@ export interface CodexAccount {
 }
 
 export interface CodexAccountNoteUpdate {
+  switchThresholds?: "global" | { custom: [number, number] };
   note?: string;
   twoFactorSecret?: string;
   accountPassword?: string;
@@ -927,6 +929,27 @@ function normalizeCodeReviewWindow(
     percentage,
     label: getCodexQuotaWindowLabel(windowMinutes, fallback),
     resetTime,
+  };
+}
+
+export function getCodexSkydiveUsage(account?: CodexAccount | null) {
+  if (!account || isCodexApiKeyAccount(account) || isCodexAgentIdentityAccount(account)
+    || isCodexWebSessionAccount(account) || isCodexPendingOAuthAccount(account)) return null;
+
+  const raw = toJsonRecord(account.quota?.raw_data);
+  const skydive = toJsonRecord(raw?.cockpit_skydive);
+  const usage = toJsonRecord(skydive?.usage);
+  const percent = usage?.remaining_percent;
+  if (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+    return null;
+  }
+  const reset = usage?.reset_at;
+  return {
+    percent,
+    trial: usage?.is_trial === true,
+    resetAt: usage?.will_reset !== false && typeof reset === "number" && reset > 0
+      && Number.isFinite(new Date(reset * 1000).getTime()) ? reset : undefined,
+    checkedAt: typeof skydive?.checked_at === "number" ? skydive.checked_at : undefined,
   };
 }
 

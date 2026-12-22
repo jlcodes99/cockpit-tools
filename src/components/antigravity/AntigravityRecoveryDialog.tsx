@@ -34,32 +34,36 @@ function RecoveryDialog({ request }: { request: RecoveryRequest }) {
     else if (url) input.current?.focus();
   }, [failure, url]);
   const busy = useRef(false);
-  const session = useRef(false);
+  const session = useRef('');
   const current = () => useAntigravityRecovery.getState()[0] === request;
   const close = () => {
-    if (session.current && current()) void cancelOAuthLogin().catch(console.error);
+    if (session.current && current()) void cancelOAuthLogin(session.current).catch(console.error);
     request.finish(false);
   };
   const resume = () => request.finish(true);
 
   const open = async (browserId: string | null) => {
     if (!current() || busy.current) return;
+    busy.current = true;
     setFailure('');
-    let link = url;
-    if (!link) {
-      session.current = true;
-      try {
-        link = await prepareOAuthUrl();
-      } catch (error) {
-        session.current = false;
-        setFailure(String(error).replace(/^Error:\s*/, ''));
-        return;
+    try {
+      let link = url;
+      if (!link) {
+        session.current = crypto.randomUUID();
+        try {
+          link = await prepareOAuthUrl(session.current, request.accountId);
+        } catch (error) {
+          session.current = '';
+          if (current()) setFailure(String(error).replace(/^Error:\s*/, ''));
+          return;
+        }
+        if (!current()) return;
+        setUrl(link);
       }
-      if (!current()) return;
+      await openAuthorizationLink(browserId, link);
+    } finally {
+      busy.current = false;
     }
-    await openAuthorizationLink(browserId, link);
-    if (!current()) return;
-    setUrl(link);
   };
 
   const submit = async () => {
@@ -68,10 +72,10 @@ function RecoveryDialog({ request }: { request: RecoveryRequest }) {
     setSubmitting(true);
     setFailure('');
     try {
-      await submitOAuthCallbackUrl(code.trim());
+      await submitOAuthCallbackUrl(session.current, code.trim());
       if (!current()) return;
-      const saved = await completeOAuthLogin(undefined, account.email);
-      session.current = false;
+      const saved = await completeOAuthLogin(session.current, undefined, account.email);
+      session.current = '';
       void useAccountStore.getState().fetchAccounts({ fresh: true, background: true });
       if (saved.id !== request.accountId || saved.email.toLowerCase() !== account.email.toLowerCase()) {
         throw new Error('ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH');
@@ -79,7 +83,7 @@ function RecoveryDialog({ request }: { request: RecoveryRequest }) {
       resume();
     } catch (error) {
       if (!current()) return;
-      session.current = false;
+      session.current = '';
       setUrl('');
       setCode('');
       setFailure(String(error).replace(/^Error:\s*/, ''));

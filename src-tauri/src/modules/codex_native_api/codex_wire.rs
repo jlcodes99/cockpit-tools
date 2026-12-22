@@ -53,11 +53,14 @@ pub(super) fn trim_redundant_compacted_history(body: &mut Value) -> bool {
         return false;
     };
     let window = index + 1;
+    // Older checkpoints omit status. Identical partial checkpoints are still incomplete.
+    let marker = &items[index];
     if window > (items.len() - 1) / 2
+        || marker.get("status").is_some_and(|status| status != "completed")
         || !["id", "encrypted_content"].iter().all(|key| {
-            items[index][*key].as_str().is_some_and(|s| !s.trim().is_empty())
+            marker[*key].as_str().is_some_and(|s| !s.trim().is_empty())
         })
-        || items[window + index] != items[index]
+        || items[window + index] != *marker
         || items[..window] != items[window..2 * window]
     {
         return false;
@@ -382,16 +385,6 @@ mod compact_history_tests {
         }
     }
 
-    #[test]
-    fn does_not_trim_pending_tool_receipt() {
-        let mut body = json!({"input":[
-            {"type":"message","role":"user","content":"old"},
-            {"type":"compaction","encrypted_content":"cipher"},
-            {"type":"function_call_output","call_id":"call_1","output":"done"}
-        ]});
-        assert!(!trim_redundant_compacted_history(&mut body));
-    }
-
     fn duplicated_window() -> Value {
         let mut items = vec![
             json!({"type":"message","role":"developer","content":"preserve instructions"}),
@@ -407,13 +400,58 @@ mod compact_history_tests {
 
     #[test]
     fn only_an_exact_repeated_window_is_collapsed_once() {
+        for status in [None, Some("completed")] {
+            let mut body = duplicated_window();
+            if let Some(status) = status {
+                for i in [3, 7] {
+                    body["input"][i]["status"] = json!(status);
+                }
+            }
+            let mut expected = body.clone();
+            expected["input"].as_array_mut().unwrap().drain(..4);
+            assert!(trim_redundant_compacted_history(&mut body));
+            assert_eq!(body, expected);
+            assert!(!trim_redundant_compacted_history(&mut body));
+            assert_eq!(body, expected);
+        }
+    }
+
+    #[test]
+    fn identical_unfinished_checkpoints_do_not_replace_history() {
+        for status in [json!("in_progress"), json!("failed"), json!("incomplete"), Value::Null] {
+            let mut body = duplicated_window();
+            for i in [3, 7] {
+                body["input"][i]["status"] = status.clone();
+            }
+            let original = body.clone();
+            assert!(!trim_redundant_compacted_history(&mut body), "{status}");
+            assert_eq!(body, original);
+        }
+    }
+
+    #[test]
+    fn does_not_trim_pending_tool_receipt() {
+        for kind in [
+            "function_call_output", "computer_call_output", "custom_tool_call_output",
+            "tool_call_output", "mcp_tool_call_output", "tool_search_output",
+        ] {
+            let mut body = duplicated_window();
+            body["input"][8] = json!({"type":kind, "call_id":"call_1", "output":"done"});
+            let original = body.clone();
+            assert!(!trim_redundant_compacted_history(&mut body), "{kind}");
+            assert_eq!(body, original);
+        }
+    }
+
+    #[test]
+    fn incomplete_latest_compaction_does_not_fall_back_to_an_older_marker() {
         let mut body = duplicated_window();
-        let mut expected = body.clone();
-        expected["input"].as_array_mut().unwrap().drain(..4);
-        assert!(trim_redundant_compacted_history(&mut body));
-        assert_eq!(body, expected);
+        body["input"][8] = json!({
+            "type":"compaction", "id":"cmp_b", "status":"incomplete", "encrypted_content":"partial"
+        });
+        let original = body.clone();
         assert!(!trim_redundant_compacted_history(&mut body));
-        assert_eq!(body, expected);
+        assert_eq!(body, original);
     }
 
     #[test]

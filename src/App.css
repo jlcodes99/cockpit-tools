@@ -3,6 +3,8 @@
 @import './styles/components.css';
 @import './styles/motion.css';
 @import './components/QuickSettingsPopover.css';
+@import './components/codex/CodexAccountAliasEditor.css';
+@import './components/codex/CodexSwitchRules.css';
 @import './styles/settings-shared.css';
 @import './styles/pages.css';
 @import './components/ResponsiveDisclosure.css';

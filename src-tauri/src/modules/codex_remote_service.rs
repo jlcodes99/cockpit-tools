@@ -98,8 +98,48 @@ pub struct Capabilities {
     pub websockets: bool,
 }
 
+/// Display-only relays never become routing connections. Only these public
+/// fields may reach the on-disk descriptor and the injected renderer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Statusline {
+    product: String,
+    protocol_version: u32,
+    pub service_id: String,
+    service_name: String,
+    #[serde(default)]
+    pub key_views_version: u32,
+    quota_display: QuotaDisplay,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuotaDisplay {
+    balance_usd: Option<f64>,
+    five_hour_remaining_percent: Option<f64>,
+    weekly_remaining_percent: Option<f64>,
+    five_hour_resets_at: Option<i64>,
+    weekly_resets_at: Option<i64>,
+    plan_name: Option<String>,
+}
+
+fn parse_statusline(value: Value) -> Option<Statusline> {
+    let view: Statusline = serde_json::from_value(value).ok()?;
+    let q = &view.quota_display;
+    let percents = [q.five_hour_remaining_percent, q.weekly_remaining_percent];
+    (view.product == "cockpit-statusline"
+        && view.protocol_version == 1
+        && !view.service_id.trim().is_empty()
+        && !view.service_name.trim().is_empty()
+        && (q.balance_usd.is_some() || percents.iter().any(Option::is_some))
+        // A relay may sum the remaining capacity of multiple accounts.
+        && percents.into_iter().flatten().all(|n| n >= 0.0))
+    .then_some(view)
+}
+
 #[derive(Clone)]
 struct Cached {
+    statusline: Option<Statusline>,
     value: Option<Connection>,
     checked: std::time::Instant,
 }
@@ -174,20 +214,48 @@ pub fn cached(base: &str, key: &str) -> Option<Connection> {
     if let Some(entry) = CACHE.lock().ok()?.get(&id) {
         return entry.value.clone();
     }
-    let value = cache_path(&id)
+    let descriptor = cache_path(&id)
         .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str::<Connection>(&text).ok())
-        .filter(valid);
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let (value, statusline) = decode_descriptor(descriptor);
     if let Ok(mut cache) = CACHE.lock() {
         cache.insert(
             id,
             Cached {
                 value: value.clone(),
+                statusline,
                 checked: std::time::Instant::now() - Duration::from_secs(301),
             },
         );
     }
     value
+}
+
+fn decode_descriptor(raw: Option<Value>) -> (Option<Connection>, Option<Statusline>) {
+    match raw {
+        Some(v) if v["product"] == "cockpit-statusline" => (None, parse_statusline(v)),
+        Some(v) => (serde_json::from_value(v).ok().filter(valid), None),
+        None => (None, None),
+    }
+}
+
+pub(crate) fn statusline(base: &str, key: &str) -> Option<Statusline> {
+    CACHE
+        .lock()
+        .ok()?
+        .get(&fingerprint(base, key))?
+        .statusline
+        .clone()
+}
+
+pub(crate) fn account_statusline(
+    account: &crate::models::codex::CodexAccount,
+) -> Option<Statusline> {
+    account
+        .api_base_url
+        .as_deref()
+        .zip(account.openai_api_key.as_deref())
+        .and_then(|(base, key)| statusline(base, key))
 }
 
 pub fn cached_memory(base: &str, key: &str) -> Option<Connection> {
@@ -266,6 +334,19 @@ async fn get_json(
 }
 
 pub async fn discover(base: &str, key: &str, force: bool) -> Result<Option<Connection>, String> {
+    // Outages of an optional display endpoint must not block the provider's
+    // own usage lookup. The footer receives the error through display_snapshot.
+    match discover_descriptor(base, key, force).await {
+        Err(_) if statusline(base, key).is_some() => Ok(None),
+        result => result,
+    }
+}
+
+async fn discover_descriptor(
+    base: &str,
+    key: &str,
+    force: bool,
+) -> Result<Option<Connection>, String> {
     let id = fingerprint(base, key);
     let flight = {
         let mut flights = FLIGHTS.lock().map_err(|_| "COCKPIT_REMOTE_BUSY")?;
@@ -301,7 +382,11 @@ pub async fn discover(base: &str, key: &str, force: bool) -> Result<Option<Conne
             .cloned();
         if let Some(entry) = entry.filter(|entry| {
             entry.checked.elapsed()
-                < Duration::from_secs(if entry.value.is_some() { 30 } else { 300 })
+                < Duration::from_secs(if entry.value.is_some() || entry.statusline.is_some() {
+                    30
+                } else {
+                    300
+                })
         }) {
             return Ok(entry.value);
         }
@@ -316,14 +401,18 @@ pub async fn discover(base: &str, key: &str, force: bool) -> Result<Option<Conne
         get_json(&client, endpoint(base, "connection")?, key),
     )
     .await;
-    let value = match result {
-        Ok(Ok(Some(value))) => serde_json::from_value::<Connection>(value)
-            .ok()
-            .filter(valid),
-        Ok(Ok(None)) => None,
-        _ if previous.is_some() => return Err("COCKPIT_REMOTE_UNREACHABLE".into()),
-        _ => None,
+    let previous_display = statusline(base, key);
+    let unsupported = matches!(&result, Ok(Ok(None)));
+    let (value, display) = match result {
+        Ok(Ok(raw)) => decode_descriptor(raw),
+        _ if previous.is_some() || previous_display.is_some() => {
+            return Err("COCKPIT_REMOTE_UNREACHABLE".into())
+        }
+        _ => (None, None),
     };
+    if !unsupported && previous_display.is_some() && display.is_none() && value.is_none() {
+        return Err("COCKPIT_REMOTE_INVALID_RESPONSE".into());
+    }
     {
         let mut cache = CACHE.lock().map_err(|_| "COCKPIT_REMOTE_BUSY")?;
         if cache.len() >= 1024 {
@@ -333,17 +422,30 @@ pub async fn discover(base: &str, key: &str, force: bool) -> Result<Option<Conne
             id.clone(),
             Cached {
                 value: value.clone(),
+                statusline: display.clone(),
                 checked: std::time::Instant::now(),
             },
         );
     }
-    if let Some(value) = value.clone() {
+    if value.is_some() || display.is_some() || previous_display.is_some() {
+        let connection = value.clone();
         tokio::task::spawn_blocking(move || {
             if let Some(path) = cache_path(&id) {
+                if unsupported {
+                    return match std::fs::remove_file(path) {
+                        Ok(()) => Ok(()),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                        Err(e) => Err(e.to_string()),
+                    };
+                }
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }
-                let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+                let text = match display {
+                    Some(view) => serde_json::to_string(&view),
+                    None => serde_json::to_string(&connection),
+                }
+                .map_err(|error| error.to_string())?;
                 super::atomic_write::write_string_atomic(&path, &text)?;
             }
             Ok::<_, String>(())
@@ -352,6 +454,19 @@ pub async fn discover(base: &str, key: &str, force: bool) -> Result<Option<Conne
         .map_err(|_| "COCKPIT_REMOTE_CACHE_FAILED")??;
     }
     Ok(value)
+}
+
+/// Only display consumers accept both kinds of descriptor. Discovery for
+/// routing, model lists and provider configuration still returns Connection only.
+pub(crate) async fn display_snapshot(base: &str, key: &str, force: bool) -> Result<Value, String> {
+    let connection = discover_descriptor(base, key, force).await?;
+    match connection {
+        Some(connection) => serde_json::to_value(connection),
+        None => {
+            serde_json::to_value(statusline(base, key).ok_or("COCKPIT_REMOTE_USAGE_UNAVAILABLE")?)
+        }
+    }
+    .map_err(|_| "COCKPIT_REMOTE_INVALID_RESPONSE".to_string())
 }
 
 pub async fn usage(base: &str, key: &str, range: &str) -> Result<Value, String> {
@@ -366,4 +481,81 @@ pub async fn usage(base: &str, key: &str, range: &str) -> Result<Value, String> 
         .await
         .map_err(|_| "COCKPIT_REMOTE_UNREACHABLE")??
         .ok_or_else(|| "COCKPIT_REMOTE_USAGE_UNAVAILABLE".into())
+}
+
+#[cfg(test)]
+pub(crate) fn cache_test_statusline(base: &str, key: &str, raw: Value) {
+    CACHE.lock().unwrap().insert(
+        fingerprint(base, key),
+        Cached {
+            value: None,
+            statusline: Some(parse_statusline(raw).unwrap()),
+            checked: std::time::Instant::now(),
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn descriptor() -> Value {
+        json!({"product":"cockpit-statusline","protocolVersion":1,"serviceId":"relay-test",
+            "serviceName":"Private Pool","quotaDisplay":{"balanceUsd":0,"weeklyRemainingPercent":90},
+            "models":["unexpected"],"apiKey":"must-not-persist"})
+    }
+
+    #[test]
+    fn display_descriptor_is_not_a_routing_connection() {
+        let (connection, display) = decode_descriptor(Some(descriptor()));
+        assert!(connection.is_none());
+        let public = serde_json::to_value(display.unwrap()).unwrap();
+        assert!(public.get("apiKey").is_none() && public.get("models").is_none());
+        assert_eq!(public["quotaDisplay"]["balanceUsd"], 0.0);
+        assert_eq!(public["keyViewsVersion"], 0);
+        assert!(decode_descriptor(Some(public)).1.is_some());
+        for quota in [
+            json!({}),
+            json!({"weeklyRemainingPercent":-1}),
+            json!({"fiveHourRemainingPercent":-1}),
+        ] {
+            let mut raw = descriptor();
+            raw["quotaDisplay"] = quota;
+            assert!(decode_descriptor(Some(raw)).1.is_none());
+        }
+        let mut raw = descriptor();
+        raw["protocolVersion"] = json!(2);
+        assert!(decode_descriptor(Some(raw)).1.is_none());
+    }
+
+    #[test]
+    fn statusline_preserves_combined_pool_percentages_without_a_balance() {
+        let mut raw = descriptor();
+        raw["quotaDisplay"] = json!({
+            "fiveHourRemainingPercent": 180,
+            "weeklyRemainingPercent": 240,
+        });
+        let (_, view) = decode_descriptor(Some(raw));
+        let public = serde_json::to_value(view.unwrap()).unwrap();
+        assert_eq!(public["quotaDisplay"]["fiveHourRemainingPercent"], 180.0);
+        assert_eq!(public["quotaDisplay"]["weeklyRemainingPercent"], 240.0);
+    }
+
+    #[tokio::test]
+    async fn display_cache_is_scoped_to_url_and_key_without_gateway_capabilities() {
+        let base = "https://relay.invalid/pool/v1";
+        let key = "test-display-only";
+        let id = fingerprint(base, key);
+        cache_test_statusline(base, key, descriptor());
+        assert!(!is_known(base, key));
+        assert!(discover(base, key, false).await.unwrap().is_none());
+        assert!(statusline(base, "other").is_none());
+        assert!(statusline("https://other.invalid/v1", key).is_none());
+        assert_eq!(
+            display_snapshot(base, key, false).await.unwrap()["serviceName"],
+            "Private Pool"
+        );
+        CACHE.lock().unwrap().remove(&id);
+    }
 }

@@ -1523,3 +1523,33 @@ async fn acp_removed_member_releases_the_choice_and_transfers_the_same_thread() 
     }
     gateway.shutdown(Duration::from_secs(3)).await.unwrap();
 }
+
+#[tokio::test]
+async fn antigravity_executor_model_failure_is_not_published_as_an_answer() {
+    use super::super::super::server;
+    let root = tempfile::tempdir().unwrap();
+    let mut gateway = server::start("127.0.0.1:0".parse().unwrap(),
+        Arc::new(TransportHost(None)), root.path().join("identity.sqlite"), Default::default()).await.unwrap();
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(12)).build().unwrap();
+    for (prompt, stream, success) in [
+        ("executor fixture", false, false),
+        ("executor fixture", true, false),
+        ("executor fixture example", true, true),
+    ] {
+        let response = client.post(format!("http://{}/v1/responses", gateway.addr))
+            .bearer_auth("fixture-key")
+            .header("thread-id", uuid::Uuid::new_v4().to_string())
+            .json(&json!({"model":"antigravity/fixture-model","input":prompt,"stream":stream}))
+            .send().await.unwrap();
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        if success {
+            assert!(status.is_success() && text.contains("response.completed") && text.contains("This is an example."), "{text}");
+        } else {
+            assert!(status.as_u16() == 502 || (stream && text.contains("response.failed")), "{status}: {text}");
+            assert!(text.contains("antigravity_model_not_found"), "{text}");
+            assert!(!text.contains("response.completed") && !text.contains("response.output_text.delta"), "{text}");
+        }
+    }
+    gateway.shutdown(Duration::from_secs(3)).await.unwrap();
+}

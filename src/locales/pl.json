@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "Połączenie WebSocket",
+    "hint": "Jeśli odpowiedzi wymagają ponownych połączeń od 1/5 do 5/5, wyłącz tę opcję i wypróbuj strumień HTTP.",
+    "target": "Dotyczy {{name}}",
+    "title": "Ustawienia domyślne",
+    "description": "Resetuje config.toml, zachowując logowanie i rozmowy. Pozostaje tylko ostatnia kopia lokalna.",
+    "backup": "Ostatni reset {{time}}",
+    "undo": "Cofnij reset",
+    "reset": "Resetuj",
+    "enable": "Włącz WebSocket",
+    "disable": "Wyłącz WebSocket",
+    "resetConfirm": "Usuwa własne ustawienia MCP i modeli. Powiązane usługi zostaną skonfigurowane przy starcie. Zapisz pracę.",
+    "undoConfirm": "Ostatnia kopia zastąpi config.toml. Późniejsze zmiany zostaną utracone.",
+    "enableConfirm": "Zezwól na WebSocket i przywróć wbudowane połączenie kont oficjalnych. Zapisz pracę.",
+    "disableConfirm": "Oficjalne konta użyją osobnego profilu HTTPS. Część rozmów może być niewidoczna. Zapisz pracę.",
+    "restart": "Zastosuj i uruchom ponownie",
+    "prepare": "Przygotuj CLI",
+    "saved": "Ustawienia zastosowane.",
+    "changed": "Ustawienia zmieniono. Sprawdź i spróbuj ponownie.",
+    "conflict": "Nazwa dostawcy HTTP jest zajęta.",
+    "invalid": "Nieznane połączenie. Sprawdź lub zresetuj config.toml."
+  },
   "switchNotice": {
     "label": "Powiadomienia o zmianie",
     "inherit": "Domyślnie ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Suma pozostałych procentów bez ważenia pojemnością planu. Kolory jak w przeglądzie kont: ≥80% zielony, ≥40% żółty, ≥10% pomarańczowy, poniżej 10% czerwony. Nieznane wartości nie mają koloru limitu.",
       "waiting": "Oczekiwanie na dane użycia czatu",
       "refreshFailed": "Nie udało się odświeżyć limitu. Zachowano poprzednie wyniki. Spróbuj ponownie.",
+      "accountRefreshFailed": "Nie udało się odświeżyć limitów kont. Spróbuj ponownie.",
+      "quotaReadFailed": "Nie udało się wczytać bieżących limitów. Spróbuj ponownie.",
+      "quotaReadAfterRefreshFailed": "Limity kont odświeżono, ale nie udało się wczytać najnowszego zestawienia.",
       "refreshPartial": "Nie udało się odświeżyć części limitów. Zachowano dostępne wyniki.",
       "hostUnavailable": "Cockpit Tools jest rozłączony. Odświeżanie wstrzymane.",
       "refreshing": "Odświeżanie…",
@@ -884,6 +909,8 @@
         "denied": "Google nie przyznał dostępu. Spróbuj zalogować się ponownie.",
         "copyError": "Kopiuj błąd",
         "retryLogin": "Nie udało się zalogować. Otwórz ponownie przeglądarkę i spróbuj jeszcze raz.",
+        "exchangeNetwork": "Nie można połączyć się z Google, aby dokończyć logowanie. Sprawdź sieć i serwer proxy, a następnie pobierz nowy kod.",
+        "emptyCode": "agy nie otrzymał kodu. Otwórz ponownie link do logowania i wklej cały nowy kod.",
         "codeLabel": "Kod autoryzacji",
         "confirmCode": "Potwierdź logowanie",
         "manualCallbackLabel": "Wprowadź ręcznie URL callback",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Dostępne",
-      "disabled": "Niedostępne",
-      "unknown": "Nieznany stan",
-      "promoLimit": "60 min/tydz. · pozostały czas nieznany",
+      "trial": "Próbny",
       "trialRemaining": "Pozostało ≈{{minutes}} / 60 min",
-      "resetAt": "Odnowienie {{date}}",
-      "shared": "Limit współdzielony z Codex i ChatGPT Work",
-      "limitUnknown": "Nieznany limit"
+      "resetAt": "Odnowienie {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Ustala model",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "Kluczem tego połączenia zarządza Codex. Nie można go wymienić oddzielnie."
     },
     "activeSwitch": {
+      "pendingSessions": "Sesje oczekujące",
+      "attention": "Zobacz szczegóły",
+      "subagentOf": "Podagent {{agent}} · Sesja nadrzędna {{parent}}",
       "deferFailed": "Nie udało się wstrzymać zmiany. Odliczanie trwa. Spróbuj ponownie.",
       "enable": "Zezwól na automatyczną zmianę konta podczas wykonywania zadań",
       "hint": "Po ponownym uruchomieniu domyślnej instancji aplikacji wznawiane są tylko zadania przerwane przez tę zmianę. Używane jest włączone polecenie wznowienia sesji lub polecenie domyślne.",
@@ -3354,6 +3379,7 @@
       "pending": "Oczekuje na potwierdzenie"
     },
     "desktopResume": {
+      "observed": "Wykryto nową turę",
       "cancel": "Anuluj wznowienie",
       "cancelled": "Klient został uruchomiony. Anulowano wznowienie sesji.",
       "waiting": "Oczekiwanie na pierwotną rozmowę…",
@@ -3496,6 +3522,22 @@
       "token": "Token PushPlus",
       "settingsError": "Nie udało się wczytać lub zapisać ustawień powiadomień."
     },
+    "accountAlias": {
+      "edit": "Edytuj nazwę konta",
+      "name": "Wyświetlana nazwa",
+      "placeholder": "Pozostaw puste, aby pokazać e-mail",
+      "error": "Nie udało się zapisać nazwy"
+    },
+    "switchOrder": {
+      "title": "Priorytet zmiany",
+      "default": "Domyślna kolejność",
+      "plan": "Rodzaj planu",
+      "expiry": "Najbliższe wygaśnięcie",
+      "hint": "Porównuj dostępne konta po kolei. Używaj salda krótkoterminowego lub tygodniowego, jeśli jest jedyne. Przy remisie wybierz najdawniej używane konto.",
+      "limits": "Progi zmiany konta",
+      "global": "Ustawienia globalne",
+      "limitHint": "Zmień konto, gdy dowolne saldo spadnie do progu lub poniżej. 0% pozwala wyczerpać limit."
+    },
     "thresholds": {
       "shortCycle": "Limit krótkookresowy",
       "weekly": "Limit tygodniowy",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "Autoryzuj przez proxy",
       "hint": "Wbudowane okno, wymiana tokenu i pierwsza kontrola limitu używają tego proxy. Jeśli logowanie wymaga okna podręcznego, wyłącz tę opcję.",
-      "macUnavailable": "Ta wersja macOS nie obsługuje proxy we wbudowanym oknie.",
+      "macUnavailable": "Serwer proxy we wbudowanym oknie logowania wymaga macOS 14 lub nowszego.",
       "reauthExit": "To logowanie użyje tego wyjścia: {{name}}",
       "urlLabel": "Link proxy",
       "urlPlaceholder": "HTTP(S), SOCKS5 lub link węzła",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "Wpisz liczbę całkowitą od 0 do 1440 minut.",
       "accountStaggerDisabledPoolHint": "Kolejka stopniowa jest niedostępna dla puli usługi API; przełącz na ręczny wybór kont.",
       "accountStaggerNeedTwoAccountsHint": "Wybierz co najmniej 2 konta, aby włączyć wybudzanie z odstępem.",
-      "accountStaggerWindowWarn": "{{count}} kont × {{minutes}} min = {{total}} min przekracza typowe okno 5-godzinne; sprawdź odstęp.",
+      "accountStaggerWindowWarn": "({{count}} − 1) kont × {{minutes}} min = {{total}} min przekracza typowe okno 5-godzinne; sprawdź odstęp.",
       "accountStaggerOrderLabel": "Kolejność wybudzania (1. konto wyzwala po resecie)",
       "accountStaggerAnchorBadge": "Główne",
       "accountStaggerMoveUp": "Przesuń w górę",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "Po potwierdzeniu zapisz ustawienia, aby zastosować zmianę.",
         "sessionAffinity": "Przywiązanie sesji",
         "sessionAffinityTtl": "Wygaśnięcie (sekundy)",
+        "chatToolSearch": "Wyszukaj narzędzia Chat",
+        "chatToolSearchHint": "Codex ładuje narzędzia na żądanie u dostawców Chat obsługujących wywołania funkcji. Nie włącza wyszukiwania w sieci.",
         "responsesWebsockets": "Responses przez WebSocket",
         "maxRetryCredentials": "Konta retry",
         "maxRetryInterval": "Czas retry",
@@ -6077,6 +6121,7 @@
         "tokenInput": "Wejście",
         "tokenOutput": "Wyjście",
         "tokenCache": "Pamięć",
+        "turnAccounting": "Łącznie na turę",
         "acpContext": "Kontekst",
         "acpCredits": "Zużyte kredyty",
         "tokenTotal": "Razem",
@@ -8777,7 +8822,7 @@
       "title": "Informacje o zarządzaniu kontami CodeBuddy CN (kliknij, aby rozwinąć/zwinąć)",
       "desc": "Przełączanie kont wymaga odczytu lokalnego magazynu uwierzytelniania CodeBuddy CN oraz wywołania systemowych usług poświadczeń do odszyfrowania/ponownego zaszyfrowania. Dane są przetwarzane wyłącznie lokalnie.",
       "permission": "Zakres uprawnień: odczyt bazy uwierzytelniania CodeBuddy CN (state.vscdb), wywołanie systemowych mechanizmów poświadczeń (macOS Keychain / Windows DPAPI / Linux Secret Service) do odszyfrowania i zapisu zwrotnego.",
-      "network": "Zakres sieci: logowanie OAuth i odświeżanie tokenu wymagają żądań do codebuddy.cn / copilot.tencent.com; zapytania o limity wywołują API rozliczeń. Żadne lokalne klucze ani poświadczenia nie są wysyłane."
+      "network": "Podczas logowania, odnawiania sesji i sprawdzania limitu wymagane tokeny konta są wysyłane do copilot.tencent.com lub codebuddy.cn. Logowanie kodem QR korzysta też z WeChat. Pliki logowania i klucze systemowe pozostają na tym urządzeniu."
     },
     "import": {
       "localDesc": "Importuj dane konta z lokalnego klienta CodeBuddy CN lub z pliku JSON.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Dzienny reset · {{time}}",
     "search": "Szukaj kont WorkBuddy AI",
     "noAccounts": "Brak kont WorkBuddy AI",
     "addAccount": "Dodaj konto WorkBuddy AI",
@@ -10408,6 +10454,7 @@
     "addBackup": "Dodaj rezerwę",
     "backupEmpty": "Przed włączeniem wybierz rezerwę z bieżącej puli usługi API.",
     "declarations": "Deklaracje funkcji",
+    "chatWebSearch": "Jeśli brama obsługuje niezależne wyszukiwanie, ustaw standalone_web_search = true w sekcji [features] pliku config.toml. Aby wyłączyć wyszukiwanie w sieci, ustaw web_search = \"disabled\" na najwyższym poziomie.",
     "declarationHint": "Niezadeklarowane funkcje dziedziczą deklaracje dla wszystkich modeli, w przeciwnym razie są nieznane. Konta z nieznaną obsługą wymaganych funkcji nie służą jako zapasowe. Deklaracje konkretnego modelu mają pierwszeństwo. Ręczne deklaracje nie są testowane i nie omijają ograniczeń protokołu.",
     "addDeclaration": "Dodaj deklarację",
     "account": "Wybierz konto",

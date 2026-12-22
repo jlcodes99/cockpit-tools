@@ -254,3 +254,55 @@ fn rebuild_keeps_previous_report_until_every_source_is_readable() {
     assert!(store.sync(true, &instances).is_err());
     assert_eq!(totals(), (1, 14));
 }
+
+#[test]
+fn missing_ancestor_keeps_new_continuation_usage_without_recounting_history() {
+    use std::io::Write;
+    let _sync = sync_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let (temp, store, _conn) = make_store();
+    let profile = temp.path().join("profile");
+    let sessions = profile.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let instances = [UsageInstance {
+        id: "instance".into(),
+        name: "Instance".into(),
+        data_dir: profile,
+    }];
+    let root = "019ff99d-0000-7000-8000-000000000001";
+    // UUIDv7 for 2026-12-15 15:05:47.776 UTC. The first two records are
+    // historical context copied from a previous machine.
+    let leaf = "01a27a3d-0000-7000-8000-000000000002";
+    let file = sessions.join(format!("rollout-2026-12-15T23-06-00-{root}_{leaf}.jsonl"));
+    let event = |timestamp: &str, input: i64| {
+        serde_json::json!({"timestamp":timestamp,"type":"event_msg","payload":{
+            "type":"token_count","info":{"total_token_usage":{
+                "input_tokens":input,"output_tokens":3,"total_tokens":input+3
+            }}
+        }}).to_string() + "\n"
+    };
+    let mut content = serde_json::json!({
+        "timestamp":"2026-10-01T00:00:00Z", "type":"session_meta",
+        "payload":{"id":root, "forked_from_id":"019e8e4d-0000-7000-8000-000000000003"}
+    }).to_string() + "\n";
+    content.push_str(&event("2026-10-01T00:05:00Z", 8100));
+    content.push_str(&event("2026-12-15T15:05:47.750Z", 8200));
+    content.push_str("{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-6.3-astra\"}}\n");
+    content.push_str(&event("2026-12-15T15:05:48Z", 8230));
+    content.push_str(&event("2026-12-15T15:05:49Z", 8230));
+    std::fs::write(&file, content).unwrap();
+    let totals = || {
+        invalidate_usage_report();
+        let report = store.query_for_instances(&Default::default(), vec![]).unwrap();
+        (report.event_count, report.totals.total_tokens)
+    };
+    let first = store.sync(true, &instances).unwrap();
+    assert_eq!(first.deferred_files, 0);
+    assert_eq!(totals(), (1, 30));
+    assert_eq!(store.sync(false, &instances).unwrap().imported, 0);
+    let mut writer = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+    writer.write_all(event("2026-12-18T19:41:42Z", 8240).as_bytes()).unwrap();
+    assert_eq!(store.sync(false, &instances).unwrap().imported, 1);
+    assert_eq!(totals(), (2, 40));
+    store.sync(true, &instances).unwrap();
+    assert_eq!(totals(), (2, 40));
+}

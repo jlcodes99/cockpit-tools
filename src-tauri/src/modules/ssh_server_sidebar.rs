@@ -273,3 +273,113 @@ pub(super) fn restore_sections(
     }
     Ok(changed)
 }
+
+const PROJECT_ORDER: &str = "unified-sidebar-project-order-v1";
+const PROJECT_PREFIX: &str = "codex:project:";
+const EXPANDED: &str = "sidebar-project-expanded-v1-codex:";
+const LIST_EXPANDED: &str = "sidebar-project-list-expanded-v1";
+
+fn project_layout(db: &Connection, scope: &str) -> StateResult<BTreeMap<String, String>> {
+    let mut query = db
+        .prepare(
+            "SELECT key,value FROM settings WHERE scope=?1 AND
+         (key IN (?2,?3) OR key GLOB 'sidebar-project-expanded-v1-codex:*')",
+        )
+        .map_err(sqlite_error)?;
+    let rows = query
+        .query_map((scope, PROJECT_ORDER, LIST_EXPANDED), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map_err(sqlite_error)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(sqlite_error)
+}
+
+pub(super) fn sync_local_layout(db: &Connection, state: &Value, next: &str) -> StateResult<bool> {
+    let (Some(active), Some(local)) = (
+        identity::renderer_owner(state),
+        state["local-projects"].as_object(),
+    ) else {
+        return Ok(false);
+    };
+    if active == next
+        || active == identity::SIGNED_OUT_OWNER
+        || next == identity::SIGNED_OUT_OWNER
+        || local.is_empty()
+    {
+        return Ok(false);
+    }
+    let dest = identity::scoped_owner_atoms_key(next);
+    let source = project_layout(db, &identity::scoped_owner_atoms_key(active))?;
+    let target = project_layout(db, &dest)?;
+    let mut changed = false;
+    let mut write = db
+        .prepare(
+            "INSERT INTO settings(scope,key,value) VALUES (?1,?2,?3)
+         ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value",
+        )
+        .map_err(sqlite_error)?;
+    let order = |layout: &BTreeMap<String, String>| match layout.get(PROJECT_ORDER) {
+        Some(raw) => serde_json::from_str::<Vec<String>>(raw).ok(),
+        None => Some(Vec::new()),
+    };
+    if let (Some(from), Some(to)) = (order(&source), order(&target)) {
+        let is_local = |item: &str| {
+            item.strip_prefix(PROJECT_PREFIX)
+                .is_some_and(|id| local.contains_key(id))
+        };
+        // Desktop appends projects absent from the owner's saved order.
+        let fallback = state["project-order"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|id| format!("{PROJECT_PREFIX}{id}"));
+        let mut seen = BTreeSet::new();
+        let mut items = from
+            .into_iter()
+            .chain(fallback)
+            .chain(to.iter().cloned())
+            .filter(|item| is_local(item) && seen.insert(item.clone()));
+        // Only replace local slots. Never import another owner's private entries.
+        let mut merged = Vec::new();
+        for item in &to {
+            if !is_local(item) {
+                merged.push(item.clone());
+            } else if let Some(value) = items.next() {
+                merged.push(value);
+            }
+        }
+        merged.extend(items);
+        if merged != to {
+            write
+                .execute((&dest, PROJECT_ORDER, serde_json::json!(merged).to_string()))
+                .map_err(sqlite_error)?;
+            changed = true;
+        }
+    }
+    let keys = local
+        .keys()
+        .map(|id| format!("{EXPANDED}{id}"))
+        .chain(std::iter::once(LIST_EXPANDED.to_owned()));
+    for key in keys {
+        if source.get(&key) == target.get(&key) {
+            continue;
+        }
+        match source.get(&key).map(String::as_str) {
+            Some(value @ ("true" | "false" | "null")) => {
+                write.execute((&dest, &key, value)).map_err(sqlite_error)?;
+            }
+            None => {
+                // Missing means the native default, not the destination's last choice.
+                db.execute(
+                    "DELETE FROM settings WHERE scope=?1 AND key=?2",
+                    (&dest, &key),
+                )
+                .map_err(sqlite_error)?;
+            }
+            _ => continue,
+        }
+        changed = true;
+    }
+    Ok(changed)
+}

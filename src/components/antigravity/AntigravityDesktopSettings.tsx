@@ -147,6 +147,9 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
         </div>
       ))}
       <div className={overview ? 'antigravity-common-settings-action' : rowClass}>
+        {variant === 'general' && (
+          <div className="row-label"><div className="row-desc">{t('antigravityLaunch.desktopSettingsHint')}</div></div>
+        )}
         <button
           type="button"
           className="btn btn-secondary btn-sm antigravity-desktop-restore"

@@ -1690,3 +1690,56 @@ input:checked + .slider:before {
 .settings-platform-chip svg {
   flex: 0 0 auto;
 }
+
+.settings-row > .codex-switch-rules {
+  padding: 0;
+  border: 0;
+}
+
+.settings-row > .codex-switch-rules > summary,
+.settings-row.codex-repair-settings .codex-repair-copy h3 {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.settings-row > .codex-switch-rules > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  list-style: none;
+}
+
+.settings-row > .codex-switch-rules > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-row > .codex-switch-rules > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-inline: 6px;
+  flex-shrink: 0;
+  border-right: 2px solid var(--text-secondary);
+  border-bottom: 2px solid var(--text-secondary);
+  transform: rotate(-45deg);
+}
+
+.settings-row > .codex-switch-rules[open] > summary::after {
+  transform: rotate(45deg);
+}
+
+.settings-row.codex-repair-settings {
+  flex-wrap: wrap;
+}
+
+.settings-row.codex-repair-settings .codex-repair-actions .btn {
+  min-height: 36px;
+  padding-inline: 14px;
+  font-size: 13px;
+}
+
+.settings-row.codex-repair-settings .switch {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}

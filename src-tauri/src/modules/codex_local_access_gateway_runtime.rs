@@ -764,13 +764,19 @@ async fn record_request_stats_with_meta(
         }) {
             if account_id.is_some() {
                 let before = key.budget_usage.lifetime_microusd;
+                // A tool handoff or context gauge without counters is not a
+                // zero-cost measurement.
+                let metered = pricing.is_some() && usage_ref.is_some_and(|usage| {
+                    usage.token_breakdown.as_ref().is_none_or(|details|
+                        details.acp.is_none() || details.quality != "unknown")
+                });
                 record_key_budget_usage(key, now, estimated_cost_usd,
-                    usage_ref.is_some() && pricing.is_some(),
+                    metered,
                     success && matches!(request_kind, CodexLocalAccessRequestKind::ImageGeneration | CodexLocalAccessRequestKind::ImageEdit));
                 budget_snapshot = Some((key.id.clone(), key.budget_usage.clone()));
                 budget_settlement = Some(crate::models::codex_local_access::CodexRequestBudgetSettlement {
                     amount_microusd: key.budget_usage.lifetime_microusd.saturating_sub(before),
-                    metered: usage_ref.is_some() && pricing.is_some(),
+                    metered,
                     settled_at: now,
                 });
                 runtime.collection_dirty = true;
@@ -1344,6 +1350,7 @@ fn new_empty_local_access_collection() -> Result<CodexLocalAccessCollection, Str
         session_affinity_ttl_ms: DEFAULT_SESSION_AFFINITY_TTL_MS,
         session_affinity_default_enabled_migrated: true,
         responses_websockets_enabled: false,
+        chat_client_tool_search: false,
         switch_notice_mode: Default::default(),
         max_retry_credentials: 0,
         max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,

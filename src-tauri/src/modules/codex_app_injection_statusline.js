@@ -2,7 +2,7 @@
 (() => {
   const root = window.__cockpitCodexInjection || (window.__cockpitCodexInjection = {});
   const ownSelector = '[data-cockpit-quota-footer], [data-cockpit-quota-details], [data-cockpit-quota-style]';
-  if (root.statuslineVersion !== 24) {
+  if (root.statuslineVersion !== 26) {
     root.activity?.remove();
     root.activity = null;
     root.observer?.disconnect();
@@ -28,7 +28,7 @@
     root.nativeSpeedState = null;
     root.visibleModelFooter = null;
     usageDialog.reset(root);
-    root.statuslineVersion = 24;
+    root.statuslineVersion = 26;
   }
   const staleBalanceRoot = window.__cockpitDeepSeekBalance;
   if (staleBalanceRoot) {
@@ -330,7 +330,8 @@
     const cacheMeasurement = Number.isSafeInteger(input) && input > 0 && Number.isSafeInteger(cached)
       && cached >= 0 && cached <= input ? {input,cached} : null;
     const remote = root.usageState?.__remoteService;
-    const antigravityQuota = badgeKind === 'antigravity' && (platform != null || remote?.product !== 'cockpit-tools');
+    const relay = remote?.product === 'cockpit-statusline';
+    const antigravityQuota = badgeKind === 'antigravity' && (platform != null || !remote);
     const compactMetric = text => antigravityQuota ? text.replace(/\.0(?=%?$)/, '') : text;
     const speedValue = rate === null ? missingLabel : compactMetric(speedDecimal.format(rate));
     const speedStale = rate !== null && Date.now() - measured.observedAtMs > 120000;
@@ -345,6 +346,13 @@
         fields.push(metricField(item.key, item.label, item.value, hint, {
           tone: quotaTone(item.percent), unknown: item.unknown, stale: usageState.__acp.source?.stale || Boolean(refreshError),
         }));
+      }
+    } else if (relay) {
+      const error = !root.refreshing && usageLabels[usageState.__quotaReadError];
+      for (const row of usageDialog.relayFields(remote, formatMoney)) {
+        const hint = [remote.serviceName, row.label, row.value, row.reset].filter(Boolean).join(' · ');
+        fields.push(metricField(row.key, row.label, row.value, error || hint,
+          {tone:quotaTone(row.percent), stale:Boolean(error)}));
       }
     } else if (remote?.product === 'cockpit-tools') {
       const amount = remote.budget?.remainingMicrousd;
@@ -369,17 +377,18 @@
       fields.push(metricField('grok', shortProductLabel(grokBadgeProduct), grokPercent, quotaOverviewLabel + ' ' + text,
         { tone: quotaTone(grokBadgePercent,'grok'), unknown: !Number.isFinite(grokBadgePercent) }));
     } else {
+      const readError = !root.refreshing && usageLabels[usageState.__quotaReadError];
       if (Number.isFinite(fiveHourPercent)) {
-        fields.push(metricField('five-hour', fiveHourLabel, Math.round(fiveHourPercent) + '%', usageLabels.aggregateHint,
-          { tone: quotaTone(fiveHourPercent) }));
+        fields.push(metricField('five-hour', fiveHourLabel, Math.round(fiveHourPercent) + '%', readError || usageLabels.aggregateHint,
+          { tone: quotaTone(fiveHourPercent), stale: Boolean(readError) }));
       }
       if (Number.isFinite(weeklyPercent)) {
-        fields.push(metricField('weekly', weeklyLabel, Math.round(weeklyPercent) + '%', usageLabels.aggregateHint,
-          { tone: quotaTone(weeklyPercent) }));
+        fields.push(metricField('weekly', weeklyLabel, Math.round(weeklyPercent) + '%', readError || usageLabels.aggregateHint,
+          { tone: quotaTone(weeklyPercent), stale: Boolean(readError) }));
       }
       if (!fields.length) {
-        fields.push(metricField('five-hour', fiveHourLabel, missingLabel, quotaEmptyLabel, { unknown: true }));
-        fields.push(metricField('weekly', weeklyLabel, missingLabel, quotaEmptyLabel, { unknown: true }));
+        fields.push(metricField('five-hour', fiveHourLabel, missingLabel, readError || quotaEmptyLabel, { unknown: true }));
+        fields.push(metricField('weekly', weeklyLabel, missingLabel, readError || quotaEmptyLabel, { unknown: true }));
       }
     }
     // Keep summary numbers compact without rounding cache hit rates upward.
@@ -391,7 +400,7 @@
       field.fill = context.percent ?? '';
       fields.splice(1, 0, field);
     }
-    let quotaFieldCount = platform || antigravityQuota ? 1 : fields.length;
+    let quotaFieldCount = platform || antigravityQuota || relay ? 1 : fields.length;
     const cacheShort = compactMetric(cache);
     const sampleTime = rate !== null ? new Date(measured.observedAtMs).toLocaleString() : '';
     if (rate !== null) fields.push(metricField('speed', '', speedValue, usageLabels.speedHint
@@ -484,6 +493,10 @@
       const relevant = mutations.some(mutation => {
         if (mutation.target.closest?.(ownSelector)) return false;
         if (mutation.type !== 'childList') return true;
+        // A composer refresh can remove only our portal from document.body.
+        // Ignore our own moves and metric edits, but recreate a detached button.
+        if ([...mutation.removedNodes].some(node => !node.isConnected &&
+          node.matches?.('[data-cockpit-quota-footer]'))) return true;
         // A picker can replace just its text node when the model changes.
         if (mutation.target.closest?.('[data-composer-navigation-target="reasoning"]')) return true;
         const changed = [...mutation.addedNodes, ...mutation.removedNodes];
@@ -492,7 +505,7 @@
       if (relevant) root.scheduleRender();
     });
     root.observer.observe(document.documentElement, {childList:true,subtree:true,characterData:true,attributes:true,
-      attributeFilter:['class','style','hidden','aria-hidden','aria-expanded','data-state','data-fast-mode-enabled','data-dictation-view','data-above-composer-conversation-id','data-composer-placement','data-app-action-sidebar-thread-selected','data-app-action-sidebar-thread-id']});
+      attributeFilter:['class','style','hidden','aria-hidden','aria-expanded','data-state','data-fast-mode-enabled','data-dictation-view','data-above-composer-conversation-id','data-composer-placement','data-composer-navigation-target','data-model-selection-label','data-app-action-sidebar-thread-selected','data-app-action-sidebar-thread-id']});
   }
   const styleText = footerStyles + dialogStyles;
   let style = document.querySelector('[data-cockpit-quota-style]');

@@ -859,17 +859,35 @@ pub(crate) fn known_codex_model_template(model_id: &str) -> Option<Value> {
     known.then_some(template)
 }
 
+pub(crate) fn routed_gpt_id(model_id: &str) -> Option<&str> {
+    let (namespace, upstream) = model_id.split_once('/')?;
+    (!namespace.is_empty() && upstream.starts_with("gpt-") && !upstream.contains('/'))
+        .then_some(upstream)
+}
+
+// A catalog may supply only model_messages (e.g. Astra). Keeping the
+// fallback's base_instructions as well would mix two different prompts.
+pub(crate) fn copy_instructions(object: &mut Map<String, Value>, template: &Value) {
+    for field in ["base_instructions", "model_messages"] {
+        if let Some(value) = template.get(field) {
+            object.insert(field.into(), value.clone());
+        } else {
+            object.remove(field);
+        }
+    }
+}
+
+pub(crate) fn apply_routed_gpt_instructions(object: &mut Map<String, Value>, model_id: &str) {
+    if let Some(template) = routed_gpt_id(model_id).and_then(known_codex_model_template) {
+        copy_instructions(object, &template);
+    }
+}
+
 fn inherit_routed_gpt_capabilities(object: &mut Map<String, Value>, model_id: &str) {
-    let Some((namespace, upstream)) = model_id.split_once('/') else {
+    let Some(template) = routed_gpt_id(model_id).and_then(known_codex_model_template) else {
         return;
     };
-    if namespace.is_empty() || !upstream.starts_with("gpt-") || upstream.contains('/') {
-        return;
-    }
-    let (template, known) = codex_client_model_template(upstream);
-    if !known {
-        return;
-    }
+    copy_instructions(object, &template);
     for field in [
         "supported_reasoning_levels",
         "default_reasoning_level",

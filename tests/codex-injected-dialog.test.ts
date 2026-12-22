@@ -61,6 +61,38 @@ test('one static Codex renderer accepts successive quota payloads and acknowledg
   assert.equal(updateAcp({ ...state, usageState: { __acp: {} } }, labels).dialogRequest, null);
 });
 
+test('a removed Codex quota button schedules one redraw without looping on internal layout changes', () => {
+  let notify!: (mutations: object[]) => void;
+  let attributes: string[] = [];
+  const frames: Array<() => void> = [];
+  const document = {
+    querySelectorAll: () => [],
+    querySelector: (key: string) => key === '[data-cockpit-quota-style]' ? {} : null,
+  };
+  const window = { addEventListener() {}, setInterval: () => 1 };
+  const update = runInNewContext(statuslineFactory(), {
+    window, document,
+    requestAnimationFrame: (fn: () => void) => frames.push(fn),
+    MutationObserver: class {
+      constructor(callback: typeof notify) { notify = callback; }
+      observe(_: unknown, options: { attributeFilter: string[] }) { attributes = options.attributeFilter; }
+    },
+  });
+  update({ usageState: {}, acpPools: [] }, { usageLabels: {} });
+  const button = { nodeType:1, isConnected:true, matches:(key:string) => key.includes('data-cockpit-quota-footer') };
+  const change = { type:'childList', target:{}, removedNodes:[button], addedNodes:[] };
+  notify([change]); // Reparented but still connected.
+  notify([{ ...change, target:{ closest:() => button }, removedNodes:[{nodeType:1}] }]);
+  assert.equal(frames.length, 0);
+  button.isConnected = false;
+  notify([change]);
+  notify([change]);
+  assert.equal(frames.length, 1);
+  frames.shift()!();
+  assert.equal(frames.length, 0);
+  assert.ok(attributes.includes('data-composer-navigation-target'));
+});
+
 test('Antigravity switches quotas and shows only matching chat speed and cache when they fit', () => {
   let modelId = '';
   const model = {textContent:'Gemini 4 Neon 极高', getClientRects:() => [{}],
@@ -201,9 +233,39 @@ test('Antigravity switches quotas and shows only matching chat speed and cache w
     preview();
     assert.equal(summary(),expected + ' · 缓存 30.5%');
   }
+  modelId = 'gpt-5';
+  const readFailure = { ...labels, usageLabels: { ...labels.usageLabels, quotaReadFailed: '读取失败' } };
+  const failedState = { __binding, __quotaReadError: 'quotaReadFailed' };
+  update({ ...mixed, usageState: failedState }, readFailure);
+  assert.equal(summary(), '5h 0% · 周 78%');
+  assert.ok(children.every(node => node.attrs.get('data-stale') === 'true' && node.attrs.get('title') === '读取失败'));
+  update({ ...mixed, fiveHourPercent: null, weeklyPercent: null, usageState: failedState }, readFailure);
+  assert.equal(summary(), '5h — · 周 —');
+  assert.ok(children.every(node => node.attrs.get('title') === '读取失败'));
+  preview();
+  assert.ok(children.every(node => !node.attrs.has('data-stale') && node.attrs.get('title') !== '读取失败'));
   update({...mixed,usageState:{__binding,__remoteService:{product:'cockpit-tools',
     budget:{remainingMicrousd:1250000}}}},labels);
   assert.equal(summary(),'预算 $1.25');
+  const relay = { product:'cockpit-statusline', serviceName:'Private Pool', keyViewsVersion:1,
+    quotaDisplay:{balanceUsd:128.56, fiveHourRemainingPercent:89, weeklyRemainingPercent:93} };
+  const relayState = { ...mixed, usageState:{__binding, __remoteService:relay, chat:{...chat,
+    outputSpeed:{...sample,tokensPerSecond:142.9,totalInputTokens:100,totalCachedTokens:93}}}};
+  host.limit = 5;
+  update(relayState,labels);
+  assert.equal(summary(),'余额 $128.56 · 5h 89% · 周 93% · 142.9 tok/s · 缓存 93.0%');
+  host.limit = 1;
+  update(relayState,labels);
+  assert.equal(summary(),'余额 $128.56');
+  host.limit = 4;
+  update({...mixed,usageState:{__binding,__remoteService:{...relay,quotaDisplay:{fiveHourRemainingPercent:0,weeklyRemainingPercent:100}}}},labels);
+  assert.equal(summary(),'5h 0% · 周 100%');
+  update({...mixed,usageState:{__binding,__remoteService:{...relay,quotaDisplay:{fiveHourRemainingPercent:180,weeklyRemainingPercent:240}}}},labels);
+  assert.equal(summary(),'5h 180% · 周 240%');
+  update({...mixed,usageState:{...failedState,__remoteService:{...relay,quotaDisplay:{balanceUsd:0}}}},readFailure);
+  assert.equal(summary(),'余额 $0.00');
+  assert.equal(children[0].attrs.get('title'),'读取失败');
+
   modelId = '';
   model.textContent = 'Antigravity · Gemini 4 Neon';
   // Exercise the same quota button with both a dedicated account and API Service.

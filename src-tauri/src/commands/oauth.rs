@@ -41,6 +41,7 @@ async fn save_unified_oauth_account(
 #[tauri::command]
 pub async fn start_oauth_login(
     app_handle: AppHandle,
+    flow_id: String,
     browser_id: Option<String>,
     expected_email: Option<String>,
     note: Option<String>,
@@ -50,7 +51,7 @@ pub async fn start_oauth_login(
     mail_url: Option<String>,
     aux_email: Option<String>,
 ) -> Result<models::Account, String> {
-    let result = modules::oauth_server::authorize(&app_handle, Some(browser_id)).await?;
+    let result = modules::oauth_server::authorize(&app_handle, &flow_id, Some(browser_id)).await?;
     save_unified_oauth_account(
         &app_handle,
         result,
@@ -70,6 +71,7 @@ pub async fn start_oauth_login(
 #[tauri::command]
 pub async fn complete_oauth_login(
     app_handle: AppHandle,
+    flow_id: String,
     expected_email: Option<String>,
     note: Option<String>,
     two_factor_secret: Option<String>,
@@ -78,7 +80,7 @@ pub async fn complete_oauth_login(
     mail_url: Option<String>,
     aux_email: Option<String>,
 ) -> Result<models::Account, String> {
-    let result = modules::oauth_server::authorize(&app_handle, None).await?;
+    let result = modules::oauth_server::authorize(&app_handle, &flow_id, None).await?;
     save_unified_oauth_account(
         &app_handle,
         result,
@@ -96,21 +98,22 @@ pub async fn complete_oauth_login(
 }
 
 #[tauri::command]
-pub async fn prepare_oauth_url(app_handle: AppHandle) -> Result<String, String> {
-    modules::oauth_server::prepare_oauth_url(app_handle).await
+pub async fn prepare_oauth_url(flow_id: String, account_id: Option<String>) -> Result<String, String> {
+    modules::oauth_server::prepare_oauth_url(flow_id, account_id).await
 }
 
 #[tauri::command]
 pub async fn submit_oauth_callback_url(
     app_handle: AppHandle,
+    flow_id: String,
     callback_url: String,
 ) -> Result<(), String> {
-    modules::oauth_server::submit_oauth_callback_url(app_handle, callback_url.as_str()).await
+    modules::oauth_server::submit_oauth_callback_url(app_handle, &flow_id, callback_url.as_str()).await
 }
 
 #[tauri::command]
-pub async fn cancel_oauth_login() -> Result<(), String> {
-    modules::oauth_server::cancel_oauth_flow();
+pub async fn cancel_oauth_login(flow_id: String) -> Result<(), String> {
+    modules::oauth_server::cancel_oauth_flow(&flow_id);
     Ok(())
 }
 

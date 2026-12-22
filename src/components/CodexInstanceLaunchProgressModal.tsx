@@ -64,7 +64,7 @@ type LaunchStatus =
   | "error";
 
 interface LaunchProgressPayload {
-  type?: "start" | "conflict" | "complete" | "cancelled" | "error";
+  type?: "start" | "conflict" | "complete" | "cancelled" | "error" | "resumeObserved";
   instanceId?: string;
   instanceName?: string;
   isDefault?: boolean;
@@ -94,6 +94,9 @@ interface LaunchStepState {
 }
 
 function isDesktopResumeWarning(status: unknown): boolean {
+  if (Array.isArray(status)) {
+    return status.some(row => !["native", "started", "observed", "changed", "approval", "skipped"].includes(row.status));
+  }
   return typeof status === "string" && !["started", "deduplicated", "waiting", "batch"].includes(status);
 }
 
@@ -198,6 +201,26 @@ export function CodexInstanceLaunchProgressModal() {
       if (lifecycleKey) payload = { ...payload, error: t(lifecycleKey, codexCountryErrorValues(payload.error)) };
       if (payload.type === "complete") setActionError(null);
       setState((previous) => {
+        if (payload.type === "resumeObserved") {
+          const batch = payload.details?.desktopResumeBatch;
+          const observed = payload.details?.observed;
+          if (!previous || previous.instanceId !== payload.instanceId || !batch || !Array.isArray(observed)) return previous;
+          const step = previous.steps.find(item => item.id === "startClient");
+          if (step?.details.desktopResumeBatch !== batch || !step.details.desktopResumeResults) return previous;
+          const ids = new Set(observed);
+          const rows = step.details.desktopResumeResults.map(row =>
+            ids.has(row.threadId) && ["submitted", "uncertain"].includes(row.status)
+              ? { ...row, status: "observed", actionId: null } : row);
+          return {
+            ...previous,
+            steps: previous.steps.map(item => item !== step ? item : {
+              ...item,
+              status: item.status === "warning" && !item.details.cliResumeError && !isDesktopResumeWarning(rows)
+                ? "completed" : item.status,
+              details: { ...item.details, desktopResumeResults: rows },
+            }),
+          };
+        }
         // Terminal updates can arrive after the user dismissed the dialog.
         if (!previous && (payload.type === "complete" || (
           payload.step === "startClient" && payload.type !== "error" &&
@@ -405,7 +428,10 @@ export function CodexInstanceLaunchProgressModal() {
     try {
       const instanceId = state.instanceId;
       const outcome = await invoke<string>("codex_retry_desktop_resume", { instanceId, retryId });
-      setState((previous) => previous !== state ? previous : {
+      // A background observation can change a sibling row during a retry.
+      // Only accept the result for the same outstanding action.
+      setState((previous) => !previous || (previous !== state && (!retryId || previous.instanceId !== instanceId ||
+        !previous.steps.some(step => step.details.desktopResumeResults?.some(row => row.actionId === retryId)))) ? previous : {
         ...previous,
         steps: previous.steps.map((step) => {
           if (step.id !== "startClient") return step;
@@ -413,7 +439,7 @@ export function CodexInstanceLaunchProgressModal() {
             const retryable = ["clientNotReady", "turnNotReady", "notReady", "unavailableThread", "rejected"].includes(outcome);
             const rows = step.details.desktopResumeResults.map(row => row.actionId === retryId
               ? { ...row, status: outcome, actionId: retryable ? retryId : null } : row);
-            const warning = rows.some(row => !["native", "started", "changed", "approval", "skipped"].includes(row.status));
+            const warning = step.details.cliResumeError || isDesktopResumeWarning(rows);
             return { ...step, status: warning ? "warning" : "completed",
               details: { ...step.details, desktopResumeResults: rows } };
           }
@@ -998,7 +1024,11 @@ export function CodexInstanceLaunchProgressModal() {
                         {t(`instances.accountLease.steps.${step.id}`)}
                       </strong>
                       <span>
-                        {t(`codex.switchProgress.status.${step.status}`)}
+                        {step.id === "startClient" && step.status === "warning" && step.details.desktopResumeStatus
+                          ? t(step.details.desktopResumeResults?.some(row =>
+                            ["uncertain", "submitted", "turnNotReady", "notReady", "clientNotReady", "unavailable"].includes(row.status))
+                            ? "codex.activeSwitch.pendingSessions" : "codex.activeSwitch.attention")
+                          : t(`codex.switchProgress.status.${step.status}`)}
                       </span>
                     </div>
                     <div className="codex-switch-step-details" ref={step.details.desktopResumeResults ? recoveryResults : undefined}>

@@ -33,6 +33,7 @@ function findCode(node: ReactNode): { onChange: (value: string) => void; onSubmi
 
 function setup(pending = false, error = 'ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED') {
   const calls: string[] = [];
+  let activeId = '';
   const saved = deferred<typeof account>();
   let current = true;
   const request = {
@@ -60,14 +61,23 @@ function setup(pending = false, error = 'ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED') {
       openAuthorizationLink: async (browser: string) => calls.push(browser),
     },
     '../../services/accountService': {
-      prepareOAuthUrl: async () => 'https://example.test/login',
-      submitOAuthCallbackUrl: async (code: string) => calls.push(code),
-      completeOAuthLogin: async (update: unknown, email: string) => {
+      prepareOAuthUrl: async (flowId: string, accountId: string) => {
+        assert.ok(flowId);
+        assert.equal(accountId, account.id);
+        activeId = flowId;
+        return 'https://example.test/login';
+      },
+      submitOAuthCallbackUrl: async (flowId: string, code: string) => {
+        assert.equal(flowId, activeId);
+        calls.push(code);
+      },
+      completeOAuthLogin: async (flowId: string, update: unknown, email: string) => {
+        assert.equal(flowId, activeId);
         assert.equal(update, undefined);
         calls.push(email);
         return saved.promise;
       },
-      cancelOAuthLogin: async () => calls.push('abort'),
+      cancelOAuthLogin: async (flowId: string) => { assert.equal(flowId, activeId); calls.push('abort'); },
     },
   });
   const dialog = fixture.exports.AntigravityRecoveryDialog();
@@ -120,4 +130,11 @@ test('closing while exchanging the code never completes login or resumes the act
 test('an official verification link takes precedence over the renewal error code', () => {
   const { render } = setup(false, 'error_code=invalid_grant: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE\nVerify account: https://example.test/verify');
   assert.equal(render().primaryAction, null);
+});
+
+test('repeated clicks during Google login preparation open one browser', async () => {
+  const { calls, render } = setup();
+  const open = render().primaryAction.props.onOpen;
+  await Promise.all([open('browser'), open('browser')]);
+  assert.deepEqual(calls, ['browser']);
 });

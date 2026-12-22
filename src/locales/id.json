@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "Koneksi WebSocket",
+    "hint": "Jika balasan baru muncul setelah koneksi ulang 1/5 hingga 5/5, coba matikan untuk memakai aliran HTTP.",
+    "target": "Berlaku untuk {{name}}",
+    "title": "Pulihkan setelan awal",
+    "description": "Atur ulang config.toml tanpa menghapus login atau obrolan. Hanya cadangan lokal terbaru yang disimpan.",
+    "backup": "Terakhir diatur ulang {{time}}",
+    "undo": "Urungkan",
+    "reset": "Atur ulang",
+    "enable": "Aktifkan WebSocket",
+    "disable": "Matikan WebSocket",
+    "resetConfirm": "Setelan khusus termasuk MCP dan model akan dihapus. Layanan tertaut akan diatur kembali saat mulai. Simpan pekerjaan Anda.",
+    "undoConfirm": "Cadangan terakhir akan mengganti config.toml. Perubahan setelahnya akan hilang.",
+    "enableConfirm": "Izinkan WebSocket dan pulihkan koneksi bawaan akun resmi. Simpan pekerjaan Anda.",
+    "disableConfirm": "Akun resmi akan memakai profil HTTPS terpisah. Beberapa obrolan mungkin tersembunyi. Simpan pekerjaan Anda.",
+    "restart": "Terapkan dan mulai ulang",
+    "prepare": "Siapkan CLI",
+    "saved": "Setelan diterapkan.",
+    "changed": "Setelan berubah. Periksa lalu coba lagi.",
+    "conflict": "Nama penyedia HTTP sudah digunakan.",
+    "invalid": "Koneksi tidak dikenali. Periksa atau atur ulang config.toml."
+  },
   "switchNotice": {
     "label": "Notifikasi peralihan",
     "inherit": "Bawaan ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Jumlah persentase kuota tersisa, tanpa pembobotan kapasitas paket. Warna mengikuti ringkasan akun: ≥80% hijau, ≥40% kuning, ≥10% oranye, di bawah 10% merah. Nilai yang tidak diketahui tidak diberi warna kuota.",
       "waiting": "Menunggu catatan penggunaan chat",
       "refreshFailed": "Kuota gagal diperbarui. Hasil sebelumnya dipertahankan. Coba lagi.",
+      "accountRefreshFailed": "Gagal memperbarui kuota akun. Coba lagi.",
+      "quotaReadFailed": "Gagal memuat kuota terbaru. Coba lagi.",
+      "quotaReadAfterRefreshFailed": "Kuota akun diperbarui, tetapi statistik terbaru gagal dimuat.",
       "refreshPartial": "Sebagian kuota akun gagal diperbarui. Hasil yang tersedia dipertahankan.",
       "hostUnavailable": "Cockpit Tools tidak terhubung. Pembaruan dijeda.",
       "refreshing": "Memperbarui…",
@@ -896,6 +921,8 @@
         "denied": "Google tidak memberikan akses. Coba masuk lagi.",
         "copyError": "Salin pesan kesalahan",
         "retryLogin": "Tidak dapat masuk. Buka kembali peramban dan coba lagi.",
+        "exchangeNetwork": "Tidak dapat terhubung ke Google untuk menyelesaikan proses masuk. Periksa jaringan dan proksi, lalu minta kode baru.",
+        "emptyCode": "agy tidak menerima kode. Buka kembali tautan masuk dan tempel seluruh kode baru.",
         "codeLabel": "Kode otorisasi",
         "confirmCode": "Konfirmasi masuk",
         "manualCallbackLabel": "URL callback manual",
@@ -3368,14 +3395,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Tersedia",
-      "disabled": "Tidak tersedia",
-      "unknown": "Status tidak diketahui",
-      "promoLimit": "60 mnt/minggu · sisa tidak diketahui",
+      "trial": "Uji coba",
       "trialRemaining": "Tersisa ≈{{minutes}} / 60 mnt",
-      "resetAt": "Reset pada {{date}}",
-      "shared": "Kuota bersama Codex dan ChatGPT Work",
-      "limitUnknown": "Batas tidak diketahui"
+      "resetAt": "Reset pada {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Diatur oleh model",
@@ -3387,6 +3409,9 @@
       "managedKeyRotation": "Kunci koneksi ini dikelola Codex dan tidak dapat diganti secara terpisah."
     },
     "activeSwitch": {
+      "pendingSessions": "Sesi tertunda",
+      "attention": "Lihat detail",
+      "subagentOf": "Subagen {{agent}} · Sesi induk {{parent}}",
       "deferFailed": "Peralihan gagal dijeda. Hitung mundur berlanjut. Coba lagi.",
       "enable": "Izinkan pergantian akun otomatis saat tugas berjalan",
       "hint": "Setelah instans desktop default dimulai ulang, hanya tugas yang terputus karena pergantian ini yang dilanjutkan. Gunakan perintah untuk melanjutkan sesi jika diaktifkan, jika tidak gunakan perintah default.",
@@ -3401,6 +3426,7 @@
       "pending": "Menunggu konfirmasi"
     },
     "desktopResume": {
+      "observed": "Giliran baru terdeteksi",
       "cancel": "Batalkan pelanjutan",
       "cancelled": "Klien sudah berjalan. Pelanjutan sesi dibatalkan.",
       "waiting": "Menunggu percakapan awal…",
@@ -3543,6 +3569,22 @@
       "token": "Token PushPlus",
       "settingsError": "Pengaturan pengingat tidak dapat dimuat atau disimpan."
     },
+    "accountAlias": {
+      "edit": "Edit nama tampilan akun",
+      "name": "Nama tampilan",
+      "placeholder": "Kosongkan untuk menampilkan email",
+      "error": "Gagal menyimpan nama tampilan"
+    },
+    "switchOrder": {
+      "title": "Prioritas peralihan",
+      "default": "Urutan bawaan",
+      "plan": "Paket",
+      "expiry": "Segera kedaluwarsa",
+      "hint": "Bandingkan akun yang memenuhi syarat secara berurutan. Gunakan sisa kuota jangka pendek atau mingguan jika hanya itu yang tersedia. Jika sama, pilih akun yang paling lama tidak digunakan.",
+      "limits": "Ambang peralihan",
+      "global": "Ikuti setelan global",
+      "limitHint": "Beralih saat salah satu sisa kuota mencapai atau di bawah ambang. Pilih 0% agar kuota habis terpakai."
+    },
     "thresholds": {
       "shortCycle": "Kuota jangka pendek",
       "weekly": "Kuota mingguan",
@@ -3571,7 +3613,7 @@
     "oauthProxy": {
       "toggle": "Masuk lewat proksi",
       "hint": "Jendela bawaan, pertukaran token, dan pemeriksaan kuota pertama memakai proksi ini. Matikan opsi ini jika proses masuk memerlukan jendela pop-up.",
-      "macUnavailable": "Versi macOS ini belum mendukung proksi di jendela bawaan.",
+      "macUnavailable": "Proksi di jendela masuk bawaan memerlukan macOS 14 atau versi lebih baru.",
       "reauthExit": "Login ini memakai keluaran: {{name}}",
       "urlLabel": "Tautan proksi",
       "urlPlaceholder": "HTTP(S), SOCKS5, atau tautan node",
@@ -4734,7 +4776,7 @@
       "accountStaggerInvalid": "Masukkan bilangan bulat antara 0 dan 1440 menit.",
       "accountStaggerDisabledPoolHint": "Antrean bertahap tidak tersedia pada pool Layanan API; beralihlah ke pemilihan akun manual.",
       "accountStaggerNeedTwoAccountsHint": "Pilih minimal 2 akun agar bangun bertahap berlaku.",
-      "accountStaggerWindowWarn": "{{count}} akun × {{minutes}} mnt = {{total}} mnt melebihi jendela 5 jam biasa; periksa kembali jeda ini.",
+      "accountStaggerWindowWarn": "({{count}} − 1) akun × {{minutes}} mnt = {{total}} mnt melebihi jendela 5 jam biasa; periksa kembali jeda ini.",
       "accountStaggerOrderLabel": "Urutan bangun (akun ke-1 memicu saat reset)",
       "accountStaggerAnchorBadge": "Pemicu",
       "accountStaggerMoveUp": "Pindah ke atas",
@@ -6037,6 +6079,8 @@
         "sessionIdentityMappingSaveNote": "Setelah mengonfirmasi, simpan pengaturan untuk menerapkan perubahan.",
         "sessionAffinity": "Afinitas Sesi",
         "sessionAffinityTtl": "Kedaluwarsa (detik)",
+        "chatToolSearch": "Cari alat Chat",
+        "chatToolSearchHint": "Codex memuat alat sesuai kebutuhan untuk penyedia Chat yang mendukung pemanggilan fungsi. Pencarian web tidak ikut diaktifkan.",
         "responsesWebsockets": "Responses melalui WebSocket",
         "maxRetryCredentials": "Akun retry",
         "maxRetryInterval": "Tunggu retry",
@@ -6124,6 +6168,7 @@
         "tokenInput": "Masuk",
         "tokenOutput": "Keluar",
         "tokenCache": "Cache",
+        "turnAccounting": "Per giliran",
         "acpContext": "Konteks",
         "acpCredits": "Kredit terpakai",
         "tokenTotal": "Total",
@@ -8958,7 +9003,7 @@
       "title": "Info Akun CodeBuddy CN (klik untuk perluas/ciutkan)",
       "desc": "Penggantian akun memerlukan pembacaan penyimpanan auth lokal CodeBuddy CN dan pemanggilan layanan kredensial sistem untuk dekripsi/enkripsi ulang. Data diproses secara lokal saja.",
       "permission": "Cakupan izin: baca database auth CodeBuddy CN (state.vscdb), panggil kemampuan kredensial sistem (macOS Keychain / Windows DPAPI / Linux Secret Service) untuk dekripsi/tulis-balik.",
-      "network": "Cakupan jaringan: Login OAuth dan penyegaran token memerlukan permintaan jaringan ke codebuddy.cn dan copilot.tencent.com; penyegaran kuota paket sumber daya memanggil API penagihan. Tidak ada kunci lokal atau kredensial yang diunggah."
+      "network": "Saat masuk, memperbarui sesi, atau memeriksa kuota, token akun yang diperlukan dikirim ke copilot.tencent.com atau codebuddy.cn. Masuk dengan kode QR juga menggunakan WeChat. Berkas masuk dan kunci sistem tetap di perangkat ini."
     },
     "import": {
       "localDesc": "Impor data akun dari klien CodeBuddy CN lokal atau berkas JSON.",
@@ -8993,6 +9038,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Atur ulang harian · {{time}}",
     "search": "Cari akun WorkBuddy AI",
     "noAccounts": "Belum ada akun WorkBuddy AI",
     "addAccount": "Tambah akun WorkBuddy AI",
@@ -10408,6 +10454,7 @@
     "addBackup": "Tambah cadangan",
     "backupEmpty": "Pilih cadangan dari kumpulan layanan API saat ini sebelum mengaktifkan.",
     "declarations": "Pernyataan kemampuan",
+    "chatWebSearch": "Jika gerbang mendukung pencarian mandiri, atur standalone_web_search = true di bagian [features] dalam config.toml. Untuk menonaktifkan pencarian web, atur web_search = \"disabled\" di tingkat teratas.",
     "declarationHint": "Fitur yang belum dinyatakan mewarisi pernyataan semua model; selain itu dianggap belum diketahui. Akun dengan fitur yang diperlukan belum diketahui tidak dipakai sebagai cadangan. Pernyataan model tertentu diutamakan. Pernyataan manual belum diuji dan tidak dapat melewati batasan protokol.",
     "addDeclaration": "Tambah pernyataan",
     "account": "Pilih akun",

@@ -426,7 +426,7 @@ fn append_acp_pool_catalog(
         if efforts.is_empty() {
             item["supported_reasoning_levels"] = json!([]);
         }
-        apply_acp_window(&mut item, &model);
+        apply_acp_window(&mut item, model.context_window);
         // Retain Codex's user, project and developer messages. ACP supplies its own
         // agent prompt and tool protocol instead of the generic OpenAI model prompt.
         item["model_messages"] = json!({"instructions_template":ACP_CODEX_INSTRUCTIONS});
@@ -455,7 +455,7 @@ fn append_acp_pool_catalog(
                 "display_name":name,"capabilities":["completion","tools"],"supported_endpoints":["responses"],
                 "supports_websockets":true,"supports_images":model.supports_images,"supported_reasoning_levels":efforts,
                 "supports_web_search":model.tool_capabilities.web_search,"supports_parallel_tool_calls":model.tool_capabilities.parallel});
-            apply_acp_window(&mut entry, &model);
+            apply_acp_window(&mut entry, model.context_window);
             data.push(entry);
         }
     }

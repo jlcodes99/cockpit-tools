@@ -436,6 +436,10 @@ brew install --cask --force cockpit-tools
 
 ### 🛠️ 常见问题排查 (Troubleshooting)
 
+#### 切号后找不到 Codex 本地项目？
+
+先查看桌面端左上角的视图选择器。如果当前是 ChatGPT（Work），请切回 **Codex** 再查看项目列表。两个视图显示的项目可能不同，切换视图后无需重新添加目录。
+
 #### Windows：Codex 反复提示“Windows 设置未完成”？
 
 若当前错误为 `helper_sandbox_lock_failed` 且 `.sandbox-bin` 目录访问被拒绝，请参阅[Codex Windows 沙箱临时恢复说明](docs/codex-windows-sandbox-recovery.md)。该问题已在 Codex 上游报告；恢复工具默认只读，需手动修复并保留回滚备份。

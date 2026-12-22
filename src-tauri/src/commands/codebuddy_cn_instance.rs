@@ -98,23 +98,33 @@ fn inject_bound_account_for_instance_start_blocking(
 
     let state_db_path = ensure_codebuddy_cn_state_db_path(user_data_dir)?;
 
-    if modules::config::get_user_config().codebuddy_cn_share_sessions_on_switch {
+    let share = modules::config::get_user_config().codebuddy_cn_share_sessions_on_switch;
+    let current_session = if state_db_path.is_file() {
+        match modules::vscode_inject::read_codebuddy_cn_secret_storage_value(
+            "tencent-cloud.coding-copilot",
+            "planning-genie.new.accessTokencn",
+            Some(user_data_dir),
+        ) {
+            Ok(value) => value,
+            Err(error) if share => return Err(format!("读取当前 CodeBuddy CN 登录状态失败: {error}")),
+            Err(error) => {
+                modules::logger::log_warn(&format!("[CodeBuddy CN] Cannot read pre-switch session: {error}"));
+                None
+            }
+        }
+    } else { None };
+    if let Some(secret) = current_session.as_deref() {
+        if let Err(error) = modules::codebuddy_cn_account::preserve_before_switch(secret) {
+            modules::logger::log_warn(&format!("[CodeBuddy CN] Cannot preserve previous login: {error}"));
+        }
+    }
+    if share {
         let target_uid = account
             .uid
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .ok_or("目标 CodeBuddy CN 账号缺少 UID，无法共享本地会话")?;
-        let current_session = if state_db_path.is_file() {
-            modules::vscode_inject::read_codebuddy_cn_secret_storage_value(
-                "tencent-cloud.coding-copilot",
-                "planning-genie.new.accessTokencn",
-                Some(user_data_dir),
-            )
-            .map_err(|error| format!("读取当前 CodeBuddy CN 登录状态失败: {}", error))?
-        } else {
-            None
-        };
         if let Some(source_uid) = current_session
             .as_deref()
             .and_then(modules::codebuddy_session_transfer::extract_codebuddy_uid)
@@ -137,7 +147,12 @@ fn inject_bound_account_for_instance_start_blocking(
         }
     }
 
-    let session_json = modules::codebuddy_cn_account::build_default_client_session_json(&account);
+    let latest = modules::codebuddy_cn_account::load_account(bind_id)
+        .ok_or_else(|| format!("绑定账号不存在: {}", bind_id))?;
+    if latest.uid != account.uid || latest.enterprise_id != account.enterprise_id {
+        return Err("CODEBUDDY_CN_STALE_ACCOUNT".into());
+    }
+    let session_json = modules::codebuddy_cn_account::build_default_client_session_json(&latest);
     let secret_key = r#"{"extensionId":"tencent-cloud.coding-copilot","key":"planning-genie.new.accessTokencn"}"#;
     let db_key = format!("secret://{}", secret_key);
 

@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex};
 use crate::models::codebuddy::{CodebuddyOAuthCompletePayload, CodebuddyOAuthStartResponse};
 use crate::modules::logger;
 
+// The CN desktop's genie/product.json uses the plugin gateway with platform=ide.
+const CODEBUDDY_AUTH_ENDPOINT: &str = "https://copilot.tencent.com";
 const CODEBUDDY_API_ENDPOINT: &str = "https://www.codebuddy.cn";
 const CODEBUDDY_API_PREFIX: &str = "/v2/plugin";
 const CODEBUDDY_PLATFORM: &str = "ide";
@@ -105,6 +107,16 @@ fn enterprise_usage_data(body: &Value) -> Option<&Value> {
         .or(Some(body))
 }
 
+fn timestamped_auth(data: &Value) -> Value {
+    let mut auth = data.clone();
+    let now = chrono::Utc::now().timestamp_millis();
+    auth["lastRefreshTime"] = json!(now);
+    if let Some(end) = super::workbuddy_oauth::refresh_expiry_at(data, now) {
+        auth["refreshExpiresAt"] = json!(end);
+    }
+    auth
+}
+
 fn token_expiry_at(data: &Value) -> Option<i64> {
     let parse = |value: Option<&Value>| {
         value.and_then(|v| {
@@ -168,7 +180,7 @@ async fn start_login_with_platform(platform: &str) -> Result<CodebuddyOAuthStart
     let client = build_client()?;
     let url = format!(
         "{}{}/auth/state?platform={}",
-        CODEBUDDY_API_ENDPOINT, CODEBUDDY_API_PREFIX, platform
+        CODEBUDDY_AUTH_ENDPOINT, CODEBUDDY_API_PREFIX, platform
     );
 
     logger::log_info(&format!("[CodeBuddy OAuth] 请求 auth/state: {}", url));
@@ -249,8 +261,8 @@ async fn start_login_with_platform(platform: &str) -> Result<CodebuddyOAuthStart
     }
 
     logger::log_info(&format!(
-        "[CodeBuddy OAuth] 登录已启动: login_id={}, state={}",
-        login_id, state
+        "[CodeBuddy OAuth] 登录已启动: login_id={}",
+        login_id
     ));
 
     Ok(CodebuddyOAuthStartResponse {
@@ -266,35 +278,32 @@ pub async fn start_login() -> Result<CodebuddyOAuthStartResponse, String> {
     start_login_with_platform(CODEBUDDY_PLATFORM).await
 }
 
+fn pending_login(login_id: &str, consume: bool) -> Result<PendingOAuthState, String> {
+    let mut pending = PENDING_OAUTH_STATE.lock().map_err(|_| "获取锁失败".to_string())?;
+    let state = pending.as_ref().ok_or("没有待处理的登录请求")?;
+    if state.login_id != login_id || state.cancelled {
+        return Err("登录已取消".into());
+    }
+    if now_timestamp() > state.expires_at {
+        return Err("登录超时".into());
+    }
+    let current = state.clone();
+    if consume {
+        *pending = None;
+    }
+    Ok(current)
+}
+
 pub async fn complete_login(login_id: &str) -> Result<CodebuddyOAuthCompletePayload, String> {
     let client = build_client()?;
     let start = now_timestamp();
 
     loop {
-        let state_info = {
-            let pending = PENDING_OAUTH_STATE
-                .lock()
-                .map_err(|_| "获取锁失败".to_string())?;
-            match pending.as_ref() {
-                None => return Err("没有待处理的登录请求".to_string()),
-                Some(s) => {
-                    if s.login_id != login_id {
-                        return Err("login_id 不匹配".to_string());
-                    }
-                    if s.cancelled {
-                        return Err("登录已取消".to_string());
-                    }
-                    if now_timestamp() > s.expires_at {
-                        return Err("登录超时".to_string());
-                    }
-                    s.clone()
-                }
-            }
-        };
+        let state_info = pending_login(login_id, false)?;
 
         let url = format!(
             "{}{}/auth/token?state={}",
-            CODEBUDDY_API_ENDPOINT, CODEBUDDY_API_PREFIX, state_info.state
+            CODEBUDDY_AUTH_ENDPOINT, CODEBUDDY_API_PREFIX, state_info.state
         );
 
         match client
@@ -341,34 +350,19 @@ pub async fn complete_login(login_id: &str) -> Result<CodebuddyOAuthCompletePayl
                                     .and_then(|v| v.as_str())
                                     .map(|s| s.to_string());
 
-                                let auth_raw = Some(data.clone());
+                                let auth = timestamped_auth(data);
 
-                                let account_info = fetch_account_info(
-                                    &client,
-                                    &access_token,
-                                    &state_info.state,
-                                    domain.as_deref(),
-                                )
-                                .await;
-
-                                let (
-                                    uid,
-                                    nickname,
-                                    email,
-                                    enterprise_id,
-                                    enterprise_name,
-                                    profile_raw,
-                                ) = match account_info {
-                                    Ok(info) => info,
-                                    Err(e) => {
-                                        logger::log_warn(&format!(
-                                            "[CodeBuddy OAuth] 获取账号信息失败: {}",
-                                            e
-                                        ));
-                                        (None, None, String::new(), None, None, None)
-                                    }
-                                };
-
+                                let snapshot = super::buddy_desktop_session::login_snapshot(
+                                    &client, &access_token, domain.as_deref(), auth, &state_info.state,
+                                    false, || pending_login(login_id, false).map(|_| ()),
+                                ).await?;
+                                // Cancellation or a newer login can race the snapshot request.
+                                pending_login(login_id, true)?;
+                                let super::buddy_desktop_session::DesktopFields {
+                                    uid, nickname, email, enterprise_id, enterprise_name, ..
+                                } = super::buddy_desktop_session::fields(Some(&snapshot), None);
+                                let profile_raw = snapshot.get("account").cloned();
+                                let auth_raw = Some(snapshot);
                                 return Ok(CodebuddyOAuthCompletePayload {
                                     email,
                                     uid,
@@ -406,10 +400,7 @@ pub async fn complete_login(login_id: &str) -> Result<CodebuddyOAuthCompletePayl
         }
 
         if now_timestamp() - start > OAUTH_TIMEOUT_SECONDS as i64 {
-            let mut pending = PENDING_OAUTH_STATE
-                .lock()
-                .map_err(|_| "获取锁失败".to_string())?;
-            *pending = None;
+            clear_pending_login(login_id)?;
             return Err("登录超时".to_string());
         }
 
@@ -430,94 +421,6 @@ pub fn cancel_login(login_id: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-async fn fetch_account_info(
-    client: &reqwest::Client,
-    access_token: &str,
-    state: &str,
-    domain: Option<&str>,
-) -> Result<
-    (
-        Option<String>,
-        Option<String>,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<Value>,
-    ),
-    String,
-> {
-    let url = format!(
-        "{}{}/login/account?state={}",
-        CODEBUDDY_API_ENDPOINT, CODEBUDDY_API_PREFIX, state
-    );
-
-    let mut req = client
-        .get(&url)
-        .header("Authorization", format!("Bearer {}", access_token))
-        .header("X-No-User-Id", "true")
-        .header("X-No-Enterprise-Id", "true")
-        .header("X-No-Department-Info", "true");
-
-    if let Some(d) = domain {
-        req = req.header("X-Domain", d);
-    }
-
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("请求 login/account 失败: {}", e))?;
-
-    let body: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("解析 login/account 响应失败: {}", e))?;
-
-    let data = body.get("data").cloned().unwrap_or(json!({}));
-
-    let uid = data
-        .get("uid")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-
-    let nickname = data
-        .get("nickname")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-
-    let email = data
-        .get("email")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    let enterprise_id = data
-        .get("enterpriseId")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string());
-
-    let enterprise_name = data
-        .get("enterpriseName")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string());
-
-    let email_final = if email.is_empty() {
-        nickname.clone().or_else(|| uid.clone()).unwrap_or_default()
-    } else {
-        email
-    };
-
-    Ok((
-        uid,
-        nickname,
-        email_final,
-        enterprise_id,
-        enterprise_name,
-        Some(data),
-    ))
-}
-
 pub async fn refresh_token(
     access_token: &str,
     refresh_token: &str,
@@ -526,7 +429,7 @@ pub async fn refresh_token(
     let client = build_client()?;
     let url = format!(
         "{}{}/auth/token/refresh",
-        CODEBUDDY_API_ENDPOINT, CODEBUDDY_API_PREFIX
+        CODEBUDDY_AUTH_ENDPOINT, CODEBUDDY_API_PREFIX
     );
 
     let mut req = client
@@ -535,9 +438,7 @@ pub async fn refresh_token(
         .header("X-Refresh-Token", refresh_token)
         .header("X-Auth-Refresh-Source", "ide-main");
 
-    if let Some(d) = domain {
-        req = req.header("X-Domain", d);
-    }
+    req = req.header("X-Domain", domain.filter(|d| !d.is_empty()).unwrap_or("copilot.tencent.com"));
 
     let resp = req
         .send()
@@ -961,6 +862,7 @@ pub(super) async fn refresh_payload_for_account(
     account: &crate::models::codebuddy::CodebuddyAccount,
     renew: bool,
 ) -> Result<(CodebuddyOAuthCompletePayload, Option<String>), String> {
+    let mut new_auth = account.auth_raw.clone();
     let mut new_access_token = account.access_token.clone();
     let mut new_refresh_token = account.refresh_token.clone();
     let mut new_expires_at = account.expires_at;
@@ -969,6 +871,10 @@ pub(super) async fn refresh_payload_for_account(
     if let Some(refresh_tk) = account.refresh_token.as_deref().filter(|token| renew && !token.is_empty()) {
         match refresh_token(&account.access_token, refresh_tk, account.domain.as_deref()).await {
             Ok(token_data) => {
+                if token_data.get("accessToken").or_else(|| token_data.get("access_token"))
+                    .and_then(Value::as_str).is_none_or(|v| v.trim().is_empty()) {
+                    return Err("CodeBuddy CN refresh response missing accessToken".into());
+                }
                 new_access_token = token_data
                     .get("accessToken")
                     .or_else(|| token_data.get("access_token"))
@@ -983,7 +889,14 @@ pub(super) async fn refresh_payload_for_account(
                     .map(|s| s.to_string())
                     .or_else(|| account.refresh_token.clone());
 
-                new_expires_at = token_expiry_at(&token_data).or(account.expires_at);
+                new_expires_at = token_expiry_at(&token_data);
+                let mut auth = timestamped_auth(&token_data);
+                auth["refreshToken"] = json!(new_refresh_token);
+                if let Some(raw) = new_auth.as_mut().filter(|v| v["auth"].is_object()) {
+                    raw["auth"] = auth;
+                } else {
+                    new_auth = Some(auth);
+                }
 
                 new_domain = token_data
                     .get("domain")
@@ -1128,7 +1041,7 @@ pub(super) async fn refresh_payload_for_account(
             dosage_notify_en,
             payment_type,
             quota_raw,
-            auth_raw: account.auth_raw.clone(),
+            auth_raw: new_auth,
             profile_raw: resolved_profile_raw,
             usage_raw: user_resource.or_else(|| account.usage_raw.clone()),
             status: account.status.clone(),
@@ -1148,7 +1061,7 @@ pub(crate) async fn build_login_from_token(
 
     let url = format!(
         "{}{}/accounts",
-        CODEBUDDY_API_ENDPOINT, CODEBUDDY_API_PREFIX
+        CODEBUDDY_AUTH_ENDPOINT, CODEBUDDY_API_PREFIX
     );
 
     let resp = client

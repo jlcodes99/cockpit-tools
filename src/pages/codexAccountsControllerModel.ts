@@ -132,6 +132,7 @@ export type OAuthBindingQuotaReserveFieldErrors = {
   weeklyPercent?: string;
 };
 export type CodexAccountNoteFormState = {
+  switchThresholds?: [number, number];
   note: string;
   twoFactorSecret: string;
   accountPassword: string;
@@ -174,6 +175,7 @@ export function buildCodexAccountNoteForm(
     phoneNumber: account?.phone_number ?? "",
     mailUrl: account?.mail_url ?? "",
     chatgptAccountId: account?.account_id ?? "",
+    switchThresholds: account?.auto_switch_thresholds,
   };
 }
 

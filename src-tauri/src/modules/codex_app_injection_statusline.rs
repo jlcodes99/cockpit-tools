@@ -67,6 +67,9 @@ pub(super) fn usage_dialog_labels(locale: &str) -> Value {
             "aggregateHint",
             "waiting",
             "refreshFailed",
+            "accountRefreshFailed",
+            "quotaReadFailed",
+            "quotaReadAfterRefreshFailed",
             "refreshPartial",
             "hostUnavailable",
             "refreshing",
@@ -163,7 +166,7 @@ impl StatuslineLocale {
         }
         self.locale = locale.to_owned();
         // Replace a pre-update renderer even if the language stayed the same.
-        self.renderer_key = format!("footer-client-tools-v8:{locale}");
+        self.renderer_key = format!("footer-client-tools-v11:{locale}");
         let translate = |key| i18n::translate(locale, key, &[]);
         self.labels = json!({
             "accountPoolLabel": translate("settings.general.codexAppUiInjectionPoolLabel"),

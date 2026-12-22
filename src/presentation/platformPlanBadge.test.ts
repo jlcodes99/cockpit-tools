@@ -53,3 +53,9 @@ test('a Grok member row in Codex uses the Grok tier and leaves provider credenti
   assert.equal(row.upstream_grok_account_id, account.id);
   assert.equal(row.auth_mode, 'apikey');
 });
+
+test('Gemini Teams Standard is a Team plan even with the generic Standard suffix', () => {
+  for (const [name, label] of [['Gemini Teams Standard', 'TEAM'], ['Gemini Team Standard', 'TEAM'], ['Gemini Enterprise Standard', 'ENTERPRISE'], ['standard-tier', 'FREE']]) {
+    assert.equal(getSnapshotPlanBadge('antigravity', undefined, name, t).label, label);
+  }
+});

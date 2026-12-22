@@ -53,6 +53,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         session_affinity_ttl_ms: DEFAULT_SESSION_AFFINITY_TTL_MS,
         session_affinity_default_enabled_migrated: true,
         responses_websockets_enabled: false,
+        chat_client_tool_search: false,
         switch_notice_mode: Default::default(),
         max_retry_credentials: 0,
         max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,
@@ -629,6 +630,7 @@ pub async fn update_local_access_routing_options(
     max_concurrent_image_requests: u16,
     max_account_concurrency: u16,
     account_concurrency_wait_ms: u64,
+    chat_client_tool_search: Option<bool>,
     session_identity_mapping_enabled: Option<bool>,
     switch_notice_mode: Option<crate::models::codex_local_access::SwitchNoticeMode>,
 ) -> Result<CodexLocalAccessState, String> {
@@ -643,6 +645,10 @@ pub async fn update_local_access_routing_options(
         return Err("本地接入集合尚未创建".to_string());
     };
 
+    let search_changed = chat_client_tool_search.is_some_and(|enabled| enabled != collection.chat_client_tool_search);
+    if let Some(enabled) = chat_client_tool_search {
+        collection.chat_client_tool_search = enabled;
+    }
     let responses_websockets_changed =
         collection.responses_websockets_enabled != responses_websockets_enabled;
     if let Some(mode) = switch_notice_mode {
@@ -679,6 +685,9 @@ pub async fn update_local_access_routing_options(
     }
 
     ensure_gateway_matches_runtime().await?;
+    if search_changed {
+        schedule_account_rule_catalog_refresh();
+    }
     if responses_websockets_changed {
         let collection = gateway_runtime().lock().await.collection.clone();
         if let Some(collection) = collection.as_ref().filter(|collection| collection.enabled) {

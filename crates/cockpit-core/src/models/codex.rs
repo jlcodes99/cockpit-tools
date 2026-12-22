@@ -80,6 +80,8 @@ pub struct CodexAccount {
     pub account_structure: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_switch_thresholds: Option<[u8; 2]>,
     /// 账号级出口代理。留空时继续使用全局/API 服务代理。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub egress_proxy_url: Option<String>,
@@ -297,6 +299,7 @@ impl CodexAccount {
             account_name: None,
             account_structure: None,
             account_note: None,
+            auto_switch_thresholds: None,
             egress_proxy_url: None,
             tokens,
             token_generation: 0,

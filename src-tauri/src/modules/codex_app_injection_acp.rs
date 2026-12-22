@@ -225,7 +225,10 @@ pub(super) async fn run(
     source: &str,
     models: &[AcpPoolModel],
 ) {
-    let client = Client::new();
+    let Some(client) = activity::local_desktop_client() else {
+        logger::log_warn("[Codex App Injection] 无法创建本机直连客户端");
+        return;
+    };
     let mut subscription = None;
     let config_path = profile.join("config.toml");
     let account_id = platform.account_id(source);

@@ -312,6 +312,12 @@ fn trusted_preload_source(
         {
             Some(browser_preload::Preload {
                 predictions: profile.native_predictions,
+                ultra_chunk: profile.speed_assets.as_ref().filter(|_| profile.native_fast)
+                    .and_then(|assets| {
+                        let mut shared = assets.hosts.iter().filter(|name| assets.model_queries.contains(name));
+                        let name = shared.next()?;
+                        shared.next().is_none().then(|| format!("app://-/assets/async/{name}"))
+                    }),
                 script: fast::browser_preload_source(
                     profile.native_fast, profile.native_predictions, profile.quota_compat,
                     profile.api_key_auth_verified, api_service, profile.managed_api_quota, &owner,
@@ -322,6 +328,7 @@ fn trusted_preload_source(
         _ if api_service || profile.is_some_and(|profile| profile.managed_api_quota) => {
             Some(browser_preload::Preload {
                 predictions: false,
+                ultra_chunk: None,
                 script: fast::quota_state_source(&owner, api_service),
             })
         }

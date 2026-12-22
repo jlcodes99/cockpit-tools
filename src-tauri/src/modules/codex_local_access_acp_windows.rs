@@ -210,12 +210,17 @@ pub(super) fn schedule_backfill() {
 
 // The disk catalog is shared with other writers. Only patch capacities in a
 // profile still using this exact listener, preserving order and manual overrides.
-fn refresh_catalog(profile: &Path, collection: &CodexLocalAccessCollection) -> Result<(), String> {
+// Only a busy profile needs a later pass. A mismatched binding, a missing
+// catalog or a permanent I/O failure must never start a retry loop.
+fn refresh_catalog(profile: &Path, collection: &CodexLocalAccessCollection) -> Result<bool, String> {
     let path = profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
     if !path.is_file() {
-        return Ok(());
+        return Ok(false);
     }
-    let _lease = codex_account::try_acquire_profile_mutation_lease(profile, "acp-context-window")?;
+    let _lease = match codex_account::try_profile_lease(profile, "acp-context-window")? {
+        codex_account::ProfileLeaseAttempt::Acquired(lease) => lease,
+        codex_account::ProfileLeaseAttempt::Busy(_) => return Ok(true),
+    };
     let config =
         std::fs::read_to_string(profile_config_path(profile)).map_err(|e| e.to_string())?;
     let url = build_collection_base_url(collection);
@@ -224,7 +229,7 @@ fn refresh_catalog(profile: &Path, collection: &CodexLocalAccessCollection) -> R
         || active.model_provider.as_deref() != Some(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID)
         || !profile_base_url_matches(active.base_url.as_deref(), &url)
     {
-        return Ok(());
+        return Ok(false);
     }
     let key = collection
         .api_keys
@@ -240,26 +245,22 @@ fn refresh_catalog(profile: &Path, collection: &CodexLocalAccessCollection) -> R
         let prefix = acp_desktop_model_prefix(config);
         for model in &catalog.models {
             if let Some(size) = effective(&config.provider_account_id, model) {
-                sizes.insert(format!("{prefix}{}", model.id), size);
+                sizes.insert(format!("{prefix}{}", model.id).trim().to_ascii_lowercase(), size);
             }
         }
     } else {
         for (slug, member, model) in acp_pool_display_models(collection, key) {
             if let Some(size) = effective(member, model) {
                 sizes
-                    .entry(slug)
+                    .entry(slug.trim().to_ascii_lowercase())
                     .and_modify(|s| *s = (*s).min(size))
                     .or_insert(size);
             }
         }
     }
     if sizes.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
-    let definitions = sizes
-        .into_iter()
-        .map(|(id, size)| (id, Some(size), None))
-        .collect::<Vec<_>>();
     let overrides = codex_account::read_enabled_profile_model_definitions(profile);
     let mut changed = false;
     crate::modules::atomic_write::update_existing_string_atomic(
@@ -268,7 +269,11 @@ fn refresh_catalog(profile: &Path, collection: &CodexLocalAccessCollection) -> R
         |raw| {
             let mut catalog: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
             let before = catalog.clone();
-            codex_protocol::apply_model_context_overrides(&mut catalog, &definitions);
+            for row in catalog.get_mut("models").and_then(Value::as_array_mut).into_iter().flatten() {
+                let capacity = row["slug"].as_str()
+                    .and_then(|id| sizes.get(&id.trim().to_ascii_lowercase())).copied();
+                apply_acp_window(row, capacity);
+            }
             codex_account::apply_model_context_config_to_catalog(&mut catalog, &overrides);
             changed = before != catalog;
             if changed {
@@ -284,7 +289,7 @@ fn refresh_catalog(profile: &Path, collection: &CodexLocalAccessCollection) -> R
         invalidate_codex_model_cache(profile)?;
         crate::modules::codex_managed_model_catalog_version::write_managed_catalog_meta(&path)?;
     }
-    Ok(())
+    Ok(false)
 }
 
 fn refresh_profiles() {
@@ -295,6 +300,7 @@ fn refresh_profiles() {
             return;
         }
         tauri::async_runtime::spawn(async {
+            let mut deferred = false;
             loop {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 let pending = PENDING.load(Ordering::Acquire);
@@ -317,11 +323,13 @@ fn refresh_profiles() {
                     })
                     .cloned();
                 let result = tokio::task::spawn_blocking(move || {
-                    let sync = |profile: &Path, c: &CodexLocalAccessCollection| {
-                        if let Err(error) = refresh_catalog(profile, c) {
-                            logger::log_warn(&format!(
+                    let mut busy = false;
+                    let mut sync = |profile: &Path, c: &CodexLocalAccessCollection| {
+                        match refresh_catalog(profile, c) {
+                            Ok(occupied) => busy |= occupied,
+                            Err(error) => logger::log_warn(&format!(
                                 "[ACP] Context catalog refresh failed: {error}"
-                            ));
+                            )),
                         }
                     };
                     for host in hosts.into_iter().filter_map(|source| source.upgrade()) {
@@ -342,11 +350,20 @@ fn refresh_profiles() {
                             sync(&profile, &c);
                         }
                     }
+                    busy
                 })
                 .await;
-                if let Err(error) = result {
-                    logger::log_warn(&format!("[ACP] Context refresh task: {error}"));
+                match result {
+                    Ok(true) if !deferred && PENDING.load(Ordering::Acquire) == pending => {
+                        // The same capacity won't trigger observe() a second time.
+                        // Re-read current bindings after one more coalescing interval.
+                        deferred = true;
+                        continue;
+                    }
+                    Err(error) => logger::log_warn(&format!("[ACP] Context refresh task: {error}")),
+                    _ => {}
                 }
+                deferred = false;
                 if PENDING.fetch_sub(pending, Ordering::AcqRel) == pending {
                     break;
                 }
@@ -634,7 +651,7 @@ mod tests {
         let path = profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
         let config=format!("model_provider=\"{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}\"\n[model_providers.{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}]\nbase_url=\"{}\"\nexperimental_bearer_token=\"fixture-key\"\n",build_collection_base_url(&pool));
         std::fs::write(profile_config_path(profile), &config).unwrap();
-        let initial = json!({"models":[{"slug":slug,"context_window":272000,"auto_compact_token_limit":244800},
+        let initial = json!({"models":[{"slug":slug.to_uppercase(),"context_window":272000,"auto_compact_token_limit":244800},
             {"slug":"antigravity/gemini-pro-orchestrator-argon","context_window":272000},
             {"slug":"workbuddy/other","context_window":12345}]});
         observe(account, id, &json!({"acp":{"context_window":1048576}}));
@@ -656,11 +673,16 @@ mod tests {
                 pool.antigravity_account_models.clear();
             }
             std::fs::write(&path, initial.to_string()).unwrap();
-            refresh_catalog(profile, &pool).unwrap();
+            let lease = codex_account::try_acquire_profile_mutation_lease(profile, "instance-start").unwrap();
+            assert!(refresh_catalog(profile, &pool).unwrap());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), initial.to_string());
+            drop(lease);
+            assert!(!refresh_catalog(profile, &pool).unwrap());
             let updated: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             let row = &updated["models"][0];
             assert_eq!(row["context_window"], 1048576);
             assert_eq!(row["max_context_window"], 1048576);
+            assert_eq!(row["effective_context_window_percent"], 100);
             assert_eq!(row["auto_compact_token_limit"], 943718);
             assert!(row["auto_compact_token_limit"].as_i64().unwrap() > 351892);
             assert_eq!(updated["models"][1], initial["models"][1]);
@@ -676,7 +698,7 @@ mod tests {
             config.replace("fixture-key", "changed"),
         )
         .unwrap();
-        refresh_catalog(profile, &pool).unwrap();
+        assert!(!refresh_catalog(profile, &pool).unwrap());
         assert_eq!(std::fs::read_to_string(path).unwrap(), initial.to_string());
     }
 
@@ -730,6 +752,11 @@ mod tests {
         apply(first, &mut models);
         let mut direct = acp_desktop_model_catalog(WORKBUDDY_ACP_PREFIX, &models);
         assert_eq!(direct["models"][0]["context_window"], 1000000);
+        assert_eq!(direct["models"][0]["effective_context_window_percent"], 100);
+        assert_eq!(catalog["models"][0]["effective_context_window_percent"], 100);
+        let mut unknown = json!({"context_window":272000});
+        apply_acp_window(&mut unknown, None);
+        assert!(unknown.get("effective_context_window_percent").is_none());
         assert_eq!(direct["models"][1]["context_window"], 64000);
         for target in [&mut catalog, &mut direct] {
             codex_protocol::apply_model_context_overrides(

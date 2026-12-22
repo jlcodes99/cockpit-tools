@@ -2,6 +2,73 @@
 
 升级手动部署的服务时，可以用 [Codex Local API 升级检查](codex-api-upgrade-checks.md) 检查数据库迁移和 API 启动状态。
 
+## 第三方中转只接入 Codex 底栏
+
+以 Private Pool 为例。中转继续使用已有的推理接口和 API Key。用户在 Cockpit Tools 导入中转地址和 Key，开启「显示 Codex 底栏额度」，后台识别后通过 Cockpit 启动或重启绑定该 Key 的 Codex 实例。运行时保持 Cockpit 在后台。客户端按协议识别，不要求固定域名。
+
+### 第一步，返回余额或额度
+
+只需要实现 `GET /v1/cockpit/connection`。所有接口使用 `Authorization: Bearer <key>`，查询范围由服务端鉴权确定。Base URL 带路径前缀时保留该前缀，末尾已有 `/v1` 时不会再追加一层。使用直接响应的 JSON 对象，避免鉴权重定向。
+
+```json
+{
+  "product": "cockpit-statusline",
+  "protocolVersion": 1,
+  "serviceId": "private-pool",
+  "serviceName": "Private Pool",
+  "quotaDisplay": {
+    "balanceUsd": 128.56,
+    "fiveHourRemainingPercent": 89,
+    "weeklyRemainingPercent": 93,
+    "fiveHourResetsAt": 1893456000000,
+    "weeklyResetsAt": 1893888000000,
+    "planName": "Standard"
+  }
+}
+```
+
+- `product` 和 `protocolVersion` 使用示例值。`serviceId` 为稳定的服务标识，`serviceName` 用于详情展示。不要在名称或标识中写入凭据。此模式独立于下文的 `cockpit-tools` 网关协议，不接管模型目录、推理路由、会话身份映射或生图配置。
+- `quotaDisplay` 中的美元余额、5 小时剩余百分比、每周剩余百分比至少提供一项。余额单位为美元，两个周期的百分比均为非负数字，0 会正常显示。未知或不适用的字段省略或传 null。重置时间可选，使用 Unix 毫秒，按本机时区展示。套餐名称按中转原文展示。
+- 多账号池可按中转的业务口径返回累计值或平均值。累计值可以超过 100%。例如 `fiveHourRemainingPercent: 180` 和 `weeklyRemainingPercent: 240` 会显示为 `5h 180% · 周 240%`。客户端按整数百分比展示，不会截断到 100% 或再除以账号数。
+- 底栏按余额、5 小时、每周、速度、缓存的顺序显示。空间不足时从右侧逐项收起。仅提供余额或额度时，详情只显示中转信息和额度，客户端不会为此模式请求会话或统计接口。
+- 后台沿用连接探测和底栏刷新，连接读取超时为 4 秒。客户端按地址与 Key 的摘要缓存公开描述，响应只应包含可向当前 Key 持有人公开的字段。
+
+### 第二步，可选的会话与请求统计
+
+支持下面三个接口后，在上面的响应顶层加入 `"keyViewsVersion": 1`。只接入底栏无需实现 `/usage`。查询参数、时间区间与翻页规则见下文同名接口。以下是可供联调的精简响应。
+
+**GET `/v1/cockpit/session`** 根据当前 Key、`threadId`、实际传入的 `instanceId` 和 `installationId` 精确查找。请求记录应在改写上游标识前保存客户端传入的关联字段。若中间网关改写了标识，须先确认可对应到同一会话。无法对应时返回 `{"ready":true,"session":null,"metrics":null}`，不要用整个 Key 或最近一条会话代替。
+
+```json
+{
+  "ready": true,
+  "session": {"model": "gpt-example", "firstResponseMs": 350},
+  "metrics": {
+    "tokensPerSecond": 142.9,
+    "samples": 3,
+    "observedAt": 1893452400000,
+    "totalInputTokens": 10000,
+    "totalCachedTokens": 9300
+  }
+}
+```
+
+速度使用真实生成耗时计算，`samples` 是有效样本数，`observedAt` 是采样时间的 Unix 毫秒值。客户端根据累计缓存与输入 Token 计算命中率。没有速度测量时可用 `metrics: null`。不要将提示词内容、上游账号或其他 Key 的请求返回给客户端。
+
+**GET `/v1/cockpit/stats`** 返回当前 Key 在请求区间的汇总。金额是估算消费，和账户余额分开计算。
+
+```json
+{"ready":true,"startAt":1893456000000,"endAt":1893542400000,"summary":{"requestCount":3,"successCount":3,"totalTokens":11500,"estimatedCostUsd":0.12,"totalLatencyMs":9300}}
+```
+
+**GET `/v1/cockpit/requests`** 返回当前 Key 的请求明细，有会话条件时进一步缩小范围。有下一页时 `nextCursor` 返回 `beforeTime` 和正整数 `beforeId`。
+
+```json
+{"ready":true,"items":[{"id":1,"requestId":"req-1","timestamp":1893459600000,"model":"gpt-example","outcome":"success","httpStatus":200,"kind":"text","inputTokens":1000,"cachedTokens":930,"outputTokens":200,"totalTokens":1200,"latencyMs":1750,"firstResponseMs":350,"outputGenerationMs":1400}],"nextCursor":null}
+```
+
+统计还在生成时返回 `{"ready":false}`。服务端建议按 Key 维护用量汇总和会话索引，短时缓存按 Key、接口和完整查询参数隔离，避免底栏刷新扫描历史请求。未支持本协议的中转沿用原有接入方式。
+
 ## 使用方式
 
 1. 电脑 A 在 API 服务页面开启局域网共享，并创建一个 Key。

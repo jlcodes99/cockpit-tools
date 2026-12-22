@@ -19,8 +19,8 @@ pub(crate) const MAX_RECOVERABLE_RATE_LIMIT_WAIT: Duration = Duration::from_secs
 /// Return the bounded wait used by a cooldown round. Only upstream 429s get
 /// the extended window. Other status codes retain the configured retry cap.
 pub(crate) fn recoverable_cooldown_wait_limit(configured: Duration, status: u16) -> Duration {
-    if status == 429 && configured >= Duration::from_secs(10) {
-        configured.max(MAX_RECOVERABLE_RATE_LIMIT_WAIT)
+    if status == 429 {
+        recoverable_route_cooldown_wait_limit(configured)
     } else {
         configured
     }

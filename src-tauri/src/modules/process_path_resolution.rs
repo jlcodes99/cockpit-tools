@@ -2199,49 +2199,6 @@ fn codex_managed_store_launch_unsafe_error(
     )
 }
 
-#[cfg(target_os = "windows")]
-pub(crate) fn installed_skydive_desktop_version() -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
-
-    let executable = resolve_codex_launch_path().ok()?;
-    let resources = executable.parent()?.join("resources");
-    if !resources.join("skydive").join("Skydive.exe").is_file() {
-        return None;
-    }
-    // Electron packs package.json after its length-prefixed ASAR file index.
-    let mut archive = std::fs::File::open(resources.join("app.asar")).ok()?;
-    let mut header = [0u8; 16];
-    archive.read_exact(&mut header).ok()?;
-    let header_size = u32::from_le_bytes(header[4..8].try_into().ok()?);
-    let index_size = u32::from_le_bytes(header[12..16].try_into().ok()?);
-    if index_size > 8 * 1024 * 1024 || index_size.checked_add(8)? > header_size {
-        return None;
-    }
-    let mut index = vec![0; index_size as usize];
-    archive.read_exact(&mut index).ok()?;
-    let index: serde_json::Value = serde_json::from_slice(&index).ok()?;
-    let entry = index.pointer("/files/package.json")?;
-    let offset = entry.get("offset")?.as_str()?.parse::<u64>().ok()?;
-    let size = entry.get("size")?.as_u64()?;
-    if size > 1024 * 1024 {
-        return None;
-    }
-    archive
-        .seek(SeekFrom::Start(
-            (8 + u64::from(header_size)).checked_add(offset)?,
-        ))
-        .ok()?;
-    let mut package = vec![0; size as usize];
-    archive.read_exact(&mut package).ok()?;
-    let package: serde_json::Value = serde_json::from_slice(&package).ok()?;
-    Some(package.get("version")?.as_str()?.to_owned())
-}
-
-#[cfg(not(target_os = "windows"))]
-pub(crate) fn installed_skydive_desktop_version() -> Option<String> {
-    None
-}
-
 pub(crate) fn detect_codex_exec_path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     {

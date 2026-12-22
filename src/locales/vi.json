@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "Kết nối WebSocket",
+    "hint": "Nếu chỉ nhận được phản hồi sau khi kết nối lại từ 1/5 đến 5/5, hãy thử tắt để dùng luồng HTTP.",
+    "target": "Áp dụng cho {{name}}",
+    "title": "Khôi phục mặc định",
+    "description": "Đặt lại config.toml, giữ phiên đăng nhập và trò chuyện. Chỉ giữ bản sao cục bộ gần nhất.",
+    "backup": "Lần đặt lại {{time}}",
+    "undo": "Hoàn tác",
+    "reset": "Đặt lại",
+    "enable": "Bật WebSocket",
+    "disable": "Tắt WebSocket",
+    "resetConfirm": "Xóa tùy chỉnh gồm MCP và mô hình. Dịch vụ đã liên kết sẽ được thiết lập lại khi khởi động. Hãy lưu công việc.",
+    "undoConfirm": "Bản sao gần nhất sẽ ghi đè config.toml. Các thay đổi sau đó sẽ mất.",
+    "enableConfirm": "Cho phép WebSocket và khôi phục kết nối tích hợp cho tài khoản chính thức. Hãy lưu công việc.",
+    "disableConfirm": "Tài khoản chính thức sẽ dùng cấu hình HTTPS riêng. Một số cuộc trò chuyện có thể bị ẩn. Hãy lưu công việc.",
+    "restart": "Áp dụng và khởi động lại",
+    "prepare": "Chuẩn bị CLI",
+    "saved": "Đã áp dụng cấu hình.",
+    "changed": "Cấu hình đã thay đổi. Kiểm tra và thử lại.",
+    "conflict": "Tên nhà cung cấp HTTP đã được dùng.",
+    "invalid": "Không nhận ra kết nối. Kiểm tra hoặc đặt lại config.toml."
+  },
   "switchNotice": {
     "label": "Thông báo đổi tài khoản",
     "inherit": "Mặc định ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Tổng tỷ lệ hạn mức còn lại, không tính trọng số theo dung lượng gói. Màu giống tổng quan tài khoản: ≥80% xanh lá, ≥40% vàng, ≥10% cam, dưới 10% đỏ. Giá trị chưa xác định không tô màu hạn mức.",
       "waiting": "Đang chờ bản ghi sử dụng cuộc trò chuyện",
       "refreshFailed": "Không thể làm mới hạn mức. Đã giữ lại kết quả trước. Vui lòng thử lại.",
+      "accountRefreshFailed": "Không thể cập nhật hạn mức tài khoản. Hãy thử lại.",
+      "quotaReadFailed": "Không thể tải hạn mức mới nhất. Hãy thử lại.",
+      "quotaReadAfterRefreshFailed": "Đã cập nhật hạn mức tài khoản nhưng không thể tải số liệu mới nhất.",
       "refreshPartial": "Không thể làm mới hạn mức của một số tài khoản. Đã giữ lại kết quả hiện có.",
       "hostUnavailable": "Cockpit Tools chưa kết nối. Đã tạm dừng làm mới.",
       "refreshing": "Đang làm mới…",
@@ -884,6 +909,8 @@
         "denied": "Google chưa cấp quyền truy cập. Hãy thử đăng nhập lại.",
         "copyError": "Sao chép lỗi",
         "retryLogin": "Không thể đăng nhập. Hãy mở lại trình duyệt và thử lại.",
+        "exchangeNetwork": "Không thể kết nối với Google để hoàn tất đăng nhập. Hãy kiểm tra mạng và proxy rồi lấy mã mới.",
+        "emptyCode": "agy chưa nhận được mã. Hãy mở lại liên kết đăng nhập và dán toàn bộ mã mới.",
         "codeLabel": "Mã ủy quyền",
         "confirmCode": "Xác nhận đăng nhập",
         "manualCallbackLabel": "Nhập URL callback thủ công",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Có thể sử dụng",
-      "disabled": "Không khả dụng",
-      "unknown": "Trạng thái chưa xác định",
-      "promoLimit": "60 phút/tuần · chưa rõ thời gian còn lại",
+      "trial": "Dùng thử",
       "trialRemaining": "Còn ≈{{minutes}} / 60 phút",
-      "resetAt": "Đặt lại {{date}}",
-      "shared": "Hạn mức dùng chung với Codex và ChatGPT Work",
-      "limitUnknown": "Chưa rõ hạn mức"
+      "resetAt": "Đặt lại {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Do mô hình đặt",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "Codex quản lý khóa của kết nối này. Bạn không thể thay riêng khóa này."
     },
     "activeSwitch": {
+      "pendingSessions": "Phiên chờ xác nhận",
+      "attention": "Xem chi tiết",
+      "subagentOf": "Tác nhân phụ {{agent}} · Phiên chính {{parent}}",
       "deferFailed": "Không thể tạm dừng chuyển đổi. Đồng hồ vẫn đếm ngược. Hãy thử lại.",
       "enable": "Cho phép tự động chuyển tài khoản khi tác vụ đang chạy",
       "hint": "Sau khi khởi động lại phiên bản máy tính mặc định, chỉ tiếp tục các tác vụ bị gián đoạn do lần chuyển này. Dùng lời nhắc tiếp tục phiên nếu đã bật, nếu không thì dùng lời nhắc mặc định.",
@@ -3354,6 +3379,7 @@
       "pending": "Chờ xác nhận"
     },
     "desktopResume": {
+      "observed": "Đã phát hiện lượt mới",
       "cancel": "Hủy tiếp tục",
       "cancelled": "Ứng dụng đã khởi chạy. Đã hủy việc tiếp tục phiên.",
       "waiting": "Đang chờ cuộc trò chuyện ban đầu…",
@@ -3496,6 +3522,22 @@
       "token": "Mã PushPlus",
       "settingsError": "Không thể tải hoặc lưu cài đặt thông báo."
     },
+    "accountAlias": {
+      "edit": "Sửa tên hiển thị tài khoản",
+      "name": "Tên hiển thị",
+      "placeholder": "Để trống để hiện email",
+      "error": "Không lưu được tên hiển thị"
+    },
+    "switchOrder": {
+      "title": "Ưu tiên chuyển đổi",
+      "default": "Thứ tự mặc định",
+      "plan": "Gói dịch vụ",
+      "expiry": "Sắp hết hạn",
+      "hint": "So sánh lần lượt các tài khoản đủ điều kiện. Dùng hạn mức ngắn hạn còn lại hoặc hạn mức tuần nếu chỉ có hạn mức tuần. Nếu bằng nhau, chọn tài khoản lâu nhất chưa dùng.",
+      "limits": "Ngưỡng tự chuyển",
+      "global": "Theo cài đặt chung",
+      "limitHint": "Chuyển khi một hạn mức còn lại bằng hoặc thấp hơn ngưỡng. Chọn 0% để dùng hết hạn mức."
+    },
     "thresholds": {
       "shortCycle": "Hạn mức ngắn hạn",
       "weekly": "Hạn mức tuần",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "Đăng nhập qua proxy",
       "hint": "Cửa sổ tích hợp, trao đổi token và lần kiểm tra hạn mức đầu dùng proxy này. Tắt tùy chọn này nếu đăng nhập cần cửa sổ bật lên.",
-      "macUnavailable": "Bản macOS này chưa hỗ trợ proxy trong cửa sổ tích hợp.",
+      "macUnavailable": "Cần macOS 14 trở lên để dùng proxy trong cửa sổ đăng nhập tích hợp.",
       "reauthExit": "Lần đăng nhập này dùng lối ra: {{name}}",
       "urlLabel": "Liên kết proxy",
       "urlPlaceholder": "HTTP(S), SOCKS5 hoặc liên kết nút",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "Nhập số nguyên từ 0 đến 1440 phút.",
       "accountStaggerDisabledPoolHint": "Hàng đợi giãn cách không khả dụng với nhóm dịch vụ API; hãy chuyển sang chọn tài khoản thủ công.",
       "accountStaggerNeedTwoAccountsHint": "Chọn ít nhất 2 tài khoản để áp dụng đánh thức giãn cách.",
-      "accountStaggerWindowWarn": "{{count}} tài khoản × {{minutes}} phút = {{total}} phút vượt quá khung 5 giờ thông thường; hãy kiểm tra lại.",
+      "accountStaggerWindowWarn": "({{count}} − 1) tài khoản × {{minutes}} phút = {{total}} phút vượt quá khung 5 giờ thông thường; hãy kiểm tra lại.",
       "accountStaggerOrderLabel": "Thứ tự đánh thức (tài khoản thứ 1 kích hoạt khi đặt lại)",
       "accountStaggerAnchorBadge": "Tài khoản mốc",
       "accountStaggerMoveUp": "Di chuyển lên",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "Sau khi xác nhận, hãy lưu cài đặt để áp dụng thay đổi.",
         "sessionAffinity": "Gắn phiên",
         "sessionAffinityTtl": "Thời gian hết hạn (giây)",
+        "chatToolSearch": "Tìm công cụ Chat",
+        "chatToolSearchHint": "Codex tải công cụ khi cần đối với nhà cung cấp Chat hỗ trợ gọi hàm. Tùy chọn này không bật tìm kiếm trên web.",
         "responsesWebsockets": "Responses qua WebSocket",
         "maxRetryCredentials": "Tài khoản retry",
         "maxRetryInterval": "Chờ retry",
@@ -6077,6 +6121,7 @@
         "tokenInput": "Đầu vào",
         "tokenOutput": "Đầu ra",
         "tokenCache": "Bộ nhớ đệm",
+        "turnAccounting": "Tính theo lượt",
         "acpContext": "Ngữ cảnh",
         "acpCredits": "Điểm đã dùng",
         "tokenTotal": "Tổng",
@@ -8777,7 +8822,7 @@
       "title": "Hướng dẫn quản lý tài khoản CodeBuddy CN (bấm để mở rộng/thu gọn)",
       "desc": "Khi chuyển tài khoản, ứng dụng cần đọc vùng lưu xác thực cục bộ của CodeBuddy CN và gọi dịch vụ chứng thực hệ thống để giải mã/mã hóa lại. Dữ liệu chỉ được xử lý cục bộ.",
       "permission": "Phạm vi quyền: đọc cơ sở dữ liệu xác thực CodeBuddy CN (state.vscdb), gọi khả năng chứng thực hệ thống (macOS Keychain / Windows DPAPI / Linux Secret Service) để giải mã và ghi lại.",
-      "network": "Phạm vi mạng: đăng nhập OAuth và làm mới Token cần gửi yêu cầu đến codebuddy.cn / copilot.tencent.com; truy vấn hạn ngạch sẽ gọi API tính phí. Không tải lên khóa hoặc thông tin xác thực cục bộ."
+      "network": "Khi đăng nhập, gia hạn phiên và kiểm tra hạn mức, ứng dụng gửi mã thông báo tài khoản cần thiết đến copilot.tencent.com hoặc codebuddy.cn. Đăng nhập bằng mã QR cũng kết nối với WeChat. Tệp đăng nhập và khóa hệ thống vẫn nằm trên thiết bị này."
     },
     "import": {
       "localDesc": "Hỗ trợ nhập dữ liệu tài khoản từ ứng dụng CodeBuddy CN cục bộ hoặc từ tệp JSON.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Đặt lại hằng ngày · {{time}}",
     "search": "Tìm tài khoản WorkBuddy AI",
     "noAccounts": "Chưa có tài khoản WorkBuddy AI",
     "addAccount": "Thêm tài khoản WorkBuddy AI",
@@ -10408,6 +10454,7 @@
     "addBackup": "Thêm dự phòng",
     "backupEmpty": "Chọn tài khoản dự phòng từ nhóm dịch vụ API hiện tại trước khi bật.",
     "declarations": "Khai báo tính năng",
+    "chatWebSearch": "Nếu cổng hỗ trợ tìm kiếm độc lập, hãy đặt standalone_web_search = true trong mục [features] của config.toml. Để tắt tìm kiếm trên web, hãy đặt web_search = \"disabled\" ở cấp cao nhất.",
     "declarationHint": "Mục chưa khai báo kế thừa khai báo cho mọi mô hình, nếu không sẽ là chưa rõ. Tài khoản chưa rõ khả năng bắt buộc không được dùng làm dự phòng. Khai báo cho mô hình cụ thể được ưu tiên. Khai báo thủ công chưa được kiểm thử và không thể vượt giới hạn giao thức.",
     "addDeclaration": "Thêm khai báo",
     "account": "Chọn tài khoản",

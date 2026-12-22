@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "WebSocket 전송",
+    "hint": "답변 전에 1/5부터 5/5까지 재연결이 반복되면 끄고 HTTP 스트리밍을 시도하세요.",
+    "target": "적용 대상 {{name}}",
+    "title": "기본 설정 복원",
+    "description": "로그인과 대화 기록을 유지하며 config.toml을 초기화합니다. 최신 로컬 백업만 유지합니다.",
+    "backup": "최근 초기화 {{time}}",
+    "undo": "초기화 취소",
+    "reset": "초기화",
+    "enable": "WebSocket 켜기",
+    "disable": "WebSocket 끄기",
+    "resetConfirm": "MCP와 모델 등 사용자 설정을 삭제하고 시작 시 연결된 서비스 설정을 다시 만듭니다. 작업을 저장하세요.",
+    "undoConfirm": "최근 백업으로 config.toml을 덮어쓰면 초기화 이후 변경 사항이 사라집니다.",
+    "enableConfirm": "WebSocket을 허용하고 공식 연결을 기본 설정으로 되돌립니다. 작업을 저장하세요.",
+    "disableConfirm": "공식 계정은 별도 HTTPS 설정을 사용하므로 이전 대화가 보이지 않을 수 있습니다. 작업을 저장하세요.",
+    "restart": "적용 후 재시작",
+    "prepare": "적용 후 CLI 준비",
+    "saved": "설정을 적용했습니다.",
+    "changed": "설정이 변경되었습니다. 확인 후 다시 시도하세요.",
+    "conflict": "HTTP 공급자 이름이 이미 사용 중입니다.",
+    "invalid": "연결 설정을 확인할 수 없습니다. config.toml을 확인하거나 초기화하세요."
+  },
   "switchNotice": {
     "label": "계정 전환 알림",
     "inherit": "기본값 사용({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "각 계정 한도의 잔여 비율 합계이며 요금제 용량으로 가중하지 않습니다. 계정 개요와 같은 색상 기준입니다: 80% 이상 초록, 40% 이상 노랑, 10% 이상 주황, 10% 미만 빨강. 알 수 없는 값에는 색상을 적용하지 않습니다.",
       "waiting": "대화 사용량 기록 대기 중",
       "refreshFailed": "할당량을 새로 고치지 못했습니다. 이전 결과를 유지합니다. 다시 시도하세요.",
+      "accountRefreshFailed": "계정 할당량을 갱신하지 못했습니다. 다시 시도하세요.",
+      "quotaReadFailed": "최신 할당량을 불러오지 못했습니다. 다시 시도하세요.",
+      "quotaReadAfterRefreshFailed": "계정 할당량을 갱신했지만 최신 통계를 불러오지 못했습니다.",
       "refreshPartial": "일부 계정의 할당량을 새로 고치지 못했습니다. 사용 가능한 결과를 유지합니다.",
       "hostUnavailable": "Cockpit Tools 연결이 끊겨 새로 고침을 일시 중지했습니다.",
       "refreshing": "새로 고치는 중…",
@@ -889,6 +914,8 @@
         "denied": "Google 액세스 권한을 받지 못했습니다. 다시 로그인하세요.",
         "copyError": "오류 메시지 복사",
         "retryLogin": "로그인을 완료할 수 없습니다. 브라우저를 다시 열고 시도하세요.",
+        "exchangeNetwork": "Google에 연결하지 못해 로그인을 완료할 수 없습니다. 네트워크와 프록시를 확인한 후 새 코드를 받으세요.",
+        "emptyCode": "agy가 코드를 받지 못했습니다. 로그인 링크를 다시 열고 새로 발급된 코드 전체를 붙여넣으세요.",
         "codeLabel": "인증 코드",
         "confirmCode": "인증 확인",
         "manualCallbackLabel": "수동으로 콜백 URL 입력",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "사용 가능",
-      "disabled": "사용 불가",
-      "unknown": "상태 알 수 없음",
-      "promoLimit": "주 60분 · 남은 시간 알 수 없음",
+      "trial": "체험",
       "trialRemaining": "약 {{minutes}} / 60분 남음",
-      "resetAt": "초기화 {{date}}",
-      "shared": "Codex 및 ChatGPT Work와 공유하는 한도",
-      "limitUnknown": "한도 알 수 없음"
+      "resetAt": "초기화 {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "모델에서 지정",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "이 연결 키는 Codex에서 관리하며 개별적으로 교체할 수 없습니다."
     },
     "activeSwitch": {
+      "pendingSessions": "일부 세션 확인 대기",
+      "attention": "세부 정보 보기",
+      "subagentOf": "하위 에이전트 {{agent}} · 상위 세션 {{parent}}",
       "deferFailed": "전환을 일시 중지하지 못했습니다. 카운트다운이 계속됩니다. 다시 시도하세요.",
       "enable": "작업 실행 중 자동 계정 전환 허용",
       "hint": "기본 데스크톱 인스턴스를 다시 시작한 후 이번 전환으로 중단된 작업만 재개합니다. 세션 재개 프롬프트가 활성화되어 있으면 해당 프롬프트를, 아니면 기본 프롬프트를 사용합니다.",
@@ -3354,6 +3379,7 @@
       "pending": "확인 대기 중"
     },
     "desktopResume": {
+      "observed": "새 턴이 감지되었습니다",
       "cancel": "재개 취소",
       "cancelled": "클라이언트가 시작되었습니다. 세션 재개를 취소했습니다.",
       "waiting": "기존 대화가 준비되기를 기다리는 중…",
@@ -3496,6 +3522,22 @@
       "token": "PushPlus 토큰",
       "settingsError": "알림 설정을 불러오거나 저장할 수 없습니다."
     },
+    "accountAlias": {
+      "edit": "계정 표시 이름 편집",
+      "name": "표시 이름",
+      "placeholder": "비워 두면 이메일 표시",
+      "error": "표시 이름을 저장하지 못했습니다"
+    },
+    "switchOrder": {
+      "title": "전환 우선순위",
+      "default": "기본 순서",
+      "plan": "요금제",
+      "expiry": "만료 임박순",
+      "hint": "후보를 순서대로 비교합니다. 단기 잔량을 사용하고 주간 한도만 있으면 주간 잔량을 사용합니다. 동률이면 마지막 사용이 가장 오래된 계정을 선택합니다.",
+      "limits": "자동 전환 기준",
+      "global": "전역 설정 사용",
+      "limitHint": "한 주기의 잔량이 기준 이하면 전환합니다. 0%는 모두 사용한 뒤 전환합니다."
+    },
     "thresholds": {
       "shortCycle": "단기 한도",
       "weekly": "주간 한도",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "프록시로 인증",
       "hint": "내장 창, 토큰 교환 및 첫 할당량 조회에 이 프록시를 사용합니다. 로그인에 팝업이 필요하면 이 옵션을 끄세요.",
-      "macUnavailable": "이 macOS 빌드는 내장 창의 프록시를 지원하지 않습니다.",
+      "macUnavailable": "내장 로그인 창에서 프록시를 사용하려면 macOS 14 이상이 필요합니다.",
       "reauthExit": "이 로그인은 다음 출구를 사용합니다: {{name}}",
       "urlLabel": "프록시 링크",
       "urlPlaceholder": "HTTP(S), SOCKS5 또는 노드 링크",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "0에서 1440 사이의 정수(분)를 입력하세요.",
       "accountStaggerDisabledPoolHint": "API 서비스 풀 모드에서는 순차 대기열을 사용할 수 없습니다. 수동 계정 선택으로 전환하세요.",
       "accountStaggerNeedTwoAccountsHint": "순차 깨우기를 적용하려면 최소 2개 계정을 선택하세요.",
-      "accountStaggerWindowWarn": "{{count}}개 계정 × {{minutes}}분 = {{total}}분으로 일반적인 5시간 주기를 초과합니다. 간격을 확인하세요.",
+      "accountStaggerWindowWarn": "({{count}} − 1)개 계정 × {{minutes}}분 = {{total}}분으로 일반적인 5시간 주기를 초과합니다. 간격을 확인하세요.",
       "accountStaggerOrderLabel": "깨우기 순서 (1번 계정이 초기화 기준)",
       "accountStaggerAnchorBadge": "기준 계정",
       "accountStaggerMoveUp": "위로 이동",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "확인 후 설정을 저장해야 변경 사항이 적용됩니다.",
         "sessionAffinity": "세션 고정",
         "sessionAffinityTtl": "만료 시간(초)",
+        "chatToolSearch": "Chat 도구 검색",
+        "chatToolSearchHint": "함수 호출을 지원하는 Chat 공급자에서 Codex가 필요한 도구만 불러옵니다. 웹 검색은 켜지지 않습니다.",
         "responsesWebsockets": "WebSocket Responses 전송",
         "maxRetryCredentials": "재시도 계정",
         "maxRetryInterval": "재시도 대기",
@@ -6077,6 +6121,7 @@
         "tokenInput": "입력",
         "tokenOutput": "출력",
         "tokenCache": "캐시",
+        "turnAccounting": "턴 단위 집계",
         "acpContext": "컨텍스트",
         "acpCredits": "사용 크레딧",
         "tokenTotal": "합계",
@@ -8777,7 +8822,7 @@
       "title": "CodeBuddy CN 계정 관리 안내 (클릭하여 펼치기/접기)",
       "desc": "계정 전환 시 CodeBuddy CN 로컬 인증 저장소를 읽고 시스템 자격 증명 서비스를 호출해 복호화 및 재암호화를 수행해야 합니다. 데이터는 로컬에서만 처리됩니다.",
       "permission": "권한 범위: CodeBuddy CN 인증 데이터베이스(state.vscdb)를 읽고, 시스템 자격 증명 기능(macOS Keychain / Windows DPAPI / Linux Secret Service)을 호출하여 복호화 및 다시 쓰기를 수행합니다.",
-      "network": "네트워크 범위: OAuth 로그인과 Token 갱신은 codebuddy.cn / copilot.tencent.com 요청이 필요하고, 할당량 조회는 과금 API를 호출합니다. 로컬 키나 자격 증명은 업로드되지 않습니다."
+      "network": "로그인, 인증 갱신 및 할당량 확인 시 필요한 계정 토큰을 copilot.tencent.com 또는 codebuddy.cn으로 전송합니다. QR 코드로 로그인할 때는 WeChat에도 연결합니다. 로그인 파일과 시스템 키는 이 기기에 보관됩니다."
     },
     "import": {
       "localDesc": "로컬 CodeBuddy CN 클라이언트 또는 JSON 파일에서 계정 데이터를 가져올 수 있습니다.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "일일 한도 재설정 · {{time}}",
     "search": "WorkBuddy AI 계정 검색",
     "noAccounts": "WorkBuddy AI 계정 없음",
     "addAccount": "WorkBuddy AI 계정 추가",
@@ -10408,6 +10454,7 @@
     "addBackup": "예비 계정 추가",
     "backupEmpty": "켜기 전에 현재 API 서비스 계정 풀에서 예비 계정을 선택하세요.",
     "declarations": "기능 선언",
+    "chatWebSearch": "게이트웨이가 독립 검색을 지원하면 config.toml의 [features] 아래에 standalone_web_search = true를 설정하세요. 웹 검색을 끄려면 최상위에 web_search = \"disabled\"를 설정하세요.",
     "declarationHint": "선언하지 않은 항목은 모든 모델의 선언을 상속하며, 그 외에는 알 수 없음으로 처리됩니다. 필요한 기능이 불명확한 계정은 예비로 사용되지 않습니다. 특정 모델의 선언이 우선합니다. 수동 선언은 검증되지 않았으며 프로토콜 제한을 우회할 수 없습니다.",
     "addDeclaration": "선언 추가",
     "account": "계정 선택",

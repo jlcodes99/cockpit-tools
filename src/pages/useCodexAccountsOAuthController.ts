@@ -149,6 +149,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   /** 已经套用默认出口的重新授权账号，避免用户关闭开关后被重新打开。 */
   const [oauthProxyDefaultAccountId, setOauthProxyDefaultAccountId] = useState<string | null>(null);
   const isMacOS = usePlatformRuntimeSupport("macos-only");
+  // WebKit's user agent does not report the actual macOS version. Check the
+  // same native capability as the window builder before resolving an exit.
+  const [oauthProxySupported, setOauthProxySupported] = useState<boolean | null>(isMacOS ? null : true);
   const reauthProxyAccount = useMemo(
     () => accounts.find((entry) => entry.id === reauthTargetAccountId) ?? null,
     [accounts, reauthTargetAccountId],
@@ -158,10 +161,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     () =>
       shouldDefaultReauthProxy({
         active: showAddModal && addTab === "oauth",
-        isMacOS,
+        browserProxySupported: oauthProxySupported,
         account: reauthProxyAccount,
       }),
-    [showAddModal, addTab, isMacOS, reauthProxyAccount],
+    [showAddModal, addTab, oauthProxySupported, reauthProxyAccount],
   );
     const [oauthUrlCopied, setOauthUrlCopied] = useState(false);
     const [oauthPrepareError, setOauthPrepareError] = useState<string | null>(
@@ -191,6 +194,21 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     );
     const [deviceCodeCopied, setDeviceCodeCopied] = useState(false);
     const [oauthRetryAction, setOauthRetryAction] = useState<"exchange" | "restart" | null>(null);
+    useEffect(() => {
+      if (!isMacOS || oauthProxySupported !== null || !showAddModal || addTab !== "oauth"
+        || oauthMethod !== "browser" || oauthPrepareError) return;
+      let disposed = false;
+      void codexService.supportsCodexOAuthBrowserProxy().then((supported) => {
+        if (!disposed) setOauthProxySupported(supported);
+      }).catch((error) => {
+        if (disposed) return;
+        // IPC failure is not an unsupported OS. Do not silently prepare a
+        // direct reauthorization. The dialog can repeat this local check.
+        console.warn("[Codex OAuth] Browser proxy support check failed", error);
+        if (reauthTargetAccountId) setOauthPrepareError(t("codex.oauthProxy.connectFailed"));
+      });
+      return () => { disposed = true; };
+    }, [isMacOS, oauthProxySupported, showAddModal, addTab, oauthMethod, oauthPrepareError, reauthTargetAccountId, t]);
     const [switching, setSwitching] = useState<string | null>(null);
     const [apiKeyInput, setApiKeyInput] = useState("");
     const [apiKeyInputVisible, setApiKeyInputVisible] = useState(false);
@@ -1623,6 +1641,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
 
     const prepareOauthUrl = useCallback(() => {
       if (!showAddModalRef.current || addTabRef.current !== "oauth") return;
+      if (reauthTargetAccountId && oauthProxySupported === null) return;
       if (oauthActiveRef.current || oauthProxyChanging.current || oauthStartTask.current || oauthCancelLoginId.current) return;
       const attemptSeq = ++oauthAttemptSeqRef.current;
       oauthActiveRef.current = true;
@@ -1698,6 +1717,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     }, [
       handleOauthPrepareError,
       oauthLog,
+      oauthProxySupported,
       oauthProxyEnabled,
       oauthProxyInput,
       oauthProxyUsesAccountExit,
@@ -1738,6 +1758,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         oauthMethod !== "browser" ||
         (oauthProxyEnabled && !oauthProxyReady) ||
         // 默认出口尚未套用前不要先发起一次直连会话。
+        (reauthTargetAccountId && oauthProxySupported === null) ||
         (reauthProxyDefault && oauthProxyDefaultAccountId !== reauthTargetAccountId) ||
         deviceAuthInfo ||
         deviceAuthStarting ||
@@ -1756,6 +1777,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       oauthMethod,
       oauthProxyEnabled,
       oauthProxyReady,
+      oauthProxySupported,
       reauthProxyDefault,
       oauthProxyDefaultAccountId,
       reauthTargetAccountId,
@@ -2275,6 +2297,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     oauthLoginIdRef,
     oauthSelectedBrowser,
     oauthMethod,
+    oauthProxySupported,
     oauthProxyEnabled,
     oauthProxyInput,
     oauthProxyReady,

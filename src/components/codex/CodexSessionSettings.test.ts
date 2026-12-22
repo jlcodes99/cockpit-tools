@@ -54,6 +54,28 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
   }
 });
 
+test('subagent resume shows the parent conversation and keeps both IDs available', () => {
+  const h = loadHookModule(new URL('./CodexRecoveryResults.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({
+      t: (key: string, args?: { agent: string; parent: string }) =>
+        key === 'codex.activeSwitch.subagentOf' ? [args?.agent, args?.parent].join(' / ') : key,
+    }) },
+  });
+  const rows = [
+    { threadId: 'child-id', name: 'Reviewer', parentThreadId: 'parent-id', status: 'observed' },
+    { threadId: 'parent-id', name: 'Investigate', status: 'started' },
+    { threadId: 'unknown-01234567', parentThreadId: 'missing-parent', status: 'uncertain' },
+  ];
+  const view = elements(h.render(() => h.exports.CodexRecoveryResults({ rows, completed: true })));
+  const names = view.filter(node => node.type === 'strong').map(node => node.props);
+  assert.equal(names[0].children, 'Reviewer / Investigate');
+  assert.equal(names[0].title, 'Reviewer / Investigate\nchild-id\nparent-id');
+  assert.equal(names[1].children, 'Investigate');
+  assert.equal(names[2].children, '01234567 / missing-parent');
+  assert.equal(view.some(node => node.type === 'button'), false);
+  h.unmount();
+});
+
 test('only pending or retryable rows have actions, and cancelling one leaves the rest intact', async () => {
   const calls: string[] = [];
   const h = loadHookModule(new URL('./CodexRecoveryResults.tsx', import.meta.url), {

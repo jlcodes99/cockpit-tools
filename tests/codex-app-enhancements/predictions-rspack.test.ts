@@ -253,3 +253,38 @@ test('26.1212 resolves template URLs, registers the split RPC and adapts all set
   assets.predictions.pop();
   assert.throws(() => api.prepareSameOrigin(reader, assets), /prediction-chunks-unavailable/);
 });
+
+test('26.1215 co-located Ultra selectors preserve the provider, team and caller controls', () => {
+  const env = mockRenderer(true, false);
+  const name = '749749.abcdef.js';
+  Object.assign(env.state, {
+    nativeFast: true, nativePredictions: false,
+    rspackSpeedAssets: { entryScripts: [entry], hosts: [name], menus: [], modelQueries: [name] },
+  });
+  runInContext(readFileSync(new URL('fast.js', runtimeDir), 'utf8'), env.context);
+  const picker = 'authMethod:"local"===e.hostId?p.authMethod:null,hostId:e.hostId,includeUltraReasoningEffort:nx.i(t,"1186680773"),isAuthLoading:"local"!==e.hostId||p.isLoading';
+  const query = '({additionalAvailableModels:e,authMethod:t,enabledReasoningEfforts:n,hostId:r,includeUltraReasoningEffort:i=!0,limit:a,teamCatalog:o,conversationId:l},{get:d,queryClient:m,scope:g})=>{let v={},T=null,O=f.c(v,T),k=O&&null==T,D=null;return{select:d(M,{additionalAvailableModels:e,apiKeyDaybreakSupported:H,authMethod:t,enabledReasoningEfforts:n,includeUltraReasoningEffort:i&&d(b.J,"1186680773")})}}';
+  const run = (source: string) => {
+    const published: ResponseModule[] = [];
+    env.context.__cockpitServiceRspack.preload(html, (url: string) =>
+      url.endsWith(entry) ? 'r.u=e=>"assets/async/"+e+"."+({749749:"abcdef"}[e])+".js";'
+        : 'export const __rspack_esm_ids=[749749];' + source,
+      (modules: ResponseModule[]) => published.push(...modules),
+      async () => ({ __cockpitPredictionChunk: true }));
+    return published;
+  };
+  assert.equal(run(query).length, 0);
+  assert.equal(run(picker + picker + query).length, 0);
+  const [chunk] = run('const picker={' + picker + '};const query=' + query);
+  assert.ok(chunk);
+  assert.equal(chunk.source.match(/\.includeUltra\(/g)?.length, 2);
+  const evaluate = runInContext('(custom,requested,team,host,auth)=>{const f={c:()=>custom},M={},H=false,b={J:1};return (' +
+    chunk.source.split('const query=')[1] +
+    ')({authMethod:auth,hostId:host,teamCatalog:team,includeUltraReasoningEffort:requested},{get:(k,v)=>k===M?v:false}).select.includeUltraReasoningEffort}', env.context);
+  assert.equal(evaluate(true,true,null,'local','apikey'), true);
+  assert.equal(evaluate(true,false,null,'local','apikey'), false);
+  assert.equal(evaluate(true,true,{},'local','apikey'), false);
+  assert.equal(evaluate(false,true,null,'local','apikey'), false);
+  assert.equal(evaluate(true,true,null,'remote','apikey'), false);
+  assert.equal(evaluate(true,true,null,'local','chatgpt'), false);
+});

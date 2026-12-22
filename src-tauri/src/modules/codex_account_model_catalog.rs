@@ -3298,9 +3298,9 @@ pub(crate) fn rebuild_stale_managed_model_catalog(base_dir: &Path) -> Result<boo
     let catalog_path = base_dir.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
     match version::catalog_refresh(&catalog_path) {
         CatalogRefresh::Current => return Ok(false),
-        CatalogRefresh::AcpInstructions(existing) => {
+        CatalogRefresh::Instructions(existing) => {
             let mut catalog = serde_json::from_str(&existing).map_err(|e| e.to_string())?;
-            if !version::refresh_acp_instructions(&mut catalog) {
+            if !version::refresh_catalog_instructions(&mut catalog) {
                 version::write_managed_catalog_meta(&catalog_path)?;
                 return Ok(false);
             }

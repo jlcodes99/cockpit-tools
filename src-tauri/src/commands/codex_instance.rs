@@ -16,6 +16,8 @@ use crate::models::{
 use crate::modules;
 use crate::modules::codex_instance::CodexLaunchSwitch;
 
+#[path = "codex_config_maintenance.rs"]
+pub mod maintenance;
 #[path = "codex_instance_terminal.rs"]
 pub(super) mod terminal;
 use terminal::build_codex_terminal_launch_plan;
@@ -153,6 +155,7 @@ pub(crate) struct CodexInstanceStartTarget {
     pub(crate) launch_operation: Option<String>,
     expected_switch_binding: Option<String>,
     pending_switch: Option<CodexLaunchSwitch>,
+    maintenance: Option<maintenance::Maintenance>,
 }
 
 impl CodexInstanceStartTarget {
@@ -318,6 +321,8 @@ async fn finish_desktop_launch(
             step("completed", serde_json::json!({ "pid": pid }));
             return;
         }
+        let stop = batch.stop;
+        let batch_id = uuid::Uuid::new_v4();
         let rows = Box::pin(injection::run_active_desktop_recovery(
             &target.instance_id,
             pid,
@@ -343,8 +348,19 @@ async fn finish_desktop_launch(
             if warning { "warning" } else { "completed" },
             serde_json::json!({
                 "pid": pid, "desktopResumeStatus": "batch", "desktopResumeResults": rows,
+                "desktopResumeBatch": batch_id,
             }),
         );
+        if let Some(port) = port.filter(|_| emit_progress && warning) {
+            let app = app.clone();
+            let instance_id = target.instance_id.clone();
+            injection::observe_desktop_recovery(pid, port, stop, rows, move |observed| {
+                let _ = app.emit(CODEX_INSTANCE_LAUNCH_PROGRESS_EVENT, serde_json::json!({
+                    "type": "resumeObserved", "instanceId": instance_id,
+                    "details": { "desktopResumeBatch": batch_id, "observed": observed },
+                }));
+            });
+        }
         return;
     }
     // A missing or already consumed batch must never fall back to the last conversation.
@@ -440,6 +456,7 @@ pub(crate) fn resolve_codex_instance_start_target(
             launch_operation: None,
             expected_switch_binding: None,
             pending_switch: None,
+            maintenance: None,
         });
     }
 
@@ -460,6 +477,7 @@ pub(crate) fn resolve_codex_instance_start_target(
         launch_operation: None,
         expected_switch_binding: None,
         pending_switch: None,
+        maintenance: None,
     })
 }
 
@@ -2594,6 +2612,7 @@ async fn codex_start_instance_internal(
             modules::logger::log_info("[Codex Start] CLI 模式无需关闭桌面运行态，继续准备实例配置");
             "cli-no-desktop"
         };
+        maintenance::begin(&default_dir, launch_target.maintenance.as_ref())?;
         if default_bind_account_id.is_some()
             && !skip_bind_account_injection
             && !skip_credentials
@@ -2750,6 +2769,7 @@ async fn codex_start_instance_internal(
             sanitize_started.elapsed().as_millis(),
             flow_started.elapsed().as_millis()
         ));
+        maintenance::finish(&default_dir, launch_target.maintenance.as_ref())?;
         let visibility_repair_started = Instant::now();
         if should_skip_launch_step(skip_failed_step, "writeProfile") {
             modules::logger::log_warn("[Codex Start] 用户选择跳过会话可见性修复步骤");
@@ -2968,6 +2988,7 @@ async fn codex_start_instance_internal(
         }).await?;
         modules::codex_app_injection::record_after_desktop_stop(&instance_id, selected).await;
     }
+    maintenance::begin(instance_dir, launch_target.maintenance.as_ref())?;
     if instance.bind_account_id.is_some()
         && !skip_bind_account_injection
         && !skip_credentials
@@ -3112,6 +3133,7 @@ async fn codex_start_instance_internal(
         sanitize_started.elapsed().as_millis(),
         flow_started.elapsed().as_millis()
     ));
+    maintenance::finish(instance_dir, launch_target.maintenance.as_ref())?;
     let visibility_repair_started = Instant::now();
     if should_skip_launch_step(skip_failed_step, "writeProfile") {
         modules::logger::log_warn("[Codex Start] 用户选择跳过会话可见性修复步骤");
@@ -3456,8 +3478,10 @@ pub async fn codex_start_instance(
     expected_switch_binding: Option<String>,
     pending_switch: Option<CodexLaunchSwitch>,
     enable_api_service: Option<bool>,
+    maintenance: Option<maintenance::Maintenance>,
 ) -> Result<CodexInstanceProfileView, String> {
     let mut launch_target = resolve_codex_instance_start_target(&instance_id)?;
+    launch_target.maintenance = maintenance;
     launch_target.expected_switch_binding = expected_switch_binding;
     if let Some(mut pending) = pending_switch {
         pending.previous = if launch_target.is_default {

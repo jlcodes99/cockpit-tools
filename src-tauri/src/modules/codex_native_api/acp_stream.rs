@@ -377,15 +377,20 @@ impl Display {
         size
     }
 
-    // An exhausted agy account can return an end_turn with a warning in
-    // the assistant channel. Hold only that exact possible prefix until the
-    // terminal frame so a quoted warning in ordinary prose is not retried.
-    pub fn quota_candidate(&self) -> Option<&str> {
-        let [segment] = self.segments.as_slice() else { return None; };
+    // agy can finish with end_turn even when its only assistant message is
+    // a terminal notice. Hold a possible prefix until we can distinguish an
+    // exact notice from ordinary prose, including a quoted error example.
+    pub fn notice_candidate(&self) -> Option<&str> {
+        use super::antigravity_acp::{INDIVIDUAL_QUOTA, MISSING_MODEL};
+        let segment = self.segments.last()?;
         if segment.kind != Kind::Assistant || segment.sent != 0 { return None; }
         let text = segment.text.trim();
-        let prefix = super::antigravity_acp::INDIVIDUAL_QUOTA;
-        (text.len() <= 200 && (prefix.starts_with(text) || text.starts_with(prefix))).then_some(text)
+        if text.len() > 200 { return None; }
+        let quota = self.segments.len() == 1
+            && (INDIVIDUAL_QUOTA.starts_with(text) || text.starts_with(INDIVIDUAL_QUOTA));
+        let executor = (MISSING_MODEL.starts_with(text) || text.starts_with(MISSING_MODEL))
+            && self.segments[..self.segments.len()-1].iter().all(|s| s.kind == Kind::Reasoning);
+        (quota || executor).then_some(text)
     }
 
     pub fn flush(&mut self, terminal: bool) -> Batch {

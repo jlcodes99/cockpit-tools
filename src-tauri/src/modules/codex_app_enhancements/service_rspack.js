@@ -165,47 +165,92 @@
       () => `${requested}&&${fast}.includeUltra(${native},${host},${auth},${custom},${team})`));
   }
 
+  // 26.1215 bundles the picker and model query in the same async chunk.
+  // Keep the caller's opt-out, provider selection and team catalog checks.
+  function prepareUltraChunk(reader, state, modules) {
+    const assets = state.rspackSpeedAssets;
+    if (!state.nativeFast || !state.apiKeyAuthVerified || !assets?.hosts || !assets.modelQueries) return null;
+    const candidates = speedCandidates(reader, state);
+    const shared = candidates.hosts.filter(id => candidates.modelQueries.includes(id));
+    if (shared.length !== 1) return null;
+    const url = reader.urlFor(shared[0]);
+    const chunk = modules.find(m => m.url === url) ?? reader(shared[0]);
+    const picker = one(chunk.source, pattern(String.raw`authMethod:"local"===(?<host>${N}\.hostId)\?(?<auth>${N}\.authMethod):null,[^;]{0,1100}?includeUltraReasoningEffort:(?<gate>${N}\.\w+\(${N},"1186680773"\)),isAuthLoading:"local"!==\k<host>\|\|`), "ultra-picker", true);
+    if (!picker) return null;
+    const query = one(chunk.source, pattern(String.raw`\{additionalAvailableModels:${N},authMethod:(?<auth>${N}),enabledReasoningEfforts:${N},hostId:(?<host>${N}),includeUltraReasoningEffort:(?<requested>${N})=!0,limit:${N},teamCatalog:(?<team>${N}),conversationId:${N}\},\{get:(?<get>${N}),queryClient:${N},scope:${N}\}\)=>\{[\s\S]{1,900}?,(?<custom>${N})=${N}\.c\(${N},${N}\),${N}=\k<custom>&&null==${N},[\s\S]{1,1900}?select:\k<get>\(${N},\{additionalAvailableModels:${N},apiKeyDaybreakSupported:${N},authMethod:\k<auth>,[^;]{1,250}?includeUltraReasoningEffort:\k<requested>&&(?<gate>\k<get>\(${N}\.\w+,"1186680773"\))\}\)`), "ultra-selector", true);
+    if (!query) return null;
+    let source = chunk.source;
+    for (const match of [picker, query].sort((a,b) => b.index - a.index)) {
+      const { gate, host, auth, custom, team } = match.groups;
+      const call = `${fast}.includeUltra(${gate},${host},${auth},${custom ?? "true"},${team ?? "null"})`;
+      source = edit(source, match, match[0].replace(gate, () => call));
+    }
+    return { url, source };
+  }
+
   function preloadSameOrigin(reader, state, publish, load) {
     const runtime = root.__cockpitNativePredictions;
     const owner = state.owner;
-    const current = () => root.__cockpitEnhancements?.owner === owner && wantsPredictions(root.__cockpitEnhancements);
+    const requested = wantsPredictions(state);
+    let predictions = false, predictionError, ultra, ultraError;
+    const current = () => root.__cockpitEnhancements?.owner === owner
+      && (!predictions || wantsPredictions(root.__cockpitEnhancements))
+      && (!ultra || root.__cockpitEnhancements.nativeFast && root.__cockpitEnhancements.apiKeyAuthVerified);
     const finish = (patchState, reason) => {
       if (!current()) return;
       const config = root.__cockpitEnhancements;
       const features = [config.nativeFast, config.quotaCompat, config.apiKeyAuthVerified, config.apiService]
-        .map(value => value === true ? "1" : "0").join("") + "1";
+        .map(value => value === true ? "1" : "0").join("") + (requested ? "1" : "");
       Object.assign(config, {
         nativePatchState: patchState === "pending" ? "preloading" : patchState,
         nativePatchMode: "rspack-predictions",
         nativePatchReason: reason,
         nativePatchFeatures: features,
         nativePatchRequestedFeatures: features,
-        nativePredictionPatchState: patchState,
-        nativePredictionPatchReason: reason,
+        nativePredictionPatchState: predictions ? patchState : requested ? "unsupported" : "disabled",
+        nativePredictionPatchReason: requested ? predictionError || reason : undefined,
+        nativeUltraPatchReason: ultraError || (ultra ? reason : undefined),
+        nativeUltraPatchState: ultra ? patchState : "disabled",
       });
     };
     try {
       if (!publish) throw Error("prediction-preload-required");
-      const modules = root.__cockpitPredictionRspack.prepareSameOrigin(reader, state.rspackSpeedAssets);
+      const modules = [];
+      if (requested) {
+        try {
+          modules.push(...root.__cockpitPredictionRspack.prepareSameOrigin(reader, state.rspackSpeedAssets));
+          predictions = true;
+        } catch (error) { predictionError = error.message; }
+      }
+      try { ultra = prepareUltraChunk(reader, state, modules); }
+      catch (error) { ultraError = error.message; if (!predictions) throw error; }
+      if (ultra) {
+        const index = modules.findIndex(m => m.url === ultra.url);
+        if (index < 0) modules.push(ultra);
+        else modules[index] = ultra;
+      }
+      if (!modules.length) throw Error(predictionError || "ultra-selector-unavailable");
       // The native imports resolve to the original URLs and reuse their ESM
       // cache. Warm every route so settings still work after the bounded CDP worker exits.
       publish(modules);
       root.__cockpitNativeInstallStarted = true;
-      finish("pending", "prediction-preloading");
-      runtime.setReady(true);
+      const reason = predictions ? "prediction-preloading" : "ultra-preloading";
+      finish("pending", reason);
+      if (predictions) runtime.setReady(true);
       Promise.all(modules.map(({ url }) => load(url))).then(imports => {
         if (!current()) return;
         if (!imports.every(module => module.__cockpitPredictionChunk === true))
           throw Error("prediction-chunk-response-missed");
-        finish("active", "rspack-predictions-installed");
+        finish("active", predictions ? "rspack-predictions-installed" : "rspack-ultra-installed");
       }).catch(error => {
         if (!current()) return;
         root.__cockpitNativeInstallStarted = false;
-        runtime.setReady(false);
+        if (predictions) runtime.setReady(false);
         finish("unsupported", error.message === "prediction-chunk-response-missed" ? error.message : "prediction-module-load-failed");
       });
-      root.addEventListener("pagehide", () => runtime.runtime.dispose(), { once: true });
-      return { ok: true, reason: "prediction-preloading" };
+      if (predictions) root.addEventListener("pagehide", () => runtime.runtime.dispose(), { once: true });
+      return { ok: true, reason, predictions: { ok: predictions, reason: predictionError },
+        ultra: { ok: Boolean(ultra), reason: ultraError } };
     } catch (error) {
       finish("unsupported", error.message);
       return { ok: false, reason: error.message };
@@ -226,9 +271,9 @@
     const wantSpeed = state?.nativeFast === true;
     const wantPredictions = wantsPredictions(state);
     const blobAllowed = allowsBlobScripts(new root.DOMParser().parseFromString(html, 'text/html'));
-    if (!blobAllowed && wantPredictions) {
-      const predictions = preloadSameOrigin(reader, state, publish, load);
-      return { ...predictions, mode: "rspack", predictions };
+    if (!blobAllowed && (wantPredictions || wantSpeed && state.apiKeyAuthVerified)) {
+      const result = preloadSameOrigin(reader, state, publish, load);
+      return { mode: "rspack", predictions: { ok: false, reason: result.reason }, ...result };
     }
     const modules = new Map();
     const prepare = (enabled, build) => {

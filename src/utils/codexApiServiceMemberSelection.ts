@@ -10,6 +10,7 @@ export interface CodexApiServiceMemberOptions {
   backupAccountIds?: string[];
   preferredAccountIds?: string[];
   sessionIdentityMappingEnabled?: boolean;
+  chatClientToolSearch?: boolean;
   switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode;
   sessionAffinity?: boolean;
   sessionAffinityTtlMs?: number;
@@ -44,6 +45,7 @@ export async function saveCodexApiServiceMembers(
       options.officialAccountBindings,
       options.sessionIdentityMappingEnabled,
       options.switchNoticeMode,
+      options.chatClientToolSearch,
     );
   } catch (error) {
     const message = String(error).replace(/^Error:\s*/, '');

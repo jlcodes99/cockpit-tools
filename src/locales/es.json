@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "Transporte WebSocket",
+    "hint": "Si antes de recibir respuestas ves reconexiones de 1/5 a 5/5, desactívalo para probar la transmisión HTTP.",
+    "target": "Se aplica a {{name}}",
+    "title": "Restablecer ajustes",
+    "description": "Restablece config.toml sin borrar la sesión ni los chats. Solo se guarda la última copia local.",
+    "backup": "Último reinicio {{time}}",
+    "undo": "Deshacer",
+    "reset": "Restablecer",
+    "enable": "Activar WebSocket",
+    "disable": "Desactivar WebSocket",
+    "resetConfirm": "Se quitarán ajustes personalizados como MCP y modelos. Al iniciar se configurarán los servicios vinculados. Guarda tu trabajo.",
+    "undoConfirm": "La última copia reemplazará config.toml. Se perderán los cambios posteriores.",
+    "enableConfirm": "Permite WebSocket y recupera la conexión integrada para cuentas oficiales. Guarda tu trabajo.",
+    "disableConfirm": "Las cuentas oficiales usarán un perfil HTTPS aparte. Algunos chats podrían quedar ocultos. Guarda tu trabajo.",
+    "restart": "Aplicar y reiniciar",
+    "prepare": "Preparar la CLI",
+    "saved": "Ajustes aplicados.",
+    "changed": "Los ajustes cambiaron. Revisa e inténtalo de nuevo.",
+    "conflict": "El nombre del proveedor HTTP ya está en uso.",
+    "invalid": "Conexión desconocida. Revisa o restablece config.toml."
+  },
   "switchNotice": {
     "label": "Avisos de cambio",
     "inherit": "Predeterminado ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Suma de porcentajes restantes, sin ponderar por capacidad del plan. Colores como en la vista de cuentas: ≥80 % verde, ≥40 % amarillo, ≥10 % naranja y menos del 10 % rojo. Los valores desconocidos no reciben color de cuota.",
       "waiting": "Esperando registros de uso del chat",
       "refreshFailed": "No se pudo actualizar la cuota. Se conservan los resultados anteriores. Inténtalo de nuevo.",
+      "accountRefreshFailed": "No se pudieron actualizar las cuotas de las cuentas. Inténtalo de nuevo.",
+      "quotaReadFailed": "No se pudieron cargar las cuotas actuales. Inténtalo de nuevo.",
+      "quotaReadAfterRefreshFailed": "Se actualizaron las cuotas, pero no se pudo cargar el resumen actual.",
       "refreshPartial": "No se pudieron actualizar algunas cuotas. Se conservan los resultados disponibles.",
       "hostUnavailable": "Cockpit Tools está desconectado. La actualización está en pausa.",
       "refreshing": "Actualizando…",
@@ -889,6 +914,8 @@
         "denied": "Google no concedió acceso. Vuelve a iniciar sesión.",
         "copyError": "Copiar error",
         "retryLogin": "No se pudo iniciar sesión. Vuelve a abrir el navegador e inténtalo de nuevo.",
+        "exchangeNetwork": "No se pudo conectar con Google para completar el inicio de sesión. Comprueba la red y el proxy y solicita otro código.",
+        "emptyCode": "agy no recibió ningún código. Vuelve a abrir el enlace de acceso y pega el nuevo código completo.",
         "codeLabel": "Código de autorización",
         "confirmCode": "Confirmar acceso",
         "manualCallbackLabel": "Introducir URL de callback manualmente",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Disponible",
-      "disabled": "No disponible",
-      "unknown": "Estado desconocido",
-      "promoLimit": "60 min/semana · saldo desconocido",
+      "trial": "Prueba",
       "trialRemaining": "Quedan ≈{{minutes}} / 60 min",
-      "resetAt": "Reinicio {{date}}",
-      "shared": "Cuota compartida con Codex y ChatGPT Work",
-      "limitUnknown": "Límite desconocido"
+      "resetAt": "Reinicio {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Lo define el modelo",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "Codex gestiona la clave de esta conexión. No se puede renovar por separado."
     },
     "activeSwitch": {
+      "pendingSessions": "Sesiones pendientes",
+      "attention": "Ver detalles",
+      "subagentOf": "Subagente {{agent}} · Sesión principal {{parent}}",
       "deferFailed": "No se pudo pausar el cambio. La cuenta atrás continúa. Vuelve a intentarlo.",
       "enable": "Permitir el cambio automático de cuenta con tareas en curso",
       "hint": "Al reiniciar la instancia de escritorio predeterminada, se reanudan solo las tareas interrumpidas por este cambio. Se usa la instrucción de reanudación de sesión si está habilitada o la predeterminada en caso contrario.",
@@ -3354,6 +3379,7 @@
       "pending": "Pendiente de confirmación"
     },
     "desktopResume": {
+      "observed": "Se detectó un turno nuevo",
       "cancel": "Cancelar reanudación",
       "cancelled": "El cliente se inició. Se canceló la reanudación de la sesión.",
       "waiting": "Esperando la conversación original…",
@@ -3496,6 +3522,22 @@
       "token": "Token de PushPlus",
       "settingsError": "No se pudo cargar o guardar la configuración del aviso."
     },
+    "accountAlias": {
+      "edit": "Editar nombre de cuenta",
+      "name": "Nombre visible",
+      "placeholder": "En blanco se muestra el correo",
+      "error": "No se pudo guardar el nombre"
+    },
+    "switchOrder": {
+      "title": "Prioridad de cambio",
+      "default": "Orden predeterminado",
+      "plan": "Plan de cuenta",
+      "expiry": "Vencimiento más próximo",
+      "hint": "Compara las cuentas aptas en orden. Usa el saldo a corto plazo, o el semanal si es el único. En caso de empate, elige la cuenta que lleva más tiempo sin usarse.",
+      "limits": "Umbrales de cambio",
+      "global": "Usar ajustes globales",
+      "limitHint": "Cambia si un saldo es igual o inferior al umbral. Un 0 % permite agotar la cuota."
+    },
     "thresholds": {
       "shortCycle": "Cuota corta",
       "weekly": "Cuota semanal",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "Autorizar con proxy",
       "hint": "La ventana integrada, el intercambio de tokens y la primera consulta de cuota usan este proxy. Desactive esta opción si el acceso requiere una ventana emergente.",
-      "macUnavailable": "Esta versión para macOS no admite proxy en la ventana integrada.",
+      "macUnavailable": "El proxy de la ventana de inicio de sesión integrada requiere macOS 14 o posterior.",
       "reauthExit": "Este inicio de sesión usará esta salida: {{name}}",
       "urlLabel": "Enlace de proxy",
       "urlPlaceholder": "HTTP(S), SOCKS5 o enlace de nodo",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "Introduce un número entero entre 0 y 1440 minutos.",
       "accountStaggerDisabledPoolHint": "La cola escalonada no está disponible con el pool del servicio API; cambia a selección manual.",
       "accountStaggerNeedTwoAccountsHint": "Selecciona al menos 2 cuentas para activar el despertar escalonado.",
-      "accountStaggerWindowWarn": "{{count}} cuentas × {{minutes}} min = {{total}} min supera una ventana habitual de 5 horas; revisa el intervalo.",
+      "accountStaggerWindowWarn": "({{count}} − 1) cuentas × {{minutes}} min = {{total}} min supera una ventana habitual de 5 horas; revisa el intervalo.",
       "accountStaggerOrderLabel": "Orden de activación (la 1.ª cuenta dispara al restablecer)",
       "accountStaggerAnchorBadge": "Cuenta guía",
       "accountStaggerMoveUp": "Subir",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "Tras confirmar, guarda los ajustes para aplicar el cambio.",
         "sessionAffinity": "Afinidad de sesión",
         "sessionAffinityTtl": "Caducidad (segundos)",
+        "chatToolSearch": "Buscar herramientas de Chat",
+        "chatToolSearchHint": "Codex carga herramientas bajo demanda si el proveedor de Chat admite llamadas a funciones. No activa la búsqueda web.",
         "responsesWebsockets": "Responses por WebSocket",
         "maxRetryCredentials": "Cuentas retry",
         "maxRetryInterval": "Espera retry",
@@ -6077,6 +6121,7 @@
         "tokenInput": "Entrada",
         "tokenOutput": "Salida",
         "tokenCache": "Caché",
+        "turnAccounting": "Cómputo por turno",
         "acpContext": "Contexto",
         "acpCredits": "Créditos usados",
         "tokenTotal": "Total",
@@ -8777,7 +8822,7 @@
       "title": "Información de gestión de cuentas de CodeBuddy CN (clic para expandir/contraer)",
       "desc": "Al cambiar de cuenta es necesario leer el almacenamiento de autenticación local de CodeBuddy CN y usar el servicio de credenciales del sistema para descifrar y volver a cifrar. Los datos solo se procesan localmente.",
       "permission": "Alcance de permisos: leer la base de datos de autenticación de CodeBuddy CN (state.vscdb) y usar las capacidades de credenciales del sistema (macOS Keychain / Windows DPAPI / Linux Secret Service) para descifrar y reescribir.",
-      "network": "Alcance de red: el inicio de sesión OAuth y la actualización del Token requieren solicitudes a codebuddy.cn / copilot.tencent.com; la consulta de cuota usa APIs de facturación. No se suben claves ni credenciales locales."
+      "network": "Al iniciar sesión, renovar el acceso o consultar la cuota, se envían los tokens necesarios a copilot.tencent.com o codebuddy.cn. El acceso con QR también usa WeChat. Los archivos de sesión y las claves del sistema permanecen en este dispositivo."
     },
     "import": {
       "localDesc": "Permite importar datos de cuenta desde el cliente local de CodeBuddy CN o desde un archivo JSON.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Reinicio diario · {{time}}",
     "search": "Buscar cuentas de WorkBuddy AI",
     "noAccounts": "No hay cuentas de WorkBuddy AI",
     "addAccount": "Añadir cuenta de WorkBuddy AI",
@@ -10408,6 +10454,7 @@
     "addBackup": "Añadir respaldo",
     "backupEmpty": "Elige respaldos del grupo actual del servicio API antes de activar.",
     "declarations": "Declaraciones de capacidad",
+    "chatWebSearch": "Si la pasarela admite búsquedas independientes, define standalone_web_search = true en [features] de config.toml. Para desactivar la búsqueda web, define web_search = \"disabled\" en el nivel superior.",
     "declarationHint": "Los elementos no declarados heredan las declaraciones para todos los modelos; en caso contrario, son desconocidos. Las cuentas con capacidades requeridas desconocidas no sirven de respaldo. Prevalece la declaración del modelo exacto. Las declaraciones manuales no están probadas y no evitan las restricciones del protocolo.",
     "addDeclaration": "Añadir declaración",
     "account": "Elegir cuenta",

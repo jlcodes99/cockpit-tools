@@ -135,6 +135,21 @@ mod acp_log_tests {
     use super::*;
 
     #[test]
+    fn acp_log_preserves_tool_handoffs_without_marking_missing_tokens_as_zero() {
+        for (value, quality, marker) in [
+            (json!({"acp":{"tool_handoff":true}}), "unknown", Some(true)),
+            (json!({"acp":{"context_used":123}}), "unknown", None),
+            (json!({"input_tokens":0,"output_tokens":0,"acp":{}}), "complete", None),
+        ] {
+            let usage = native_usage_capture(&value);
+            let saved = serialize_token_breakdown_for_db(usage.token_breakdown.as_ref());
+            let details = deserialize_token_breakdown_from_db(&saved).unwrap();
+            assert_eq!(details.quality, quality);
+            assert_eq!(details.acp.unwrap().tool_handoff, marker);
+        }
+    }
+
+    #[test]
     fn acp_log_and_summary_agree_on_the_generation_window() {
         let conn = open_local_access_logs_db_once(std::path::Path::new(":memory:"), true).unwrap();
         for (id, member, paired, expected) in [

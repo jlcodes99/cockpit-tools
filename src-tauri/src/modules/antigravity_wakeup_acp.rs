@@ -419,6 +419,12 @@ async fn request(
             continue;
         }
         if let Some(result) = message.get("result") {
+            // agy may stream the denial as normal text, even with stopReason=end_turn.
+            if let Some((_, text)) = reply.as_ref() {
+                if account_disabled_reply(text) {
+                    return Err(acp_error_message(text, None, INVALID_REPLY));
+                }
+            }
             return Ok(result.clone());
         }
         let error = match method {
@@ -434,12 +440,22 @@ async fn request(
     Err(PROCESS_FAILED.into())
 }
 
+fn account_disabled_reply(text: &str) -> bool {
+    let lower = text.trim_start().to_ascii_lowercase();
+    lower.starts_with("this service has been disabled in this account for violation of terms of service")
+        || lower.starts_with("your account is blocked due to a terms of service violation")
+}
+
 fn acp_failure(frame: &Value, fallback: &str) -> String {
     let Some(raw) = frame.pointer("/error/message").and_then(Value::as_str) else {
         return fallback.into();
     };
+    acp_error_message(raw, frame.pointer("/error/code"), fallback)
+}
+
+fn acp_error_message(raw: &str, code: Option<&Value>, fallback: &str) -> String {
     let detail = crate::modules::antigravity_cli_error::CliError::parse(raw, &[]);
-    let kind = if detail.appeal_url.is_some() {
+    let kind = if detail.appeal_url.is_some() || account_disabled_reply(raw) {
         "tos_violation"
     } else if detail.validation_url.is_some() {
         "verification_required"
@@ -451,7 +467,7 @@ fn acp_failure(frame: &Value, fallback: &str) -> String {
         "generic"
     };
     let payload = json!({
-        "kind": kind, "message": detail.message, "errorCode": frame.pointer("/error/code"),
+        "kind": kind, "message": detail.message, "errorCode": code,
         "validationUrl": detail.validation_url, "appealUrl": detail.appeal_url,
     });
     format!("AG_WAKEUP_ERROR_JSON:{payload}")
@@ -544,6 +560,29 @@ mod protocol_tests {
         let (_, helium) = model_selection(&session, "s", "gemini-helium-xhigh").unwrap();
         assert_eq!(helium["value"], "gemini-helium-xhigh");
         assert!(model_selection(&session, "s", "missing-model").is_err());
+    }
+
+    #[tokio::test]
+    async fn regression_disabled_account_reply_is_not_success() {
+        for (text, denied) in [
+            ("This service has been disabled in this account for violation of Terms of Service.", true),
+            ("Your account is blocked due to a Terms of Service violation.", true),
+            ("We discussed a Terms of Service violation.", false),
+        ] {
+            let stream = format!("{}\n{}\n",
+                json!({"method":"session/update","params":{"sessionId":"s","update":{
+                    "sessionUpdate":"agent_message_chunk","content":{"text":text}}}}),
+                json!({"id":5,"result":{"stopReason":"end_turn"}}));
+            let mut output = BufReader::new(stream.as_bytes()).lines();
+            let mut reply = String::new();
+            let result = request(&mut Vec::new(), &mut output, 5, "session/prompt",
+                json!({}), Some(("s", &mut reply))).await;
+            if denied {
+                assert!(result.unwrap_err().contains("tos_violation"));
+            } else {
+                assert!(result.is_ok());
+            }
+        }
     }
 
     #[tokio::test]

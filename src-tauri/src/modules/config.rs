@@ -94,6 +94,21 @@ pub(crate) const PLATFORM_PROXY_IDS: [&str; 7] = [
     "codex", "antigravity", "claude", "cursor", "windsurf", "kiro", "zed",
 ];
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CodexSwitchCriterion {
+    Plan,
+    Expiry,
+    Remaining,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CodexSwitchOrder {
+    pub rules: Vec<CodexSwitchCriterion>,
+    pub plans: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserConfig {
     /// WebSocket 服务是否启用
@@ -626,6 +641,8 @@ pub struct UserConfig {
     /// 仅在自动重启桌面实例时，允许中断并恢复运行中的回合。
     #[serde(default)]
     pub codex_auto_switch_while_running: bool,
+    #[serde(default)]
+    pub codex_auto_switch_order: CodexSwitchOrder,
     /// Codex 短周期自动切号阈值；缺少时长时用于 primary_window（百分比）
     #[serde(default = "default_codex_auto_switch_primary_threshold")]
     pub codex_auto_switch_primary_threshold: i32,
@@ -1659,6 +1676,7 @@ impl Default for UserConfig {
             auto_switch_selected_account_ids: default_auto_switch_selected_account_ids(),
             codex_auto_switch_enabled: default_codex_auto_switch_enabled(),
             codex_auto_switch_while_running: false,
+            codex_auto_switch_order: CodexSwitchOrder::default(),
             codex_auto_switch_primary_threshold: default_codex_auto_switch_primary_threshold(),
             codex_auto_switch_secondary_threshold: default_codex_auto_switch_secondary_threshold(),
             codex_auto_switch_account_scope_mode: default_codex_auto_switch_account_scope_mode(),

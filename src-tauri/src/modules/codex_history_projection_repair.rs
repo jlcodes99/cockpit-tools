@@ -319,3 +319,6 @@ fn validate_selection(plan: &Plan) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod migration_tests;

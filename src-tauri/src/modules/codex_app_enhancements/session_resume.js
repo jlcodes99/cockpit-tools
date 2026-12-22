@@ -54,6 +54,18 @@
       }
     }
     if (!validId(threadId)) return { status: "missingThread" };
+    if (mode === "observe") {
+      // A later turn can be started by the desktop, the user or a parent.
+      // Never resume the thread or resend the prompt while checking for it.
+      const page = await request("thread/turns/list", {
+        threadId, limit: 1, sortDirection: "desc", itemsView: "notLoaded",
+      });
+      const latest = page?.result?.data?.[0];
+      const changed = stop && settings.expectedTurn && typeof latest?.id === "string" &&
+        latest.id && latest.id !== settings.expectedTurn &&
+        Number.isSafeInteger(latest.startedAt) && latest.startedAt >= stop.end;
+      return { status: changed ? "observed" : "uncertain" };
+    }
     if (mode === "snapshot") {
       const anchor = await latestTurn(threadId);
       return anchor ? { status: "captured", turn: anchor.turn } : { status: "notReady", stage: "turn" };
@@ -164,6 +176,6 @@
       window.removeEventListener("message", observe);
     }
   }
-  return await withRpc("cockpit_resume", execute) ??
+  return await withRpc(mode === "observe" ? "cockpit_idle_probe" : "cockpit_resume", execute) ??
     (attempted ? { status: "uncertain" } : { status: "pending", stage: "connection" });
 })

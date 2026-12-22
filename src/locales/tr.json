@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "WebSocket bağlantısı",
+    "hint": "Yanıtlar ancak 1/5 ile 5/5 arasındaki yeniden bağlanma denemelerinden sonra geliyorsa kapatıp HTTP akışını deneyin.",
+    "target": "Hedef {{name}}",
+    "title": "Varsayılan ayarlar",
+    "description": "Oturumu ve sohbetleri koruyarak config.toml dosyasını sıfırlar. Yalnızca son yerel yedek saklanır.",
+    "backup": "Son sıfırlama {{time}}",
+    "undo": "Geri al",
+    "reset": "Sıfırla",
+    "enable": "WebSocket aç",
+    "disable": "WebSocket kapat",
+    "resetConfirm": "MCP ve modeller dahil özel ayarlar silinir. Bağlı hizmetler başlangıçta yeniden ayarlanır. Çalışmanızı kaydedin.",
+    "undoConfirm": "Son yedek config.toml dosyasının yerini alır. Sonraki değişiklikler kaybolur.",
+    "enableConfirm": "WebSocket kullanımına izin verir ve resmi hesaplarda yerleşik bağlantıyı geri getirir. Çalışmanızı kaydedin.",
+    "disableConfirm": "Resmi hesaplar ayrı HTTPS profili kullanır. Bazı sohbetler görünmeyebilir. Çalışmanızı kaydedin.",
+    "restart": "Uygula ve yeniden başlat",
+    "prepare": "CLI hazırla",
+    "saved": "Ayarlar uygulandı.",
+    "changed": "Ayarlar değişti. Kontrol edip tekrar deneyin.",
+    "conflict": "HTTP sağlayıcı adı kullanımda.",
+    "invalid": "Bağlantı tanınmadı. config.toml dosyasını kontrol edin veya sıfırlayın."
+  },
   "switchNotice": {
     "label": "Hesap değişimi bildirimi",
     "inherit": "Varsayılan ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Plan kapasitesine göre ağırlıklandırılmadan kalan kota yüzdelerinin toplamı. Renkler hesap özetiyle aynıdır: ≥%80 yeşil, ≥%40 sarı, ≥%10 turuncu, %10 altında kırmızı. Bilinmeyen değerler kota rengi almaz.",
       "waiting": "Sohbet kullanım kayıtları bekleniyor",
       "refreshFailed": "Kota yenilenemedi. Önceki sonuçlar korundu. Yeniden deneyin.",
+      "accountRefreshFailed": "Hesap kotaları yenilenemedi. Tekrar deneyin.",
+      "quotaReadFailed": "Güncel kotalar yüklenemedi. Tekrar deneyin.",
+      "quotaReadAfterRefreshFailed": "Hesap kotaları yenilendi ancak son istatistikler yüklenemedi.",
       "refreshPartial": "Bazı hesap kotaları yenilenemedi. Kullanılabilir sonuçlar korundu.",
       "hostUnavailable": "Cockpit Tools bağlı değil. Yenileme duraklatıldı.",
       "refreshing": "Yenileniyor…",
@@ -884,6 +909,8 @@
         "denied": "Google erişim izni vermedi. Tekrar giriş yapın.",
         "copyError": "Hatayı kopyala",
         "retryLogin": "Giriş tamamlanamadı. Tarayıcıyı yeniden açıp tekrar deneyin.",
+        "exchangeNetwork": "Oturum açmak için Google'a bağlanılamadı. Ağ ve proxy ayarlarını denetleyip yeni bir kod alın.",
+        "emptyCode": "agy kod almadı. Oturum açma bağlantısını yeniden açıp yeni kodun tamamını yapıştırın.",
         "codeLabel": "Yetkilendirme kodu",
         "confirmCode": "Girişi onayla",
         "manualCallbackLabel": "Geri çağrı URL'sini manuel gir",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Kullanılabilir",
-      "disabled": "Kullanılamıyor",
-      "unknown": "Durum bilinmiyor",
-      "promoLimit": "60 dk/hafta · kalan süre bilinmiyor",
+      "trial": "Deneme",
       "trialRemaining": "Yaklaşık {{minutes}} / 60 dk kaldı",
-      "resetAt": "Sıfırlama {{date}}",
-      "shared": "Codex ve ChatGPT Work ile ortak kota",
-      "limitUnknown": "Limit bilinmiyor"
+      "resetAt": "Sıfırlama {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Model belirler",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "Bu bağlantının anahtarını Codex yönetir. Anahtar ayrı olarak yenilenemez."
     },
     "activeSwitch": {
+      "pendingSessions": "Bekleyen oturumlar",
+      "attention": "Ayrıntıları gör",
+      "subagentOf": "Alt aracı {{agent}} · Ana oturum {{parent}}",
       "deferFailed": "Geçiş duraklatılamadı. Geri sayım sürüyor. Tekrar deneyin.",
       "enable": "Görevler çalışırken otomatik hesap değişimine izin ver",
       "hint": "Varsayılan masaüstü örneği yeniden başlatılınca yalnızca bu değişimle kesilen görevler sürdürülür. Oturum sürdürme istemi etkinse bu istem, değilse varsayılan istem kullanılır.",
@@ -3354,6 +3379,7 @@
       "pending": "Onay bekleniyor"
     },
     "desktopResume": {
+      "observed": "Yeni tur algılandı",
       "cancel": "Sürdürmeyi iptal et",
       "cancelled": "İstemci başlatıldı. Oturumu sürdürme işlemi iptal edildi.",
       "waiting": "Önceki sohbet bekleniyor…",
@@ -3496,6 +3522,22 @@
       "token": "PushPlus belirteci",
       "settingsError": "Bildirim ayarları yüklenemedi veya kaydedilemedi."
     },
+    "accountAlias": {
+      "edit": "Hesap adını düzenle",
+      "name": "Görünen ad",
+      "placeholder": "E-postayı göstermek için boş bırakın",
+      "error": "Görünen ad kaydedilemedi"
+    },
+    "switchOrder": {
+      "title": "Geçiş önceliği",
+      "default": "Varsayılan sıra",
+      "plan": "Paket",
+      "expiry": "En yakın bitiş",
+      "hint": "Uygun hesapları sırayla karşılaştırır. Kısa dönem bakiyesini, yalnızca haftalık kota varsa haftalık bakiyeyi kullanır. Eşitlikte en uzun süredir kullanılmayan hesabı seçer.",
+      "limits": "Geçiş eşikleri",
+      "global": "Genel ayarları kullan",
+      "limitHint": "Bir bakiye eşiğe veya altına düştüğünde geçiş yapar. %0 kotanın tamamını kullanır."
+    },
     "thresholds": {
       "shortCycle": "Kısa dönem kotası",
       "weekly": "Haftalık kota",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "Proxy ile yetkilendir",
       "hint": "Yerleşik pencere, token değişimi ve ilk kota kontrolü bu proxy üzerinden yapılır. Oturum açmak için açılır pencere gerekiyorsa bu seçeneği kapatın.",
-      "macUnavailable": "Bu macOS sürümü yerleşik pencerede proxy desteklemez.",
+      "macUnavailable": "Yerleşik oturum açma penceresinde vekil sunucu kullanmak için macOS 14 veya üzeri gerekir.",
       "reauthExit": "Bu oturum açma şu çıkışı kullanır: {{name}}",
       "urlLabel": "Proxy bağlantısı",
       "urlPlaceholder": "HTTP(S), SOCKS5 veya düğüm bağlantısı",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "0 ile 1440 dakika arasında bir tam sayı girin.",
       "accountStaggerDisabledPoolHint": "Kademeli kuyruk API Servis havuzunda kullanılamaz; manuel hesap seçimine geçin.",
       "accountStaggerNeedTwoAccountsHint": "Kademeli uyandırmanın geçerli olması için en az 2 hesap seçin.",
-      "accountStaggerWindowWarn": "{{count}} hesap × {{minutes}} dk = {{total}} dk, tipik 5 saatlik pencereyi aşıyor; aralığı kontrol edin.",
+      "accountStaggerWindowWarn": "({{count}} − 1) hesap × {{minutes}} dk = {{total}} dk, tipik 5 saatlik pencereyi aşıyor; aralığı kontrol edin.",
       "accountStaggerOrderLabel": "Uyandırma sırası (1. hesap sıfırlamada tetikler)",
       "accountStaggerAnchorBadge": "Tetikleyici",
       "accountStaggerMoveUp": "Yukarı taşı",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "Onayladıktan sonra değişikliğin uygulanması için ayarları kaydedin.",
         "sessionAffinity": "Oturum bağı",
         "sessionAffinityTtl": "Süre (saniye)",
+        "chatToolSearch": "Chat araç araması",
+        "chatToolSearchHint": "İşlev çağrılarını destekleyen Chat sağlayıcılarında Codex araçları gerektiğinde yükler. Web aramasını açmaz.",
         "responsesWebsockets": "WebSocket üzerinden Responses",
         "maxRetryCredentials": "Retry hesapları",
         "maxRetryInterval": "Retry bekleme",
@@ -6077,6 +6121,7 @@
         "tokenInput": "Giriş",
         "tokenOutput": "Çıkış",
         "tokenCache": "Önbellek",
+        "turnAccounting": "Tur başına hesap",
         "acpContext": "Bağlam",
         "acpCredits": "Kullanılan kredi",
         "tokenTotal": "Toplam",
@@ -8777,7 +8822,7 @@
       "title": "CodeBuddy CN hesap yönetimi bilgisi (genişlet/daralt için tıklayın)",
       "desc": "Hesap değiştirme için CodeBuddy CN yerel kimlik doğrulama deposu okunur ve şifre çözme/yeniden şifreleme için sistem kimlik bilgisi servisleri çağrılır. Veriler yalnızca yerelde işlenir.",
       "permission": "İzin kapsamı: CodeBuddy CN kimlik veritabanını (state.vscdb) okuma; şifre çözme/geri yazma için sistem kimlik yeteneklerini çağırma (macOS Keychain / Windows DPAPI / Linux Secret Service).",
-      "network": "Ağ kapsamı: OAuth girişi ve belirteç yenileme için codebuddy.cn / copilot.tencent.com'ye ağ istekleri gerekir; kota sorguları faturalama API'lerini çağırır. Yerel anahtarlar veya kimlik bilgileri yüklenmez."
+      "network": "Oturum açma, yenileme ve kota sorgulama için gerekli hesap belirteçleri copilot.tencent.com veya codebuddy.cn adresine gönderilir. QR koduyla girişte WeChat de kullanılır. Oturum dosyaları ve sistem anahtarları bu cihazda kalır."
     },
     "import": {
       "localDesc": "Hesap verilerini yerel CodeBuddy CN istemcisinden veya bir JSON dosyasından içe aktarın.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Günlük sıfırlama · {{time}}",
     "search": "WorkBuddy AI hesaplarını ara",
     "noAccounts": "WorkBuddy AI hesabı yok",
     "addAccount": "WorkBuddy AI hesabı ekle",
@@ -10408,6 +10454,7 @@
     "addBackup": "Yedek ekle",
     "backupEmpty": "Açmadan önce mevcut API hizmeti havuzundan yedek hesap seçin.",
     "declarations": "Yetenek bildirimleri",
+    "chatWebSearch": "Ağ geçidi bağımsız aramayı destekliyorsa config.toml dosyasının [features] bölümünde standalone_web_search = true ayarını kullanın. Web aramasını kapatmak için en üst düzeye web_search = \"disabled\" yazın.",
     "declarationHint": "Beyan edilmemiş özellikler tüm modellerin beyanlarını devralır, aksi halde bilinmiyor sayılır. Gerekli özellikleri bilinmeyen hesaplar yedek olarak kullanılmaz. Belirli modelin beyanı önceliklidir. Manuel beyanlar test edilmemiştir ve protokol kısıtlamalarını aşamaz.",
     "addDeclaration": "Bildirim ekle",
     "account": "Hesap seç",

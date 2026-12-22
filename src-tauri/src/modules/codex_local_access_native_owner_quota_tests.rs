@@ -863,11 +863,12 @@ async fn partial_account_read_affinity_save_keeps_persisted_member_and_scoped_ke
     // This child exercises only the member save, independently of background cleanup.
     GATEWAY_COLLECTION_ACCOUNT_SANITIZE_COMPLETED.store(true, Ordering::SeqCst);
     let save = |ids| save_local_access_accounts_with_official_bindings(
-        ids, None, None, Some(false), None, None, None, None, None,
+        ids, None, None, Some(false), None, None, None, Some(true), None, None,
     );
     save(ids.clone()).await.unwrap();
     let stored = load_collection_from_disk().unwrap().unwrap();
     assert!(!stored.session_affinity);
+    assert!(stored.chat_client_tool_search);
     assert_eq!(stored.account_ids, ids);
     assert_eq!(stored.api_keys[0].account_ids, ["pool-b"]);
     assert_eq!(
@@ -1952,7 +1953,7 @@ async fn acp_member_save_commits_ready_members_and_never_clears_pool_on_failed_r
     }
     let missing = "workbuddy-oauth:missing".to_string();
     let save = |ids| save_local_access_accounts_with_official_bindings(
-        ids, None, None, None, None, None, None, None, None,
+        ids, None, None, None, None, None, None, None, None, None,
     );
     let partial = save(vec!["pool-a".into(), missing.clone(), "pool-b".into()]).await.unwrap();
     let payload = serde_json::to_value(partial).unwrap();

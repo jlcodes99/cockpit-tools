@@ -61,7 +61,7 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
     permissionKey: 'codebuddyCn.flowNotice.permission',
     permissionDefault: '权限范围：读取 CodeBuddy CN 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。',
     networkKey: 'codebuddyCn.flowNotice.network',
-    networkDefault: '网络范围：OAuth 授权登录与 Token 刷新需联网请求 codebuddy.cn 与 copilot.tencent.com；资源包配额刷新需调用计费 API。不上传本地密钥或凭证。',
+    networkDefault: '',
   },
   noAccountsKey: 'codebuddyCn.noAccounts',
   noAccountsDefault: '暂无 CodeBuddy CN 账号',

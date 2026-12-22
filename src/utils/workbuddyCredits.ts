@@ -1,6 +1,7 @@
 import { PACKAGE_CODE as code, type CodebuddySuitePlanSource, type WorkbuddyAccount } from '../types/codebuddy-suite.ts';
 import {
   asRecord,
+  currentResourceSlice,
   extractResourceAccounts,
   isActiveResource,
   parseCycleRemain,
@@ -44,6 +45,36 @@ function resourceExpiry(raw: Record<string, unknown>): number | null {
 function getWorkbuddyResourceSummary(account: CodebuddySuitePlanSource) {
   const userResource = asRecord(asRecord(account.quota_raw)?.userResource) ?? asRecord(account.usage_raw);
   return asRecord(asRecord(userResource?.data)?.resourceSummary);
+}
+
+// The international client marks the free package as daily. A subscription
+// can also have one day's allowance inside a much longer billing cycle.
+export function getWorkbuddyAiDailyResetAt(account: WorkbuddyAccount, now = Date.now()): number | null {
+  let next: number | null = null;
+  const take = (resource: Record<string, unknown>) => {
+    const sliceEnd = billingTime(currentResourceSlice(resource)?.SlicePeriodEndTime);
+    const reset = sliceEnd != null ? sliceEnd + 1000
+      : resource.PackageCode === code.free ? billingReset(resource) : null;
+    if (reset != null && reset > now && (next == null || reset < next)) next = reset;
+  };
+  for (const row of extractResourceAccounts(account)) {
+    if (isActiveResource(row)) take(row);
+  }
+  if (next == null) {
+    const summary = getWorkbuddyResourceSummary(account);
+    if (Array.isArray(summary?.Packages)) {
+      for (const item of summary.Packages) {
+        const row = asRecord(item);
+        if (row && ((row.Status == null && row.status == null) || isActiveResource(row))) take(row);
+      }
+    }
+  }
+  return next;
+}
+
+function billingReset(resource: Record<string, unknown> | null | undefined) {
+  const end = billingTime(resource?.CycleEndTime);
+  return billingTime(resource?.CycleResetTime) ?? (end == null ? null : end + 1000);
 }
 
 function summaryRemainingCredits(packages: unknown): number | null {
@@ -215,7 +246,7 @@ export function getWorkbuddyCredits(account: WorkbuddyAccount, now = Date.now(),
       groups.unshift({
         kind: 'planBase', total, left: Math.max(0, left),
         used: Math.max(0, parseNumeric(base?.CycleUsedCapacity) ?? total - left),
-        time: null, usesExpiry: false, expiring: false,
+        time: billingReset(base), usesExpiry: false, expiring: false,
       });
     }
   }

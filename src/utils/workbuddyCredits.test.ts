@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PACKAGE_CODE, type WorkbuddyAccount } from '../types/codebuddy-suite';
-import { getWorkbuddyAiCredits, getWorkbuddyCredits } from './workbuddyCredits';
+import { getWorkbuddyAiCredits, getWorkbuddyAiDailyResetAt, getWorkbuddyCredits } from './workbuddyCredits';
 
 const vip = 'TCACA_code_043_6oIkxT7Z0S';
 const base = { PackageCode: vip, Status: 0, CycleCapacitySizePrecise: '3000', CycleCapacityRemainPrecise: '222' };
@@ -46,4 +46,31 @@ test('WorkBuddy does not report zero or a partial balance when both sources are 
     assert.equal(getWorkbuddyCredits(account(packages, [])).left, null);
     assert.equal(getWorkbuddyAiCredits(account(packages, [])).left, null);
   }
+});
+
+test('WorkBuddy AI shows the actual daily period without using a monthly reset or gift expiry', () => {
+  const now = Date.parse('2026-12-22T13:32:00Z');
+  const reset = Date.parse('2026-12-22T16:00:00Z');
+  const end = '2026-12-22T23:59:59+08:00';
+  const monthly = { ...base, CycleEndTime: '2026-12-31T23:59:59Z' };
+  const gift = { ...addon, DeductionEndTime: end };
+  const daily = { ...base, PackageCode: PACKAGE_CODE.free, CycleEndTime: end };
+  const slice = { ...monthly, CapacityType: 4, SlicePeriodUsageDetails: [{
+    SlicePeriodEndTime: end, SlicePeriodCapacityRemainPrecise: '42', SlicePeriodCapacitySizePrecise: '50',
+  }] };
+  assert.equal(getWorkbuddyAiDailyResetAt(account([], [monthly, gift]), now), null);
+  assert.equal(getWorkbuddyAiDailyResetAt(account([], [monthly, daily]), now), reset);
+  assert.equal(getWorkbuddyAiDailyResetAt(account([], [slice]), now), reset);
+  assert.equal(getWorkbuddyAiDailyResetAt(account([], [daily]), reset), null);
+  assert.equal(getWorkbuddyAiDailyResetAt(account([], [{ ...daily, Status: 2 }]), now), null);
+  assert.equal(getWorkbuddyAiDailyResetAt(account([{ ...daily, CycleResetTime: reset + 5000 }], []), now), reset + 5000);
+  assert.equal(getWorkbuddyAiDailyResetAt(account([], [{ ...daily, CycleEndTime: 'unknown' }]), now), null);
+});
+
+test('a summary-only WorkBuddy AI subscription uses its reported refresh, without assuming a daily cycle', () => {
+  const reset = Date.parse('2026-12-31T16:00:00Z');
+  const summary = { PackageCode: vip, CycleTotalCapacity: 500, CycleRemainCapacity: 0, CycleResetTime: reset };
+  const item = account([summary], []);
+  assert.equal(getWorkbuddyAiCredits(item).groups[0].time, reset);
+  assert.equal(getWorkbuddyAiDailyResetAt(item), null);
 });

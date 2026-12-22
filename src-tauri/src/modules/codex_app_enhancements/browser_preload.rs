@@ -20,6 +20,13 @@ mod predictions_preload;
 pub(super) struct Preload {
     pub(super) script: String,
     pub(super) predictions: bool,
+    pub(super) ultra_chunk: Option<String>,
+}
+
+impl Preload {
+    fn needs_fetch(&self) -> bool {
+        self.predictions || self.ultra_chunk.is_some()
+    }
 }
 
 #[derive(Default)]
@@ -199,7 +206,7 @@ impl Browser {
                     Some(Action::EnablePage { session: session.into() })).await?;
             }
         }
-        if source.predictions && !self.predictions.contains_key(session) {
+        if source.needs_fetch() && !self.predictions.contains_key(session) {
             self.predictions
                 .insert(session.into(), PredictionSession::default());
             self.send("Runtime.enable", json!({}), Some(session), None)
@@ -227,7 +234,7 @@ impl Browser {
             return Ok(());
         }
         self.prepared_sessions.insert(session.to_string());
-        let token = (source.predictions
+        let token = (source.needs_fetch()
             && self
                 .predictions
                 .get(session)
@@ -436,7 +443,7 @@ impl Browser {
                 }
             }
             _ => {
-                self.prediction_event(&event, source.is_some_and(|source| source.predictions))
+                self.prediction_event(&event, source)
                     .await?
             }
         }
@@ -453,7 +460,8 @@ impl Browser {
         .await
     }
 
-    async fn prediction_event(&mut self, event: &Value, enabled: bool) -> Result<(), String> {
+    async fn prediction_event(&mut self, event: &Value, source: Option<&Preload>) -> Result<(), String> {
+        let enabled = source.is_some_and(Preload::needs_fetch);
         let Some(session) = event["sessionId"].as_str() else {
             return Ok(());
         };
@@ -499,10 +507,12 @@ impl Browser {
                     params["payload"].as_str(),
                 ) {
                     if let Some(plan) = state.contexts.get(&id).and_then(|frame| {
-                        predictions_preload::Responses::parse(
+                        predictions_preload::Responses::parse_for_profile(
                             payload,
                             &self.prediction_token,
                             frame,
+                            source?.predictions,
+                            source?.ultra_chunk.as_deref(),
                         )
                     }) {
                         state.plan = Some((id, plan));

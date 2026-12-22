@@ -9,6 +9,7 @@ import { isCodexLaunchUnconfirmed } from '../utils/codexLaunchConfirmation';
 import { isCodexLaunchCancelled } from '../utils/codexLaunchCancellation';
 import { shouldDispatchSwitchedCli } from '../utils/codexLaunchProgress';
 import { CODEX_API_SERVICE_BIND_ID } from '../types/instance';
+import { oauthProxyUseAfterStart, oauthStartProxyArgs } from '../utils/codexOAuthReauthProxy';
 import { CodexSwitchAccountError, normalizeCodexSwitchError } from '../utils/codexSwitchAuthFailure';
 import { deferred, settlePromises } from '../../tests/helpers/reactHookHarness';
 
@@ -39,9 +40,40 @@ const progress = handlers('../components/CodexInstanceLaunchProgressModal.tsx', 
 ]);
 const switchOnly = handlers('../components/CodexSwitchProgressModal.tsx', ['handleReauthorize', 'retrySwitch']);
 const base = handlers('./useCodexAccountsBaseController.tsx', ['openFromRequest', 'openCodexAddModal']);
-const oauth = handlers('./useCodexAccountsOAuthController.ts', ['completeOauthSuccess']);
+const oauth = handlers('./useCodexAccountsOAuthController.ts', ['completeOauthSuccess', 'prepareOauthUrl']);
 const manager = handlers('../components/InstancesManager.tsx', ['handleTransferredLaunch']);
 const instancesPage = handlers('./CodexInstancesPage.tsx', ['handleInstanceStarted']);
+
+test('an unresolved browser capability cannot start a direct Codex reauthorization', async () => {
+  const noop = () => {};
+  const starts: unknown[][] = [];
+  const ctx = {
+    showAddModalRef: { current: true }, addTabRef: { current: 'oauth' },
+    reauthTargetAccountId: 'account', oauthProxySupported: null as boolean | null,
+    oauthActiveRef: { current: false }, oauthProxyChanging: { current: false },
+    oauthStartTask: { current: null as Promise<void> | null }, oauthCancelLoginId: { current: null },
+    oauthLoginIdRef: { current: null }, oauthAttemptSeqRef: { current: 0 },
+    oauthProxyEnabled: false, oauthProxyInput: '', oauthProxyUsesAccountExit: false,
+    oauthStartProxyArgs, oauthProxyUseAfterStart,
+    setOauthPrepareError: noop, setOauthPortInUse: noop, setOauthTimeoutInfo: noop,
+    setOauthCallbackInput: noop, setOauthCallbackSubmitting: noop, setOauthCallbackError: noop,
+    setOauthRetryAction: noop, setOauthSessionRevision: noop, setOauthUrl: noop,
+    setOauthProxyEnabled: noop, setOauthProxyUsesAccountExit: noop, setOauthProxyExitLabel: noop,
+    codexService: { startCodexOAuthLogin: async (...args: unknown[]) => {
+      starts.push(args);
+      return { loginId:'example', authUrl:'https://example.invalid' };
+    } },
+  };
+  oauth('prepareOauthUrl', ctx)();
+  assert.equal(starts.length, 0);
+  assert.equal(ctx.oauthActiveRef.current, false);
+  ctx.oauthProxySupported = true;
+  ctx.oauthProxyEnabled = true;
+  ctx.oauthProxyUsesAccountExit = true;
+  oauth('prepareOauthUrl', ctx)();
+  await ctx.oauthStartTask.current;
+  assert.deepEqual(starts, [[undefined, 'account']]);
+});
 
 async function retry(t: TestContext, state: object, onlySwitch = false, launchResult?: string | { launchMode: 'cli' }) {
   const noop = () => {};

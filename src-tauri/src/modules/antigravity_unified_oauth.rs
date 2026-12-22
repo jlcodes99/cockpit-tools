@@ -168,6 +168,13 @@ pub(crate) fn sanitize_login_input(raw: &str) -> Result<String, String> {
 // Unstructured diagnostics are only used for classification.
 const LOCATION_ERROR: &str = "Your current account is not eligible for Antigravity, because it is not currently available in your location.";
 
+fn is_agy_transport_failure(output: &str) -> bool {
+    super::oauth::is_transient_network_message(output)
+        || output.contains("token exchange failed due to a network error")
+        || output.contains("dial tcp")
+        || output.contains("context deadline exceeded")
+}
+
 fn login_failure(output: &str) -> &'static str {
     let output = output.to_ascii_lowercase();
     if output.contains(super::antigravity_cli_quota::REGION_REJECTION) {
@@ -176,19 +183,22 @@ fn login_failure(output: &str) -> &'static str {
         "ANTIGRAVITY_OAUTH_CODE_REJECTED"
     } else if output.contains("access_denied") {
         "ANTIGRAVITY_OAUTH_DENIED"
-    } else if super::oauth::is_transient_network_message(&output)
-        || output.contains("dial tcp")
-        || output.contains("context deadline exceeded")
-    {
+    } else if is_agy_transport_failure(&output) {
         "ANTIGRAVITY_OAUTH_NETWORK"
     } else {
         "ANTIGRAVITY_OAUTH_FAILED"
     }
 }
 
-pub(crate) async fn start_session() -> Result<UnifiedOAuthSession, String> {
+pub(crate) async fn start_session(account_id: Option<&str>) -> Result<UnifiedOAuthSession, String> {
     let binary = resolve_unified_cli().await?;
-    start_login(binary, antigravity_cli_proxy_pairs(&LaunchProxy::Follow)).await
+    // Reauthorization must use the same exit as the account's quota and switch
+    // commands. A new account has no binding, so it follows the platform.
+    let route = match account_id {
+        Some(id) => super::antigravity_proxy::launch_proxy(id).await?,
+        None => LaunchProxy::Follow,
+    };
+    start_login(binary, antigravity_cli_proxy_pairs(&route)).await
 }
 
 async fn start_login(
@@ -571,10 +581,7 @@ fn renewal_reason(stdout: &[u8], stderr: &[u8]) -> String {
             return format!("error_code={code}: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE");
         }
     }
-    if super::oauth::is_transient_network_message(&output)
-        || output.contains("context deadline exceeded")
-        || output.contains("dial tcp")
-    {
+    if is_agy_transport_failure(&output) {
         return "刷新请求失败: [transient_transport] agy usage".into();
     }
     "ANTIGRAVITY_RENEWAL_FAILED".into()
@@ -1085,6 +1092,14 @@ echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"e
             Some(UNIFIED_OAUTH_CLIENT_KEY)
         );
         assert_eq!(token.granted_scopes.as_deref(), Some(FLEXIBLE_API_SCOPE));
+    }
+
+    #[test]
+    fn agy_proxy_eof_does_not_revoke_the_grant() {
+        let diagnostic = "token exchange failed due to a network error (check firewall/proxy settings): Post https://example.invalid: EOF";
+        assert_eq!(login_failure(diagnostic), "ANTIGRAVITY_OAUTH_NETWORK");
+        assert!(renewal_reason(b"", diagnostic.as_bytes()).contains("[transient_transport]"));
+        assert_eq!(login_failure("unrelated EOF"), "ANTIGRAVITY_OAUTH_FAILED");
     }
 
     #[test]

@@ -58,6 +58,8 @@ test('missing Antigravity plans use the neutral badge and remain filterable', ()
     ['g1-plus-tier', 'PLUS', 'plus', true],
     ['free-tier', 'FREE', 'free', false],
     ['standard-tier', 'FREE', 'free', false],
+    ['Gemini Teams Standard', 'TEAM', 'enterprise', true],
+    ['Gemini Enterprise Standard', 'ENTERPRISE', 'enterprise', true],
     ['legacy-tier', 'FREE', 'free', false],
     ['gcp-ge-ultra-tier', 'ULTRA', 'ultra', true],
     ['ws-ai-ultra-business-tier', 'ULTRA', 'ultra', true],

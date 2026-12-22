@@ -93,13 +93,16 @@ impl CodebuddyAccount {
             })
     }
 
+    pub(crate) fn quota_auth_failed(error: &str) -> bool {
+        let normalized = error.to_ascii_lowercase();
+        ["http=401", "invalid_grant", "refresh token revoked", "code=12153"]
+            .iter()
+            .any(|signal| normalized.contains(signal))
+    }
+
     pub(crate) fn record_quota_refresh_result(&mut self, error: Option<String>) {
         if let Some(error) = error {
-            let normalized = error.to_ascii_lowercase();
-            if ["http=401", "invalid_grant", "refresh token revoked", "code=12153"]
-                .iter()
-                .any(|signal| normalized.contains(signal))
-            {
+            if Self::quota_auth_failed(&error) {
                 self.status = Some("expired".to_owned());
                 self.status_reason = None;
             }

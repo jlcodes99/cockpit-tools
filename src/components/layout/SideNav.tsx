@@ -1,5 +1,6 @@
+import cockpitIcon from '../../../src-tauri/icons/64x64.png';
 import { openProxyManagement } from '../../utils/proxyManagementNavigation';
-import { Settings, Rocket, GaugeCircle, LayoutGrid, SlidersHorizontal, FileText, ChevronDown, PanelLeftClose, PanelLeftOpen, ShieldCheck, Globe2, PlugZap, Blocks, LockKeyhole } from 'lucide-react';
+import { Settings, GaugeCircle, LayoutGrid, SlidersHorizontal, FileText, ChevronDown, PanelLeftClose, PanelLeftOpen, ShieldCheck, Globe2, PlugZap, Blocks, LockKeyhole } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { containsWithScrollbar } from '../../utils/scrollbarContainment';
 import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
@@ -788,7 +789,7 @@ export function SideNav({
             onClick={handleLogoClick}
             title={hasBreakoutSession ? t('breakout.resumeGameNav', '继续游戏') : undefined}
           >
-            <Rocket size={isClassicLayout ? classicBrandLogoIconSize : 20} />
+            <img src={cockpitIcon} alt="" width={isClassicLayout ? classicBrandLogoIconSize : 24} height={isClassicLayout ? classicBrandLogoIconSize : 24} />
             {hasBreakoutSession && <span className="rocket-session-indicator" aria-hidden="true" />}
             {!hasBreakoutSession && easterEggClickCount > 0 && (
               <span className="rocket-click-count">{easterEggClickCount}</span>

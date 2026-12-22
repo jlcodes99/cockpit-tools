@@ -216,7 +216,7 @@ fn try_windows_codex_default_path(
     if route == CodexManagedLaunchRoute::PackageIdentity {
         let package = package.expect("registered package route");
         let env: Vec<_> = launch_proxy
-            .env_overrides()
+            .windows_desktop_env()
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
             .collect();
@@ -279,7 +279,11 @@ fn try_windows_codex_default_path(
             launch_path.display()
         ));
         let mut command = Command::new(&launch_path);
-        apply_effective_proxy_env_to_command(&mut command, launch_proxy);
+        if !matches!(launch_proxy, CodexLaunchProxy::ClientDefaults) {
+            let pairs = launch_proxy.windows_desktop_env();
+            log_managed_proxy_injection("account-env", &command, &pairs);
+            command.envs(pairs);
+        }
         if should_detach_child() {
             command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
             command

@@ -1,6 +1,6 @@
 [package]
 name = "cockpit-tools"
-version = "1.6.5"
+version = "1.6.6"
 description = "Cockpit Tools"
 authors = ["jlcodes"]
 license = "CC-BY-NC-SA-4.0"
@@ -124,6 +124,7 @@ winreg = "0.55"
 junction.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tauri = { version = "2", features = ["macos-private-api", "macos-proxy"] }
 core-foundation = "0.10"
 mac-notification-sys = "0.6"
 plist = "1.8"

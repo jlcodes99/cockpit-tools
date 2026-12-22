@@ -54,6 +54,7 @@ function renderInstances(shown: boolean, codex?: { restart: boolean }) {
     './ResponsiveDisclosure': {},
     './FileCorruptedModal': {},
     './ModalErrorMessage': { useModalErrorState: () => ({}) },
+    './codex/CodexConfigMaintenance': {},
     './codex/CodexExperimentalModelEditor': {},
     './codex/CodexModelRoutingFields': {
       createCodexModelSourceResolver: () => noop,

@@ -1,25 +1,63 @@
 // API 服务注入的手动额度刷新：跨平台目标、有限并发与单飞。
 
-// A refresh may finish while an older snapshot request is still in flight.
-// `fetch_due` marks that result as obsolete until the post-refresh fetch starts.
-fn finish_quota_snapshot(
-    value: Option<QuotaResponse>,
-    fetch_due: bool,
-    quota: &mut QuotaResponse,
-    snapshot_pending: &mut bool,
-    refresh_error: &mut Option<&'static str>,
-) -> bool {
-    if fetch_due {
-        return false;
+#[derive(Default)]
+struct QuotaReadState {
+    pending: bool,
+    accounts_refreshed: bool,
+    error: Option<&'static str>,
+}
+
+impl QuotaReadState {
+    fn begin(&mut self, accounts_refreshed: bool) {
+        self.pending = true;
+        self.accounts_refreshed = accounts_refreshed;
+        self.error = None;
     }
-    let was_manual = *snapshot_pending;
-    *snapshot_pending = false;
-    match value {
-        Some(value) => *quota = value,
-        None if was_manual && refresh_error.is_none() => *refresh_error = Some("refreshFailed"),
-        None => {}
+
+    fn finish(&mut self, result: Result<QuotaResponse, String>, quota: &mut QuotaResponse) {
+        self.pending = false;
+        let refreshed = std::mem::take(&mut self.accounts_refreshed);
+        match result {
+            Ok(value) => {
+                *quota = value;
+                self.error = None;
+            }
+            Err(reason) => {
+                logger::log_warn(&format!("[Codex App Injection] 额度快照更新失败: {reason}"));
+                self.error = Some(if refreshed {
+                    "quotaReadAfterRefreshFailed"
+                } else {
+                    "quotaReadFailed"
+                });
+            }
+        }
     }
-    true
+}
+
+// Never log the URL, authorization header, response body or raw reqwest error.
+fn local_request_error(error: reqwest::Error, port: u16) -> String {
+    use std::error::Error;
+    let reason = if error.is_timeout() {
+        format!("请求超时（{} 秒）", CDP_CONNECT_TIMEOUT.as_secs())
+    } else if error.is_connect() {
+        let mut source = error.source();
+        while let Some(cause) = source {
+            if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+                return format!("端口 {port} 连接失败: {:?}", io.kind());
+            }
+            source = cause.source();
+        }
+        "连接失败".to_owned()
+    } else if error.is_decode() {
+        "响应解析失败".to_owned()
+    } else if error.is_body() {
+        "响应读取失败".to_owned()
+    } else if error.is_builder() {
+        "请求构建失败".to_owned()
+    } else {
+        "请求发送失败".to_owned()
+    };
+    format!("端口 {port} {reason}")
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -114,11 +152,8 @@ async fn api_service_quota_refresh_targets(
 }
 
 async fn api_service_account_pool_is_empty(
-    gateway: Option<&ProfileGatewayConfig>,
+    gateway: &ProfileGatewayConfig,
 ) -> Result<Option<bool>, String> {
-    let Some(gateway) = gateway else {
-        return Ok(None);
-    };
     let state = codex_local_access::get_local_access_state().await?;
     Ok(state.collection.as_ref().and_then(|collection| {
         codex_local_access::injection_account_ids_for_bearer(collection, &gateway.api_key)
@@ -260,6 +295,105 @@ async fn refresh_api_service_quota_pool(
 #[cfg(test)]
 mod injection_refresh_tests {
     use super::*;
+
+    #[test]
+    fn snapshot_failure_preserves_cache_and_only_reports_confirmed_refreshes() {
+        let mut state = QuotaReadState::default();
+        let mut quota = QuotaResponse::default();
+        state.finish(Err("自动读取失败".into()), &mut quota);
+        assert_eq!(state.error, Some("quotaReadFailed"));
+        assert_eq!(quota.account_count, None);
+
+        quota.weekly_remaining_percent = Some(73);
+        state.begin(true);
+        assert!(state.error.is_none());
+        state.finish(Err("读取失败".into()), &mut quota);
+        assert!(!state.pending);
+        assert_eq!(state.error, Some("quotaReadAfterRefreshFailed"));
+        assert_eq!(quota.weekly_remaining_percent, Some(73));
+
+        state.begin(false);
+        state.finish(Err("读取失败".into()), &mut quota);
+        assert_eq!(state.error, Some("quotaReadFailed"));
+        state.finish(Ok(QuotaResponse::empty_pool()), &mut quota);
+        assert!(state.error.is_none());
+        assert_eq!(quota.account_count, Some(0));
+        assert_eq!(quota.weekly_remaining_percent, None);
+    }
+
+    #[test]
+    fn quota_endpoint_accepts_only_supported_loopback_hosts_and_drops_query() {
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            let base = format!("http://{host}:3210/v1/?secret=private#fragment");
+            assert_eq!(
+                local_quota_url(&base).unwrap().as_str(),
+                format!("http://{host}:3210/v1/cockpit/quota")
+            );
+        }
+        for base in ["invalid private", "https://example.org/private"] {
+            assert!(!local_quota_url(base).unwrap_err().contains("private"));
+        }
+    }
+
+    async fn serve_once(path: &'static str, status: u16, body: &'static str) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut socket, _) = server.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            assert!(request.starts_with(format!("GET {path} ").as_bytes()));
+            let reply = format!(
+                "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn quota_timeout_is_distinct_from_connection_refused() {
+        let client = activity::local_desktop_client().unwrap();
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", server.local_addr().unwrap());
+        let error = fetch_local_quota(&client, &url, "private-key")
+            .await
+            .unwrap_err();
+        assert!(error.contains("超时"), "{error}");
+        drop(server);
+        let error = fetch_local_quota(&client, &url, "private-key")
+            .await
+            .unwrap_err();
+        assert!(error.contains("ConnectionRefused"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn desktop_client_reads_cdp_and_quota_and_redacts_http_failures() {
+        let client = activity::local_desktop_client().unwrap();
+        let port = serve_once("/json/list", 200, r#"[{"type":"page","id":"test"}]"#).await;
+        assert_eq!(query_targets(&client, port).await[0].target_id, "test");
+
+        let path = "/v1/cockpit/quota";
+        let port = serve_once(path, 200, r#"{"accountCount":3}"#).await;
+        let result = fetch_local_quota(&client, &format!("http://localhost:{port}"), "test").await;
+        assert_eq!(result.unwrap().account_count, Some(3));
+        for (status, expected) in [(401, "HTTP 401"), (502, "HTTP 502"), (200, "解析失败")] {
+            let port = serve_once(path, status, "private-body").await;
+            let url = format!("http://127.0.0.1:{port}/v1?private-query");
+            let error = fetch_local_quota(&client, &url, "private-key")
+                .await
+                .unwrap_err();
+            assert!(
+                error.contains(expected) && error.contains(&port.to_string()),
+                "{error}"
+            );
+            assert!(!error.contains("private"));
+        }
+    }
 
     #[test]
     fn pure_and_mixed_pools_resolve_each_platform_source_only_once() {

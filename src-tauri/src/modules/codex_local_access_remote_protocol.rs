@@ -27,18 +27,24 @@ async fn forward_remote_key_view(
         .find(|k| k.id == caller.id)?
         .provider_gateway
         .as_ref()?;
-    if !crate::modules::codex_remote_service::is_known(&gateway.base_url, &gateway.api_key) {
+    let display = crate::modules::codex_remote_service::statusline(&gateway.base_url, &gateway.api_key);
+    if let Some(view) = &display {
+        // Leave unadvertised APIs on their existing local path.
+        if matches!(request, NativeManagementRequest::Usage { .. })
+            || (view.key_views_version < 1 && !matches!(request, NativeManagementRequest::Connection))
+        {
+            return None;
+        }
+    } else if !crate::modules::codex_remote_service::is_known(&gateway.base_url, &gateway.api_key) {
         return None;
     }
     let result = match request {
-        NativeManagementRequest::Connection => crate::modules::codex_remote_service::discover(
+        NativeManagementRequest::Connection => crate::modules::codex_remote_service::display_snapshot(
             &gateway.base_url,
             &gateway.api_key,
-            false,
+            display.is_some(),
         )
-        .await
-        .and_then(|r| r.ok_or("COCKPIT_REMOTE_USAGE_UNAVAILABLE".into()))
-        .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+        .await,
         NativeManagementRequest::Usage { range } => {
             crate::modules::codex_remote_service::usage(&gateway.base_url, &gateway.api_key, range)
                 .await

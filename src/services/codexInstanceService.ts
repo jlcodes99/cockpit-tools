@@ -57,9 +57,12 @@ export interface PendingCodexSwitch {
   modelRouting?: CodexInstanceModelRouting;
 }
 
+export type CodexMaintenanceAction = 'reset' | 'undo' | { websocket: { provider: string; enabled: boolean } };
+
 export async function startInstance(
   instanceId: string,
   options?: {
+    maintenance?: CodexMaintenanceAction;
     transferConflictingAccount?: boolean;
     skipFailedStep?: string;
     expectedSwitchBinding?: string;
@@ -74,6 +77,7 @@ export async function startInstance(
   try {
     const args = {
       instanceId,
+      ...(options?.maintenance && { maintenance: options.maintenance }),
       transferConflictingAccount:
         options?.transferConflictingAccount === true ? true : null,
       skipFailedStep: options?.skipFailedStep ?? null,

@@ -98,6 +98,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     oauthLoginIdRef,
     oauthSelectedBrowser,
     oauthMethod,
+    oauthProxySupported,
     oauthProxyEnabled,
     oauthProxyInput,
     oauthProxyReady,
@@ -547,7 +548,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                         {/* 重新授权已有账号时，只有后端确认了实际出口或出现错误才显示代理区，
                             避免在没有生效出口时闪出一个用不上的开关。 */}
                         {(!reauthTargetAccount ||
-                          (!isMacOS &&
+                          (oauthProxySupported &&
                             (Boolean(oauthProxyExitLabel) ||
                               Boolean(oauthPrepareError) ||
                               (oauthProxyEnabled && !oauthProxyUsesAccountExit)))) && (
@@ -556,15 +557,13 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                               <span className="codex-import-api-service-toggle-copy">
                                 <strong>{t("codex.oauthProxy.toggle")}</strong>
                                 <small>
-                                  {reauthTargetAccount
-                                    ? t("codex.oauthProxy.hint")
-                                    : t(isMacOS ? "codex.oauthProxy.macUnavailable" : "codex.oauthProxy.hint")}
+                                  {t(oauthProxySupported === false ? "codex.oauthProxy.macUnavailable" : "codex.oauthProxy.hint")}
                                 </small>
                               </span>
                               <input
                                 type="checkbox"
                                 checked={oauthProxyEnabled}
-                                disabled={isMacOS || deviceAuthStarting || oauthCompletingRef.current}
+                                disabled={!oauthProxySupported || deviceAuthStarting || oauthCompletingRef.current}
                                 onChange={(event) => void handleOauthProxyToggle(event.target.checked)}
                               />
                               <span className="codex-import-api-service-switch" />
@@ -604,9 +603,9 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                             )}
                           </div>
                         )}
-                        {/* macOS 当前构建不支持内置授权窗口代理：如实说明，不让重新授权看起来已走该出口。 */}
+                        {/* 旧版 WebKit 无法设置代理，保留手动授权入口。 */}
                         {reauthTargetAccount &&
-                          isMacOS &&
+                          oauthProxySupported === false &&
                           canUseCodexOAuthAccountProxy(reauthTargetAccount) && (
                             <p className="section-desc">
                               {t("codex.oauthProxy.macUnavailable")}
@@ -790,7 +789,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                   )}
                                 </button>
                               )}
-                              {!oauthPortInUse && oauthTimeoutInfo && (
+                              {!oauthPortInUse && (oauthTimeoutInfo || oauthProxySupported === null) && (
                                 <button
                                   className="btn btn-sm btn-outline"
                                   onClick={handleRetryOauthAfterTimeout}

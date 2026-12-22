@@ -109,6 +109,7 @@ impl ContextGauge {
 
 #[derive(Default)]
 pub(super) struct TurnUsage {
+    pub keyed: Value,
     messages: HashMap<String, Value>,
     last_message: Option<String>,
     request_credits: HashMap<String, f64>,
@@ -181,7 +182,7 @@ fn tokens(value: &Value) -> Option<Value> {
     (input.is_some() || output.is_some() || total.is_some()).then_some(result)
 }
 
-fn add_counters(usage: &mut Value, message: &Value) {
+pub(super) fn add_counters(usage: &mut Value, message: &Value) {
     for key in ["input_tokens", "output_tokens", "total_tokens"] {
         if let Some(n) = message[key].as_u64() {
             usage[key] =
@@ -214,6 +215,14 @@ impl TurnUsage {
             .unwrap_or(request);
         let usage = meta.get("usage").unwrap_or(&update["usage"]);
         if let Some(value) = tokens(usage) {
+            // Only keyed observations can be updated without counting a
+            // repeated or corrected message snapshot as another model step.
+            if !id.is_empty() {
+                if let Some(old) = self.messages.get(id) {
+                    super::acp_handoff_usage::subtract(&mut self.keyed, old);
+                }
+                add_counters(&mut self.keyed, &value);
+            }
             self.last_message = Some(id.to_owned());
             self.messages.insert(id.to_owned(), value);
         }
@@ -386,7 +395,6 @@ pub(super) fn antigravity_sample_needed(usage: &Value) -> Option<u64> {
 /// Read exactly the active conversation's newest generator. Never search
 /// neighboring sessions or use an earlier step if this one hasn't landed.
 fn latest_generator_usage(path: &Path, used: u64) -> Option<Value> {
-    use crate::modules::antigravity_token_usage::protobuf::parse_gen_metadata_slim;
     use rusqlite::{Connection, OpenFlags};
     let connection = Connection::open_with_flags(
         path,
@@ -398,10 +406,11 @@ fn latest_generator_usage(path: &Path, used: u64) -> Option<Value> {
         "SELECT CASE WHEN length(data)<=?1 THEN data END FROM gen_metadata ORDER BY idx DESC LIMIT 1",
         [4 * 1024 * 1024], |row| row.get(0),
     ).ok()?;
-    let step = parse_gen_metadata_slim(&data, true).usage?;
-    if step.total_tokens != used {
-        return None;
-    }
+    generator_usage(&data).filter(|step| step["total_tokens"].as_u64() == Some(used))
+}
+
+pub(super) fn generator_usage(data: &[u8]) -> Option<Value> {
+    let step = crate::modules::antigravity_token_usage::protobuf::parse_gen_metadata_slim(data, true).usage?;
     Some(json!({
         "input_tokens":step.input_tokens.checked_add(step.cache_read_tokens)?.checked_add(step.cache_write_tokens)?,
         "input_tokens_details":{"cached_tokens":step.cache_read_tokens,"cache_write_tokens":step.cache_write_tokens},

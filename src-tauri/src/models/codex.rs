@@ -298,6 +298,9 @@ pub struct CodexAccount {
     pub account_structure: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_note: Option<String>,
+    /// Per-account remaining percentages [short window, weekly]. Missing means use the global policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_switch_thresholds: Option<[u8; 2]>,
     /// 账号级出口代理。留空时继续使用全局/API 服务代理。
     #[serde(
         default,
@@ -733,6 +736,7 @@ impl CodexAccount {
             account_name: None,
             account_structure: None,
             account_note: None,
+            auto_switch_thresholds: None,
             egress_proxy_url: None,
             egress_proxy_disabled: false,
             egress_proxy_client_defaults: false,

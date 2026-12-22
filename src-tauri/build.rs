@@ -51,6 +51,10 @@ fn main() {
             .link();
         link_swift_package_products("MacosNativeMenuSwift");
         link_macos_swift_runtime_rpaths();
+        // Wry imports the two Network.framework proxy constructors added in
+        // macOS 14. Keep the host launchable on earlier versions. Only the
+        // availability-checked OAuth WebView may use those symbols.
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,Network");
     }
 
     tauri_build::build()

@@ -329,6 +329,8 @@ pub struct GeneralConfig {
     /// 是否启用 Codex 自动切号
     pub codex_auto_switch_enabled: bool,
     pub codex_auto_switch_while_running: bool,
+    #[serde(default)]
+    pub codex_auto_switch_order: config::CodexSwitchOrder,
     /// Codex 短周期自动切号阈值；缺少时长时用于 primary_window（百分比）
     pub codex_auto_switch_primary_threshold: i32,
     /// Codex 周额度自动切号阈值；缺少时长时用于 secondary_window（百分比）
@@ -1459,6 +1461,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "auto_switch_selected_account_ids"
             | "codex_auto_switch_enabled"
             | "codex_auto_switch_while_running"
+            | "codex_auto_switch_order"
             | "codex_auto_switch_primary_threshold"
             | "codex_auto_switch_secondary_threshold"
             | "codex_auto_switch_account_scope_mode"
@@ -1760,4 +1763,21 @@ mod antigravity_quota_query_tests {
             }
         }
     }
+}
+
+#[test]
+fn codex_switch_order_round_trips_without_enabling_automatic_switching() {
+    let key = "codex_auto_switch_order";
+    let mut raw = serde_json::to_value(UserConfig::default()).unwrap();
+    raw.as_object_mut().unwrap().remove(key);
+    let mut cfg: UserConfig = serde_json::from_value(raw).unwrap();
+    assert!(cfg.codex_auto_switch_order.rules.is_empty());
+    let order = serde_json::json!({"rules":["expiry","plan","remaining"],"plans":["team","pro"]});
+    let patch = JsonMap::from_iter([(key.to_owned(), order.clone())]);
+    apply_general_config_updates(&mut cfg, &patch).unwrap();
+    let saved = serde_json::to_value(&cfg).unwrap();
+    assert_eq!(saved[key], order);
+    let loaded: UserConfig = serde_json::from_value(saved).unwrap();
+    assert_eq!(loaded.codex_auto_switch_order, cfg.codex_auto_switch_order);
+    assert!(!loaded.codex_auto_switch_enabled);
 }

@@ -2423,7 +2423,12 @@ export function useCodexAccountsBaseController() {
             twoFactorSecret: undefined,
           }));
         } else if (editingAccountNoteId) {
-          await store.updateAccountNote(editingAccountNoteId, noteUpdate);
+          await store.updateAccountNote(editingAccountNoteId, {
+            ...noteUpdate,
+            switchThresholds: activeAccountNoteForm.switchThresholds
+              ? { custom: activeAccountNoteForm.switchThresholds }
+              : "global",
+          });
           setEditingAccountNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
         } else {
           return;

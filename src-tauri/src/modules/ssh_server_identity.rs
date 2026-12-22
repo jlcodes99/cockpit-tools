@@ -2,6 +2,11 @@
 use serde_json::Value;
 use std::collections::BTreeSet;
 
+const ASSIGNMENTS: &str = "thread-project-assignments";
+const MEMBERSHIP_HOSTS: &str = "thread-project-membership-host-ids";
+const PROJECTLESS: &str = "projectless-thread-ids";
+const PROJECT_MAP: &str = "app-server-project-id-by-legacy-project-id-by-host";
+
 pub(super) const CONNECTIONS: &str = "codex-managed-remote-connections";
 pub(super) const AUTO_CONNECT: &str = "remote-connection-auto-connect-by-host-id";
 pub(super) const SIGNED_OUT_OWNER: &str = "signed-out";
@@ -17,7 +22,7 @@ pub(super) const LOCAL_OWNER_VALUE_SUBKEYS: &[&str] = &[
     "electron-saved-workspace-roots",
     "electron-workspace-root-labels",
     "local-projects",
-    "app-server-project-id-by-legacy-project-id-by-host",
+    PROJECT_MAP,
     "app-server-projects-migration-by-host",
     "app-server-pending-project-deletions-by-host",
     "selected-project",
@@ -29,12 +34,12 @@ pub(super) const LOCAL_OWNER_VALUE_SUBKEYS: &[&str] = &[
     "pinned-project-ids",
     "sidebar-project-thread-orders",
     "sidebar-thread-metadata",
-    "thread-project-assignments",
-    "thread-project-membership-host-ids",
+    ASSIGNMENTS,
+    MEMBERSHIP_HOSTS,
     "thread-writable-roots",
     "thread-workspace-root-hints",
     "thread-projectless-output-directories",
-    "projectless-thread-ids",
+    PROJECTLESS,
     "project-order",
 ];
 
@@ -136,6 +141,9 @@ fn merge_owner_json_objects(
             Some(existing) if existing.is_null() && !v.is_null() => {
                 *existing = v.clone();
             }
+            // A project is one record. Its old roots and backing must not be
+            // grafted onto a newer version of the same project.
+            Some(_) if subkey == "local-projects" => {}
             Some(Value::Array(existing_arr)) if v.is_array() => {
                 if let Some(donor_arr) = v.as_array() {
                     for item in donor_arr {
@@ -210,6 +218,61 @@ fn merge_local_owner_subkey_values(subkey: &str, donors: &[&Value]) -> Option<Va
     }
 }
 
+// Desktop stores these fields globally. A thread explicitly removed from a
+// project is just as authoritative as an assignment. Import legacy scopes
+// together so neither side can undo the other, even if only one key is cached.
+fn merge_thread_memberships(state: &Value, owners: &[String]) -> serde_json::Map<String, Value> {
+    let mut assignments = state[ASSIGNMENTS].as_object().cloned().unwrap_or_default();
+    let mut hosts = state[MEMBERSHIP_HOSTS]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let mut ungrouped = state[PROJECTLESS].as_array().cloned().unwrap_or_default();
+    let mut removed: std::collections::HashSet<_> = ungrouped
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    for owner in owners {
+        let scoped = |key| &state[scoped_owner_value_key(key, owner)];
+        let incoming = scoped(ASSIGNMENTS);
+        if let Some(values) = scoped(MEMBERSHIP_HOSTS).as_object() {
+            for (id, host) in values {
+                if hosts.contains_key(id) || (removed.contains(id) && incoming.get(id).is_some()) {
+                    continue;
+                }
+                if let Some(existing) = assignments.get(id) {
+                    if existing["projectId"] != incoming[id]["projectId"]
+                        || existing["projectKind"] != incoming[id]["projectKind"]
+                    {
+                        continue;
+                    }
+                }
+                hosts.insert(id.clone(), host.clone());
+            }
+        }
+        if let Some(values) = incoming.as_object() {
+            for (id, assignment) in values {
+                if !removed.contains(id) && !assignments.contains_key(id) {
+                    assignments.insert(id.clone(), assignment.clone());
+                }
+            }
+        }
+        if let Some(values) = scoped(PROJECTLESS).as_array() {
+            for id in values.iter().filter_map(Value::as_str) {
+                if !assignments.contains_key(id) && removed.insert(id.to_owned()) {
+                    ungrouped.push(Value::from(id));
+                }
+            }
+        }
+    }
+    serde_json::Map::from_iter([
+        (ASSIGNMENTS.into(), Value::Object(assignments)),
+        (MEMBERSHIP_HOSTS.into(), Value::Object(hosts)),
+        (PROJECTLESS.into(), Value::Array(ungrouped)),
+    ])
+}
+
 pub(super) fn inherit_scoped_owner_local_state(
     state: &mut Value,
     next_owner: &str,
@@ -254,29 +317,46 @@ pub(super) fn inherit_scoped_owner_local_state(
     }
 
     let mut updates: Vec<(String, Value)> = Vec::new();
+    let mut memberships = None;
     for &subkey in LOCAL_OWNER_VALUE_SUBKEYS {
         let has_scoped = present_subkeys.contains(subkey);
         if !has_scoped {
             continue;
         }
-        let mut donors = Vec::new();
-        if let Some(ref active) = active_owner {
-            if let Some(val) = map.get(&scoped_owner_value_key(subkey, active)) {
-                donors.push(val);
-            }
-        }
-        if let Some(top_val) = map.get(subkey) {
-            donors.push(top_val);
-        }
-        for owner in &donor_owners {
-            if Some(owner.as_str()) == active_owner.as_deref() {
+        let merged = if matches!(subkey, ASSIGNMENTS | MEMBERSHIP_HOSTS | PROJECTLESS) {
+            // Leave unsupported formats untouched instead of normalizing them to empty maps.
+            let supported = |value: &Value| match subkey {
+                PROJECTLESS => value.is_array(),
+                _ => value.is_object(),
+            };
+            if map.get(subkey).is_some_and(|value| !supported(value))
+                || donor_owners.iter().any(|owner| {
+                    map.get(&scoped_owner_value_key(subkey, owner))
+                        .is_some_and(|value| !supported(value))
+                })
+            {
                 continue;
             }
-            if let Some(val) = map.get(&scoped_owner_value_key(subkey, owner)) {
-                donors.push(val);
+            memberships
+                .get_or_insert_with(|| merge_thread_memberships(state, &donor_owners))
+                .remove(subkey)
+        } else {
+            let mut donors = Vec::new();
+            let global_first = matches!(subkey, "local-projects" | PROJECT_MAP);
+            if !global_first {
+                if let Some(active) = &active_owner {
+                    donors.extend(map.get(&scoped_owner_value_key(subkey, active)));
+                }
             }
-        }
-        let Some(merged) = merge_local_owner_subkey_values(subkey, &donors) else {
+            donors.extend(map.get(subkey));
+            for owner in &donor_owners {
+                if global_first || Some(owner) != active_owner.as_ref() {
+                    donors.extend(map.get(&scoped_owner_value_key(subkey, owner)));
+                }
+            }
+            merge_local_owner_subkey_values(subkey, &donors)
+        };
+        let Some(merged) = merged else {
             continue;
         };
         let next_key = scoped_owner_value_key(subkey, next_owner);

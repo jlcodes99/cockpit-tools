@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "WebSocket transport",
+    "hint": "If replies often arrive only after Reconnecting 1/5 through 5/5, try turning this off to use HTTP streaming.",
+    "target": "Applies to {{name}}",
+    "title": "Reset configuration",
+    "description": "Reset config.toml and keep sign-in data and chats. Only the latest local backup is kept.",
+    "backup": "Last reset {{time}}",
+    "undo": "Undo reset",
+    "reset": "Reset",
+    "enable": "Enable WebSocket",
+    "disable": "Disable WebSocket",
+    "resetConfirm": "This removes custom settings for this instance, including MCP and model settings. Startup will recreate connection settings for bound services. Save your work first.",
+    "undoConfirm": "The last backup will replace config.toml. Changes since the reset will be lost. Save your work first.",
+    "enableConfirm": "Allow WebSocket for the active provider. Official connections changed here will return to the built-in provider. Save your work first.",
+    "disableConfirm": "Disable WebSocket for the active provider. Official accounts will use a separate HTTPS provider, which may affect chat visibility. Save your work first.",
+    "restart": "Apply and restart",
+    "prepare": "Apply and prepare CLI",
+    "saved": "Configuration applied.",
+    "changed": "Configuration changed. Review it and try again.",
+    "conflict": "The HTTP provider name is already in use. Existing settings were preserved.",
+    "invalid": "Cannot identify the connection settings. Check config.toml or reset the configuration."
+  },
   "switchNotice": {
     "label": "Switch notices",
     "inherit": "Use default ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Sum of account window percentages, without plan-capacity weighting. Colors follow account overview: ≥80% green, ≥40% yellow, ≥10% orange, below 10% red. Unknown values have no quota color.",
       "waiting": "Waiting for chat usage records",
       "refreshFailed": "Quota refresh failed. Previous results are retained. Try again.",
+      "accountRefreshFailed": "Couldn’t refresh account quotas. Try again.",
+      "quotaReadFailed": "Couldn’t load the latest quotas. Try again.",
+      "quotaReadAfterRefreshFailed": "Account quotas refreshed, but the latest totals couldn’t be loaded.",
       "refreshPartial": "Some account quotas could not be refreshed. Available results are retained.",
       "hostUnavailable": "Cockpit Tools is disconnected. Refresh is paused.",
       "refreshing": "Refreshing…",
@@ -896,6 +921,8 @@
         "denied": "Google did not grant access. Try signing in again.",
         "copyError": "Copy error message",
         "retryLogin": "Couldn’t finish signing in. Reopen the browser to try again.",
+        "exchangeNetwork": "Could not reach Google to finish signing in. Check your network and proxy, then get a new code.",
+        "emptyCode": "agy received no code. Reopen the sign-in link and paste the full code from this attempt.",
         "codeLabel": "Authorization code",
         "confirmCode": "Confirm sign-in",
         "manualCallbackLabel": "Manual callback URL",
@@ -3573,14 +3600,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Enabled",
-      "disabled": "Unavailable",
-      "unknown": "Status unknown",
-      "promoLimit": "60 min/week · remaining unknown",
+      "trial": "Trial",
       "trialRemaining": "≈{{minutes}} / 60 min left",
-      "resetAt": "Reset {{date}}",
-      "shared": "Shared with Codex and ChatGPT Work",
-      "limitUnknown": "Limit unknown"
+      "resetAt": "Reset {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Set by the model",
@@ -3592,6 +3614,9 @@
       "managedKeyRotation": "Codex manages this connection key. It cannot be rotated separately."
     },
     "activeSwitch": {
+      "pendingSessions": "Sessions pending",
+      "attention": "See details",
+      "subagentOf": "Subagent {{agent}} · Parent {{parent}}",
       "deferFailed": "Switching could not be paused. The countdown is still running. Try again.",
       "enable": "Allow automatic account switching while tasks are running",
       "hint": "After restart, resume only tasks interrupted by this switch in the default desktop instance. Use the session resume prompt if enabled, otherwise use the default prompt.",
@@ -3606,6 +3631,7 @@
       "pending": "Pending confirmation"
     },
     "desktopResume": {
+      "observed": "New turn detected",
       "cancel": "Cancel resume",
       "cancelled": "The client started. Resuming the session was canceled.",
       "waiting": "Waiting for the original conversation…",
@@ -3748,6 +3774,22 @@
       "token": "PushPlus token",
       "settingsError": "Could not load or save reminder settings."
     },
+    "accountAlias": {
+      "edit": "Edit account display name",
+      "name": "Display name",
+      "placeholder": "Leave blank to show email",
+      "error": "Could not save the display name"
+    },
+    "switchOrder": {
+      "title": "Switch priority",
+      "default": "Default order",
+      "plan": "Plan",
+      "expiry": "Earliest expiry",
+      "hint": "Compare eligible accounts in order. Use short-window quota, or weekly quota for weekly-only accounts. Ties favor the least recently used account.",
+      "limits": "Auto-switch thresholds",
+      "global": "Use global settings",
+      "limitHint": "Switch when either window reaches or falls below its threshold. Set 0% to use the full quota."
+    },
     "thresholds": {
       "shortCycle": "Short-cycle quota",
       "weekly": "Weekly quota",
@@ -3776,7 +3818,7 @@
     "oauthProxy": {
       "toggle": "Authorize via proxy",
       "hint": "The built-in sign-in window, token exchange and first quota check use this proxy. Turn this off if sign-in requires a pop-up.",
-      "macUnavailable": "This macOS build cannot proxy the built-in sign-in window.",
+      "macUnavailable": "Using a proxy in the built-in sign-in window requires macOS 14 or later.",
       "reauthExit": "This sign-in uses this exit: {{name}}",
       "urlLabel": "Proxy link",
       "urlPlaceholder": "HTTP(S), SOCKS5 or node link",
@@ -5511,7 +5553,7 @@
       "accountStaggerInvalid": "Enter an integer between 0 and 1440 minutes.",
       "accountStaggerDisabledPoolHint": "Staggered queue is unavailable with API Service pool; switch to manual account selection.",
       "accountStaggerNeedTwoAccountsHint": "Select at least 2 accounts for staggered wake-up to take effect.",
-      "accountStaggerWindowWarn": "{{count}} accounts × {{minutes}} min = {{total}} min exceeds a typical 5-hour window; verify this interval.",
+      "accountStaggerWindowWarn": "({{count}} − 1) accounts × {{minutes}} min = {{total}} min exceeds a typical 5-hour window; verify this interval.",
       "accountStaggerOrderLabel": "Wake-up order (1st account triggers on reset)",
       "accountStaggerAnchorBadge": "Anchor",
       "accountStaggerMoveUp": "Move up",
@@ -6291,6 +6333,8 @@
         "sessionIdentityMappingSaveNote": "After confirming, save the settings to apply the change.",
         "sessionAffinity": "Session Affinity",
         "sessionAffinityTtl": "Expiration (seconds)",
+        "chatToolSearch": "Chat tool search",
+        "chatToolSearchHint": "Let Codex load tools on demand for Chat providers that support function calls. This does not enable web search.",
         "responsesWebsockets": "Responses WebSocket",
         "maxRetryCredentials": "Retry Accounts",
         "maxRetryInterval": "Retry Wait",
@@ -6431,6 +6475,7 @@
         "tokenInput": "In",
         "tokenOutput": "Out",
         "tokenCache": "Cached",
+        "turnAccounting": "Counted per turn",
         "acpContext": "Context",
         "acpCredits": "Credits used",
         "tokenTotal": "Total tokens",
@@ -9469,7 +9514,7 @@
       "title": "CodeBuddy CN Account Info (click to expand/collapse)",
       "desc": "Switching accounts requires reading CodeBuddy CN local auth storage and calling system credential services for decryption/re-encryption. Data is processed locally only.",
       "permission": "Permission scope: read CodeBuddy CN auth database (state.vscdb), call system credential capabilities (macOS Keychain / Windows DPAPI / Linux Secret Service) for decrypt/write-back.",
-      "network": "Network scope: OAuth login and token refresh require network requests to codebuddy.cn and copilot.tencent.com; resource-package quota refresh calls billing APIs. No local keys or credentials are uploaded."
+      "network": "Sign-in, renewal and quota checks send the required account tokens to copilot.tencent.com or codebuddy.cn. QR sign-in also contacts WeChat. Login files and system keys stay on this device."
     },
     "import": {
       "localDesc": "Import account data from local CodeBuddy CN client or a JSON file.",
@@ -9504,6 +9549,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Daily reset · {{time}}",
     "search": "Search WorkBuddy AI accounts",
     "noAccounts": "No WorkBuddy AI accounts",
     "addAccount": "Add a WorkBuddy AI account",
@@ -10714,6 +10760,7 @@
     "addBackup": "Add backup",
     "backupEmpty": "Choose backups from the current API Service pool before enabling.",
     "declarations": "Capability declarations",
+    "chatWebSearch": "If the gateway supports standalone search, set standalone_web_search = true under [features] in config.toml. To turn off web search, set web_search = \"disabled\" at the top level.",
     "declarationHint": "Undeclared items inherit all-model declarations, otherwise they are unknown. Accounts with unknown required capabilities are not eligible backups. Exact-model declarations take priority. Manual declarations are untested and cannot bypass protocol restrictions.",
     "addDeclaration": "Add declaration",
     "account": "Select account",

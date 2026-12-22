@@ -1,3 +1,5 @@
+import { CodexSwitchRules, type CodexSwitchOrder } from './codex/CodexSwitchRules';
+import { CodexConfigMaintenance } from './codex/CodexConfigMaintenance';
 import { AntigravityAutoSwitchFamilySettings } from './AntigravityAutoSwitchFamilySettings';
 import { GeminiDesktopSettingsPanel } from './gemini/GeminiDesktopSettingsPanel';
 import { isPlatformAvailable } from '../types/platform';
@@ -23,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { confirm as confirmDialog, open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
+import { dirname } from '@tauri-apps/api/path';
 import {
   Settings,
   RefreshCw,
@@ -225,6 +228,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   auto_switch_selected_account_ids?: string[];
   codex_auto_switch_enabled: boolean;
   codex_auto_switch_while_running?: boolean;
+  codex_auto_switch_order?: CodexSwitchOrder;
   codex_auto_switch_primary_threshold: number;
   codex_auto_switch_secondary_threshold: number;
   codex_auto_switch_account_scope_mode?: string;
@@ -559,7 +563,7 @@ function StandardQuickSettingsPopover({
   useEffect(() => {
     if (!isOpen) setPathClient(undefined);
   }, [isOpen]);
-  const [openingCodexConfig, setOpeningCodexConfig] = useState(false);
+  const [openingCodexConfig, setOpeningCodexConfig] = useState<'file' | 'folder' | null>(null);
   const [codexModelManagementConfig, setCodexModelManagementConfig] =
     useState<CodexQuickConfig | null>(null);
   const [codexModelManagementLoading, setCodexModelManagementLoading] = useState(false);
@@ -1131,20 +1135,25 @@ function StandardQuickSettingsPopover({
     }
   };
 
-  const handleOpenCodexConfigToml = useCallback(async () => {
+  const handleOpenCodexConfig = async (target: 'file' | 'folder') => {
     if (openingCodexConfig) return;
-    setOpeningCodexConfig(true);
+    setOpeningCodexConfig(target);
     try {
-      await codexService.openCodexConfigToml();
+      if (target === 'folder') {
+        const path = await dirname(await codexService.getCodexConfigTomlPath());
+        await invoke('open_local_path', { path });
+      } else {
+        await codexService.openCodexConfigToml();
+      }
     } catch (err) {
-      setError(t('quickSettings.error.openCodexConfigFailed', {
-        error: String(err),
-        defaultValue: '打开 Codex config.toml 失败：{{error}}',
-      }));
+      const error = String(err);
+      setError(target === 'folder'
+        ? t('error.fileCorrupted.openFolderFailed', { error })
+        : t('quickSettings.error.openCodexConfigFailed', { error }));
     } finally {
-      setOpeningCodexConfig(false);
+      setOpeningCodexConfig(null);
     }
-  }, [openingCodexConfig, t]);
+  };
 
   const getTitle = () => {
     if (type === 'workbuddy_ai') return t('settings.general.workbuddyAiSettingsTitle');
@@ -3056,12 +3065,21 @@ function StandardQuickSettingsPopover({
                   <div className="qs-row-control">
                     <button
                       className="qs-btn"
-                      onClick={() => void handleOpenCodexConfigToml()}
-                      disabled={openingCodexConfig}
+                      onClick={() => void handleOpenCodexConfig('file')}
+                      disabled={openingCodexConfig !== null}
                     >
-                      {openingCodexConfig
+                      {openingCodexConfig === 'file'
                         ? t('common.loading', '加载中...')
                         : t('quickSettings.codex.openConfigToml', '打开文件')}
+                    </button>
+                    <button
+                      className="qs-btn"
+                      onClick={() => void handleOpenCodexConfig('folder')}
+                      disabled={openingCodexConfig !== null}
+                    >
+                      {openingCodexConfig === 'folder'
+                        ? t('common.loading')
+                        : t('instances.actions.openFolder')}
                     </button>
                   </div>
                 </div>
@@ -3069,6 +3087,7 @@ function StandardQuickSettingsPopover({
                   {t('quickSettings.codex.openConfigHint', '快速打开当前使用的 Codex config.toml 文件。')}
                 </div>
 
+                <CodexConfigMaintenance onChanged={loadCodexModelManagement} />
                 <div className="qs-row">
                   <div className="qs-row-label">
                     <Zap size={15} />
@@ -3242,6 +3261,8 @@ function StandardQuickSettingsPopover({
                     </div>
                   </div>
 
+                  <CodexSwitchRules value={config.codex_auto_switch_order}
+                    onChange={order => void saveConfig({ codex_auto_switch_order: order })} />
                   {config.codex_auto_switch_enabled && (
                     <div className="qs-field-group" style={{ animation: 'qsFadeUp 0.2s ease both' }}>
                       <div className="qs-row">

@@ -178,7 +178,7 @@ pub(super) fn schema(db: &Connection) -> Result<Schema, String> {
         let mut expected_version = 1;
         for row in rows {
             let (version, success) = row.map_err(|e| error("SCHEMA", e))?;
-            if version != expected_version || version > 9 || success != 1 {
+            if version != expected_version || version > 11 || success != 1 {
                 return Err(error(
                     "SCHEMA",
                     "incomplete or unsupported history migrations",
@@ -188,7 +188,8 @@ pub(super) fn schema(db: &Connection) -> Result<Schema, String> {
             migrations.push((version, success));
         }
     }
-    let observation_indexes_migrated = migrations.last().is_some_and(|&(version, _)| version == 9);
+    let version = migrations.last().map_or(0, |&(version, _)| version);
+    let observation_indexes_migrated = version >= 9;
     if observation_indexes_migrated {
         for (name, expected_sql) in REALTIME_OBSERVATION_INDEXES {
             // index_info does not expose the expressions or the partial-index predicate.
@@ -248,7 +249,17 @@ pub(super) fn schema(db: &Connection) -> Result<Schema, String> {
                 .map_err(|e| error("SCHEMA", e))?
         };
         let (required, optional) = expected(name);
-        for &(field, kind, not_null, pk) in required {
+        // Since v10 these columns are part of the typed projection backup.
+        // Require the corresponding migration, owner table and nullable type.
+        let mut required = required.to_vec();
+        if version >= 10 && name == "thread_turns" {
+            required.push(("client_turn_id", "TEXT", false, 0));
+        }
+        if version >= 11 && name == "thread_history_projection_state" {
+            required.push(("items_revision", "TEXT", false, 0));
+            required.push(("items_revision_byte_offset", "INTEGER", false, 0));
+        }
+        for &(field, kind, not_null, pk) in &required {
             if !columns
                 .iter()
                 .any(|c| c.name == field && c.kind == kind && c.not_null == not_null && c.pk == pk)

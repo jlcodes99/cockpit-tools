@@ -564,7 +564,6 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                 variant="general"
                 onChange={updates => setAntigravityDesktopSettings(current => ({ ...current, ...updates }))}
               />
-              <p className="row-desc">{t('antigravityLaunch.desktopSettingsHint')}</p>
               <div className="settings-row"><PlatformLaunchPathField target="antigravity" /></div>
 
               {antigravitySeamlessSwitchUnlocked && (

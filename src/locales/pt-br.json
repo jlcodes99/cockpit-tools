@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "Transporte WebSocket",
+    "hint": "Se as respostas só chegam após reconexões de 1/5 a 5/5, desative para testar o fluxo HTTP.",
+    "target": "Aplica-se a {{name}}",
+    "title": "Restaurar padrões",
+    "description": "Redefine config.toml sem apagar o login nem as conversas. Mantém apenas a última cópia local.",
+    "backup": "Última redefinição {{time}}",
+    "undo": "Desfazer",
+    "reset": "Redefinir",
+    "enable": "Ativar WebSocket",
+    "disable": "Desativar WebSocket",
+    "resetConfirm": "Remove ajustes personalizados, incluindo MCP e modelos. Os serviços vinculados serão reconfigurados ao iniciar. Salve seu trabalho.",
+    "undoConfirm": "A última cópia substituirá config.toml. As alterações posteriores serão perdidas.",
+    "enableConfirm": "Permite WebSocket e restaura a conexão integrada das contas oficiais. Salve seu trabalho.",
+    "disableConfirm": "Contas oficiais usarão um perfil HTTPS separado. Algumas conversas poderão ficar ocultas. Salve seu trabalho.",
+    "restart": "Aplicar e reiniciar",
+    "prepare": "Preparar a CLI",
+    "saved": "Configuração aplicada.",
+    "changed": "A configuração mudou. Confira e tente novamente.",
+    "conflict": "O nome do provedor HTTP já está em uso.",
+    "invalid": "Conexão desconhecida. Confira ou redefina config.toml."
+  },
   "switchNotice": {
     "label": "Avisos de troca",
     "inherit": "Padrão ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Soma das porcentagens restantes, sem ponderação pela capacidade do plano. Cores iguais às da visão de contas: ≥80% verde, ≥40% amarelo, ≥10% laranja e abaixo de 10% vermelho. Valores desconhecidos não recebem cor de cota.",
       "waiting": "Aguardando registros de uso da conversa",
       "refreshFailed": "Falha ao atualizar a cota. Os resultados anteriores foram mantidos. Tente novamente.",
+      "accountRefreshFailed": "Não foi possível atualizar as cotas das contas. Tente novamente.",
+      "quotaReadFailed": "Não foi possível carregar as cotas atuais. Tente novamente.",
+      "quotaReadAfterRefreshFailed": "As cotas das contas foram atualizadas, mas não foi possível carregar o resumo atual.",
       "refreshPartial": "Algumas cotas não puderam ser atualizadas. Os resultados disponíveis foram mantidos.",
       "hostUnavailable": "Cockpit Tools está desconectado. A atualização está pausada.",
       "refreshing": "Atualizando…",
@@ -889,6 +914,8 @@
         "denied": "O Google não concedeu acesso. Tente entrar novamente.",
         "copyError": "Copiar erro",
         "retryLogin": "Não foi possível entrar. Abra o navegador novamente e tente mais uma vez.",
+        "exchangeNetwork": "Não foi possível acessar o Google para concluir o login. Verifique a rede e o proxy e solicite outro código.",
+        "emptyCode": "O agy não recebeu o código. Abra o link de login novamente e cole o novo código completo.",
         "codeLabel": "Código de autorização",
         "confirmCode": "Confirmar acesso",
         "manualCallbackLabel": "Inserir URL de callback manualmente",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Disponível",
-      "disabled": "Indisponível",
-      "unknown": "Status desconhecido",
-      "promoLimit": "60 min/semana · saldo desconhecido",
+      "trial": "Teste",
       "trialRemaining": "Restam ≈{{minutes}} / 60 min",
-      "resetAt": "Redefinição {{date}}",
-      "shared": "Cota compartilhada com Codex e ChatGPT Work",
-      "limitUnknown": "Limite desconhecido"
+      "resetAt": "Redefinição {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Definido pelo modelo",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "O Codex gerencia a chave desta conexão. Não é possível alterá-la separadamente."
     },
     "activeSwitch": {
+      "pendingSessions": "Sessões pendentes",
+      "attention": "Ver detalhes",
+      "subagentOf": "Subagente {{agent}} · Sessão principal {{parent}}",
       "deferFailed": "Não foi possível pausar a troca. A contagem continua. Tente novamente.",
       "enable": "Permitir troca automática de conta durante tarefas em andamento",
       "hint": "Após reiniciar a instância padrão do aplicativo, retome apenas as tarefas interrompidas por esta troca. Use o prompt de retomada da sessão se estiver ativado ou o prompt padrão caso contrário.",
@@ -3354,6 +3379,7 @@
       "pending": "Aguardando confirmação"
     },
     "desktopResume": {
+      "observed": "Novo turno detectado",
       "cancel": "Cancelar retomada",
       "cancelled": "O cliente foi iniciado. A retomada da sessão foi cancelada.",
       "waiting": "Aguardando a conversa original…",
@@ -3496,6 +3522,22 @@
       "token": "Token do PushPlus",
       "settingsError": "Não foi possível carregar ou salvar as configurações do aviso."
     },
+    "accountAlias": {
+      "edit": "Editar nome da conta",
+      "name": "Nome de exibição",
+      "placeholder": "Deixe em branco para mostrar o e-mail",
+      "error": "Não foi possível salvar o nome"
+    },
+    "switchOrder": {
+      "title": "Prioridade de troca",
+      "default": "Ordem padrão",
+      "plan": "Plano",
+      "expiry": "Vencimento mais próximo",
+      "hint": "Compare as contas aptas na ordem indicada. Use o saldo de curto prazo ou o semanal se for o único. Em caso de empate, prefira a conta sem uso há mais tempo.",
+      "limits": "Limites de troca",
+      "global": "Usar ajustes globais",
+      "limitHint": "Troque se um saldo atingir o limite ou ficar abaixo dele. Use 0% para esgotar a cota."
+    },
     "thresholds": {
       "shortCycle": "Cota curta",
       "weekly": "Cota semanal",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "Autorizar via proxy",
       "hint": "A janela integrada, a troca de tokens e a primeira consulta de cota usam este proxy. Desative esta opção se o login exigir uma janela pop-up.",
-      "macUnavailable": "Esta versão para macOS não aceita proxy na janela integrada.",
+      "macUnavailable": "O uso de proxy na janela de login integrada requer o macOS 14 ou posterior.",
       "reauthExit": "Este login usa esta saída: {{name}}",
       "urlLabel": "Link de proxy",
       "urlPlaceholder": "HTTP(S), SOCKS5 ou link de nó",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "Informe um número inteiro entre 0 e 1440 minutos.",
       "accountStaggerDisabledPoolHint": "A fila escalonada não está disponível no pool do serviço API; alterne para seleção manual.",
       "accountStaggerNeedTwoAccountsHint": "Selecione pelo menos 2 contas para ativar o despertar escalonado.",
-      "accountStaggerWindowWarn": "{{count}} contas × {{minutes}} min = {{total}} min excede a janela típica de 5 horas; verifique o intervalo.",
+      "accountStaggerWindowWarn": "({{count}} − 1) contas × {{minutes}} min = {{total}} min excede a janela típica de 5 horas; verifique o intervalo.",
       "accountStaggerOrderLabel": "Ordem de despertar (a 1ª conta dispara no reset)",
       "accountStaggerAnchorBadge": "Âncora",
       "accountStaggerMoveUp": "Mover para cima",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "Após confirmar, salve as configurações para aplicar a alteração.",
         "sessionAffinity": "Afinidade de sessão",
         "sessionAffinityTtl": "Expiração (segundos)",
+        "chatToolSearch": "Buscar ferramentas do Chat",
+        "chatToolSearchHint": "O Codex carrega ferramentas sob demanda em provedores de Chat compatíveis com chamadas de função. A busca na web não é ativada.",
         "responsesWebsockets": "Responses por WebSocket",
         "maxRetryCredentials": "Contas retry",
         "maxRetryInterval": "Espera retry",
@@ -6077,6 +6121,7 @@
         "tokenInput": "Entrada",
         "tokenOutput": "Saída",
         "tokenCache": "Cache",
+        "turnAccounting": "Total por turno",
         "acpContext": "Contexto",
         "acpCredits": "Créditos usados",
         "tokenTotal": "Total",
@@ -8777,7 +8822,7 @@
       "title": "Informacoes de gerenciamento de conta do CodeBuddy CN (clique para expandir/recolher)",
       "desc": "A troca de conta requer leitura do armazenamento local de autenticacao do CodeBuddy CN e chamada dos servicos de credenciais do sistema para descriptografar e recriptografar. Os dados sao processados somente localmente.",
       "permission": "Escopo de permissao: ler o banco de autenticacao do CodeBuddy CN (state.vscdb), chamar recursos de credenciais do sistema (Keychain do macOS / DPAPI do Windows / Secret Service do Linux) para descriptografar e regravar.",
-      "network": "Escopo de rede: login OAuth e renovacao de token exigem requisicoes para codebuddy.cn / copilot.tencent.com; consultas de cota chamam APIs de cobranca. Nenhuma chave local ou credencial e enviada."
+      "network": "O login, a renovação e a consulta da cota enviam os tokens necessários para copilot.tencent.com ou codebuddy.cn. O login por código QR também usa o WeChat. Os arquivos de login e as chaves do sistema ficam neste dispositivo."
     },
     "import": {
       "localDesc": "Importe dados de conta do cliente local do CodeBuddy CN ou de um arquivo JSON.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Renovação diária · {{time}}",
     "search": "Buscar contas do WorkBuddy AI",
     "noAccounts": "Nenhuma conta do WorkBuddy AI",
     "addAccount": "Adicionar conta do WorkBuddy AI",
@@ -10408,6 +10454,7 @@
     "addBackup": "Adicionar reserva",
     "backupEmpty": "Antes de ativar, escolha reservas no grupo atual do serviço de API.",
     "declarations": "Declarações de recursos",
+    "chatWebSearch": "Se o gateway aceitar busca independente, defina standalone_web_search = true em [features] no config.toml. Para desativar a busca na web, defina web_search = \"disabled\" no nível superior.",
     "declarationHint": "Itens não declarados herdam as declarações para todos os modelos; caso contrário, são desconhecidos. Contas com recursos necessários desconhecidos não servem de reserva. A declaração do modelo exato tem prioridade. Declarações manuais não foram testadas e não contornam restrições do protocolo.",
     "addDeclaration": "Adicionar declaração",
     "account": "Escolher conta",

@@ -16,20 +16,29 @@ pub(super) struct Endpoint {
     pub binding: String,
     pub scope: super::recent_account::RequestScope,
     pub version: u32,
+    pub display_only: bool,
 }
 pub(super) fn endpoint(profile: &Path) -> Result<Option<Endpoint>, String> {
     let Some((base, key, scope)) = super::recent_account::profile_gateway(profile)? else {
         return Ok(None);
     };
-    let Some(connection) = remote::cached_memory(&base, &key) else {
+    let (service_id, version, display_only) = if let Some(view) = remote::statusline(&base, &key) {
+        (view.service_id, view.key_views_version, true)
+    } else if let Some(connection) = remote::cached_memory(&base, &key) {
+        (connection.service_id, connection.key_views_version, false)
+    } else {
         return Ok(None);
     };
     let mut hash = Sha256::new();
+    if display_only {
+        hash.update(b"cockpit-statusline");
+        hash.update(version.to_le_bytes());
+    }
     for value in [
         profile.to_string_lossy().as_ref(),
         &base,
         &key,
-        &connection.service_id,
+        &service_id,
         scope.instance_id.as_deref().unwrap_or(""),
         scope.installation_id.as_deref().unwrap_or(""),
     ] {
@@ -39,10 +48,11 @@ pub(super) fn endpoint(profile: &Path) -> Result<Option<Endpoint>, String> {
     Ok(Some(Endpoint {
         base,
         key,
-        service_id: connection.service_id,
+        service_id,
         binding: format!("{:x}", hash.finalize()),
         scope,
-        version: connection.key_views_version,
+        version,
+        display_only,
     }))
 }
 
@@ -50,6 +60,9 @@ pub(super) fn dialog_endpoint(profile: &Path) -> Result<Option<Endpoint>, String
     let Some(endpoint) = endpoint(profile)? else {
         return Ok(None);
     };
+    if endpoint.display_only {
+        return Ok(Some(endpoint));
+    }
     let local = super::recent_account::read_only_data_dir()
         .and_then(|dir| super::recent_account::read_small_file(&dir.join("codex_local_access.json")))
         .ok()
@@ -242,6 +255,14 @@ pub(super) fn speed(
     selection: &OutputSpeedSelection,
 ) -> SpeedRead {
     let selection = selection.normalized();
+    if endpoint.display_only && endpoint.version < 1 {
+        return SpeedRead {
+            binding: Some(endpoint.binding.clone()),
+            selection,
+            result: Ok(None),
+            transient_failure: false,
+        };
+    }
     let mut request = query(endpoint, Some(thread));
     request.model = selection.model.clone();
     request.service_tier = selection.service_tier.clone();

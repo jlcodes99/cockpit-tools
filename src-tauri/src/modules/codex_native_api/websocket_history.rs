@@ -217,7 +217,7 @@ impl History {
         Ok(Some(full))
     }
 
-    pub fn completed_quota_replay(
+    pub fn completed_rate_limit_replay(
         &self,
         prepared: &Prepared,
     ) -> Result<Option<Value>, ServiceError> {

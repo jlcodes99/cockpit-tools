@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "WebSocket 通信",
+    "hint": "返信の前に毎回 1/5 から 5/5 まで再接続する場合は、オフにして HTTP ストリーミングをお試しください。",
+    "target": "対象 {{name}}",
+    "title": "設定を初期化",
+    "description": "ログイン情報と会話を残し、config.toml を初期化します。ローカルに直近のバックアップのみ保存します。",
+    "backup": "前回の初期化 {{time}}",
+    "undo": "元に戻す",
+    "reset": "初期化",
+    "enable": "WebSocket を有効化",
+    "disable": "WebSocket を無効化",
+    "resetConfirm": "MCP やモデルなどの個別設定を削除し、起動時に連携サービスの接続設定を再作成します。作業を保存してください。",
+    "undoConfirm": "直近のバックアップで config.toml を上書きします。初期化後の変更は失われます。",
+    "enableConfirm": "WebSocket を許可し、公式接続を標準設定に戻します。作業を保存してください。",
+    "disableConfirm": "公式アカウントは専用の HTTPS 設定に切り替わり、履歴の表示に影響する場合があります。作業を保存してください。",
+    "restart": "適用して再起動",
+    "prepare": "適用して CLI を準備",
+    "saved": "設定を適用しました。",
+    "changed": "設定が変更されました。確認して再試行してください。",
+    "conflict": "HTTP プロバイダー名は使用中です。",
+    "invalid": "接続設定が不明です。config.toml を確認または初期化してください。"
+  },
   "switchNotice": {
     "label": "切り替え通知",
     "inherit": "既定値（{{mode}}）",
@@ -536,6 +558,9 @@
       "aggregateHint": "各アカウントの残り枠の割合を合計し、プラン容量では加重しません。アカウント一覧と同じ色分けです：80%以上は緑、40%以上は黄、10%以上は橙、10%未満は赤。不明な値は色分けしません。",
       "waiting": "会話の使用量記録を待機中",
       "refreshFailed": "クォータの更新に失敗しました。前回の結果を保持しています。再試行してください。",
+      "accountRefreshFailed": "アカウントの割り当てを更新できませんでした。再試行してください。",
+      "quotaReadFailed": "最新の割り当てを読み込めませんでした。再試行してください。",
+      "quotaReadAfterRefreshFailed": "アカウントの割り当てを更新しましたが、最新の集計を読み込めませんでした。",
       "refreshPartial": "一部のアカウントのクォータを更新できませんでした。利用可能な結果を保持しています。",
       "hostUnavailable": "Cockpit Tools に接続されていないため、更新を停止しています。",
       "refreshing": "更新中…",
@@ -889,6 +914,8 @@
         "denied": "Google のアクセス許可が得られませんでした。もう一度ログインしてください。",
         "copyError": "エラーをコピー",
         "retryLogin": "ログインできませんでした。ブラウザを開き直してお試しください。",
+        "exchangeNetwork": "Google に接続できず、ログインを完了できませんでした。ネットワークとプロキシを確認し、新しいコードを取得してください。",
+        "emptyCode": "agy がコードを受信できませんでした。ログインリンクを開き直し、今回発行されたコードをすべて貼り付けてください。",
         "codeLabel": "認証コード",
         "confirmCode": "認証を確定",
         "manualCallbackLabel": "手動でコールバックURLを入力",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "利用可能",
-      "disabled": "利用不可",
-      "unknown": "状態不明",
-      "promoLimit": "週60分 · 残り時間不明",
+      "trial": "お試し",
       "trialRemaining": "残り約 {{minutes}} / 60 分",
-      "resetAt": "リセット {{date}}",
-      "shared": "Codex と ChatGPT Work と共通の使用枠",
-      "limitUnknown": "上限不明"
+      "resetAt": "リセット {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "モデルが指定",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "この接続キーは Codex が管理しているため、個別に更新できません。"
     },
     "activeSwitch": {
+      "pendingSessions": "一部のセッションは未確認",
+      "attention": "詳細を確認",
+      "subagentOf": "サブエージェント {{agent}} · 親セッション {{parent}}",
       "deferFailed": "切り替えを一時停止できません。カウントダウン中にもう一度お試しください。",
       "enable": "タスク実行中のアカウント自動切り替えを許可",
       "hint": "既定のデスクトップインスタンスの再起動後、今回の切り替えで中断したタスクのみ再開します。セッション再開プロンプトが有効ならそれを使い、無効なら既定のプロンプトを使います。",
@@ -3354,6 +3379,7 @@
       "pending": "確認待ち"
     },
     "desktopResume": {
+      "observed": "新しいターンを検出しました",
       "cancel": "再開をキャンセル",
       "cancelled": "クライアントは起動しました。セッションの再開をキャンセルしました。",
       "waiting": "元の会話の準備を待っています…",
@@ -3496,6 +3522,22 @@
       "token": "PushPlus トークン",
       "settingsError": "通知設定を読み込めないか、保存できませんでした。"
     },
+    "accountAlias": {
+      "edit": "アカウント表示名を編集",
+      "name": "表示名",
+      "placeholder": "空欄の場合はメールアドレスを表示",
+      "error": "表示名を保存できませんでした"
+    },
+    "switchOrder": {
+      "title": "切替の優先順位",
+      "default": "既定の順序",
+      "plan": "プラン",
+      "expiry": "期限が近い順",
+      "hint": "候補を上から順に比較します。短期枠の残量を使い、週枠のみの場合は週の残量を使います。同点なら最終使用が最も古いものを優先します。",
+      "limits": "自動切替のしきい値",
+      "global": "全体設定に従う",
+      "limitHint": "どちらかの残量がしきい値以下になると切り替えます。0% で使い切ります。"
+    },
     "thresholds": {
       "shortCycle": "短期枠",
       "weekly": "週次枠",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "プロキシで認証",
       "hint": "内蔵画面、トークン交換、初回の利用枠確認にこのプロキシを使用します。 ログインにポップアップが必要な場合は、この設定をオフにしてください。",
-      "macUnavailable": "この macOS ビルドでは内蔵画面のプロキシに対応していません。",
+      "macUnavailable": "内蔵のログイン画面でプロキシを使用するには macOS 14 以降が必要です。",
       "reauthExit": "このログインでは次の出口を使用します：{{name}}",
       "urlLabel": "プロキシリンク",
       "urlPlaceholder": "HTTP(S)、SOCKS5 またはノードリンク",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "0〜1440 の整数（分）を入力してください。",
       "accountStaggerDisabledPoolHint": "API サービスプール使用時は時差キューを利用できません。手動アカウント選択に切り替えてください。",
       "accountStaggerNeedTwoAccountsHint": "時差起動を有効にするには 2 つ以上のアカウントを選択してください。",
-      "accountStaggerWindowWarn": "{{count}} アカウント × {{minutes}} 分 = {{total}} 分となり、一般的な 5 時間枠を超えています。設定を確認してください。",
+      "accountStaggerWindowWarn": "({{count}} − 1) アカウント × {{minutes}} 分 = {{total}} 分となり、一般的な 5 時間枠を超えています。設定を確認してください。",
       "accountStaggerOrderLabel": "起動順（1 番目がリセット基準アカウント）",
       "accountStaggerAnchorBadge": "基準",
       "accountStaggerMoveUp": "上へ移動",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "確認後、設定を保存すると変更が適用されます。",
         "sessionAffinity": "セッション固定",
         "sessionAffinityTtl": "有効期限（秒）",
+        "chatToolSearch": "Chat ツール検索",
+        "chatToolSearchHint": "関数呼び出しに対応した Chat で Codex が必要なツールだけを読み込みます。ウェブ検索は有効になりません。",
         "responsesWebsockets": "WebSocket 経由の Responses",
         "maxRetryCredentials": "再試行アカウント",
         "maxRetryInterval": "再試行待ち",
@@ -6077,6 +6121,7 @@
         "tokenInput": "入力",
         "tokenOutput": "出力",
         "tokenCache": "キャッシュ",
+        "turnAccounting": "ターン単位で集計",
         "acpContext": "コンテキスト",
         "acpCredits": "使用クレジット",
         "tokenTotal": "合計",
@@ -8777,7 +8822,7 @@
       "title": "CodeBuddy CN アカウント管理ガイド（クリックで展開/折りたたみ）",
       "desc": "アカウント切り替えには、CodeBuddy CN のローカル認証ストレージを読み取り、システム資格情報サービスで復号・再暗号化する必要があります。データはローカルでのみ処理されます。",
       "permission": "権限範囲：CodeBuddy CN 認証データベース（state.vscdb）を読み取り、システム資格情報機能（macOS Keychain / Windows DPAPI / Linux Secret Service）を呼び出して復号・書き戻しを行います。",
-      "network": "ネットワーク範囲：OAuth ログインと Token 更新では codebuddy.cn / copilot.tencent.com へのリクエストが必要で、クォータ照会では課金 API を呼び出します。ローカルの鍵や認証情報はアップロードされません。"
+      "network": "ログイン、認証の更新、利用枠の確認時に、必要なアカウントトークンを copilot.tencent.com または codebuddy.cn に送信します。QR コードでのログインでは WeChat にも接続します。ログインファイルとシステムキーは端末内に残ります。"
     },
     "import": {
       "localDesc": "ローカルの CodeBuddy CN クライアントまたは JSON ファイルからアカウントデータを取り込めます。",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "日次リセット · {{time}}",
     "search": "WorkBuddy AI アカウントを検索",
     "noAccounts": "WorkBuddy AI アカウントがありません",
     "addAccount": "WorkBuddy AI アカウントを追加",
@@ -10408,6 +10454,7 @@
     "addBackup": "予備を追加",
     "backupEmpty": "有効化の前に、現在の API サービスプールから予備を選択してください。",
     "declarations": "機能の申告",
+    "chatWebSearch": "ゲートウェイが独立した検索に対応している場合は、config.toml の [features] に standalone_web_search = true を設定してください。ウェブ検索を無効にするには最上位に web_search = \"disabled\" を設定します。",
     "declarationHint": "未宣言の項目は全モデルの宣言を継承し、それ以外は不明です。必要な機能が不明なアカウントは予備に使われません。個別モデルの宣言が優先されます。手動宣言は未検証で、プロトコルの制限を回避できません。",
     "addDeclaration": "申告を追加",
     "account": "アカウントを選択",

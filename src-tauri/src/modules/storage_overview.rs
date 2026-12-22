@@ -643,7 +643,10 @@ mod tests {
     #[test]
     fn runtime_packages_are_not_counted_twice_or_treated_as_disposable() {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
+        // The production scan uses a canonical root. On macOS the temporary
+        // directory may start with /var while an existing package resolves to /private/var.
+        let canonical = fs::canonicalize(temp.path()).unwrap();
+        let root = canonical.as_path();
         let profile = root.join(LEGACY_WORKBUDDY).join("wb-native-old");
         let bundle = root.join("official-codex-runtime/bundle-current");
         let old = root.join("official-codex-runtime/bundle-older");

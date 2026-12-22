@@ -444,6 +444,19 @@ mod tests {
 pub(super) const INDIVIDUAL_QUOTA: &str =
     "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
 
+pub(super) const MISSING_MODEL: &str =
+    "agent executor error: generating and executing: unknown model key MODEL_PLACEHOLDER_M";
+
+pub(super) fn terminal_notice(text: &str) -> Option<ServiceError> {
+    let text = text.trim();
+    if let Some(id) = text.strip_prefix(MISSING_MODEL).and_then(|s| s.strip_suffix(": model not found")) {
+        if !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) {
+            return Some(ServiceError::new(502, "antigravity_model_not_found", text));
+        }
+    }
+    quota_notice(text)
+}
+
 pub(super) fn quota_notice(text: &str) -> Option<ServiceError> {
     static RESET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
         regex::Regex::new(r"^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\.$").unwrap());

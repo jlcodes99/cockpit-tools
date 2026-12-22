@@ -515,6 +515,14 @@ pub(super) async fn http_endpoint(
             }
         }
     }
+    if matches!(state.behavior, Behavior::Continuation { .. }) {
+        events.push(json!({"type":"response.completed","response":{"id":response_id,
+            "status":"completed","output":[{"type":"function_call","call_id":"bridge-call",
+            "name":"lookup","arguments":"{}","status":"completed"}]}}));
+        let body = events.iter().map(|event| format!("data: {event}\n\n")).collect::<String>();
+        return Response::builder().header("content-type", "text/event-stream")
+            .body(axum::body::Body::from(body)).unwrap();
+    }
     let final_event = if rejected {
         json!({"type":"error","status":429,"error":{"code":"subscription_sharing_usage_limit_exceeded","type":"usage_limit_reached","message":"Synthetic quota exhausted","resets_in_seconds":60}})
     } else {

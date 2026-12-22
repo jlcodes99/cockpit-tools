@@ -54,7 +54,7 @@ mod diagnostics;
 mod resume;
 pub(crate) use resume::{
     capture_desktop_resume_anchor, clear_desktop_resume_retry, retry_desktop_resume,
-    run_active_desktop_recovery, run_desktop_resume, schedule_desktop_resume,
+    observe_desktop_recovery, run_active_desktop_recovery, run_desktop_resume, schedule_desktop_resume,
     take_pending as cancel_pending_resume, DesktopResumeAnchor,
 };
 
@@ -279,6 +279,7 @@ pub fn should_enable_injection(bind_account_id: Option<&str>) -> bool {
     (enabled_for_app() && supports_bind_account(bind_account_id))
         || (enabled_for_app() && bound_api_key_account(bind_account_id)
             .is_some_and(|account| codex_account::acp_source(&account).is_some()
+                || crate::modules::codex_remote_service::account_statusline(&account).is_some()
                 || crate::modules::codex_remote_service::for_routing_account(&account).is_some()))
         || bind_uses_cdp_model_injection(bind_account_id)
         || (enabled_for_app() && bind_uses_deepseek_balance_injection(bind_account_id))
@@ -891,11 +892,10 @@ fn injection_badge_kind_for_model(model: Option<&str>) -> InjectionBadgeKind {
     }
 }
 
-fn local_quota_url(base_url: &str) -> Option<String> {
-    let mut url = reqwest::Url::parse(base_url.trim()).ok()?;
-    let host = url.host_str()?.to_ascii_lowercase();
-    if host != "localhost" && host != "127.0.0.1" && host != "::1" {
-        return None;
+fn local_quota_url(base_url: &str) -> Result<reqwest::Url, String> {
+    let mut url = reqwest::Url::parse(base_url.trim()).map_err(|_| "实例网关地址无效")?;
+    if !matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")) {
+        return Err("实例网关地址不是本机回环地址".into());
     }
     let path = url.path().trim_end_matches('/');
     let next_path = if path.ends_with("/v1") {
@@ -906,7 +906,7 @@ fn local_quota_url(base_url: &str) -> Option<String> {
     url.set_path(&next_path);
     url.set_query(None);
     url.set_fragment(None);
-    Some(url.to_string())
+    Ok(url)
 }
 
 #[derive(Debug, Deserialize, Serialize, Default, Clone)]
@@ -988,33 +988,44 @@ impl QuotaResponse {
 
 async fn fetch_quota(
     client: &Client,
-    gateway: Option<&ProfileGatewayConfig>,
+    gateway: &ProfileGatewayConfig,
     remote: bool,
-) -> Option<QuotaResponse> {
-    let gateway = gateway?;
+) -> Result<QuotaResponse, String> {
     if remote {
-        let remote = crate::modules::codex_remote_service::discover(&gateway.base_url, &gateway.api_key, true).await.ok()??;
-        return Some(QuotaResponse { remote: serde_json::to_value(remote).ok(), ..Default::default() });
+        let remote = crate::modules::codex_remote_service::display_snapshot(
+            &gateway.base_url, &gateway.api_key, true,
+        )
+        .await
+        .map_err(|_| "远程服务发现失败")?;
+        return Ok(QuotaResponse {
+            remote: Some(remote),
+            ..Default::default()
+        });
     }
     fetch_local_quota(client, &gateway.base_url, &gateway.api_key).await
 }
 
-async fn fetch_local_quota(client: &Client, base_url: &str, api_key: &str) -> Option<QuotaResponse> {
+async fn fetch_local_quota(
+    client: &Client,
+    base_url: &str,
+    api_key: &str,
+) -> Result<QuotaResponse, String> {
     let url = local_quota_url(base_url)?;
+    let port = url.port_or_known_default().ok_or("实例网关端口无效")?;
     let response = client
         .get(url)
         .bearer_auth(api_key)
         .timeout(CDP_CONNECT_TIMEOUT)
         .send()
         .await
-        .ok()?;
+        .map_err(|error| local_request_error(error, port))?;
     if !response.status().is_success() {
-        return None;
+        return Err(format!("端口 {port} HTTP {}", response.status()));
     }
     response
         .json::<QuotaResponse>()
         .await
-        .ok()
+        .map_err(|error| local_request_error(error, port))
         .map(QuotaResponse::normalize_empty_pool)
 }
 
@@ -1023,7 +1034,7 @@ pub(crate) async fn read_t3code_api_service_quota() -> Option<Vec<T3CodeQuotaWin
         return Some(Vec::new());
     };
     let client = Client::builder().no_proxy().build().ok()?;
-    let quota = fetch_local_quota(&client, &base_url, &api_key).await?;
+    let quota = fetch_local_quota(&client, &base_url, &api_key).await.ok()?;
     Some(t3code_api_service_quota_windows(&quota))
 }
 
@@ -1082,7 +1093,7 @@ pub(super) async fn t3code_gateway_usage(
         gateway.api_key = api_key;
     }
     let origin = reqwest::Url::parse(&gateway.base_url).ok()?.origin().ascii_serialization();
-    let quota = fetch_quota(client, Some(&gateway), false).await;
+    let quota = fetch_quota(client, &gateway, false).await.ok();
     let kind = injection_badge_kind_for_model(model);
     let (balance_lines, grok_lines) = match (kind, quota.is_some()) {
         (InjectionBadgeKind::DeepSeekBalance, true) => (fetch_api_service_balance_lines(client).await, None),
@@ -1606,14 +1617,16 @@ async fn query_targets(client: &Client, port: u16) -> Vec<CdpTarget> {
         .get(format!("http://127.0.0.1:{}/json/list", port))
         .timeout(CDP_CONNECT_TIMEOUT)
         .send()
-        .await
-        .ok();
-    let Some(response) = response else {
-        logger::log_codex_auth_diagnostic(&format!(
-            "[Codex Auth CDP] target_query_failed: port={}, endpoint=/json/list, reason=request_error_or_timeout",
-            port,
-        ));
-        return Vec::new();
+        .await;
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => {
+            logger::log_codex_auth_diagnostic(&format!(
+                "[Codex Auth CDP] target_query_failed: endpoint=/json/list, reason={}",
+                local_request_error(error, port),
+            ));
+            return Vec::new();
+        }
     };
     let status = response.status();
     if !status.is_success() {
@@ -2462,7 +2475,10 @@ async fn run_auth_diagnostic_loop(
     port: u16,
     bind_account_id: Option<String>,
 ) {
-    let client = Client::new();
+    let Some(client) = activity::local_desktop_client() else {
+        logger::log_warn("[Codex App Injection] 无法创建本机直连客户端");
+        return;
+    };
     let mut previous: Option<AuthDiagnosticObservation> = None;
     let mut previous_app_server: Option<AppServerDiagnosticObservation> = None;
     let mut app_server_poller = diagnostics::AppServerPoller::default();
@@ -2691,7 +2707,10 @@ async fn run_injection_loop(
             None
         }
     };
-    let client = Client::new();
+    let Some(client) = activity::local_desktop_client() else {
+        logger::log_warn("[Codex App Injection] 无法创建本机直连客户端");
+        return;
+    };
     // 余额接口是上游网络请求，必须自带超时，不能让注入循环被拖住。
     let balance_client = Client::builder()
         .timeout(DEEPSEEK_BALANCE_QUERY_TIMEOUT)
@@ -2718,7 +2737,7 @@ async fn run_injection_loop(
     let mut quota_fetch_tasks = JoinSet::new();
     let mut balance_fetch_tasks = JoinSet::new();
     let mut quota_fetch_due = true;
-    let mut quota_snapshot_pending = false;
+    let mut quota_read = QuotaReadState::default();
     let mut balance_fetch_due = true;
     let mut balance_snapshot_pending = false;
     let mut snapshot_wait_started: Option<Instant> = None;
@@ -2756,19 +2775,11 @@ async fn run_injection_loop(
             state.insert("__binding".into(), binding_poller.collect());
         }
         if let Some(result) = quota_fetch_tasks.try_join_next() {
-            // A completed manual refresh supersedes a fetch already in flight.
-            // Discard that old snapshot and keep loading until the follow-up fetch.
-            let value = result.ok().flatten();
-            if value.is_none() && !quota_fetch_due {
-                logger::log_warn("[Codex App Injection] 额度快照更新失败，保留缓存");
+            // A manual refresh supersedes the old in-flight snapshot, including its errors.
+            if !quota_fetch_due {
+                let result = result.unwrap_or_else(|_| Err("快照任务异常结束".into()));
+                quota_read.finish(result, &mut quota);
             }
-            finish_quota_snapshot(
-                value,
-                quota_fetch_due,
-                &mut quota,
-                &mut quota_snapshot_pending,
-                &mut quota_refresh_error,
-            );
         }
         if let Some(result) = balance_fetch_tasks.try_join_next() {
             if !balance_fetch_due {
@@ -2791,7 +2802,8 @@ async fn run_injection_loop(
         }
         if let Some(result) = refresh_tasks.try_join_next() {
             quota_fetch_due = true;
-            quota_snapshot_pending = true;
+            quota_read.begin(matches!(&result, Ok(Ok(Some((count, total))))
+                if *total > 0 && *count as usize == *total));
             balance_fetch_due = true;
             balance_snapshot_pending = true;
             snapshot_wait_started = Some(Instant::now());
@@ -2799,7 +2811,7 @@ async fn run_injection_loop(
                 Ok(Ok(Some((success_count, total)))) if (*success_count as usize) < *total => {
                     Some("refreshPartial")
                 }
-                Ok(Err(_)) | Err(_) => Some("refreshFailed"),
+                Ok(Err(_)) | Err(_) => Some("accountRefreshFailed"),
                 _ => None,
             };
             match result {
@@ -2832,17 +2844,22 @@ async fn run_injection_loop(
                 )),
             }
         }
-        if (quota_snapshot_pending || balance_snapshot_pending)
+        if (quota_read.pending || balance_snapshot_pending)
             && snapshot_wait_started
                 .is_some_and(|started| started.elapsed() >= Duration::from_secs(20))
         {
             // Keep stalled workers single-flight, but never leave the user's
             // refresh button permanently loading while disk/state locks wait.
-            quota_snapshot_pending = false;
-            balance_snapshot_pending = false;
-            quota_refresh_error = Some("refreshFailed");
+            if quota_read.pending {
+                quota_read.finish(Err("等待额度快照超时（20 秒）".into()), &mut quota);
+            } else if quota_refresh_error.is_none() {
+                quota_refresh_error = Some("refreshFailed");
+            }
             snapshot_wait_started = None;
-            logger::log_warn("[Codex App Injection] 刷新快照等待超时，保留缓存和后台单飞任务");
+            if balance_snapshot_pending {
+                balance_snapshot_pending = false;
+                logger::log_warn("[Codex App Injection] 等待余额快照超时（20 秒）");
+            }
         }
         let locale = config::get_user_config().language;
         // DeepSeek 绑定（网关列出 / CDP 注入 / 直连官方）统一在底部显示账号余额；
@@ -2856,8 +2873,11 @@ async fn run_injection_loop(
         }
         // 只有「CDP 模型注入」或「可查官方余额」时才需要进入注入分支：
         // 第三方中转没有官方余额接口，只做模型清单注入。
+        let relay = bound_provider_cache.as_ref()
+            .and_then(crate::modules::codex_remote_service::account_statusline);
         let remote_account = bound_provider_cache.as_ref().filter(|account| {
-            crate::modules::codex_remote_service::for_routing_account(account).is_some()
+            relay.is_some()
+                || crate::modules::codex_remote_service::for_routing_account(account).is_some()
         });
         let deepseek_account = bound_provider_cache.as_ref().filter(|account| {
             crate::modules::codex_account::account_uses_cdp_model_injection(account)
@@ -2977,38 +2997,40 @@ async fn run_injection_loop(
             let profile = profile_dir.clone();
             let remote_account = remote_account.cloned();
             quota_fetch_tasks.spawn(async move {
+                let remote = remote_account.is_some();
+                // Prefer the actual profile hop. Remote bindings can supply their own endpoint.
                 let gateway = tauri::async_runtime::spawn_blocking(move || {
-                    read_profile_gateway_config(&profile)
+                    profile::read_profile(&profile)
+                        .map_err(|error| format!("实例配置读取失败: {:?}", error.kind()))?
+                        .gateway
+                        .ok_or_else(|| "未找到实例网关配置".to_owned())
                 })
                 .await
-                .ok()
-                .flatten();
-                let remote = remote_account.is_some();
-                // Discover through the profile's actual hop. This also primes
-                // the same endpoint identity used by dialog/speed readers.
-                let gateway = gateway.or_else(|| {
-                    remote_account.and_then(|account| {
-                        Some(ProfileGatewayConfig {
-                            base_url: account.api_base_url?,
-                            api_key: account.openai_api_key?,
-                            provider_name: "Cockpit Tools".into(),
-                            managed_voice: false,
-                        })
+                .unwrap_or_else(|_| Err("实例配置读取任务异常结束".into()))
+                .or_else(|reason| {
+                    let Some(account) = remote_account else { return Err(reason) };
+                    let (Some(base_url), Some(api_key)) = (account.api_base_url, account.openai_api_key)
+                    else { return Err(reason) };
+                    Ok(ProfileGatewayConfig {
+                        base_url,
+                        api_key,
+                        provider_name: "Cockpit Tools".into(),
+                        managed_voice: false,
                     })
-                });
-                let value = fetch_quota(&client, gateway.as_ref(), remote).await?;
+                })?;
+                let value = fetch_quota(&client, &gateway, remote).await?;
                 if value.account_count == Some(0)
                     && value.acp_pools.is_empty()
                     && value.provider_quotas.is_empty()
-                    && !api_service_account_pool_is_empty(gateway.as_ref())
-                        .await
-                        .ok()
-                        .flatten()
-                        .unwrap_or(false)
                 {
-                    return None;
+                    match api_service_account_pool_is_empty(&gateway).await {
+                        Ok(Some(true)) => {}
+                        Ok(Some(false)) => return Err("返回空快照，但账号池非空".into()),
+                        Ok(None) => return Err("返回空快照，未匹配到账号池".into()),
+                        Err(_) => return Err("返回空快照，账号池状态读取失败".into()),
+                    }
                 }
-                Some(value)
+                Ok(value)
             });
         }
         // Slow balance requests must never delay the usage status line or its heartbeat.
@@ -3032,11 +3054,20 @@ async fn run_injection_loop(
         let profile = profile_poller.tick().await;
         let gateway = profile.gateway.as_ref();
         if let Some(state) = usage_state.as_object_mut() {
-            if let Some(remote) = &quota.remote {
-                state.insert("__remoteService".into(), remote.clone());
+            if let Some(error) = quota_read.error {
+                state.insert("__quotaReadError".into(), json!(error));
+            }
+            // Use the current binding's descriptor even during the first refresh.
+            // A late quota response for a previous Key cannot replace it.
+            if let Some(view) = relay {
+                state.insert("__remoteService".into(), json!(view));
+            } else {
+                if let Some(remote) = &quota.remote {
+                    state.insert("__remoteService".into(), remote.clone());
+                }
+                state.insert("__accountPool".into(), pool_poller.collect(gateway));
             }
             state.insert("__acpProgress".into(), activity.snapshot());
-            state.insert("__accountPool".into(), pool_poller.collect(gateway));
         }
         let provider_name = gateway
             .map(|value| value.provider_name.as_str())
@@ -3050,7 +3081,7 @@ async fn run_injection_loop(
             provider_name,
             &quota,
             &statusline_locale,
-            !refresh_tasks.is_empty() || quota_snapshot_pending || balance_snapshot_pending,
+            !refresh_tasks.is_empty() || quota_read.pending || balance_snapshot_pending,
             handled_refresh_token.as_deref(),
             &api_service_balance_lines,
             &api_service_grok_lines,
@@ -3107,7 +3138,7 @@ async fn run_injection_loop(
                         &quota,
                         &statusline_locale,
                         !refresh_tasks.is_empty()
-                            || quota_snapshot_pending
+                            || quota_read.pending
                             || balance_snapshot_pending,
                         handled_refresh_token.as_deref(),
                         &api_service_balance_lines,
@@ -3135,7 +3166,7 @@ async fn run_injection_loop(
             handled_refresh_token = Some(token);
             if remote_account.is_some() {
                 quota_fetch_due = true;
-                quota_snapshot_pending = true;
+                quota_read.begin(false);
                 snapshot_wait_started = Some(Instant::now());
                 quota_refresh_error = None;
                 continue;

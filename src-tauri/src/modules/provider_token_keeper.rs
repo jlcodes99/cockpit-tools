@@ -794,6 +794,13 @@ async fn refresh_due_codebuddy_cn_accounts() -> bool {
 
         attempted_refreshes += 1;
         match codebuddy_cn_account::refresh_account_token(&account.id).await {
+            Ok(updated) if !codebuddy_cn_account::login_changed(&account, &updated) => {
+                // A live desktop may own renewal. A quota read alone never
+                // authorizes rewriting its login or the selected terminal.
+                clear_attempt_backoff(&key);
+                refreshed_any = true;
+                logger::log_info("[TokenKeeper][CodeBuddyCN] 登录凭据未变，跳过客户端写入");
+            }
             Ok(updated) => {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;

@@ -520,7 +520,8 @@ impl Fixture {
                     let state = second.clone();
                     move |headers, body| quota_gate_tests::http_endpoint(state.clone(), headers, body)
                 }),
-            );
+            )
+            .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let task = tokio::spawn(async move {

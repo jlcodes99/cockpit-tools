@@ -713,8 +713,8 @@ export function CodexInstancesContent({
             </button>
           </div>
         )}
-        <div className="account-selection-toolbar">
-          <CodexAccountAliasEditor accounts={storeAccounts} mask={(value) =>
+        <div className="codex-alias-toolbar">
+          <CodexAccountAliasEditor accounts={storeAccounts} renderBadge={renderCodexPlanBadge} mask={(value) =>
             maskSensitiveValue(value, isPrivacyModeEnabledByDefault())
           } />
           {localDisplayAccount && showLocalDefaultAccount && (

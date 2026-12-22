@@ -307,6 +307,7 @@ enum ParentResolution {
     None,
     Parent,
     Paginated,
+    LocalContinuation,
     Continuation,
     Deferred,
 }
@@ -1534,6 +1535,7 @@ fn sync_instance_files(
                     let parsed = parse_codex_file_with_budget(
                         &job.file.path,
                         thread_id_from_filename(&job.file.path),
+                        rollout_index,
                         checkpoint,
                         &mut reader,
                         ParseBatchBudget::parallel(),
@@ -1710,7 +1712,7 @@ fn handle_parallel_outcome(
         0
     } else {
         match parsed.parent {
-            ParentResolution::None | ParentResolution::Paginated => 0,
+            ParentResolution::None | ParentResolution::Paginated | ParentResolution::LocalContinuation => 0,
             ParentResolution::Deferred => {
                 let _ = mark_deferred(
                     &job.file.path,
@@ -1852,7 +1854,7 @@ fn handle_parallel_outcome(
         }
     };
     parsed.checkpoint.replay_closed |=
-        matches!(parsed.parent, ParentResolution::None | ParentResolution::Paginated)
+        matches!(parsed.parent, ParentResolution::None | ParentResolution::Paginated | ParentResolution::LocalContinuation)
             || replay_prefix < parsed.token_events.len();
 
     if let Ok(mut caches) = replay_caches().lock() {
@@ -2180,6 +2182,7 @@ fn sync_single_file(
     let mut parsed = parse_codex_file_with_budget(
         file_path,
         thread_id_from_filename(file_path),
+        rollout_index,
         checkpoint,
         reader,
         ParseBatchBudget::foreground(),
@@ -2256,7 +2259,7 @@ fn sync_single_file(
         0
     } else {
         match parsed.parent {
-            ParentResolution::None | ParentResolution::Paginated => 0,
+            ParentResolution::None | ParentResolution::Paginated | ParentResolution::LocalContinuation => 0,
             ParentResolution::Deferred => {
                 return Ok(mark_deferred(
                     file_path,
@@ -2349,7 +2352,7 @@ fn sync_single_file(
             }
         }
     };
-    parsed.checkpoint.replay_closed |= matches!(parsed.parent, ParentResolution::None | ParentResolution::Paginated)
+    parsed.checkpoint.replay_closed |= matches!(parsed.parent, ParentResolution::None | ParentResolution::Paginated | ParentResolution::LocalContinuation)
         || replay_prefix < parsed.token_events.len();
 
     if let Ok(mut caches) = replay_caches().lock() {
@@ -2483,9 +2486,20 @@ fn upsert_cursor_on_conn(
     Ok(())
 }
 
+// A continuation carries its ancestor's session_meta timestamp. Only the
+// trailing UUIDv7 dates the creation of this local branch (in UTC milliseconds).
+fn continuation_start(id: &str) -> Option<DateTime<Utc>> {
+    let uuid = uuid::Uuid::parse_str(id).ok()?;
+    if uuid.get_version_num() != 7 {
+        return None;
+    }
+    DateTime::from_timestamp_millis((uuid.as_u128() >> 80) as i64)
+}
+
 fn parse_codex_file_with_budget(
     file_path: &Path,
     root_thread_id: Option<String>,
+    rollout_index: &RolloutIndex,
     checkpoint: Option<ParserCheckpoint>,
     cache: &mut UsageReaderCache,
     budget: ParseBatchBudget,
@@ -2496,6 +2510,11 @@ fn parse_codex_file_with_budget(
     let mut root_meta_seen = previous.root_meta_seen;
     let mut root_timestamp = previous.root_timestamp;
     let mut parent = previous.parent;
+    let mut local_start = if parent == ParentResolution::LocalContinuation {
+        root_thread_id.as_deref().and_then(continuation_start)
+    } else {
+        None
+    };
     let mut parent_id = previous.parent_id.clone();
     let mut deferred_reason = previous.deferred_reason.clone();
     let mut current_model = previous.current_model.clone();
@@ -2598,9 +2617,24 @@ fn parse_codex_file_with_budget(
                         let continuation_root = continuation_root_thread_id(file_path)
                             .filter(|root_uuid| *root_uuid == meta_id);
                         if let Some(root_uuid) = continuation_root {
-                            if matches!(parent, ParentResolution::None) {
+                            if parent == ParentResolution::None {
                                 parent = ParentResolution::Continuation;
                                 parent_id = Some(root_uuid);
+                            } else if parent == ParentResolution::Parent
+                                && parent_id.as_ref().is_some_and(|id| !rollout_index.contains_key(id))
+                            {
+                                // forked_from_id here belongs to the copied root. Prefer a
+                                // locally available original, otherwise use the new leaf's
+                                // creation time. Never relax an inconsistent meta identity.
+                                if let Some(start) = continuation_start(filename_id) {
+                                    if rollout_index.contains_key(&root_uuid) {
+                                        parent_id = Some(root_uuid);
+                                        root_timestamp = Some(start);
+                                    } else {
+                                        parent = ParentResolution::LocalContinuation;
+                                        local_start = Some(start);
+                                    }
+                                }
                             }
                         } else {
                             parent = ParentResolution::Deferred;
@@ -2671,7 +2705,10 @@ fn parse_codex_file_with_budget(
                 }
                 previous_token_signature = Some(signature.clone());
 
-                let delta = if duplicate_snapshot {
+                let timestamp = parse_timestamp(value.get("timestamp"));
+                // Keep copied counters as a baseline even when their events are excluded.
+                let copied = local_start.is_some_and(|start| timestamp.is_none_or(|at| at < start));
+                let delta = if duplicate_snapshot || copied {
                     DeltaTokens::default()
                 } else if let Some(last) = last {
                     DeltaTokens {
@@ -2680,7 +2717,9 @@ fn parse_codex_file_with_budget(
                         output: last.output,
                     }
                 } else if let Some(total) = total.as_ref() {
-                    if parent == ParentResolution::Paginated && total_high_water.is_none() {
+                    if matches!(parent, ParentResolution::Paginated | ParentResolution::LocalContinuation)
+                        && total_high_water.is_none()
+                    {
                         // The first cumulative snapshot also includes the ancestor's usage.
                         // Without a per-turn counter it can only establish a baseline.
                         DeltaTokens::default()
@@ -2714,8 +2753,7 @@ fn parse_codex_file_with_budget(
                     delta,
                     event_index: nonzero_index,
                     model: current_model.clone(),
-                    timestamp: parse_timestamp(value.get("timestamp"))
-                        .map(|value| value.timestamp()),
+                    timestamp: timestamp.map(|value| value.timestamp()),
                 });
             }
             _ => {}

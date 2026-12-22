@@ -403,3 +403,29 @@ test('resume selector labels the default instance even when the stored name is e
     { value: '__default__', label: 'instances.defaultName' }, { value: 'other', label: 'Office' },
   ]);
 });
+
+test('new turns confirm only unresolved rows of the current launch without claiming who started them', () => {
+  const h = harness();
+  h.send({ type: 'start' });
+  const rows = [{ threadId: 'A', status: 'started' }, { threadId: 'B', status: 'uncertain' },
+    { threadId: 'C', status: 'submitted' }];
+  h.send({ step: 'startClient', stepStatus: 'warning', details: {
+    desktopResumeStatus: 'batch', desktopResumeBatch: 'current', desktopResumeResults: rows,
+  } });
+  h.send({ type: 'complete' });
+  const observe = (desktopResumeBatch: string, observed: string[]) =>
+    h.send({ type: 'resumeObserved', details: { desktopResumeBatch, observed } });
+  const step = () => h.state().steps.find((item: any) => item.id === 'startClient');
+  observe('old', ['A', 'B']);
+  assert.equal(step().details.desktopResumeResults[1].status, 'uncertain');
+  observe('current', ['A', 'B']);
+  assert.equal(step().details.desktopResumeResults[0].status, 'started');
+  assert.equal(step().details.desktopResumeResults[1].status, 'observed');
+  assert.equal(step().status, 'warning');
+  observe('current', ['C']);
+  assert.equal(step().status, 'completed');
+  assert.equal(h.state().status, 'completed');
+  h.dismiss();
+  observe('current', ['B']);
+  assert.equal(h.state(), null);
+});

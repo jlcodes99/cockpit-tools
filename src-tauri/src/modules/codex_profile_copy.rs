@@ -131,10 +131,15 @@ pub(crate) fn copy_profile_with_timeout(
         let mut last_progress = Instant::now();
         copy_tree(&source, &staging, &budget, &mut copied, &mut last_progress)?;
         budget.check()?;
-        phase = "迁移实例索引";
-        relocate_metadata(&source, &source_alias, &absolute_target, &staging, &budget)?;
         phase = "校验分页历史";
-        let lineage = validate_lineage(&staging, &budget)?;
+        let mut files = HashMap::new();
+        for dir in ["sessions", "archived_sessions"] {
+            collect_rollouts(&staging.join(dir), &mut files, &budget)?;
+        }
+        phase = "迁移实例索引";
+        relocate_metadata(&source, &source_alias, &absolute_target, &staging, &files, &budget)?;
+        phase = "校验分页历史";
+        let lineage = validate_lineage(files, &budget)?;
         phase = "校验会话投影";
         validate_projection_cursors(&staging, &absolute_target, &lineage, &budget)?;
         budget.check()?;
@@ -275,6 +280,10 @@ fn copy_tree(
 ) -> Result<(), String> {
     budget.check()?;
     fs::create_dir_all(target).map_err(|e| e.to_string())?;
+    // Snapshot the state and history databases before walking the potentially
+    // large rollout trees. A later snapshot could reference a newly created
+    // session in a directory that has already been copied.
+    let mut history_dirs = Vec::new();
     for entry in fs::read_dir(source).map_err(|e| e.to_string())? {
         budget.check()?;
         let entry = entry.map_err(|e| e.to_string())?;
@@ -282,6 +291,10 @@ fn copy_tree(
         let dest = target.join(entry.file_name());
         let kind = entry.file_type().map_err(|e| e.to_string())?;
         if kind.is_dir() {
+            if matches!(entry.file_name().to_str(), Some("sessions" | "archived_sessions")) {
+                history_dirs.push((path, dest));
+                continue;
+            }
             copy_tree(&path, &dest, budget, copied, last_progress)?;
         } else if kind.is_file() && !is_database_sidecar(&path) {
             if is_database(&path) {
@@ -330,6 +343,15 @@ fn copy_tree(
             }
         }
     }
+    for (path, dest) in history_dirs {
+        // The queued directory can change while the DB snapshot is taken.
+        // Keep the same no-symlink rule as immediate directory traversal.
+        budget.check()?;
+        if !fs::symlink_metadata(&path).map_err(|e| e.to_string())?.is_dir() {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory).to_string());
+        }
+        copy_tree(&path, &dest, budget, copied, last_progress)?;
+    }
     Ok(())
 }
 
@@ -358,6 +380,7 @@ fn relocate_metadata(
     source_alias: &Path,
     target: &Path,
     staging: &Path,
+    files: &HashMap<String, Rollout>,
     budget: &CopyBudget<'_>,
 ) -> Result<(), String> {
     budget.check()?;
@@ -403,6 +426,7 @@ fn relocate_metadata(
             staging,
             &state,
             &target_host,
+            files,
             budget,
         )
         .map_err(|e| format!("重定位会话索引失败: {e}"))?;
@@ -466,6 +490,7 @@ fn relocate_threads(
     staging: &Path,
     state: &Value,
     target_host: &str,
+    files: &HashMap<String, Rollout>,
     budget: &CopyBudget<'_>,
 ) -> Result<(), String> {
     budget.check()?;
@@ -477,11 +502,14 @@ fn relocate_threads(
     loop {
         budget.check()?;
         let rows = {
-            let mut stmt = tx
-            .prepare("SELECT id, rollout_path FROM threads WHERE ?1 IS NULL OR id > ?1 ORDER BY id LIMIT 512")
-            .map_err(|e| e.to_string())?;
+            let query = if after_id.is_some() {
+                "SELECT id, rollout_path FROM threads WHERE id > ?1 ORDER BY id LIMIT 512"
+            } else {
+                "SELECT id, rollout_path FROM threads ORDER BY id LIMIT 512"
+            };
+            let mut stmt = tx.prepare_cached(query).map_err(|e| e.to_string())?;
             let rows = stmt
-                .query_map([after_id.as_deref()], |row| {
+                .query_map(rusqlite::params_from_iter(after_id.iter()), |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                 })
                 .map_err(|e| e.to_string())?;
@@ -520,25 +548,20 @@ fn relocate_threads(
             {
                 return Err(format!("会话 {id} 的历史文件未完整复制"));
             }
-            let relative = if staging.join(&relative).is_file() {
-                relative
-            } else {
-                let sibling = relative
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .and_then(|name| {
-                        if name.ends_with(".jsonl.zst") {
-                            Some(relative.with_extension(""))
-                        } else if name.ends_with(".jsonl") {
-                            Some(relative.with_extension("jsonl.zst"))
-                        } else {
-                            None
-                        }
-                    });
-                sibling
-                    .filter(|path| staging.join(path).is_file())
-                    .ok_or_else(|| format!("会话 {id} 的历史文件未完整复制"))?
-            };
+            let copied = copied_rollout(&staging.join(&relative)).or_else(|| {
+                // An archive move can race the index snapshot. A continuation's
+                // DB ID is logical, while its filename ends with a physical ID.
+                let (logical, physical) =
+                    super::codex_history_projection_repair::rollout_file_ids(&relative)?;
+                let file = files.get(&physical)?;
+                let original = relative.file_name()?.to_str()?;
+                let original = original.strip_suffix(".zst").unwrap_or(original);
+                let actual = file.path.file_name()?.to_str()?;
+                (logical == id && file.session_id.as_ref() == Some(&id)
+                    && original == actual.strip_suffix(".zst").unwrap_or(actual))
+                    .then(|| file.path.clone())
+            }).ok_or_else(|| format!("会话 {id} 的历史文件未完整复制"))?;
+            let relative = copied.strip_prefix(staging).map_err(|e| e.to_string())?;
             tx.execute(
                 "UPDATE threads SET rollout_path = ?1 WHERE id = ?2",
                 rusqlite::params![target.join(&relative).to_string_lossy().as_ref(), id],
@@ -596,14 +619,21 @@ fn copied_rollout(path: &Path) -> Option<PathBuf> {
     if path.is_file() {
         return Some(path.to_path_buf());
     }
-    let compressed = path.with_extension("jsonl.zst");
-    (path.extension().is_some_and(|extension| extension == "jsonl") && compressed.is_file())
-        .then_some(compressed)
+    let name = path.file_name()?.to_str()?;
+    let alternate = if name.ends_with(".jsonl.zst") {
+        path.with_extension("")
+    } else if name.ends_with(".jsonl") {
+        path.with_extension("jsonl.zst")
+    } else {
+        return None;
+    };
+    alternate.is_file().then_some(alternate)
 }
 
 #[derive(Clone)]
 struct Rollout {
     path: PathBuf,
+    session_id: Option<String>,
     base: Option<Value>,
 }
 
@@ -655,6 +685,7 @@ fn collect_rollouts(
             };
             let rollout = Rollout {
                 path: path.clone(),
+                session_id: meta.pointer("/payload/id").and_then(Value::as_str).map(str::to_owned),
                 base: meta
                     .get("payload")
                     .and_then(|p| p.get("history_base"))
@@ -723,13 +754,9 @@ fn rollout_boundaries(
 }
 
 fn validate_lineage(
-    root: &Path,
+    mut files: HashMap<String, Rollout>,
     budget: &CopyBudget<'_>,
 ) -> Result<HashMap<String, Rollout>, String> {
-    let mut files = HashMap::new();
-    for dir in ["sessions", "archived_sessions"] {
-        collect_rollouts(&root.join(dir), &mut files, budget)?;
-    }
     let mut checked = std::collections::HashSet::new();
     let mut participants = std::collections::HashSet::new();
     let mut parents = HashMap::<&Path, Vec<(u64, &str)>>::new();
@@ -787,3 +814,69 @@ fn validate_lineage(
 
 // Derived thread-history caches are validated/recovered only inside the private staging copy.
 include!("codex_profile_copy_projection.rs");
+
+#[cfg(test)]
+mod copy_history_tests {
+    use super::*;
+
+    #[test]
+    fn archived_continuation_uses_the_physical_file_for_its_logical_thread() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("copy");
+        let archive = source.join("archived_sessions");
+        fs::create_dir_all(&archive).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let leaf = uuid::Uuid::new_v4();
+        let name = format!("rollout-2026-12-01T12-10-00-{id}_{leaf}.jsonl");
+        let original = source.join("sessions/2026/12/01").join(&name);
+        let mut db = Connection::open(source.join(STATE_DB)).unwrap();
+        db.execute_batch("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL)").unwrap();
+        let tx = db.transaction().unwrap();
+        // Put the moved thread beyond the first relocation page.
+        let retained = source.join("archived_sessions/retained.jsonl");
+        fs::write(&retained, "").unwrap();
+        for i in 0..512 {
+            tx.execute("INSERT INTO threads VALUES (?1,?2)", (format!("-row{i}"), retained.to_str().unwrap())).unwrap();
+        }
+        tx.execute("INSERT INTO threads VALUES (?1,?2)", (&id, original.to_str().unwrap())).unwrap();
+        tx.commit().unwrap();
+        let meta = serde_json::json!({"type":"session_meta","payload":{"id":id}});
+        let data = zstd::stream::encode_all((meta.to_string()+"\n").as_bytes(), 1).unwrap();
+        let actual = format!("{name}.zst");
+        fs::write(archive.join(&actual), &data).unwrap();
+        copy_profile(&source, &target).unwrap();
+        let copied = Connection::open(target.join(STATE_DB)).unwrap();
+        let path: String = copied.query_row("SELECT rollout_path FROM threads WHERE id=?1", [&id], |r| r.get(0)).unwrap();
+        assert_eq!(Path::new(&path), target.join("archived_sessions").join(&actual));
+        assert_eq!(fs::read(path).unwrap(), data);
+    }
+
+    #[test]
+    fn copy_resolves_moved_history_and_rejects_missing_or_foreign_rollouts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("copy");
+        let id = "00000000-0000-4000-8000-000000000011";
+        let name = format!("rollout-2026-12-01T12-10-00-{id}.jsonl");
+        let archived = Path::new("archived_sessions").join(&name);
+        let original = source.join("sessions/2026/12/01").join(&name);
+        fs::create_dir_all(original.parent().unwrap()).unwrap();
+        fs::create_dir_all(source.join("archived_sessions")).unwrap();
+        let db = Connection::open(source.join(STATE_DB)).unwrap();
+        db.execute_batch("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL)").unwrap();
+        db.execute("INSERT INTO threads VALUES (?1,?2)", (id, original.to_str().unwrap())).unwrap();
+        assert!(copy_profile(&source, &target).is_err());
+        assert!(!target.exists());
+        let file = source.join(&archived);
+        let meta = |id| format!("{}\n", serde_json::json!({"type":"session_meta","payload":{"id":id}}));
+        fs::write(&file, meta("another-thread")).unwrap();
+        assert!(copy_profile(&source, &target).is_err());
+        assert!(!target.exists());
+        fs::write(&file, meta(id)).unwrap();
+        copy_profile(&source, &target).unwrap();
+        let stored = |db: &Connection| db.query_row("SELECT rollout_path FROM threads", [], |row| row.get::<_,String>(0)).unwrap();
+        assert_eq!(Path::new(&stored(&db)), original);
+        assert_eq!(Path::new(&stored(&Connection::open(target.join(STATE_DB)).unwrap())), target.join(archived));
+    }
+}

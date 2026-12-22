@@ -584,6 +584,7 @@ pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String
         auto_switch_selected_account_ids: user_config.auto_switch_selected_account_ids,
         codex_auto_switch_enabled: user_config.codex_auto_switch_enabled,
         codex_auto_switch_while_running: user_config.codex_auto_switch_while_running,
+        codex_auto_switch_order: user_config.codex_auto_switch_order,
         codex_auto_switch_primary_threshold: user_config.codex_auto_switch_primary_threshold,
         codex_auto_switch_secondary_threshold: user_config.codex_auto_switch_secondary_threshold,
         codex_auto_switch_account_scope_mode: user_config.codex_auto_switch_account_scope_mode,

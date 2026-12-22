@@ -80,6 +80,8 @@ impl ResumeSettings {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ActiveDesktopThread {
     pub thread_id: Uuid,
+    #[serde(default)]
+    pub parent_thread_id: Option<Uuid>,
     pub name: Option<String>,
     pub turn: Option<String>,
     pub waiting: bool,
@@ -528,6 +530,7 @@ fn stopped_turns_are_scoped_to_one_instance_and_one_launch() {
             stop: StopWindow { start: 12, end: 14 },
             threads: vec![ActiveDesktopThread {
                 thread_id: id,
+                parent_thread_id: None,
                 name: None,
                 turn: Some("t1".into()),
                 waiting: false,

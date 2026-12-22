@@ -2956,7 +2956,7 @@ pub fn start_codex_with_args_and_env_and_egress(
         })?;
         let mut effective_extra_env: Vec<(String, String)> = extra_env.to_vec();
         effective_extra_env.extend(
-            launch_proxy.env_overrides()
+            launch_proxy.windows_desktop_env()
                 .into_iter()
                 .map(|(key, value)| (key.to_string(), value)),
         );

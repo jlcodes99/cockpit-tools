@@ -74,6 +74,7 @@ fn active_threads_require_consistent_turns_across_desktop_processes() {
     let id = uuid::Uuid::new_v4();
     let thread = |turn: Option<&str>, waiting| ActiveDesktopThread {
         thread_id: id,
+        parent_thread_id: None,
         name: None,
         turn: turn.map(str::to_owned),
         waiting,

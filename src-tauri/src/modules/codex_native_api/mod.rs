@@ -54,6 +54,7 @@ pub(crate) mod acp_runtime;
 mod acp_stream;
 mod acp_content;
 mod acp_usage;
+mod acp_handoff_usage;
 mod acp_recovery;
 mod acp_prompt;
 mod acp_updates;

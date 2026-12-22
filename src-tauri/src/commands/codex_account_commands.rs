@@ -2707,6 +2707,11 @@ pub async fn codex_oauth_device_auth_start(
     codex_oauth::start_device_auth(app_handle).await
 }
 
+#[tauri::command]
+pub fn codex_oauth_browser_proxy_supported() -> bool {
+    codex_oauth::browser_proxy_supported()
+}
+
 /// OAuth：在内置无痕 WebView 中打开当前授权地址
 #[tauri::command]
 pub fn codex_oauth_open_incognito_window(
@@ -3128,6 +3133,7 @@ pub async fn update_codex_account_api_model_mappings(
 #[tauri::command]
 pub async fn update_codex_account_note(
     account_id: String,
+    switch_thresholds: Option<codex_account::SwitchThresholdUpdate>,
     note: Option<String>,
     two_factor_secret: Option<String>,
     account_password: Option<String>,
@@ -3145,6 +3151,7 @@ pub async fn update_codex_account_note(
             mail_url,
         },
         chatgpt_account_id,
+        switch_thresholds,
     )
 }
 

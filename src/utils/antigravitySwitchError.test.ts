@@ -30,3 +30,13 @@ test('desktop switch errors use localized keys while path recovery remains intac
   const restartNotice = 'Account switched. Close and reopen the Antigravity desktop app to apply the change.';
   assert.equal(formatAntigravitySwitchError(t, new AntigravityPostSwitchLaunchError(restartNotice)), restartNotice);
 });
+
+test('agy exchange transport and input errors retain diagnostics without blaming the account', () => {
+  const t = ((key: string) => key) as TFunction;
+  for (const reason of ['EOF', 'net/http: TLS handshake timeout']) {
+    const detail = 'token exchange failed due to a network error (check firewall/proxy settings): Post "[REDACTED]": ' + reason;
+    assert.equal(formatAntigravitySwitchError(t, 'Error: ' + detail), 'common.shared.oauth.exchangeNetwork\n' + detail);
+  }
+  const noInput = 'login cancelled: no input was entered';
+  assert.equal(formatAntigravitySwitchError(t, noInput), 'common.shared.oauth.emptyCode\n' + noInput);
+});

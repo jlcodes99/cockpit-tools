@@ -328,3 +328,32 @@ test('only an explicit pre-execution rejection can offer retry after a send', as
     assert.equal(app.calls.filter(m => m === 'turn/start').length, 1);
   }
 });
+
+test('captures subagent attribution from current and legacy thread sources without mistaking forks', async () => {
+  const parent = id.slice(0, -1) + '2';
+  for (const info of [
+    { parentThreadId: parent, agentNickname: 'Scout' },
+    { source: { subAgent: { thread_spawn: { parent_thread_id: parent, agent_nickname: 'Scout' } } } },
+    { forkedFromId: parent },
+  ]) {
+    const app = desktop(method => method === 'thread/loaded/list' ? { data: [id] } :
+      { thread: { id, ...info, status: { type: 'active', activeFlags: ['waitingOnApproval'] } } });
+    const [row] = await app.capture();
+    assert.equal(row.parentThreadId ?? null, 'forkedFromId' in info ? null : parent);
+    assert.equal(row.name, 'forkedFromId' in info ? null : 'Scout');
+  }
+});
+
+test('delayed resume confirmation only reads a new turn started after the stop', async () => {
+  for (const [turn, startedAt, expected] of [['old', 130, false], ['new', 99, false], ['new', null, false], ['new', 121, true]]) {
+    const app = desktop((method, params) => {
+      assert.equal(method, 'thread/turns/list');
+      assert.equal(params.limit, 1);
+      return { data: [{ id: turn, startedAt }] };
+    });
+    const result = await app.recover('observe', id, 'old');
+    assert.equal(result.status, expected ? 'observed' : 'uncertain');
+    assert.deepEqual(app.calls, ['thread/turns/list']);
+    assert.deepEqual(app.routes, []);
+  }
+});

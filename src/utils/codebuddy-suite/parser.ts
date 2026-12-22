@@ -66,7 +66,7 @@ export function parseCycleRemain(a: Record<string, unknown>): number {
 }
 
 // WorkBuddy 5.9 requests a single day; capacity type 4 uses that day's slice.
-function currentResourceSlice(resource: Record<string, unknown>): Record<string, unknown> | null {
+export function currentResourceSlice(resource: Record<string, unknown>): Record<string, unknown> | null {
   if (parseNumeric(resource.CapacityType) !== 4 || !Array.isArray(resource.SlicePeriodUsageDetails)) return null;
   return asRecord(resource.SlicePeriodUsageDetails[0]);
 }

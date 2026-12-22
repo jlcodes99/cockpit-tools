@@ -1,6 +1,6 @@
 //! Capability replacement always rebuilds from the untouched logical request.
 use super::*;
-use crate::modules::codex_native_api::{capabilities, diagnostics::CapabilityFallbackTrace};
+use crate::modules::codex_native_api::{capabilities, contract::WireApi, diagnostics::CapabilityFallbackTrace};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Reason {
@@ -154,6 +154,14 @@ pub(super) async fn select<'a>(
                         "The selected {:?} provider does not support {}. {}. Use a model that supports these capabilities or omit the unsupported features.",
                         selected.wire_api, decision.unsupported.join(", "), error.message
                     );
+                    if selected.wire_api == WireApi::Chat && decision.unsupported.iter().any(|c| c == "web_search") {
+                        let hint = crate::modules::i18n::translate(
+                            &crate::modules::config::get_user_config().language,
+                            "capabilityFallback.chatWebSearch", &[],
+                        );
+                        error.message.push(' ');
+                        error.message.push_str(&hint);
+                    }
                 }
                 return Err(error);
             }

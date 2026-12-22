@@ -839,6 +839,9 @@ pub(crate) fn build_provider_model_catalog_json(
             let Some(object) = model.as_object_mut() else {
                 continue;
             };
+            if !slug.eq_ignore_ascii_case(&slot.upstream_model) {
+                codex_protocol::apply_routed_gpt_instructions(object, &slot.upstream_model);
+            }
             // The shell identifies the route. Only a known upstream can supply
             // reasoning levels and their matching default for the picker.
             if let Some(template) = codex_protocol::known_codex_model_template(&slot.upstream_model)
@@ -1086,7 +1089,9 @@ pub(crate) fn build_official_template_mapped_catalog_json(
     let mut missing = Vec::new();
     for slot in slots {
         let key = slot.upstream_model.trim().to_ascii_lowercase();
-        if let Some(template) = templates.get(&key) {
+        if let Some(template) = templates.get(&key).or_else(|| {
+            codex_protocol::routed_gpt_id(&key).and_then(|upstream| templates.get(upstream))
+        }) {
             let mut entry = template.clone();
             if let Some(object) = entry.as_object_mut() {
                 object.insert("slug".to_string(), Value::String(slot.client_model.clone()));
@@ -3783,6 +3788,27 @@ mod provider_catalog_reasoning_tests {
                 assert_eq!(model[field], original["models"][0][field], "{field}");
             }
             assert_eq!(catalog["models"][1], original["models"][1]);
+        }
+    }
+
+    #[test]
+    fn namespaced_gpt_uses_upstream_instructions_without_changing_the_wire_id() {
+        let upstream = "渠道/gpt-6.3-astra";
+        let astra = codex_protocol::known_codex_model_template(ASTRA).unwrap();
+        let slot = allocate_provider_model_slots(&[upstream.into()]).remove(0);
+        assert_eq!(slot.upstream_model, upstream);
+        for client in [upstream, slot.client_model.as_str()] {
+            let catalog = render(client, upstream);
+            let row = &catalog["models"][0];
+            assert_eq!(row["slug"], client);
+            assert_eq!(row["display_name"], upstream);
+            for field in ["base_instructions", "model_messages"] {
+                assert!(row.get(field) == astra.get(field), "wrong {field} for {client}");
+            }
+        }
+        for other in ["vendor/gpt-6.3-astra-preview", "vendor/nested/gpt-6.3-astra"] {
+            let row = render(other, other);
+            assert!(row["models"][0]["model_messages"] != astra["model_messages"]);
         }
     }
 

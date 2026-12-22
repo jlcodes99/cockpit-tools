@@ -34,6 +34,12 @@
   text-overflow: ellipsis;
 }
 
+.settings-row > .row-label.antigravity-desktop-setting-label-with-badge {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
 .antigravity-desktop-setting-label-with-badge {
   display: flex;
   align-items: center;

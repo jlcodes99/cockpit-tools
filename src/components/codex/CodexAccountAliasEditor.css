@@ -1,0 +1,76 @@
+.codex-alias-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.codex-alias-toolbar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.codex-alias-editor {
+  --compact-select-height: 36px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 840px);
+  min-width: 0;
+}
+
+.codex-alias-select,
+.codex-alias-editor .codex-alias-input {
+  min-width: 0;
+  width: 100%;
+}
+
+.codex-alias-editor .codex-alias-input {
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.codex-alias-editor .codex-alias-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.codex-alias-toolbar .btn,
+.codex-alias-editor .codex-alias-input {
+  height: 36px;
+  margin: 0;
+}
+
+.codex-alias-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.codex-alias-error {
+  grid-column: 1 / -1;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 720px) {
+  .codex-alias-editor { grid-template-columns: minmax(0, 1fr) auto; }
+  .codex-alias-select { grid-column: 1 / -1; }
+}
+
+@container (max-width: 420px) {
+  .codex-alias-editor { grid-template-columns: minmax(0, 1fr); }
+  .codex-alias-actions { justify-content: flex-end; }
+}

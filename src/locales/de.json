@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "WebSocket-Verbindung",
+    "hint": "Bei wiederholten Verbindungsversuchen von 1/5 bis 5/5 vor jeder Antwort zum Testen deaktivieren und HTTP-Streaming nutzen.",
+    "target": "Gilt für {{name}}",
+    "title": "Konfiguration zurücksetzen",
+    "description": "Setzt config.toml zurück. Anmeldung, Chats und die letzte lokale Sicherung bleiben erhalten.",
+    "backup": "Zuletzt zurückgesetzt {{time}}",
+    "undo": "Rückgängig",
+    "reset": "Zurücksetzen",
+    "enable": "WebSocket aktivieren",
+    "disable": "WebSocket deaktivieren",
+    "resetConfirm": "Eigene MCP- und Modelleinstellungen werden entfernt. Verknüpfte Dienste werden beim Start neu eingerichtet. Arbeit vorher speichern.",
+    "undoConfirm": "Die letzte Sicherung ersetzt config.toml. Spätere Änderungen gehen verloren.",
+    "enableConfirm": "WebSocket zulassen und für offizielle Konten die integrierte Verbindung verwenden. Arbeit vorher speichern.",
+    "disableConfirm": "Offizielle Konten verwenden ein eigenes HTTPS-Profil. Ältere Chats sind eventuell nicht sichtbar. Arbeit vorher speichern.",
+    "restart": "Anwenden und neu starten",
+    "prepare": "CLI vorbereiten",
+    "saved": "Konfiguration angewendet.",
+    "changed": "Konfiguration geändert. Prüfen und erneut versuchen.",
+    "conflict": "Der HTTP-Anbietername ist bereits vergeben.",
+    "invalid": "Verbindung unbekannt. config.toml prüfen oder zurücksetzen."
+  },
   "switchNotice": {
     "label": "Kontowechsel",
     "inherit": "Standard ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Summe der verbleibenden Kontingentprozente, ohne Gewichtung nach Tarifkapazität. Farben wie in der Kontoübersicht: ≥80 % grün, ≥40 % gelb, ≥10 % orange, unter 10 % rot. Unbekannte Werte erhalten keine Kontingentfarbe.",
       "waiting": "Warte auf Chat-Nutzungsdaten",
       "refreshFailed": "Kontingent konnte nicht aktualisiert werden. Vorherige Ergebnisse bleiben erhalten. Erneut versuchen.",
+      "accountRefreshFailed": "Kontokontingente konnten nicht aktualisiert werden. Bitte erneut versuchen.",
+      "quotaReadFailed": "Aktuelle Kontingente konnten nicht geladen werden. Bitte erneut versuchen.",
+      "quotaReadAfterRefreshFailed": "Kontokontingente aktualisiert. Die aktuelle Übersicht konnte nicht geladen werden.",
       "refreshPartial": "Einige Kontokontingente konnten nicht aktualisiert werden. Verfügbare Ergebnisse bleiben erhalten.",
       "hostUnavailable": "Cockpit Tools ist nicht verbunden. Die Aktualisierung pausiert.",
       "refreshing": "Wird aktualisiert…",
@@ -889,6 +914,8 @@
         "denied": "Google hat den Zugriff nicht gewährt. Melde dich erneut an.",
         "copyError": "Fehler kopieren",
         "retryLogin": "Anmeldung fehlgeschlagen. Öffne den Browser und versuche es erneut.",
+        "exchangeNetwork": "Google war für die Anmeldung nicht erreichbar. Prüfe Netzwerk und Proxy und fordere einen neuen Code an.",
+        "emptyCode": "agy hat keinen Code erhalten. Öffne den Anmeldelink erneut und füge den vollständigen neuen Code ein.",
         "codeLabel": "Autorisierungscode",
         "confirmCode": "Anmeldung bestätigen",
         "manualCallbackLabel": "Callback-URL manuell eingeben",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Verfügbar",
-      "disabled": "Nicht verfügbar",
-      "unknown": "Status unbekannt",
-      "promoLimit": "60 Min./Woche · Rest unbekannt",
+      "trial": "Testphase",
       "trialRemaining": "≈{{minutes}} / 60 Min. übrig",
-      "resetAt": "Zurücksetzung {{date}}",
-      "shared": "Gemeinsames Kontingent mit Codex und ChatGPT Work",
-      "limitUnknown": "Limit unbekannt"
+      "resetAt": "Zurücksetzung {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Vom Modell festgelegt",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "Diese Verbindung wird von Codex verwaltet. Ihr Schlüssel kann nicht separat erneuert werden."
     },
     "activeSwitch": {
+      "pendingSessions": "Sitzungen offen",
+      "attention": "Details ansehen",
+      "subagentOf": "Unteragent {{agent}} · Hauptsitzung {{parent}}",
       "deferFailed": "Wechsel nicht angehalten. Der Countdown läuft weiter. Erneut versuchen.",
       "enable": "Automatischen Kontowechsel bei laufenden Aufgaben erlauben",
       "hint": "Nach dem Neustart der Standard-Desktopinstanz werden nur durch diesen Wechsel unterbrochene Aufgaben fortgesetzt. Bei aktivierter Sitzungsfortsetzung gilt deren Prompt, sonst der Standardprompt.",
@@ -3354,6 +3379,7 @@
       "pending": "Bestätigung ausstehend"
     },
     "desktopResume": {
+      "observed": "Neue Runde erkannt",
       "cancel": "Fortsetzen abbrechen",
       "cancelled": "Der Client wurde gestartet. Das Fortsetzen der Sitzung wurde abgebrochen.",
       "waiting": "Warte auf die ursprüngliche Unterhaltung…",
@@ -3496,6 +3522,22 @@
       "token": "PushPlus-Token",
       "settingsError": "Die Hinweiseinstellungen konnten nicht geladen oder gespeichert werden."
     },
+    "accountAlias": {
+      "edit": "Kontonamen bearbeiten",
+      "name": "Anzeigename",
+      "placeholder": "Leer lassen für E-Mail",
+      "error": "Anzeigename konnte nicht gespeichert werden"
+    },
+    "switchOrder": {
+      "title": "Wechselpriorität",
+      "default": "Standardreihenfolge",
+      "plan": "Tarif",
+      "expiry": "Frühester Ablauf",
+      "hint": "Kandidaten der Reihe nach vergleichen. Kurzzeitkontingent verwenden, bei reinen Wochenkonten das Wochenkontingent. Bei Gleichstand zählt die längste Nutzungspause.",
+      "limits": "Wechselschwellen",
+      "global": "Global übernehmen",
+      "limitHint": "Wechsel, sobald ein Restwert die Schwelle erreicht oder unterschreitet. 0 % nutzt das Kontingent ganz aus."
+    },
     "thresholds": {
       "shortCycle": "Kurzzeitkontingent",
       "weekly": "Wochenkontingent",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "Mit Proxy anmelden",
       "hint": "Anmeldefenster, Token-Austausch und erste Kontingentabfrage nutzen diesen Proxy. Falls die Anmeldung ein Pop-up benötigt, diese Option ausschalten.",
-      "macUnavailable": "Dieser macOS-Build unterstützt keinen Proxy im Anmeldefenster.",
+      "macUnavailable": "Ein Proxy im integrierten Anmeldefenster erfordert macOS 14 oder neuer.",
       "reauthExit": "Diese Anmeldung nutzt diesen Ausgang: {{name}}",
       "urlLabel": "Proxy-Link",
       "urlPlaceholder": "HTTP(S), SOCKS5 oder Knotenlink",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "Bitte eine ganze Zahl zwischen 0 und 1440 Minuten eingeben.",
       "accountStaggerDisabledPoolHint": "Gestaffelte Warteschlange ist im API-Service-Pool nicht verfügbar; bitte auf manuelle Kontoauswahl wechseln.",
       "accountStaggerNeedTwoAccountsHint": "Wählen Sie mindestens 2 Konten, damit das gestaffelte Wecken greift.",
-      "accountStaggerWindowWarn": "{{count}} Konten × {{minutes}} Min. = {{total}} Min. überschreitet ein übliches 5-Stunden-Fenster; bitte prüfen.",
+      "accountStaggerWindowWarn": "({{count}} − 1) Konten × {{minutes}} Min. = {{total}} Min. überschreitet ein übliches 5-Stunden-Fenster; bitte prüfen.",
       "accountStaggerOrderLabel": "Weckreihenfolge (1. Konto startet bei Reset)",
       "accountStaggerAnchorBadge": "Startkonto",
       "accountStaggerMoveUp": "Nach oben",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "Nach der Bestätigung müssen Sie die Einstellungen speichern, um die Änderung anzuwenden.",
         "sessionAffinity": "Sitzungsbindung",
         "sessionAffinityTtl": "Ablauf (Sekunden)",
+        "chatToolSearch": "Chat-Tools suchen",
+        "chatToolSearchHint": "Codex lädt Tools bei Bedarf, wenn der Chat-Anbieter Funktionsaufrufe unterstützt. Die Websuche wird dadurch nicht aktiviert.",
         "responsesWebsockets": "Responses über WebSocket",
         "maxRetryCredentials": "Retry-Konten",
         "maxRetryInterval": "Retry-Wartezeit",
@@ -6077,6 +6121,7 @@
         "tokenInput": "Eingang",
         "tokenOutput": "Ausgang",
         "tokenCache": "Cache",
+        "turnAccounting": "Pro Runde erfasst",
         "acpContext": "Kontext",
         "acpCredits": "Verbrauchte Credits",
         "tokenTotal": "Gesamt",
@@ -8777,7 +8822,7 @@
       "title": "Hinweise zur CodeBuddy CN-Kontoverwaltung (zum Ein-/Ausklappen klicken)",
       "desc": "Zum Wechseln von Konten muss der lokale Auth-Speicher von CodeBuddy CN gelesen und der System-Zugangsdienst zum Entschlüsseln/Verschlüsseln verwendet werden. Die Daten werden nur lokal verarbeitet.",
       "permission": "Berechtigungsumfang: Lesen der CodeBuddy CN-Authentifizierungsdatenbank (state.vscdb) und Nutzung der System-Zugangsdienste (macOS Keychain / Windows DPAPI / Linux Secret Service) zum Entschlüsseln und Zurückschreiben.",
-      "network": "Netzwerkumfang: OAuth-Anmeldung und Token-Aktualisierung senden Anfragen an codebuddy.cn / copilot.tencent.com; Kontingentabfragen nutzen Billing-APIs. Lokale Schlüssel oder Zugangsdaten werden nicht hochgeladen."
+      "network": "Bei der Anmeldung, der Erneuerung und der Kontingentabfrage werden die benötigten Kontotoken an copilot.tencent.com oder codebuddy.cn gesendet. Die QR-Anmeldung nutzt auch WeChat. Anmeldedateien und Systemschlüssel bleiben auf diesem Gerät."
     },
     "import": {
       "localDesc": "Kontodaten können aus dem lokalen CodeBuddy CN-Client oder aus einer JSON-Datei importiert werden.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Tägliche Erneuerung · {{time}}",
     "search": "WorkBuddy-AI-Konten suchen",
     "noAccounts": "Keine WorkBuddy-AI-Konten",
     "addAccount": "WorkBuddy-AI-Konto hinzufügen",
@@ -10408,6 +10454,7 @@
     "addBackup": "Ersatz hinzufügen",
     "backupEmpty": "Vor dem Aktivieren Ersatzkonten aus dem aktuellen API-Dienst-Pool wählen.",
     "declarations": "Funktionsdeklarationen",
+    "chatWebSearch": "Unterstützt das Gateway die separate Suche, setze in config.toml unter [features] standalone_web_search = true. Mit web_search = \"disabled\" auf oberster Ebene schaltest du die Websuche aus.",
     "declarationHint": "Nicht deklarierte Fähigkeiten erben Angaben für alle Modelle, sonst sind sie unbekannt. Konten mit unbekannten benötigten Fähigkeiten dienen nicht als Ersatz. Angaben zum genauen Modell haben Vorrang. Manuelle Angaben sind ungeprüft und umgehen keine Protokollgrenzen.",
     "addDeclaration": "Deklaration hinzufügen",
     "account": "Konto wählen",

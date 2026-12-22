@@ -1360,6 +1360,7 @@ pub fn run() {
             commands::codex::codex_oauth_open_browser,
             modules::authorization_browser::authorization_open_link,
             commands::codex::codex_oauth_open_incognito_window,
+            commands::codex::codex_oauth_browser_proxy_supported,
             commands::codex::codex_oauth_open_incognito_browser,
             commands::codex::codex_oauth_login_completed,
             commands::codex::codex_oauth_submit_callback_url,
@@ -2069,6 +2070,7 @@ pub fn run() {
             // Codex Instance Commands
             commands::codex_instance::codex_get_instance_defaults,
             commands::codex_instance::codex_list_instances,
+            commands::codex_instance::maintenance::codex_config_maintenance_status,
             commands::codex_instance::codex_get_instance_quick_config,
             commands::codex_instance::codex_save_instance_context_management,
             commands::codex_instance::codex_save_instance_quick_config,

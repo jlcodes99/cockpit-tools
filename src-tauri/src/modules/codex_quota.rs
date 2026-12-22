@@ -936,9 +936,15 @@ async fn resolve_subscription_status_snapshot(
     if !has_active_entitlement {
         snapshot.plan_type = subscriptions.plan_type.or(snapshot.plan_type);
     }
-    snapshot.subscription_active_until = subscriptions
-        .subscription_active_until
-        .or(snapshot.subscription_active_until);
+    // A renewal can already be active while subscriptions still returns the
+    // previous billing period. Only a current detail may replace live access.
+    if !has_active_entitlement
+        || !subscription_missing_or_expired(subscriptions.subscription_active_until.as_deref())
+    {
+        snapshot.subscription_active_until = subscriptions
+            .subscription_active_until
+            .or(snapshot.subscription_active_until);
+    }
     Ok(snapshot)
 }
 
@@ -1110,8 +1116,11 @@ async fn fetch_quota_at(
     if usage_url == USAGE_URL && !import_preview {
         if let Some(raw) = quota.raw_data.as_mut().and_then(serde_json::Value::as_object_mut) {
             raw.remove("cockpit_skydive");
-            if let Some(status) = fetch_skydive_status(account, account_id.as_deref()).await {
-                raw.insert("cockpit_skydive".into(), status);
+            if let Some(usage) = fetch_skydive_usage(account, account_id.as_deref()).await {
+                raw.insert("cockpit_skydive".into(), json!({
+                    "checked_at": chrono::Utc::now().timestamp(),
+                    "usage": usage,
+                }));
             }
         }
     }
@@ -1121,10 +1130,8 @@ async fn fetch_quota_at(
     Ok(FetchQuotaResult { quota, plan_type })
 }
 
-// Keep trial usage separate from the standard Codex usage response. The
-// desktop bootstrap reports availability; the source-specific usage API reports
-// the actual account's consumption and reset time.
-async fn fetch_skydive_status(
+// Only the source-specific usage response describes the Skydive quota.
+async fn fetch_skydive_usage(
     account: &CodexAccount,
     account_id: Option<&str>,
 ) -> Option<serde_json::Value> {
@@ -1146,68 +1153,9 @@ async fn fetch_skydive_status(
     .ok()?
     .build()
     .ok()?;
-    let (bootstrap, usage) = tokio::join!(
-        tokio::time::timeout(
-            timeout,
-            request_skydive_status(&client, account, account_id)
-        ),
-        tokio::time::timeout(timeout, request_skydive_usage(&client, account, account_id)),
-    );
-    let status = bootstrap
-        .ok()
-        .flatten()
-        .and_then(|response| parse_skydive_status(&response, account_id, &account.email));
-    let usage = usage.ok().flatten();
-    if status.is_none() && usage.is_none() {
-        return None;
-    }
-    let mut status = status.unwrap_or_else(|| {
-        json!({
-            "checked_at": chrono::Utc::now().timestamp(),
-        })
-    });
-    if let Some(usage) = usage {
-        status.as_object_mut()?.insert("usage".into(), usage);
-    }
-    Some(status)
-}
-
-async fn request_skydive_status(
-    client: &reqwest::Client,
-    account: &CodexAccount,
-    account_id: &str,
-) -> Option<serde_json::Value> {
-    // The rollout decision requires an installed desktop version. The Windows
-    // resolver supports this today; usage can still be fetched independently.
-    let version =
-        tokio::task::spawn_blocking(crate::modules::process::installed_skydive_desktop_version)
-            .await
-            .ok()??;
-    static STABLE_ID: std::sync::OnceLock<uuid::Uuid> = std::sync::OnceLock::new();
-    let body = json!({
-        "app_session_id": uuid::Uuid::new_v4(),
-        "app_version": version,
-        "brand_name": "codex",
-        "build_flavor": "prod",
-        "stable_id": STABLE_ID.get_or_init(uuid::Uuid::new_v4),
-        "system_name": "Windows",
-        "system_version": sysinfo::System::os_version().unwrap_or_default(),
-        "window_type": "electron",
-    });
-    let response: serde_json::Value = client
-        .post("https://chatgpt.com/backend-api/wham/statsig/bootstrap")
-        .headers(build_codex_api_headers(account, Some(account_id)).ok()?)
-        .header("OAI-App-Brand", "codex")
-        .json(&body)
-        .send()
+    tokio::time::timeout(timeout, request_skydive_usage(&client, account, account_id))
         .await
         .ok()?
-        .error_for_status()
-        .ok()?
-        .json()
-        .await
-        .ok()?;
-    serde_json::from_str(response.get("statsigPayload")?.as_str()?).ok()
 }
 
 async fn request_skydive_usage(
@@ -1305,6 +1253,9 @@ mod skydive_usage_tests {
             parse(&response).unwrap()["remaining_percent"].as_f64(),
             Some(100.0)
         );
+        response["email"] = json!("b@example.com");
+        assert!(parse(&response).is_none());
+        response["email"] = json!("a@example.com");
         response["account_id"] = json!("account-b");
         assert!(parse(&response).is_none());
     }
@@ -1329,39 +1280,6 @@ mod skydive_usage_tests {
         response["rate_limit"]["secondary_window"]["used_percent"] = json!(-1);
         assert!(parse(&response).is_none());
     }
-}
-
-fn parse_skydive_status(
-    payload: &serde_json::Value,
-    account_id: &str,
-    email: &str,
-) -> Option<serde_json::Value> {
-    let user = payload.get("user")?;
-    if user.pointer("/customIDs/account_id")?.as_str()? != account_id
-        || !user.get("email")?.as_str()?.eq_ignore_ascii_case(email)
-    {
-        return None;
-    }
-    // Statsig DJB2 is the SDK's unsigned 31-based string hash.
-    let evaluate = |group: &str, name: &str| {
-        let key = match payload.get("hash_used").and_then(serde_json::Value::as_str) {
-            Some("djb2") => name
-                .encode_utf16()
-                .fold(0u32, |hash, unit| {
-                    hash.wrapping_mul(31).wrapping_add(u32::from(unit))
-                })
-                .to_string(),
-            Some("none") => name.to_owned(),
-            _ => return None,
-        };
-        payload.get(group)?.get(key)?.get("value")
-    };
-    Some(json!({
-        "enabled": evaluate("feature_gates", "codex-app-skydive")?.as_bool()?,
-        "holiday_promo": evaluate("layer_configs", "skydive_holiday_promo")
-            .and_then(|value| value.get("enabled")).and_then(serde_json::Value::as_bool),
-        "checked_at": chrono::Utc::now().timestamp(),
-    }))
 }
 
 fn validate_usage_identity(account: &CodexAccount, body: &str) -> Result<(), String> {
@@ -2767,4 +2685,29 @@ async fn refresh_all_quotas_with_options(
         priority,
     )
     .await
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn regression_renewed_entitlement_survives_stale_subscription_detail() {
+    let account = CodexAccount::new("a".into(), "a@example.invalid".into(),
+        crate::models::codex::CodexTokens {
+            id_token: String::new(), access_token: String::new(), refresh_token: None,
+        });
+    let future = "2099-01-01T00:00:00Z";
+    let old = "2020-01-01T00:00:00Z";
+    for (entitlement, detail, expected) in [
+        (future, old, future), (future, "2098-01-01T00:00:00Z", "2098-01-01T00:00:00Z"),
+        (old, future, future), (old, old, old),
+    ] {
+        let snapshot = SubscriptionStatusSnapshot {
+            account_id: Some("workspace".into()),
+            plan_type: Some("chatgptprolite".into()),
+            subscription_active_until: Some(entitlement.into()),
+        };
+        let result = resolve_subscription_status_snapshot(&account, snapshot, async |id| {
+            Ok(parse_subscription_snapshot(&json!({"active_until":detail,"plan_type":"prolite"}), id))
+        }).await.unwrap();
+        assert_eq!(result.subscription_active_until.as_deref(), Some(expected));
+    }
 }

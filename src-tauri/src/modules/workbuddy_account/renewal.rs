@@ -78,7 +78,9 @@ fn newer_client_session(account: &WorkbuddyAccount, local: &WorkbuddyOAuthComple
         last_refresh(account.auth_raw.as_ref()),
         last_refresh(local.auth_raw.as_ref()),
     ) {
-        (Some(a), Some(b)) => b > a && new >= old,
+        (Some(a), Some(b)) => {
+            b > a && (new >= old || new.is_some_and(|end| end > chrono::Utc::now().timestamp_millis()))
+        }
         _ => new.is_some() && new > old,
     }
 }
@@ -313,6 +315,31 @@ fn reconcile(before: WorkbuddyAccount) -> Result<(WorkbuddyAccount, bool), Strin
     Ok((before, owned))
 }
 
+// Only look up the existing UID in this tenant. Never import a previously
+// unknown desktop account or use the logout marker as a login source.
+pub(crate) fn preserve_before_switch(local: &WorkbuddyOAuthCompletePayload) -> Result<(), String> {
+    let Some(uid) = local.uid.as_deref().filter(|v| !v.trim().is_empty()) else { return Ok(()) };
+    let identity = crate::modules::provider_identity::identity(
+        "workbuddy", Some(uid), "", local.enterprise_id.as_deref(),
+    );
+    let rows = crate::modules::provider_identity::matching_index(
+        &index_store()?, &identity, "", load_account_index_checked,
+    )?;
+    let mut owners = rows.accounts.iter().filter(|row| {
+        row.query_identity.as_ref().is_some_and(|key| {
+            key.subject == identity.subject && key.tenant == identity.tenant
+        })
+    });
+    let Some(row) = owners.next() else { return Ok(()) };
+    if owners.next().is_some() { return Ok(()) }
+    if let Some(account) = load_account(&row.id) {
+        if newer_client_session(&account, local) {
+            adopt(&account, local.clone())?;
+        }
+    }
+    Ok(())
+}
+
 fn adopt(
     before: &WorkbuddyAccount,
     local: WorkbuddyOAuthCompletePayload,
@@ -517,6 +544,21 @@ mod tests {
             .is_none());
         assert!(set_tokens(&mut account, &json!({"refreshToken":"broken"}), NOW).is_err());
         assert_eq!(account.refresh_token.as_deref(), Some("refresh-c"));
+    }
+
+    #[test]
+    fn desktop_session_replacement_can_shorten_the_lifetime() {
+        let mut old = fixture();
+        let now = chrono::Utc::now().timestamp_millis();
+        old.expires_at = Some(now + DAY);
+        old.auth_raw.as_mut().unwrap()["auth"]["lastRefreshTime"] = json!(now - 120_000);
+        let mut local = build_local_import_payload("new".into(), Some(json!({
+            "account":{"uid":"owner"},
+            "auth":{"accessToken":"new","refreshToken":"rotated","expiresAt":now+600_000,"lastRefreshTime":now}
+        })), None);
+        assert!(newer_client_session(&old, &local));
+        local.expires_at = Some(now - 10);
+        assert!(!newer_client_session(&old, &local));
     }
 
     #[test]

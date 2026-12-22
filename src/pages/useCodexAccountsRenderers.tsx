@@ -9,7 +9,7 @@ import { resolveNewApiQuotaSnapshot } from "../services/modelProviderUsageServic
 import { ModelProviderUsagePanel } from "../components/model-provider/ModelProviderUsagePanel";
 import { resolveCodexAccountDailyUsage } from "./codexApiKeyUsagePanel";
 import { codexDailyUsageMetrics } from "../components/codex/CodexDailyUsagePanel";
-import { isCodexOfficialApiAccount } from "../types/codex";
+import { getCodexSkydiveUsage, isCodexOfficialApiAccount } from "../types/codex";
 import { OpenAIOfficialUsagePanel } from '../components/codex/OpenAIOfficialUsagePanel';
 import { CodexRemoteServiceDetails } from '../components/codex/CodexRemoteServiceDetails';
 import { currentOpenAIUsageState, isOpenAIOfficialUsageAccount, resolveAccountUsageBaseUrl } from '../utils/openaiOfficialUsage';
@@ -529,7 +529,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   </span>
                 )))
               ) : !isChatCompletionsApiKey && (
-                <>{account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={compactOfficialQuotaItems} account={account} t={t} />}<CodexTeamQuotaHistory account={account} /></>
+                <><CodexQuotaMiniRows items={account.plan_type === 'self_serve_business_usage_based' ? [] : compactOfficialQuotaItems} account={account} t={t} /><CodexTeamQuotaHistory account={account} /></>
               )}
               {showCompactExpiry && (
                 <span className="codex-compact-expiry-wrap">
@@ -974,9 +974,9 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                         onReauthorize: () =>
                           openCodexAddModal("tempLogin", account),
                       })}
-                    {account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={quotaItems} account={account} t={t} />}
+                    <CodexQuotaMiniRows items={account.plan_type === 'self_serve_business_usage_based' ? [] : quotaItems} account={account} t={t} />
                     <CodexTeamQuotaHistory account={account} />
-                    {quotaItems.length === 0 && (
+                    {quotaItems.length === 0 && !getCodexSkydiveUsage(account) && (
                       <div className="quota-empty">
                         {t("common.shared.quota.noData", "暂无配额数据")}
                       </div>
@@ -2214,9 +2214,9 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               ) : (
                 <>
                   <div className="quota-grid">
-                    {account.plan_type !== 'self_serve_business_usage_based' && <CodexQuotaMiniRows items={quotaItems} account={account} t={t} />}
+                    <CodexQuotaMiniRows items={account.plan_type === 'self_serve_business_usage_based' ? [] : quotaItems} account={account} t={t} />
                     <CodexTeamQuotaHistory account={account} />
-                    {quotaItems.length === 0 && (
+                    {quotaItems.length === 0 && !getCodexSkydiveUsage(account) && (
                       <span style={{ color: "var(--text-muted)", fontSize: 13 }}>
                         {t("common.shared.quota.noData", "暂无配额数据")}
                       </span>

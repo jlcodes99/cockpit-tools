@@ -15,7 +15,13 @@ export function formatAntigravitySwitchError(t: TFunction, error: unknown): stri
   if (raw === 'ANTIGRAVITY_OAUTH_CODE_REJECTED') return t('common.shared.oauth.codeRejected');
   if (raw === 'ANTIGRAVITY_OAUTH_TIMEOUT') return t('common.shared.oauth.sessionTimeout');
   if (raw === 'ANTIGRAVITY_OAUTH_DENIED') return t('common.shared.oauth.denied');
-  if (raw === 'ANTIGRAVITY_OAUTH_NETWORK') return t('common.networkErrors.directConnection', { target: 'Google' });
+  if (raw === 'ANTIGRAVITY_OAUTH_NETWORK') return t('common.shared.oauth.exchangeNetwork');
+  if (/^(?:AGY_ERROR:\s*)?token exchange failed due to a network error\b/i.test(raw)) {
+    return [t('common.shared.oauth.exchangeNetwork'), raw].join('\n');
+  }
+  if (/^(?:AGY_ERROR:\s*)?login cancel(?:l)?ed: no input was entered\b/i.test(raw)) {
+    return [t('common.shared.oauth.emptyCode'), raw].join('\n');
+  }
   if (raw === 'ANTIGRAVITY_OAUTH_FAILED') return t('common.shared.oauth.retryLogin');
   if (raw === 'ANTIGRAVITY_ACCOUNT_USED_BY_MAIN_INSTANCE') return t('accounts.desktopInstanceUsage.mainConflict');
   if (raw === 'ANTIGRAVITY_ACCOUNT_USED_BY_NAMED_INSTANCE') return t('accounts.desktopInstanceUsage.namedConflict');

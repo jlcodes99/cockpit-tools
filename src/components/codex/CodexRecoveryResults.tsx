@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 export interface DesktopResumeResult {
   threadId: string;
+  parentThreadId?: string | null;
   name: string | null;
   status: string;
   actionId: string | null;
@@ -29,15 +30,19 @@ export function CodexRecoveryResults({ rows, completed, retrying, onRetry }: {
     }
   };
 
-  return rows.map(({ threadId, name, actionId, status }) => {
-    const label = name?.trim() || threadId;
+  const titles = new Map(rows.map(row => [row.threadId, row.name?.trim()]));
+  return rows.map(({ threadId, parentThreadId, name, actionId, status }) => {
+    const label = parentThreadId ? t("codex.activeSwitch.subagentOf", {
+      agent: name?.trim() || threadId.slice(-8),
+      parent: titles.get(parentThreadId) || parentThreadId,
+    }) : name?.trim() || threadId;
     const waiting = status === "waiting" || (actionId && actionId === retrying);
     const shown = waiting ? (actionId && cancelled.includes(actionId) ? "cancelled" : "waiting") : status;
     const action = t(waiting ? "codex.desktopResume.cancel" : "codex.desktopResume.retry");
     return (
       <div className="codex-recovery-row" key={threadId}>
         <div>
-          <strong title={threadId}>{label}</strong>
+          <strong title={parentThreadId ? [label, threadId, parentThreadId].join("\n") : threadId}>{label}</strong>
           <span role="status">
             {["uncertain", "submitted", "turnNotReady", "notReady", "clientNotReady", "unavailable"].includes(shown)
               && `${t("codex.activeSwitch.pending")} · `}

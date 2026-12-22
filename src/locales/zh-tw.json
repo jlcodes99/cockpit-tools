@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "WebSocket 傳輸",
+    "hint": "若經常從 Reconnecting 1/5 重連到 5/5 才收到回覆，可嘗試關閉並改用 HTTP 串流。",
+    "target": "套用至 {{name}}",
+    "title": "還原預設設定",
+    "description": "重設 config.toml，保留登入資訊和聊天記錄。僅保留最近一次本機備份。",
+    "backup": "上次重設 {{time}}",
+    "undo": "復原重設",
+    "reset": "重設設定",
+    "enable": "啟用 WebSocket",
+    "disable": "停用 WebSocket",
+    "resetConfirm": "會移除自訂設定，包括 MCP 和模型設定。啟動時會重建綁定服務的連線設定。請先儲存工作。",
+    "undoConfirm": "上次備份將覆蓋 config.toml，重設後的變更會遺失。請先儲存工作。",
+    "enableConfirm": "允許使用 WebSocket，官方連線將切回內建設定。請先儲存工作。",
+    "disableConfirm": "官方帳號將改用獨立的 HTTPS 設定，可能影響歷史對話的可見性。請先儲存工作。",
+    "restart": "套用並重新啟動",
+    "prepare": "套用並準備 CLI",
+    "saved": "已套用設定。",
+    "changed": "設定已變更，請確認後重試。",
+    "conflict": "HTTP 供應商名稱已被使用。",
+    "invalid": "無法辨識連線設定，請檢查或重設 config.toml。"
+  },
   "switchNotice": {
     "label": "切換帳號提示",
     "inherit": "沿用服務（{{mode}}）",
@@ -536,6 +558,9 @@
       "aggregateHint": "各帳號視窗剩餘百分比之和，不按方案容量加權。顏色依帳號總覽：≥80% 綠，≥40% 黃，≥10% 橙，低於10% 紅；未知值不著色。",
       "waiting": "等待對話用量紀錄",
       "refreshFailed": "額度更新失敗，已保留上次結果。請重試。",
+      "accountRefreshFailed": "帳號額度重新整理失敗，請重試。",
+      "quotaReadFailed": "無法讀取最新額度，請重試。",
+      "quotaReadAfterRefreshFailed": "帳號額度已更新，但無法讀取最新統計。",
       "refreshPartial": "部分帳號額度更新失敗，已保留可用結果。",
       "hostUnavailable": "Cockpit Tools 未連線，已暫停更新。",
       "refreshing": "更新中…",
@@ -889,6 +914,8 @@
         "denied": "Google 未授予存取權，請重新授權。",
         "copyError": "複製錯誤訊息",
         "retryLogin": "無法完成登入，請重新開啟瀏覽器授權。",
+        "exchangeNetwork": "無法連線至 Google 完成授權。請檢查網路與代理設定，再重新取得授權碼。",
+        "emptyCode": "agy 未收到授權碼。請重新開啟授權連結，貼上這次產生的完整授權碼。",
         "codeLabel": "授權碼",
         "confirmCode": "確認授權",
         "manualCallbackLabel": "手動輸入回呼網址",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "可用",
-      "disabled": "無法使用",
-      "unknown": "狀態未知",
-      "promoLimit": "每週 60 分鐘 · 剩餘未知",
+      "trial": "試用",
       "trialRemaining": "剩餘約 {{minutes}} / 60 分鐘",
-      "resetAt": "重設時間 {{date}}",
-      "shared": "與 Codex 和 ChatGPT Work 共用額度",
-      "limitUnknown": "額度未知"
+      "resetAt": "{{date}} 重設"
     },
     "acpLaunch": {
       "effortManagedByModel": "由模型決定",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "此金鑰由 Codex 連線管理，無法單獨輪替。"
     },
     "activeSwitch": {
+      "pendingSessions": "部分工作階段待確認",
+      "attention": "請查看詳情",
+      "subagentOf": "子代理 {{agent}} · 上層工作階段 {{parent}}",
       "deferFailed": "無法暫停切換，倒數仍在繼續。請重試。",
       "enable": "允許工作執行期間自動切換帳號",
       "hint": "預設桌面執行個體重新啟動後，只接續本次切換中斷的工作。優先使用已啟用的工作階段接續提示詞，否則使用預設提示詞。",
@@ -3354,6 +3379,7 @@
       "pending": "待確認"
     },
     "desktopResume": {
+      "observed": "已偵測到新回合",
       "cancel": "取消接續",
       "cancelled": "用戶端已啟動，已取消接續原工作階段。",
       "waiting": "正在等待原工作階段就緒…",
@@ -3496,6 +3522,22 @@
       "token": "推送加權杖",
       "settingsError": "無法讀取或儲存提醒設定。"
     },
+    "accountAlias": {
+      "edit": "編輯帳號顯示名稱",
+      "name": "顯示名稱",
+      "placeholder": "留空則顯示電子郵件",
+      "error": "無法儲存顯示名稱"
+    },
+    "switchOrder": {
+      "title": "切換優先順序",
+      "default": "預設規則",
+      "plan": "方案類型",
+      "expiry": "最早到期",
+      "hint": "依序比較可用帳號。優先比較短週期餘額，僅有每週額度時使用週餘額。同分時優先選擇最久未使用的帳號。",
+      "limits": "自動切換門檻",
+      "global": "沿用全域",
+      "limitHint": "任一週期餘額達到或低於門檻時切換。0% 表示用完再切換。"
+    },
     "thresholds": {
       "shortCycle": "短週期額度",
       "weekly": "週額度",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "透過代理授權",
       "hint": "內建授權視窗、權杖交換與首次額度查詢使用此代理。 若登入需要彈出視窗，請關閉此選項。",
-      "macUnavailable": "目前 macOS 版本不支援內建授權視窗代理。",
+      "macUnavailable": "內建授權視窗需使用 macOS 14 或更新版本才能透過代理伺服器連線。",
       "reauthExit": "本次登入將使用此出口：{{name}}",
       "urlLabel": "代理連結",
       "urlPlaceholder": "HTTP(S)、SOCKS5 或節點連結",
@@ -4795,7 +4837,7 @@
       "accountStaggerInvalid": "請輸入 0 到 1440 之間的整數分鐘。",
       "accountStaggerDisabledPoolHint": "使用 API 服務帳號池時暫不支援錯峰佇列，請切換為手動選擇帳號。",
       "accountStaggerNeedTwoAccountsHint": "選擇至少 2 個帳號後錯峰佇列才會生效。",
-      "accountStaggerWindowWarn": "目前 {{count}} 個帳號 × {{minutes}} 分鐘 = {{total}} 分鐘，超過常見 5 小時視窗，請確認間隔設定。",
+      "accountStaggerWindowWarn": "目前 ({{count}} − 1) 個帳號 × {{minutes}} 分鐘 = {{total}} 分鐘，超過常見 5 小時視窗，請確認間隔設定。",
       "accountStaggerOrderLabel": "喚醒順序（第 1 個為重置觸發帳號）",
       "accountStaggerAnchorBadge": "首號觸發",
       "accountStaggerMoveUp": "上移",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "確認後仍需儲存設定才會生效。",
         "sessionAffinity": "會話親和",
         "sessionAffinityTtl": "過期時間（秒）",
+        "chatToolSearch": "Chat 工具搜尋",
+        "chatToolSearchHint": "讓 Codex 按需載入工具。僅適用於支援函式呼叫的 Chat 管道，不提供網路搜尋。",
         "responsesWebsockets": "WebSocket 回應傳輸",
         "maxRetryCredentials": "重試帳號數",
         "maxRetryInterval": "重試等待",
@@ -6077,6 +6121,7 @@
         "tokenInput": "輸入",
         "tokenOutput": "輸出",
         "tokenCache": "快取",
+        "turnAccounting": "依整輪結算",
         "acpContext": "上下文",
         "acpCredits": "耗用點數",
         "tokenTotal": "總量",
@@ -8777,7 +8822,7 @@
       "title": "CodeBuddy CN 帳號管理說明（點擊展開/收起）",
       "desc": "切換帳號需讀取 CodeBuddy CN 本地認證儲存並呼叫系統憑證服務進行解密與重新加密，資料僅在本地處理。",
       "permission": "權限範圍：讀取 CodeBuddy CN 認證資料庫（state.vscdb），呼叫系統憑證能力（macOS Keychain / Windows DPAPI / Linux Secret Service）進行解密與回寫。",
-      "network": "網路範圍：OAuth 登入與 Token 刷新需連線請求 codebuddy.cn 与 copilot.tencent.com；配額查詢需呼叫計費 API。不會上傳本地金鑰或憑證。"
+      "network": "登入、更新授權及查詢額度時，會將必要的帳號權杖傳送至 copilot.tencent.com 或 codebuddy.cn。掃碼登入也會連線至微信服務。登入檔案和系統金鑰保留在本機。"
     },
     "import": {
       "localDesc": "支援從本機 CodeBuddy CN 用戶端或 JSON 檔案匯入帳號資料。",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "每日額度重設 · {{time}}",
     "search": "搜尋 WorkBuddy AI 帳號",
     "noAccounts": "沒有 WorkBuddy AI 帳號",
     "addAccount": "新增 WorkBuddy AI 帳號",
@@ -10408,6 +10454,7 @@
     "addBackup": "新增備用帳號",
     "backupEmpty": "啟用前，請從目前 API 帳號池選擇備用帳號。",
     "declarations": "能力聲明（使用者設定）",
+    "chatWebSearch": "若閘道支援獨立搜尋，可在 config.toml 的 [features] 下設定 standalone_web_search = true。不需網路搜尋時，可在頂層設定 web_search = \"disabled\"。",
     "declarationHint": "未宣告的項目會繼承「全部模型」宣告，否則視為未知。能力未知的帳號不會作為相容備用帳號。特定模型的宣告優先；手動宣告未經實測，不能覆蓋協定限制。",
     "addDeclaration": "新增聲明",
     "account": "選擇帳號",

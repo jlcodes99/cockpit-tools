@@ -2904,13 +2904,14 @@ export function CodexWakeupContent({
                             })}
                           </span>
                           {nextEmail && (
-                            <span>
+                            <span className="codex-wakeup-stagger-next" title={nextEmail}>
                               {t('codex.wakeup.staggerNextAccount', {
                                 account: nextEmail,
                                 time: formatDateTime(progress.next_due_at),
                               })}
                             </span>
                           )}
+                          {nextEmail && nextMeta && <span className={`tier-badge ${nextMeta.planClass}`}>{nextMeta.planLabel}</span>}
                         </div>
                         <button
                           type="button"
@@ -3477,7 +3478,7 @@ export function CodexWakeupContent({
                                 <p className="wakeup-hint">{t('codex.wakeup.accountStaggerNeedTwoAccountsHint')}</p>
                               );
                             }
-                            const totalMinutes = staggerValue * taskDraft.accountIds.length;
+                            const totalMinutes = staggerValue * (taskDraft.accountIds.length - 1);
                             return (
                               <>
                                 {totalMinutes > 300 && (
@@ -3505,7 +3506,8 @@ export function CodexWakeupContent({
                                       return (
                                         <div key={accountId} className="codex-wakeup-stagger-order-item">
                                           <span className="codex-wakeup-stagger-order-index">#{index + 1}</span>
-                                          <span className="codex-wakeup-stagger-order-email">{label}</span>
+                                          <span className="codex-wakeup-stagger-order-email" title={label}>{label}</span>
+                                          {meta && <span className={`tier-badge ${meta.planClass}`}>{meta.planLabel}</span>}
                                           {index === 0 ? (
                                             <span className="pill pill-info">{t('codex.wakeup.accountStaggerAnchorBadge')}</span>
                                           ) : (

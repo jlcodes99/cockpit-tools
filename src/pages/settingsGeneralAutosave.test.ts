@@ -82,9 +82,11 @@ async function settingsFixture(scope?: {
       },
       '../services/codexAccountGroupService': { getCodexAccountGroups: noAccounts },
       '../services/codexService': { listCodexAccounts: scope?.codexAccounts ?? noAccounts },
-      '../stores/usePlatformLayoutStore': {
-        usePlatformLayoutStore: (select: (state: { orderedPlatformIds: string[] }) => unknown) =>
-          select({ orderedPlatformIds: [] }),
+      '../components/layout/useSideNavEntries': {
+        useSideNavEntries: () => ({
+          sidebarMenuEntries: [{ targetPlatformId: 't3code', platformIds: ['t3code'] }],
+          moreMenuEntries: [{ targetPlatformId: 'codex', platformIds: ['codex'] }],
+        }),
       },
       '../stores/useSideNavLayoutStore': {
         useSideNavLayoutStore: (select: (state: { mode: string; setMode: () => void }) => unknown) =>
@@ -393,4 +395,23 @@ test('a slow or failed Codex account read cannot hide Antigravity auto-switch gr
   codex.reject(new Error('read failed'));
   await settlePromises();
   assert.equal(page.controls().antigravityAccountGroups[0]?.id, 'ready');
+});
+
+test('Codex switch priorities save only the chosen order and restore the original strategy', async () => {
+  const fixture = await settingsFixture();
+  const menu = fixture.controls().platformSettingsOrder;
+  assert.ok(menu.t3code < menu.codex && menu.codex < menu.antigravity);
+  const order = { rules: ['expiry', 'remaining', 'plan'] as const, plans: ['plus', 'pro'] };
+  fixture.controls().setCodexSwitchOrder({ ...order, rules: [...order.rules] });
+  fixture.controls();
+  await fixture.flushDebounce();
+  assert.deepEqual(fixture.writes[0].updates, { codex_auto_switch_order: order });
+  fixture.writes[0].result.resolve();
+  await settlePromises();
+  fixture.controls().setCodexSwitchOrder({ rules: [], plans: [] });
+  fixture.controls();
+  await fixture.flushDebounce();
+  assert.deepEqual(fixture.writes[1].updates, { codex_auto_switch_order: { rules: [], plans: [] } });
+  fixture.writes[1].result.resolve();
+  await settlePromises();
 });

@@ -22,6 +22,17 @@ impl CodexLaunchProxy {
         }
     }
 
+    // Only Windows desktop child processes need this override. Node rejects
+    // the managed HTTP_PROXY=socks5h://... before the client can initialize.
+    #[cfg(any(windows, test))]
+    fn windows_desktop_env(&self) -> Vec<(&'static str, String)> {
+        let mut pairs = self.env_overrides();
+        if matches!(self, Self::Managed(_)) {
+            pairs.push(("NODE_USE_ENV_PROXY", "0".into()));
+        }
+        pairs
+    }
+
     pub(crate) fn dotenv_overrides(&self) -> Result<Vec<(&'static str, String)>, String> {
         if matches!(self, Self::Managed(0)) { return Err("PROXY_ENV_STORAGE".into()); }
         if matches!(self, Self::Inherit | Self::ClientDefaults) { return Ok(Vec::new()); }
@@ -93,4 +104,17 @@ pub(crate) fn proxy_environment_for_check(proxy: &CodexLaunchProxy) -> std::coll
         result.insert(key.to_string_lossy().to_ascii_lowercase(), value.map(|v| v.to_string_lossy().into_owned()).unwrap_or_default());
     }
     result
+}
+
+#[test]
+fn regression_managed_windows_proxy_does_not_change_dotenv_or_direct_mode() {
+    let proxy = CodexLaunchProxy::Managed(17241);
+    let env = proxy.windows_desktop_env();
+    assert!(env.contains(&("NODE_USE_ENV_PROXY", "0".into())));
+    assert!(env.contains(&("HTTP_PROXY", "socks5h://127.0.0.1:17241".into())));
+    assert!(env.contains(&("HTTPS_PROXY", "http://127.0.0.1:17241".into())));
+    for other in [proxy.dotenv_overrides().unwrap(), CodexLaunchProxy::Direct.windows_desktop_env(),
+        CodexLaunchProxy::ClientDefaults.windows_desktop_env()] {
+        assert!(!other.iter().any(|(key, _)| *key == "NODE_USE_ENV_PROXY"));
+    }
 }

@@ -2969,7 +2969,8 @@
 }
 
 .codex-wakeup-stagger-chips {
-  margin-left: 4px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .codex-wakeup-stagger-order {
@@ -2978,9 +2979,8 @@
   gap: 8px;
   margin-top: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-secondary);
+  min-width: 0;
+  border-top: 1px solid var(--border);
 }
 
 .codex-wakeup-stagger-order-title {
@@ -3000,9 +3000,9 @@
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 8px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  min-width: 0;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border-light);
   font-size: 12px;
 }
 
@@ -3013,7 +3013,7 @@
 }
 
 .codex-wakeup-stagger-order-email {
-  flex: 1;
+  flex: 1 1 100px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3033,7 +3033,13 @@
   gap: 4px;
 }
 
+.codex-wakeup-stagger-next {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .codex-wakeup-stagger-progress {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3052,4 +3058,3 @@
   gap: 8px;
   min-width: 0;
 }
-

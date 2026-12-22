@@ -136,7 +136,7 @@ async fn run(
         }
     };
     if super::antigravity_acp::is_model(&first) || super::workbuddy_delegate::is_workbuddy_model(&first) {
-        antigravity::run(&state, caller, &headers, &mut socket, tracker, &policy, first, request_size).await;
+        antigravity::run(&state, caller, &headers, &mut socket, tracker, &policy, first, request_size, VecDeque::new()).await;
         return;
     }
     tracker.desktop_switches(super::acp_local_history::resolve(
@@ -264,6 +264,7 @@ async fn run(
     let mut reused_hold_deadline = tokio::time::Instant::now();
     let mut client_deadline = tokio::time::Instant::now() + policy.websocket_idle_timeout;
     let mut upstream_deadline = client_deadline;
+    let mut acp_turn = None;
     let result: Result<(), ServiceError> = Box::pin(async {
         loop {
             let mut stop = state.stop.clone();
@@ -373,6 +374,32 @@ async fn run(
                                             continue;
                                         }
                                     }
+                                    // Codex can change models on an idle GPT connection. The
+                                    // native ACP bridge, not the GPT router, owns this turn.
+                                    if super::antigravity_acp::is_model(&body) || super::workbuddy_delegate::is_workbuddy_model(&body) {
+                                        if steering.waiting_parent().is_some() {
+                                            let error = ServiceError::new(409, "steer_continuation_required",
+                                                "Complete the pending tool request before changing providers");
+                                            timed_client_until(&state, None, client_sink.send(Message::Text(error_event(&error).to_string().into()))).await?;
+                                            continue;
+                                        }
+                                        // Incomplete HTTP anchors require the original route.
+                                        // Only a verified completed GPT transcript can change
+                                        // providers. Native ACP IDs have their own owner lookup.
+                                        let body = match history.completed_replay(&prepared, &body)? {
+                                            Some(full) => full,
+                                            None if body["previous_response_id"].as_str().is_some_and(|id|
+                                                !id.is_empty() && !id.starts_with("resp_wb_")) => {
+                                                let error = ServiceError::new(400, "previous_response_not_found",
+                                                    "Send the full conversation without previous_response_id to change providers");
+                                                timed_client_until(&state, None, client_sink.send(Message::Text(error_event(&error).to_string().into()))).await?;
+                                                continue;
+                                            }
+                                            None => body,
+                                        };
+                                        acp_turn = Some((body, request_size));
+                                        return Ok(());
+                                    }
                                     requested_model = body["model"].as_str().unwrap_or_default().to_owned();
                                     tracker.start_turn()?;
                                     refresh_rebuild_policy(&state, &tracker, &mut policy).await?;
@@ -450,7 +477,12 @@ async fn run(
                                     tracker.routing_identity(&prepared.request);
                                     tracker.track_rebuild(prepared.binding.rebuild_abort_handle());
                                     tracker.prepared_metadata(&prepared);
-                                    if upstream_idle_lost
+                                    // A new upstream socket cannot resolve an HTTP response ID.
+                                    // Expand only the authenticated completed chain before sending.
+                                    let from_http = upstream_http && !upstream_local
+                                        && prepared.replay_body()["previous_response_id"].as_str().is_some_and(|id| !id.is_empty())
+                                        && transport_bridge::passthrough(&state, &caller, &prepared).await?;
+                                    if (upstream_idle_lost || from_http)
                                         && !prepare_fresh_socket_replay(
                                             &state,
                                             &mut prepared,
@@ -465,7 +497,7 @@ async fn run(
                                         let error = ServiceError::new(
                                             400,
                                             "previous_response_not_found",
-                                            "The upstream WebSocket was lost; send a complete response.create without previous_response_id",
+                                            "Cannot restore the previous response on a fresh WebSocket; send a complete response.create without previous_response_id",
                                         );
                                         let request_event_id = prepared.source_body.get("event_id").cloned();
                                         tracker.fail(&error).await;
@@ -1224,13 +1256,13 @@ async fn run(
                                         }
                                     } else {
                                         // Large histories may have no durable checkpoint. Only a
-                                        // confirmed pre-execution quota rejection may use this
+                                        // confirmed pre-execution 429 may use this
                                         // socket's complete, owner-checked transcript to fail over.
                                         let check_socket_history = !upstream_http
                                             && active && reused_turn && steering.ready()
                                             && interrupt_pending.is_none()
                                             && error.status == 429
-                                            && error.response_error.as_ref().and_then(super::quota_exhaustion::code).is_some()
+                                            && prepared.execution.selected_account().is_none()
                                             && policy.account_switch_rebuild
                                             && !prepared.transport_pinned
                                             && !prepared.continuation_recovered
@@ -1242,7 +1274,7 @@ async fn run(
                                                 super::retry::recover_before_output(&state, &mut prepared, &mut tracker, &event, error.status, wait, &policy, turn_deadline).await
                                             } else {
                                                 if check_socket_history {
-                                                    if let Some(body) = history.completed_quota_replay(&prepared)? {
+                                                    if let Some(body) = history.completed_rate_limit_replay(&prepared)? {
                                                         match mapping::websocket_checkpoint_plan(&state, &prepared, body).await {
                                                             Ok(plan) => prepared.rebuild_plan = plan,
                                                             Err(error) if state.stop.stopped() || tokio::time::Instant::now() >= turn_deadline => return Err(error),
@@ -1412,6 +1444,22 @@ async fn run(
     }
     if let Some(sink) = &mut upstream_sink {
         let _ = tokio::time::timeout(std::time::Duration::from_secs(1), sink.close()).await;
+    }
+    if let Some((body, size)) = acp_turn {
+        // Release the GPT connection and its route permit before the ACP session
+        // starts. Forward frames already buffered while GPT was still streaming.
+        drop((prepared, history, upstream_sink, upstream_stream));
+        match client_sink.reunite(client_stream) {
+            Ok(mut socket) => {
+                Box::pin(antigravity::run(
+                    &state, caller, &client_headers, &mut socket, tracker, &policy,
+                    body, size, pending_messages,
+                )).await;
+            }
+            Err(_) => tracker.fail(&ServiceError::new(499, "client_disconnected",
+                "Could not resume the Responses connection")).await,
+        }
+        return;
     }
     let _ = tokio::time::timeout(std::time::Duration::from_secs(1), client_sink.close()).await;
 }

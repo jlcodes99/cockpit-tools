@@ -833,6 +833,9 @@ fn native_catalog(
                 if key.is_some_and(|key| key.provider_gateway.is_some())
                     && !exposed.eq_ignore_ascii_case(upstream)
                 {
+                    if let Some(fields) = model.as_object_mut() {
+                        codex_protocol::apply_routed_gpt_instructions(fields, upstream);
+                    }
                     apply_provider_upstream_context(model, upstream);
                 }
                 model["prefer_websockets"] = json!(native_catalog_prefers_websockets(

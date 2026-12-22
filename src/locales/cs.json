@@ -1,4 +1,26 @@
 {
+  "codexRepair": {
+    "transport": "Připojení WebSocket",
+    "hint": "Pokud odpovědi přicházejí až po pokusech o připojení 1/5 až 5/5, vypněte volbu a zkuste streamování HTTP.",
+    "target": "Platí pro {{name}}",
+    "title": "Výchozí nastavení",
+    "description": "Obnoví config.toml a zachová přihlášení a chaty. Ukládá jen poslední místní zálohu.",
+    "backup": "Poslední obnova {{time}}",
+    "undo": "Vzít zpět",
+    "reset": "Obnovit",
+    "enable": "Zapnout WebSocket",
+    "disable": "Vypnout WebSocket",
+    "resetConfirm": "Odstraní vlastní nastavení včetně MCP a modelů. Propojené služby se nastaví při spuštění. Uložte práci.",
+    "undoConfirm": "Poslední záloha přepíše config.toml. Pozdější změny se ztratí.",
+    "enableConfirm": "Povolí WebSocket a vrátí oficiální účty k vestavěnému připojení. Uložte práci.",
+    "disableConfirm": "Oficiální účty použijí samostatný profil HTTPS. Některé chaty nemusí být vidět. Uložte práci.",
+    "restart": "Použít a restartovat",
+    "prepare": "Připravit CLI",
+    "saved": "Nastavení použito.",
+    "changed": "Nastavení se změnilo. Zkontrolujte ho a opakujte akci.",
+    "conflict": "Název poskytovatele HTTP je obsazen.",
+    "invalid": "Neznámé připojení. Zkontrolujte nebo obnovte config.toml."
+  },
   "switchNotice": {
     "label": "Oznámení o změně",
     "inherit": "Výchozí ({{mode}})",
@@ -536,6 +558,9 @@
       "aggregateHint": "Součet zbývajících procent bez vážení kapacitou tarifu. Barvy jako v přehledu účtů: ≥80 % zelená, ≥40 % žlutá, ≥10 % oranžová, pod 10 % červená. Neznámé hodnoty nemají barvu kvóty.",
       "waiting": "Čekání na záznamy využití chatu",
       "refreshFailed": "Kvótu se nepodařilo obnovit. Předchozí výsledky jsou zachovány. Zkuste to znovu.",
+      "accountRefreshFailed": "Kvóty účtů se nepodařilo aktualizovat. Zkuste to znovu.",
+      "quotaReadFailed": "Nejnovější kvóty se nepodařilo načíst. Zkuste to znovu.",
+      "quotaReadAfterRefreshFailed": "Kvóty účtů byly aktualizovány, ale nejnovější souhrn se nepodařilo načíst.",
       "refreshPartial": "Některé kvóty se nepodařilo obnovit. Dostupné výsledky jsou zachovány.",
       "hostUnavailable": "Cockpit Tools není připojen. Obnovování je pozastaveno.",
       "refreshing": "Obnovování…",
@@ -884,6 +909,8 @@
         "denied": "Google neudělil přístup. Zkuste se přihlásit znovu.",
         "copyError": "Kopírovat chybu",
         "retryLogin": "Přihlášení se nezdařilo. Znovu otevřete prohlížeč a zkuste to znovu.",
+        "exchangeNetwork": "Přihlášení se nezdařilo, protože se nelze spojit s Googlem. Zkontrolujte síť a proxy a vyžádejte si nový kód.",
+        "emptyCode": "agy neobdržel kód. Znovu otevřete přihlašovací odkaz a vložte celý nově vygenerovaný kód.",
         "codeLabel": "Autorizační kód",
         "confirmCode": "Potvrdit přihlášení",
         "manualCallbackLabel": "Ručně zadat callback URL",
@@ -3321,14 +3348,9 @@
   },
   "codex": {
     "skydive": {
-      "enabled": "Dostupné",
-      "disabled": "Nedostupné",
-      "unknown": "Neznámý stav",
-      "promoLimit": "60 min/týden · zbývající čas neznámý",
+      "trial": "Zkušební",
       "trialRemaining": "Zbývá ≈{{minutes}} / 60 min",
-      "resetAt": "Obnovení {{date}}",
-      "shared": "Sdílený limit s Codex a ChatGPT Work",
-      "limitUnknown": "Neznámý limit"
+      "resetAt": "Obnovení {{date}}"
     },
     "acpLaunch": {
       "effortManagedByModel": "Řídí model",
@@ -3340,6 +3362,9 @@
       "managedKeyRotation": "Tento klíč spravuje připojení ke Codexu. Nelze jej měnit samostatně."
     },
     "activeSwitch": {
+      "pendingSessions": "Čeká na potvrzení",
+      "attention": "Podrobnosti",
+      "subagentOf": "Dílčí agent {{agent}} · Nadřazená relace {{parent}}",
       "deferFailed": "Přepnutí se nepodařilo pozastavit. Odpočet pokračuje. Zkuste to znovu.",
       "enable": "Povolit automatické přepnutí účtu při běžících úlohách",
       "hint": "Po restartu výchozí desktopové instance se obnoví jen úlohy přerušené tímto přepnutím. Použije se pokyn k obnovení relace, pokud je zapnutý, jinak výchozí pokyn.",
@@ -3354,6 +3379,7 @@
       "pending": "Čeká na potvrzení"
     },
     "desktopResume": {
+      "observed": "Zjištěno nové kolo",
       "cancel": "Zrušit obnovení",
       "cancelled": "Klient se spustil. Obnovení relace bylo zrušeno.",
       "waiting": "Čeká se na původní konverzaci…",
@@ -3496,6 +3522,22 @@
       "token": "Token PushPlus",
       "settingsError": "Nastavení upozornění se nepodařilo načíst nebo uložit."
     },
+    "accountAlias": {
+      "edit": "Upravit název účtu",
+      "name": "Zobrazovaný název",
+      "placeholder": "Pro zobrazení e-mailu ponechte prázdné",
+      "error": "Název se nepodařilo uložit"
+    },
+    "switchOrder": {
+      "title": "Priorita přepnutí",
+      "default": "Výchozí pořadí",
+      "plan": "Tarif účtu",
+      "expiry": "Nejbližší konec",
+      "hint": "Porovná dostupné účty v pořadí podle krátkodobého zůstatku, případně týdenního, pokud je jediný. Při shodě vybere nejdéle nepoužitý účet.",
+      "limits": "Prahy přepínání",
+      "global": "Globální nastavení",
+      "limitHint": "Přepne při dosažení nebo podkročení prahu kteréhokoli období. 0 % využije celou kvótu."
+    },
     "thresholds": {
       "shortCycle": "Krátkodobá kvóta",
       "weekly": "Týdenní kvóta",
@@ -3524,7 +3566,7 @@
     "oauthProxy": {
       "toggle": "Přihlásit přes proxy",
       "hint": "Vestavěné okno, výměna tokenu a první kontrola kvóty používají tuto proxy. Pokud přihlášení vyžaduje vyskakovací okno, tuto volbu vypněte.",
-      "macUnavailable": "Toto sestavení pro macOS nepodporuje proxy ve vestavěném okně.",
+      "macUnavailable": "Proxy ve vestavěném přihlašovacím okně vyžaduje macOS 14 nebo novější.",
       "reauthExit": "Toto přihlášení použije tento odchod: {{name}}",
       "urlLabel": "Odkaz na proxy",
       "urlPlaceholder": "HTTP(S), SOCKS5 nebo odkaz na uzel",
@@ -4663,7 +4705,7 @@
       "accountStaggerInvalid": "Zadejte celé číslo od 0 do 1440 minut.",
       "accountStaggerDisabledPoolHint": "Postupná fronta není dostupná pro fond API služby; přepněte na ruční výběr účtů.",
       "accountStaggerNeedTwoAccountsHint": "Vyberte alespoň 2 účty, aby se postupné probouzení projevilo.",
-      "accountStaggerWindowWarn": "{{count}} účtů × {{minutes}} min = {{total}} min přesahuje běžné 5hodinové okno; zkontrolujte interval.",
+      "accountStaggerWindowWarn": "({{count}} − 1) účtů × {{minutes}} min = {{total}} min přesahuje běžné 5hodinové okno; zkontrolujte interval.",
       "accountStaggerOrderLabel": "Pořadí probouzení (1. účet spouští při resetu)",
       "accountStaggerAnchorBadge": "Hlavní",
       "accountStaggerMoveUp": "Posunout nahoru",
@@ -5990,6 +6032,8 @@
         "sessionIdentityMappingSaveNote": "Po potvrzení uložte nastavení, aby se změna projevila.",
         "sessionAffinity": "Vazba relace",
         "sessionAffinityTtl": "Vypršení (sekundy)",
+        "chatToolSearch": "Hledání nástrojů Chat",
+        "chatToolSearchHint": "Codex načte nástroje na vyžádání u poskytovatelů Chat s podporou volání funkcí. Nezapne se tím hledání na webu.",
         "responsesWebsockets": "Responses přes WebSocket",
         "maxRetryCredentials": "Retry účty",
         "maxRetryInterval": "Čekání retry",
@@ -6077,6 +6121,7 @@
         "tokenInput": "Vstup",
         "tokenOutput": "Výstup",
         "tokenCache": "Mezipaměť",
+        "turnAccounting": "Počítá se za kolo",
         "acpContext": "Kontext",
         "acpCredits": "Využité kredity",
         "tokenTotal": "Celkem",
@@ -8777,7 +8822,7 @@
       "title": "Informace o správě účtů CodeBuddy CN (kliknutím rozbalíte/sbalíte)",
       "desc": "Přepínání účtů vyžaduje čtení místního úložiště autentizace CodeBuddy CN a volání systémových služeb přihlašovacích údajů pro dešifrování/opětovné zašifrování. Data se zpracovávají pouze lokálně.",
       "permission": "Rozsah oprávnění: čtení databáze autentizace CodeBuddy CN (state.vscdb), volání systémových schopností pro přihlašovací údaje (macOS Keychain / Windows DPAPI / Linux Secret Service) pro dešifrování/zápis zpět.",
-      "network": "Rozsah sítě: přihlášení OAuth a obnovení tokenu vyžadují síťové požadavky na codebuddy.cn / copilot.tencent.com; dotazy na kvótu volají billing API. Žádné místní klíče ani přihlašovací údaje se neodesílají."
+      "network": "Při přihlášení, obnovení relace a kontrole kvóty se potřebné tokeny účtu odesílají na copilot.tencent.com nebo codebuddy.cn. Přihlášení pomocí QR kódu využívá také WeChat. Přihlašovací soubory a systémové klíče zůstávají v zařízení."
     },
     "import": {
       "localDesc": "Importujte data účtu z místního klienta CodeBuddy CN nebo ze souboru JSON.",
@@ -8812,6 +8857,7 @@
     }
   },
   "workbuddyAi": {
+    "dailyReset": "Denní obnovení · {{time}}",
     "search": "Hledat účty WorkBuddy AI",
     "noAccounts": "Žádné účty WorkBuddy AI",
     "addAccount": "Přidat účet WorkBuddy AI",
@@ -10408,6 +10454,7 @@
     "addBackup": "Přidat zálohu",
     "backupEmpty": "Před zapnutím vyberte zálohy z aktuální skupiny služby API.",
     "declarations": "Deklarace schopností",
+    "chatWebSearch": "Pokud brána podporuje samostatné vyhledávání, nastavte v config.toml v části [features] volbu standalone_web_search = true. Hledání na webu vypnete nastavením web_search = \"disabled\" na nejvyšší úrovni.",
     "declarationHint": "Nedeklarované funkce dědí deklarace pro všechny modely, jinak jsou neznámé. Účty s neznámou podporou požadovaných funkcí nelze použít jako zálohu. Deklarace konkrétního modelu mají přednost. Ruční deklarace nejsou ověřené a neobcházejí omezení protokolu.",
     "addDeclaration": "Přidat deklaraci",
     "account": "Vybrat účet",

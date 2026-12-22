@@ -234,6 +234,15 @@ async fn invalid_continuation_recovers_complete_history_on_new_and_reused_socket
     }
 }
 
+fn rate_limited() -> Value {
+    json!({
+        "type": "error",
+        "status": 429,
+        "error": {"code": "rate_limit_exceeded", "message": "Too many requests"},
+        "headers": {"retry-after": "11"}
+    })
+}
+
 fn exhausted(seconds: u64) -> Value {
     json!({
         "type": "error",
@@ -250,19 +259,24 @@ async fn prime_large_connection(fixture: &Fixture) -> (ClientSocket, Value) {
     prime_large_connection_with_input(fixture, Vec::new()).await
 }
 
-async fn prime_large_connection_with_input(
-    fixture: &Fixture,
-    additional_input: Vec<Value>,
-) -> (ClientSocket, Value) {
+fn oversized_root() -> Value {
     use base64::Engine;
     use rand::{RngCore, SeedableRng};
 
-    let mut socket = connect(fixture).await;
     let mut initial = root();
     // Keep the fixture above the durable checkpoint limit even after compression.
     let mut bytes = vec![0; 9 * 1024 * 1024];
     rand::rngs::StdRng::seed_from_u64(42).fill_bytes(&mut bytes);
     initial["input"][0]["content"] = json!(base64::engine::general_purpose::STANDARD.encode(bytes));
+    initial
+}
+
+async fn prime_large_connection_with_input(
+    fixture: &Fixture,
+    additional_input: Vec<Value>,
+) -> (ClientSocket, Value) {
+    let mut socket = connect(fixture).await;
+    let mut initial = oversized_root();
     initial["input"].as_array_mut().unwrap().extend(additional_input);
     socket
         .send(ClientMessage::Text(initial.to_string().into()))
@@ -496,11 +510,16 @@ fn assert_interleaved_exec_replay(replay: &Value) {
 }
 
 #[tokio::test]
-async fn websocket_quota_failover_preserves_interleaved_exec_notifications() {
-    for in_checkpoint in [false, true] {
+async fn websocket_429_failover_preserves_interleaved_exec_notifications() {
+    for (in_checkpoint, error) in [
+        (false, exhausted(60)),
+        (true, exhausted(60)),
+        (false, rate_limited()),
+        (true, rate_limited()),
+    ] {
         let fixture = Fixture::start(
             Behavior::Continuation {
-                error: exhausted(60),
+                error,
                 delayed: false,
                 business: None,
                 always: false,
@@ -639,10 +658,16 @@ async fn websocket_long_quota_all_candidates_exhausted_finishes_turn() {
 }
 
 #[tokio::test]
-async fn websocket_long_quota_does_not_replay_after_tool_output() {
+async fn websocket_long_429_does_not_replay_after_tool_output() {
+    for error in [exhausted(60), rate_limited()] {
+        assert_no_replay_after_tool_output(error).await;
+    }
+}
+
+async fn assert_no_replay_after_tool_output(error: Value) {
     let fixture = Fixture::start(
         Behavior::Continuation {
-            error: exhausted(60),
+            error,
             delayed: false,
             business: Some(json!({
                 "type": "response.output_item.added",
@@ -990,6 +1015,72 @@ async fn conversation_choice_next_websocket_turn_keeps_verified_context() {
             assert!(body["input"].to_string().contains(text), "{body}");
         }
     }
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn regression_http_bridge_restores_tool_pair_before_new_socket() {
+    for large in [false, true] {
+        check_http_tool_bridge(large).await;
+    }
+}
+
+async fn check_http_tool_bridge(large: bool) {
+    let fixture = Fixture::start(Behavior::Continuation {
+        error: invalid_previous(), delayed: false, business: None, always: false,
+    }, ExecutionPolicy { total_timeout: Duration::from_secs(25), ..policy() }, false).await;
+    fixture.host.passthrough.store(false, Ordering::Release);
+    let mut socket = connect(&fixture).await;
+    let input = if large { oversized_root() } else { root() };
+    socket.send(ClientMessage::Text(input.to_string().into())).await.unwrap();
+    let received = terminal_with_timeout(&mut socket, Duration::from_secs(25)).await;
+    if large {
+        let db = rusqlite::Connection::open(fixture.path.join("identity.sqlite")).unwrap();
+        let count: i64 = db.query_row("SELECT COUNT(*) FROM native_rebuild_checkpoints_v1", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0);
+    }
+    let response = &received.last().unwrap()["response"];
+    assert_eq!(response["output"][0]["call_id"], "bridge-call", "{received:?}");
+    fixture.host.passthrough.store(true, Ordering::Release);
+    let mut turn = next();
+    turn["previous_response_id"] = response["id"].clone();
+    turn["input"] = json!([{"type":"function_call_output","call_id":"bridge-call","output":"42"}]);
+    socket.send(ClientMessage::Text(turn.to_string().into())).await.unwrap();
+    let events = terminal_with_timeout(&mut socket, Duration::from_secs(25)).await;
+    assert_eq!(events.last().unwrap()["type"], "response.completed", "{events:?}");
+    {
+        let requests = fixture.first.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        let replay = &requests[1].1;
+        assert!(replay.get("previous_response_id").is_none());
+        assert_eq!(replay["input"][0]["content"], input["input"][0]["content"]);
+        assert_eq!(replay["input"][1]["call_id"], "bridge-call");
+        assert_eq!(replay["input"][2]["output"], "42");
+    }
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn http_bridge_unknown_parent_never_dispatches_orphan_tool_result() {
+    let fixture = Fixture::start(Behavior::Continuation {
+        error: invalid_previous(), delayed: false, business: None, always: false,
+    }, ExecutionPolicy { account_switch_rebuild: false, ..policy() }, false).await;
+    fixture.host.passthrough.store(false, Ordering::Release);
+    let mut socket = connect(&fixture).await;
+    socket.send(ClientMessage::Text(root().to_string().into())).await.unwrap();
+    let events = terminal(&mut socket).await;
+    assert_eq!(events.last().unwrap()["type"], "response.completed");
+    fixture.host.passthrough.store(true, Ordering::Release);
+    let mut turn = next();
+    turn["previous_response_id"] = json!("unrelated");
+    turn["input"] = json!([{"type":"function_call_output","call_id":"bridge-call","output":"42"}]);
+    socket.send(ClientMessage::Text(turn.to_string().into())).await.unwrap();
+    let errors = terminal(&mut socket).await;
+    assert_eq!(errors.last().unwrap()["type"], "error", "{errors:?}");
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 1);
+    assert!(fixture.second.requests.lock().unwrap().is_empty());
     let _ = socket.close(None).await;
     fixture.finish().await;
 }

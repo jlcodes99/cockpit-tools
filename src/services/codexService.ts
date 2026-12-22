@@ -614,6 +614,10 @@ export async function refreshCodexQuotasBatch(
   });
 }
 
+export function supportsCodexOAuthBrowserProxy(): Promise<boolean> {
+  return invoke('codex_oauth_browser_proxy_supported');
+}
+
 /** 新 OAuth 流程：开始登录 */
 /** `reauthAccountId` 仅在未显式提供 `proxyUrl` 时用于解析该账号的生效出口。 */
 export async function startCodexOAuthLogin(

@@ -19,6 +19,7 @@ async function openQuickSettings(loadWakeup = async () => false) {
     ['./codex/CodexAppEnhancementSettings', 'CodexAppEnhancementSettings'],
     ['./codex/CodexSessionSettings', 'CodexSessionSettings'],
     ['./CodexRefreshPlanScopeControl', 'CodexRefreshPlanScopeControl'], ['./codex/CodexRequestPayloadSetting', 'CodexRequestPayloadSetting'],
+    ['./codex/CodexConfigMaintenance', 'CodexConfigMaintenance'],
     ['./codex/CodexQuotaRecoverySettings', 'CodexQuotaRecoverySettings'], ['./codex/CodexQuotaHistorySettings', 'CodexQuotaHistorySettings'],
     ['./codex/CodexProxyDirectHosts', 'CodexProxyDirectHosts'], ['./SingleSelectDropdown', 'SingleSelectDropdown'],
     ['./MenuBarLeftClickSetting', 'MenuBarLeftClickSetting'], ['./AntigravityClientIcon', 'AntigravityClientTabs'],

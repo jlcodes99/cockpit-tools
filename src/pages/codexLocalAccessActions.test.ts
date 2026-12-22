@@ -218,7 +218,7 @@ test('saving routing options sends the mapping draft and accepts the persisted s
       switchNoticeModeDraft: "detailed",
       sessionIdentityMappingEnabledDraft: enabled,
       sessionAffinityDraft: true, sessionAffinityTtlDraft: '3600',
-      responsesWebsocketsEnabledDraft: false, maxRetryCredentialsDraft: '0', maxRetryIntervalDraft: '3',
+      responsesWebsocketsEnabledDraft: false, chatClientToolSearchDraft: enabled, maxRetryCredentialsDraft: '0', maxRetryIntervalDraft: '3',
       disableCoolingDraft: false, immediateSseResponseDraft: false,
       maxConcurrentImageRequestsDraft: '1', maxAccountConcurrencyDraft: '2', accountConcurrencyWaitDraft: '120',
       parseIntegerDraft: Number, routingSaving: false,
@@ -233,6 +233,7 @@ test('saving routing options sends the mapping draft and accepts the persisted s
     assert.equal(calls.length, 1);
     assert.equal(calls[0].switchNoticeMode, "detailed");
     assert.equal(calls[0].sessionIdentityMappingEnabled, enabled);
+    assert.equal(calls[0].chatClientToolSearch, enabled);
     assert.equal(calls[0].sessionAffinity, true);
     assert.equal(saved, next);
     assert.deepEqual(busy, [true, false]);
@@ -294,7 +295,7 @@ test('saving affinity during a partial read keeps saved members and routing, but
     setNotice() {}, setSessionAffinityTtlError() {}, setMemberSavePending() {}, onClose() {},
     selected, collection, completeLocalAccessAccounts: accounts,
     localAccessAccountById: new Map(accounts.map(account => [account.id, account])),
-    sessionAffinityTtlSeconds: '600', sessionAffinity: false, sessionIdentityMappingEnabled: true, switchNoticeMode: 'off',
+    sessionAffinityTtlSeconds: '600', sessionAffinity: false, sessionIdentityMappingEnabled: true, switchNoticeMode: 'off', chatClientToolSearch: true,
     customRoutingDraft: { b: { isBackup: true } }, customRoutingRuleByAccountId: new Map(),
     imageGenerationPolicies: {}, filterCodexLocalAccessAccountIds, resolveCodexMemberImagePolicy, t,
     onSaveAccounts: (options: { accountIds: string[] }) => save(options.accountIds, accounts, collection, options, t),
@@ -303,6 +304,7 @@ test('saving affinity during a partial read keeps saved members and routing, but
   assert.deepEqual(errors, []);
   assert.deepEqual(JSON.parse(JSON.stringify(requests[0].slice(0, 4))), [collection.accountIds, ['b'], [], false]);
   assert.equal(requests[0][8], 'off');
+  assert.equal(requests[0][9], true);
   selected.delete('b');
   await submit();
   assert.deepEqual(requests[1][0], ['a', 'paused']);
@@ -327,6 +329,7 @@ test('both member entry points save selected Free accounts regardless of the leg
     backupAccountIds: ['antigravity-oauth:existing', 'unselected'],
     preferredAccountIds: ['antigravity-oauth:new'],
     sessionIdentityMappingEnabled: true,
+    chatClientToolSearch: true,
     sessionAffinity: true,
     sessionAffinityTtlMs: 3600,
     imageGenerationAccountPolicies: {},
@@ -354,7 +357,7 @@ test('both member entry points save selected Free accounts regardless of the leg
   await page(
     memberIds, options.backupAccountIds, options.preferredAccountIds,
     options.imageGenerationAccountPolicies, options.officialAccountBindings,
-    options.sessionAffinity, options.sessionAffinityTtlMs, options.sessionIdentityMappingEnabled,
+    options.sessionAffinity, options.sessionAffinityTtlMs, options.sessionIdentityMappingEnabled, undefined, options.chatClientToolSearch,
   );
   assert.equal(requests.length, 2);
   assert.equal(requests[0], requests[1]);
@@ -607,7 +610,7 @@ test('partial ACP saves show masked account errors in the open member picker and
     setNotice() {}, setSessionAffinityTtlError() {}, setMemberSavePending: (value: boolean) => pending.push(value),
     selected: new Set(members.map(item => item.id)), collection: { accountIds: [] },
     completeLocalAccessAccounts: members, localAccessAccountById: new Map(members.map(item => [item.id, item])),
-    sessionAffinityTtlSeconds: '600', sessionAffinity: false, sessionIdentityMappingEnabled: true, switchNoticeMode: 'off',
+    sessionAffinityTtlSeconds: '600', sessionAffinity: false, sessionIdentityMappingEnabled: true, switchNoticeMode: 'off', chatClientToolSearch: true,
     customRoutingDraft: {}, customRoutingRuleByAccountId: new Map(), imageGenerationPolicies: {},
     filterCodexLocalAccessAccountIds, resolveCodexMemberImagePolicy,
     getCodexServiceMemberName: (account: CodexAccount) => account.email, maskAccountText: () => 'masked',

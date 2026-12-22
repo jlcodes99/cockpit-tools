@@ -15,10 +15,10 @@ pub(super) async fn run(
     policy: &ExecutionPolicy,
     first: Value,
     size: super::super::diagnostics::RequestSize,
+    mut pending: VecDeque<String>,
 ) {
     let peer = tracker.peer_ip();
     let mut tracker = Some(tracker);
-    let mut pending = VecDeque::<String>::new();
     let mut heartbeat = ClientHeartbeat::new(policy.websocket_heartbeat);
     let mut history = history::History::default();
     let mut previous = None;

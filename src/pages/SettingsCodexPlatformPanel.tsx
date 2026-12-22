@@ -1,3 +1,5 @@
+import { CodexSwitchRules } from '../components/codex/CodexSwitchRules';
+import { CodexConfigMaintenance } from '../components/codex/CodexConfigMaintenance';
 import { CodexAppEnhancementSettings } from '../components/codex/CodexAppEnhancementSettings';
 import { CodexRefreshPlanScopeControl } from '../components/CodexRefreshPlanScopeControl';
 import { CodexRequestPayloadSetting } from '../components/codex/CodexRequestPayloadSetting';
@@ -35,6 +37,8 @@ export function SettingsCodexPlatformPanel(
     codexAutoSwitchEnabled,
     codexAutoSwitchWhileRunning,
     setCodexAutoSwitchWhileRunning,
+    codexSwitchOrder,
+    setCodexSwitchOrder,
     codexAutoSwitchSelectedAccountIds,
     codexGroups,
     codexHideRelayQuota,
@@ -481,6 +485,9 @@ export function SettingsCodexPlatformPanel(
                   </div>
                 </div>
               )}
+              <div className="settings-row">
+                <CodexSwitchRules value={codexSwitchOrder} onChange={setCodexSwitchOrder} />
+              </div>
               <div className="settings-row settings-row--align-start">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.codexAutoSwitchAccountScope')}</div>
@@ -527,6 +534,7 @@ export function SettingsCodexPlatformPanel(
                 </div>
               </div>
 
+              <CodexConfigMaintenance generalSettings />
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.openclawAuthOverwrite')}</div>

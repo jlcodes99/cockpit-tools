@@ -439,6 +439,10 @@ brew install --cask --force cockpit-tools
 
 ### 🛠️ Troubleshooting
 
+#### Missing local projects after switching Codex accounts?
+
+Check the view selector at the top left of the desktop app. If it shows ChatGPT (Work), switch back to **Codex** and check the project list before adding folders again. The two views can show different projects.
+
 #### Windows: Codex setup incomplete
 
 For the specific `helper_sandbox_lock_failed` / `.sandbox-bin` access-denied failure, see the [temporary Codex sandbox recovery guide](docs/codex-windows-sandbox-recovery.md). This is an upstream Codex issue; the recovery tool is read-only by default and offers explicit ownership repair with rollback.

@@ -305,7 +305,7 @@ pub fn cancel_disabled_tasks(state: &codex_wakeup::CodexWakeupState) {
 struct TaskRunGuard {
     task_id: String,
     scope: String,
-    _lease: std::fs::File,
+    lease: std::fs::File,
 }
 
 impl Drop for TaskRunGuard {
@@ -313,7 +313,37 @@ impl Drop for TaskRunGuard {
         lock_or_recover(active_run_scopes(), "codex wakeup scopes lock").remove(&self.task_id);
         let _ = codex_wakeup::release_wakeup_scope(&self.scope);
         unmark_running(&self.task_id);
+        // An inherited descriptor can keep a flock alive after this handle
+        // closes. End this task's ownership explicitly before returning.
+        if let Err(error) = fs2::FileExt::unlock(&self.lease) {
+            logger::log_warn(&format!("[CodexWakeup] Failed to release task lease: {error}"));
+        }
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn completed_wakeup_releases_the_task_lease_even_if_another_descriptor_is_open() {
+    use fs2::FileExt;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let lease = file.reopen().unwrap();
+    lease.try_lock_exclusive().unwrap();
+    let inherited = lease.try_clone().unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    assert!(mark_running(&id));
+    let guard = TaskRunGuard {
+        task_id: id.clone(),
+        scope: id.clone(),
+        lease,
+    };
+    let next = file.reopen().unwrap();
+    assert!(next.try_lock_exclusive().is_err());
+    drop(guard);
+    next.try_lock_exclusive().expect("the finished task should no longer own the file lock");
+    assert!(mark_running(&id));
+    unmark_running(&id);
+    drop(inherited);
+    assert!(file.reopen().unwrap().try_lock_exclusive().is_err());
 }
 
 pub async fn run_task_now(
@@ -385,7 +415,7 @@ async fn run_task(
     let _guard = TaskRunGuard {
         task_id: task_id.to_string(),
         scope: scope.clone(),
-        _lease: lease,
+        lease,
     };
     let cancel_flag =
         codex_wakeup::resolve_cancel_flag(Some(&scope))?.ok_or("CODEX_WAKEUP_CANCEL_SCOPE")?;

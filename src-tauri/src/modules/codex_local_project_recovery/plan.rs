@@ -146,19 +146,50 @@ fn cloud_root(path: &str) -> bool {
 
 fn projectless(state: &Value) -> HashSet<String> {
     let mut result = ids(&state["projectless-thread-ids"]);
-    result.extend(object(&state["thread-projectless-output-directories"]).into_keys());
+    // Output directories and old owner scopes can outlive a move into a project.
+    let mut add_hint = |id: &str| {
+        if state[ASSIGN][id]["projectId"].as_str().is_none() {
+            result.insert(id.to_owned());
+        }
+    };
     if let Some(map) = state.as_object() {
         for (key, value) in map {
             if key.starts_with("electron-owner-value:projectless-thread-ids:") {
-                result.extend(ids(value));
-            } else if key
-                .starts_with("electron-owner-value:thread-projectless-output-directories:")
+                for id in value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    add_hint(id);
+                }
+            } else if key == "thread-projectless-output-directories"
+                || key.starts_with("electron-owner-value:thread-projectless-output-directories:")
             {
-                result.extend(object(value).into_keys());
+                if let Some(directories) = value.as_object() {
+                    for id in directories.keys() {
+                        add_hint(id);
+                    }
+                }
             }
         }
     }
     result
+}
+
+#[test]
+fn projectless_hints_do_not_hide_a_current_assignment_during_repair() {
+    let state = json!({
+        (ASSIGN): {"moved":{"projectKind":"local","projectId":"b"}},
+        "projectless-thread-ids":["removed"],
+        "electron-owner-value:projectless-thread-ids:third":["moved","legacy"],
+        "thread-projectless-output-directories":{"moved":"/old","output":"/tmp"},
+        "electron-owner-value:thread-projectless-output-directories:old":{"moved":"/old"}
+    });
+    assert_eq!(
+        projectless(&state),
+        ids(&json!(["removed", "legacy", "output"]))
+    );
 }
 
 #[derive(Debug)]

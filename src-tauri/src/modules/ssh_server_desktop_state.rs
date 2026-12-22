@@ -89,6 +89,7 @@ pub(super) fn prepare_sqlite_startup(
     let signed_out = identity::renderer_owner(&state) == Some(identity::SIGNED_OUT_OWNER);
     let projects = sidebar::saved_projects(&state);
     let sidebar_changed = sidebar::restore_sections(&transaction, &state, next_owner, &projects)?;
+    let layout_changed = sidebar::sync_local_layout(&transaction, &state, next_owner)?;
     let pins_changed = sidebar::restore_pin_order(&transaction, profile, &state, next_owner)?;
     let mut changed_keys = identity::inherit_scoped_owner_local_state(&mut state, next_owner);
     // After sign-out only explicit signed-out preferences can seed a missing map.
@@ -114,7 +115,7 @@ pub(super) fn prepare_sqlite_startup(
     if signed_out && next_owner != identity::SIGNED_OUT_OWNER {
         state[identity::RENDERER_OWNER] = Value::String(next_owner.to_owned());
     }
-    let changed = sidebar_changed || pins_changed || !changed_keys.is_empty();
+    let changed = sidebar_changed || layout_changed || pins_changed || !changed_keys.is_empty();
     Ok(Some((state, changed)))
 }
 

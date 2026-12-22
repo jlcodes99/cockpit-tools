@@ -242,6 +242,7 @@ export interface CodexLocalAccessCollection {
   sessionAffinityTtlMs: number;
   sessionAffinityDefaultEnabledMigrated?: boolean;
   responsesWebsocketsEnabled: boolean;
+  chatClientToolSearch?: boolean;
   maxRetryCredentials: number;
   maxRetryIntervalMs: number;
   timeouts: CodexLocalAccessTimeouts;
@@ -356,6 +357,7 @@ export interface CodexTokenOutputBreakdown {
 
 export interface CodexTokenBreakdown {
   acp?: {
+    tool_handoff?: boolean;
     context_used?: number | null;
     context_window?: number | null;
     credits?: number | null;

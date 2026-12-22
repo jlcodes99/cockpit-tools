@@ -28,7 +28,7 @@ class Button {
   hasAttribute(key: string) { return this.html.includes(key); }
 }
 
-function fixture() {
+function fixture(plans = [{plan: 'team', count: 1}]) {
   let now = 10_000;
   let buttons: Button[] = [];
   const requests: Array<Record<string, any>> = [];
@@ -43,7 +43,7 @@ function fixture() {
     document, window, crypto, setTimeout, clearTimeout, Date: class extends Date { static now() { return now; } },
     antigravityTierBadge, quotaSelection: runInNewContext(source('t3code_app_injection_selection.js'), { labels }),
     accountCount: 1, availableAccountCount: 1, abnormalAccountCount: 0, cooldownAccountCount: 0,
-    plans: [{plan: 'team', count: 1}], acpPools: [], balanceLines: [],
+    plans, acpPools: [], balanceLines: [],
     closeLabel: '关闭', missingLabel: '—', quotaOverviewLabel: '额度', quotaEmptyLabel: '空', balanceLabel: '余额',
     accountPoolLabel: '账号', planLabel: '套餐', weeklyLabel: '周', fiveHourLabel: '5h',
     usageLabels: labels,
@@ -91,6 +91,71 @@ function fixture() {
     overview: () => details.__cockpitOverviewHtml.replace(/<[^>]+>/g, ' '),
   };
 }
+
+test('relay quota-only details escape names, show reset times and skip unsupported views', () => {
+  const f = fixture([]);
+  f.input.allowChoice = false;
+  Object.assign(f.input,{formatMoney:(n:number) => '$' + n.toFixed(2)});
+  const relay = {product:'cockpit-statusline', serviceName:'Private <Pool>', keyViewsVersion:0,
+    quotaDisplay:{balanceUsd:0, planName:'Team & Friends', fiveHourRemainingPercent:0,weeklyRemainingPercent:93,
+      weeklyResetsAt:1893456000000}};
+  Object.assign(f.root.usageState,{__remoteService:relay, __binding:{binding:'c'.repeat(64)}});
+  const count = f.requests.length;
+  f.root.render();
+  f.dialog.refresh(f.root);
+  assert.equal(f.dialog.query(f.root),null);
+  assert.equal(f.requests.length,count);
+  assert.match(f.html(),/Private &lt;Pool&gt;/);
+  assert.match(f.html(),/Team &amp; Friends/);
+  assert.match(f.overview(),/余额.*\$0\.00.*5h.*0%.*周.*93%.*\d+:\d+/);
+  assert.doesNotMatch(f.html(),/role="tablist"|stats-block|session-block|choice-trigger/);
+  relay.quotaDisplay.fiveHourRemainingPercent = 180;
+  relay.quotaDisplay.weeklyRemainingPercent = 240;
+  f.root.render();
+  assert.match(f.overview(),/5h.*180%.*周.*240%/);
+  relay.keyViewsVersion = 1;
+  f.root.render();
+  assert.equal(f.requests.length,count+1);
+  assert.match(f.html(),/role="tablist"/);
+  assert.match(f.html(),/stats-block/);
+  f.click('tab','logs');
+  assert.equal(f.requests.at(-1)?.view,'logs');
+  relay.keyViewsVersion = 0;
+  f.root.render();
+  assert.doesNotMatch(f.html(),/logs-view|role="tablist"/);
+  assert.match(f.html(),/Private &lt;Pool&gt;/);
+});
+
+test('quota read errors replace the empty state, preserve cached plans and clear on recovery', () => {
+  const empty = fixture([]);
+  empty.input.badgeKind = 'codex';
+  Object.assign(empty.root.usageState, { __quotaReadError: 'quotaReadFailed' });
+  empty.root.render();
+  assert.ok(empty.overview().includes(labels.quotaReadFailed));
+  assert.doesNotMatch(empty.html(), /class="empty-state">空/);
+  Object.assign(empty.root, { refreshing: true });
+  empty.root.render();
+  assert.ok(!empty.overview().includes(labels.quotaReadFailed));
+  Object.assign(empty.root, { refreshing: false, refreshError: 'accountRefreshFailed' });
+  Object.assign(empty.root.usageState, { __quotaReadError: undefined });
+  empty.root.render();
+  assert.ok(empty.html().includes(labels.accountRefreshFailed));
+  assert.match(empty.html(), /class="empty-state">空/);
+
+  const cached = fixture();
+  cached.input.badgeKind = 'codex';
+  Object.assign(cached.root.usageState, { __quotaReadError: 'quotaReadAfterRefreshFailed' });
+  cached.root.render();
+  assert.ok(cached.overview().includes(labels.quotaReadAfterRefreshFailed));
+  assert.match(cached.html(), /class="plan-table"/);
+  assert.ok(!cached.html().includes(labels.accountRefreshFailed));
+  cached.click('tab', 'logs');
+  assert.ok(cached.html().includes(labels.quotaReadAfterRefreshFailed));
+  cached.click('tab', 'overview');
+  Object.assign(cached.root.usageState, { __quotaReadError: undefined });
+  cached.root.render();
+  assert.ok(!cached.overview().includes(labels.quotaReadAfterRefreshFailed));
+});
 
 test('recent account remains factual and future choice changes only after the matching save response', () => {
   const f = fixture();

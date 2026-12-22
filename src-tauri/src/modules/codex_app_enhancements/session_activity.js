@@ -36,9 +36,16 @@
               if (!Array.isArray(flags) || flags.some(flag =>
                 flag !== "waitingOnApproval" && flag !== "waitingOnUserInput")) return "unknown";
               if (active.has(thread.id) && active.get(thread.id).waiting !== (flags.length > 0)) return "unknown";
+              const spawn = thread.source?.subAgent?.thread_spawn;
+              const parent = thread.parentThreadId ?? spawn?.parent_thread_id;
+              const parentThreadId = typeof parent === "string" && parent !== thread.id &&
+                /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(parent) ? parent : null;
+              const name = [thread.name, thread.agentNickname, spawn?.agent_nickname]
+                .find(value => typeof value === "string" && value.trim());
               active.set(thread.id, {
                 threadId: thread.id,
-                name: typeof thread.name === "string" ? thread.name.slice(0, 100) : null,
+                name: name?.trim().slice(0, 100) ?? null,
+                parentThreadId,
                 waiting: flags.length > 0,
               });
               continue;

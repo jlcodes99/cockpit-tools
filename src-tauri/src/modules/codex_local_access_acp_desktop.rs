@@ -222,8 +222,11 @@ fn acp_desktop_visible_models(
     Ok(visible)
 }
 
-fn apply_acp_window(model: &mut Value, metadata: &AcpPoolModel) {
-    if let Some(window) = metadata.context_window.filter(|w| *w > 0) {
+fn apply_acp_window(model: &mut Value, capacity: Option<i64>) {
+    if let Some(window) = capacity.filter(|w| *w > 0) {
+        // ACP reports its usable capacity. Codex otherwise applies a second
+        // 95% reduction even though auto-compaction already has its own margin.
+        model["effective_context_window_percent"] = json!(100);
         model["context_window"] = json!(window);
         model["max_context_window"] = json!(window);
         model["auto_compact_token_limit"] = json!(codex_protocol::derived_auto_compact_token_limit(window));
@@ -261,7 +264,7 @@ fn acp_desktop_model_catalog(prefix: &str, models: &[AcpPoolModel]) -> Value {
     if let Some(items) = catalog["models"].as_array_mut() {
         assign_acp_catalog_priorities(items, 0);
         for (model, metadata) in items.iter_mut().zip(models) {
-            apply_acp_window(model, metadata);
+            apply_acp_window(model, metadata.context_window);
             model["model_messages"] = json!({"instructions_template": ACP_CODEX_INSTRUCTIONS});
             model["base_instructions"] = json!(ACP_CODEX_INSTRUCTIONS);
             model["prefer_websockets"] = json!(false);
@@ -305,7 +308,7 @@ fn acp_desktop_api_catalog(
         "model_info":{"upstream_id":model.id,"supported_reasoning_efforts":model.reasoning_efforts,
             "default_reasoning_effort":model.default_reasoning_effort}
         });
-        apply_acp_window(&mut item, model);
+        apply_acp_window(&mut item, model.context_window);
         item
     }).collect();
     catalog["object"] = json!("list");

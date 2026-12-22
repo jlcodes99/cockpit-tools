@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import { ACCOUNTS_CHANGED_EVENT, type AccountSyncEventPayload } from '../utils/accountSyncEvents';
 import { CodebuddySuiteAccountsSharedView, type CodebuddySuiteAccountsPlatformConfig } from '../components/codebuddy-suite/CodebuddySuiteAccountsSharedView';
@@ -14,8 +15,19 @@ import {
   getWorkbuddyQuotaCategoryGroups,
   getWorkbuddyUsage,
 } from '../types/workbuddy';
-import { getWorkbuddyAiCredits } from '../utils/workbuddyCredits';
+import { getWorkbuddyAiCredits, getWorkbuddyAiDailyResetAt } from '../utils/workbuddyCredits';
 import { getCodebuddySuitePlanBadge } from '../presentation/codebuddyPlanBadge';
+
+function WorkbuddyAiDailyReset({ account }: { account: WorkbuddyAccount }) {
+  const { t, i18n } = useTranslation();
+  const at = getWorkbuddyAiDailyResetAt(account);
+  if (at == null) return null;
+  const time = new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
+    dateStyle: 'short', timeStyle: 'short',
+  }).format(at);
+  const text = t('workbuddyAi.dailyReset', { time });
+  return <span className="workbuddy-credit-muted workbuddy-credit-time" title={text}>{text}</span>;
+}
 
 const config: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount> = {
   pageClassName: 'workbuddy-accounts-page',
@@ -68,9 +80,13 @@ const config: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount> = {
   renderQuotaSummary: (account) => {
     const credits = getWorkbuddyAiCredits(account);
     return credits.left == null ? null : (
-      <WorkbuddyCreditsSummary credits={credits} account={account} international showBreakdown={credits.hasBreakdown} />
+      <>
+        <WorkbuddyCreditsSummary credits={credits} account={account} international showBreakdown={credits.hasBreakdown} />
+        <WorkbuddyAiDailyReset account={account} />
+      </>
     );
   },
+  renderQuotaAction: (account) => <WorkbuddyAiDailyReset account={account} />,
   usagePrefix: 'workbuddy',
   quotaPrefix: 'workbuddy',
   tableUsageClassName: 'workbuddy-table-usage',

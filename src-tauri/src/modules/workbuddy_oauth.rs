@@ -5,6 +5,7 @@ use crate::models::workbuddy::{WorkbuddyOAuthCompletePayload, WorkbuddyOAuthStar
 use crate::modules::logger;
 
 pub(super) const WORKBUDDY_API_ENDPOINT: &str = "https://copilot.tencent.com";
+pub(super) const WORKBUDDY_AUTH_ENDPOINT: &str = "https://www.workbuddy.cn";
 const WORKBUDDY_LOGIN_HOST: &str = "www.workbuddy.cn";
 const WORKBUDDY_API_PREFIX: &str = "/v2/plugin";
 const WORKBUDDY_PLATFORM: &str = "workbuddy";
@@ -166,13 +167,15 @@ async fn start_login_with_platform(platform: &str) -> Result<WorkbuddyOAuthStart
     let client = build_client()?;
     let url = format!(
         "{}{}/auth/state?platform={}",
-        WORKBUDDY_API_ENDPOINT, WORKBUDDY_API_PREFIX, platform
+        WORKBUDDY_AUTH_ENDPOINT, WORKBUDDY_API_PREFIX, platform
     );
 
     logger::log_info(&format!("[WorkBuddy OAuth] 请求 auth/state: {}", url));
 
     let resp = client
         .post(&url)
+        .header("X-Domain", WORKBUDDY_LOGIN_HOST)
+        .header("X-No-Tenant-Id", "true")
         .header("X-No-Authorization", "true")
         .header("X-No-User-Id", "true")
         .header("X-No-Enterprise-Id", "true")
@@ -248,8 +251,8 @@ async fn start_login_with_platform(platform: &str) -> Result<WorkbuddyOAuthStart
     }
 
     logger::log_info(&format!(
-        "[WorkBuddy OAuth] 登录已启动: login_id={}, state={}",
-        login_id, state
+        "[WorkBuddy OAuth] 登录已启动: login_id={}",
+        login_id
     ));
 
     Ok(WorkbuddyOAuthStartResponse {
@@ -265,39 +268,37 @@ pub async fn start_login() -> Result<WorkbuddyOAuthStartResponse, String> {
     start_login_with_platform(WORKBUDDY_PLATFORM).await
 }
 
+fn pending_login(login_id: &str, consume: bool) -> Result<PendingOAuthState, String> {
+    let mut pending = PENDING_OAUTH_STATE.lock().map_err(|_| "获取锁失败".to_string())?;
+    let state = pending.as_ref().ok_or("没有待处理的登录请求")?;
+    if state.login_id != login_id || state.cancelled {
+        return Err("登录已取消".into());
+    }
+    if now_timestamp() > state.expires_at {
+        return Err("登录超时".into());
+    }
+    let current = state.clone();
+    if consume {
+        *pending = None;
+    }
+    Ok(current)
+}
+
 pub async fn complete_login(login_id: &str) -> Result<WorkbuddyOAuthCompletePayload, String> {
     let client = build_client()?;
     let start = now_timestamp();
 
     loop {
-        let state_info = {
-            let pending = PENDING_OAUTH_STATE
-                .lock()
-                .map_err(|_| "获取锁失败".to_string())?;
-            match pending.as_ref() {
-                None => return Err("没有待处理的登录请求".to_string()),
-                Some(s) => {
-                    if s.login_id != login_id {
-                        return Err("login_id 不匹配".to_string());
-                    }
-                    if s.cancelled {
-                        return Err("登录已取消".to_string());
-                    }
-                    if now_timestamp() > s.expires_at {
-                        return Err("登录超时".to_string());
-                    }
-                    s.clone()
-                }
-            }
-        };
+        let state_info = pending_login(login_id, false)?;
 
         let url = format!(
             "{}{}/auth/token?state={}",
-            WORKBUDDY_API_ENDPOINT, WORKBUDDY_API_PREFIX, state_info.state
+            WORKBUDDY_AUTH_ENDPOINT, WORKBUDDY_API_PREFIX, state_info.state
         );
 
         match client
             .get(&url)
+            .header("X-No-Tenant-Id", "true")
             .header("X-No-Authorization", "true")
             .header("X-No-User-Id", "true")
             .header("X-No-Enterprise-Id", "true")
@@ -343,37 +344,24 @@ pub async fn complete_login(login_id: &str) -> Result<WorkbuddyOAuthCompletePayl
                                 let mut auth = data.clone();
                                 let now = chrono::Utc::now().timestamp_millis();
                                 auth["lastRefreshTime"] = json!(now);
+                                if let Some(end) = expires_at {
+                                    auth["expiresAt"] = json!(end);
+                                }
                                 if let Some(end) = refresh_expiry_at(data, now) {
                                     auth["refreshExpiresAt"] = json!(end);
                                 }
-                                let auth_raw = Some(auth);
 
-                                let account_info = fetch_account_info(
-                                    &client,
-                                    &access_token,
-                                    &state_info.state,
-                                    domain.as_deref(),
-                                )
-                                .await;
-
-                                let (
-                                    uid,
-                                    nickname,
-                                    email,
-                                    enterprise_id,
-                                    enterprise_name,
-                                    profile_raw,
-                                ) = match account_info {
-                                    Ok(info) => info,
-                                    Err(e) => {
-                                        logger::log_warn(&format!(
-                                            "[WorkBuddy OAuth] 获取账号信息失败:{}",
-                                            e
-                                        ));
-                                        (None, None, String::new(), None, None, None)
-                                    }
-                                };
-
+                                let snapshot = super::buddy_desktop_session::login_snapshot(
+                                    &client, &access_token, domain.as_deref(), auth, &state_info.state,
+                                    true, || pending_login(login_id, false).map(|_| ()),
+                                ).await?;
+                                // Cancellation or a newer login can race the snapshot request.
+                                pending_login(login_id, true)?;
+                                let super::buddy_desktop_session::DesktopFields {
+                                    uid, nickname, email, enterprise_id, enterprise_name, ..
+                                } = super::buddy_desktop_session::fields(Some(&snapshot), None);
+                                let profile_raw = snapshot.get("account").cloned();
+                                let auth_raw = Some(snapshot);
                                 return Ok(WorkbuddyOAuthCompletePayload {
                                     email,
                                     uid,
@@ -408,10 +396,7 @@ pub async fn complete_login(login_id: &str) -> Result<WorkbuddyOAuthCompletePayl
         }
 
         if now_timestamp() - start > OAUTH_TIMEOUT_SECONDS as i64 {
-            let mut pending = PENDING_OAUTH_STATE
-                .lock()
-                .map_err(|_| "获取锁失败".to_string())?;
-            *pending = None;
+            clear_pending_login(login_id)?;
             return Err("登录超时".to_string());
         }
 
@@ -432,101 +417,13 @@ pub fn cancel_login(login_id: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-async fn fetch_account_info(
-    client: &reqwest::Client,
-    access_token: &str,
-    state: &str,
-    domain: Option<&str>,
-) -> Result<
-    (
-        Option<String>,
-        Option<String>,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<Value>,
-    ),
-    String,
-> {
-    let url = format!(
-        "{}{}/login/account?state={}",
-        WORKBUDDY_API_ENDPOINT, WORKBUDDY_API_PREFIX, state
-    );
-
-    let mut req = client
-        .get(&url)
-        .header("Authorization", format!("Bearer {}", access_token))
-        .header("X-No-User-Id", "true")
-        .header("X-No-Enterprise-Id", "true")
-        .header("X-No-Department-Info", "true");
-
-    if let Some(d) = domain {
-        req = req.header("X-Domain", d);
-    }
-
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("请求 login/account 失败:{}", e))?;
-
-    let body: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("解析 login/account 响应失败:{}", e))?;
-
-    let data = body.get("data").cloned().unwrap_or(json!({}));
-
-    let uid = data
-        .get("uid")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-
-    let nickname = data
-        .get("nickname")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-
-    let email = data
-        .get("email")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    let enterprise_id = data
-        .get("enterpriseId")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string());
-
-    let enterprise_name = data
-        .get("enterpriseName")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string());
-
-    let email_final = if email.is_empty() {
-        nickname.clone().or_else(|| uid.clone()).unwrap_or_default()
-    } else {
-        email
-    };
-
-    Ok((
-        uid,
-        nickname,
-        email_final,
-        enterprise_id,
-        enterprise_name,
-        Some(data),
-    ))
-}
-
 fn token_refresh_request(
     client: &reqwest::Client,
     access_token: &str,
     refresh_token: &str,
     domain: Option<&str>,
 ) -> Result<reqwest::Request, String> {
-    let url = url::Url::parse(&format!("{WORKBUDDY_API_ENDPOINT}{WORKBUDDY_API_PREFIX}/auth/token/refresh"))
+    let url = url::Url::parse(&format!("{WORKBUDDY_AUTH_ENDPOINT}{WORKBUDDY_API_PREFIX}/auth/token/refresh"))
         .map_err(|error| error.to_string())?;
     // The desktop client falls back to the authentication endpoint's authority.
     let domain = domain.map(str::trim).filter(|value| !value.is_empty())
@@ -1421,4 +1318,16 @@ pub async fn build_payload_from_token(
     account.quota_raw = quota_raw;
     account.usage_raw = user_resource;
     Ok(account)
+}
+
+#[cfg(test)]
+mod desktop_auth_tests {
+    use super::*;
+
+    #[test]
+    fn desktop_refresh_uses_workbuddy_origin_and_domain() {
+        let req = token_refresh_request(&build_client().unwrap(), "access", "refresh", None).unwrap();
+        assert_eq!(req.url().as_str(), "https://www.workbuddy.cn/v2/plugin/auth/token/refresh");
+        assert_eq!(req.headers()["X-Domain"], "www.workbuddy.cn");
+    }
 }

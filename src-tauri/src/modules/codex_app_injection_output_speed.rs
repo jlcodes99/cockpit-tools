@@ -128,6 +128,10 @@ pub(super) fn binding_snapshot(profile: &Path) -> Result<Option<String>, String>
     if let Some(endpoint) = super::remote_view::endpoint(profile)? {
         return Ok(Some(endpoint.binding));
     }
+    local_binding_snapshot(profile)
+}
+
+pub(super) fn local_binding_snapshot(profile: &Path) -> Result<Option<String>, String> {
     let Some((base_url, bearer, scope)) = profile_gateway(profile)? else {
         return Ok(None);
     };

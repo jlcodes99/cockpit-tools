@@ -858,6 +858,36 @@ fn is_callback_navigation(url: &Url, callback_port: u16) -> bool {
         && url.path() == "/auth/callback"
 }
 
+pub(crate) fn browser_proxy_supported() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2::available!(macos = 14.0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn oauth_embedded_proxy_checks_the_native_os_and_keeps_the_exchange_on_the_same_exit() {
+    #[cfg(target_os = "macos")]
+    {
+        let version = sysinfo::System::os_version().unwrap();
+        let major = version.split('.').next().unwrap().parse::<u32>().unwrap();
+        assert_eq!(browser_proxy_supported(), major >= 14);
+    }
+    #[cfg(not(target_os = "macos"))]
+    assert!(browser_proxy_supported());
+    for url in ["http://127.0.0.1:3128", "socks5://127.0.0.1:1080"] {
+        let route = prepare_proxy("fixture".into(), url.into()).await.unwrap();
+        assert_eq!(route.browser_url, route.request_url);
+        assert_eq!(Url::parse(&route.browser_url).unwrap(), Url::parse(url).unwrap());
+        assert!(route.tunnel.is_none());
+    }
+}
+
 pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<(), String> {
     hydrate_oauth_state_if_missing();
     let parsed = Url::parse(auth_url.trim())
@@ -876,7 +906,7 @@ pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<()
     }
 
     let browser_proxy = if pending.proxy_required {
-        if cfg!(target_os = "macos") {
+        if !browser_proxy_supported() {
             return Err("PROXY_OAUTH_BROWSER_UNSUPPORTED".into());
         }
         let (_, browser_url, _) = active_proxy(&pending.login_id)?;
@@ -1527,9 +1557,9 @@ pub async fn start_oauth_login(
     let proxy_use = requested_proxy
         .as_deref()
         .map(|value| oauth_proxy_use(proxy_source.unwrap_or("explicit"), value));
-    if requested_proxy.is_some() && cfg!(target_os = "macos") {
-        // The current macOS build lacks Tauri's macos-proxy feature. Using its
-        // WebView would silently bypass the selected route.
+    if requested_proxy.is_some() && !browser_proxy_supported() {
+        // Never prepare a direct login when the selected route cannot be
+        // applied to the embedded browser.
         return Err("PROXY_OAUTH_BROWSER_UNSUPPORTED".into());
     }
     hydrate_oauth_state_if_missing();

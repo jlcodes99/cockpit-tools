@@ -6,8 +6,8 @@ function launchFixture(confirmEnable: boolean, firstError?: string) {
   const calls: unknown[] = [];
   const h = loadHookModule(new URL('./codexInstanceService.ts', import.meta.url), {
     '@tauri-apps/api/core': {
-      invoke: async (command: string, args: { instanceId: string; enableApiService?: boolean }) => {
-        calls.push([command, args.instanceId, args.enableApiService]);
+      invoke: async (command: string, args: { instanceId: string; enableApiService?: boolean; maintenance?: unknown }) => {
+        calls.push([command, args.instanceId, args.enableApiService, ...(args.maintenance ? [args.maintenance] : [])]);
         if (firstError && !args.enableApiService) throw firstError;
         return { id: args.instanceId, launchMode: 'app' };
       },
@@ -47,5 +47,16 @@ test('ordinary launches and real errors never trigger a second dispatch or an en
     if (error) await assert.rejects(start('second'), (cause) => cause === error);
     else await start('second');
     assert.deepEqual(calls, [['codex_start_instance', 'second', undefined]]);
+  }
+});
+
+
+test('config maintenance stays on the selected instance and does not replay on failure', async () => {
+  for (const action of ['reset', 'undo', { websocket: { provider: 'openai', enabled: false } }]) {
+    for (const id of ['__default__', 'second']) {
+      const { calls, start } = launchFixture(true, 'CODEX_CONFIG_CHANGED');
+      await assert.rejects(start(id, { maintenance: action }), cause => cause === 'CODEX_CONFIG_CHANGED');
+      assert.deepEqual(calls, [['codex_start_instance', id, undefined, action]]);
+    }
   }
 });

@@ -1,15 +1,23 @@
 // agy owns the Google redirect and exchanges the code. Cockpit coordinates
 // browser launch, manual submission, cancellation and exactly one receiver.
 use super::antigravity_unified_oauth::{self as agy, UnifiedOAuthResult, UnifiedOAuthSession};
-use std::sync::{Mutex, OnceLock};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{oneshot, watch};
 use tokio::time::{timeout, Duration};
 
 type CallbackResult = Result<UnifiedOAuthResult, String>;
 
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
+const EXPIRED: &str = "ANTIGRAVITY_OAUTH_TIMEOUT";
+
+// The Add dialog and a reauthorization request each own a separate agy
+// process, temporary HOME, route, and one-shot code. A late result can only
+// remove the exact generation it came from.
 struct OAuthFlow {
-    url: String,
+    generation: u64,
+    account_id: Option<String>,
     session: Option<UnifiedOAuthSession>,
     cancel: watch::Sender<bool>,
     sender: Option<oneshot::Sender<CallbackResult>>,
@@ -19,154 +27,173 @@ struct OAuthFlow {
 #[derive(Default)]
 struct Coordinator {
     generation: u64,
-    preparing: Option<oneshot::Sender<()>>,
-    active: Option<OAuthFlow>,
+    flows: HashMap<String, OAuthFlow>,
 }
 
 impl Coordinator {
-    fn cancel(&mut self) {
+    fn begin(&mut self, id: &str, account_id: Option<&str>) -> (u64, watch::Receiver<bool>) {
         self.generation = self.generation.wrapping_add(1);
-        if let Some(stop) = self.preparing.take() {
-            let _ = stop.send(());
-        }
-        if let Some(flow) = self.active.take() {
+        let (cancel, cancelled) = watch::channel(false);
+        let (sender, receiver) = oneshot::channel();
+        self.flows.insert(
+            id.into(),
+            OAuthFlow {
+                generation: self.generation,
+                account_id: account_id.map(str::to_owned),
+                session: None,
+                cancel,
+                sender: Some(sender),
+                receiver: Some(receiver),
+            },
+        );
+        (self.generation, cancelled)
+    }
+
+    fn current(&mut self, id: &str, generation: u64) -> Option<&mut OAuthFlow> {
+        self.flows
+            .get_mut(id)
+            .filter(|flow| flow.generation == generation)
+    }
+
+    fn cancel(&mut self, id: &str) {
+        if let Some(flow) = self.flows.remove(id) {
             let _ = flow.cancel.send(true);
         }
     }
 
-    fn clear(&mut self, generation: u64) {
-        if generation == self.generation {
-            self.cancel();
+    fn clear(&mut self, id: &str, generation: u64) -> bool {
+        if self.current(id, generation).is_none() {
+            return false;
+        }
+        self.cancel(id);
+        true
+    }
+
+    fn expire_unclaimed(&mut self, id: &str, generation: u64) {
+        if self
+            .current(id, generation)
+            .is_some_and(|flow| flow.receiver.is_some())
+        {
+            self.cancel(id);
         }
     }
 }
 
 fn coordinator() -> std::sync::MutexGuard<'static, Coordinator> {
-    static STATE: OnceLock<Mutex<Coordinator>> = OnceLock::new();
-    STATE
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    static STATE: LazyLock<Mutex<Coordinator>> = LazyLock::new(Default::default);
+    STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn cancel_oauth_flow() {
-    coordinator().cancel();
+pub fn cancel_oauth_flow(flow_id: &str) {
+    coordinator().cancel(flow_id);
 }
 
-pub async fn prepare_oauth_url(app: AppHandle) -> Result<String, String> {
-    static PREPARING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let generation = coordinator().generation;
-    let _preparing = PREPARING.lock().await;
-    let (stop, cancelled) = oneshot::channel();
-    {
+pub async fn prepare_oauth_url(
+    flow_id: String,
+    account_id: Option<String>,
+) -> Result<String, String> {
+    let (generation, mut cancelled) = {
         let mut state = coordinator();
-        if state.generation != generation {
-            return Err("OAuth 流程已取消".into());
+        if let Some(flow) = state.flows.get(&flow_id) {
+            if flow.account_id != account_id {
+                return Err("ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH".into());
+            }
+            return flow
+                .session
+                .as_ref()
+                .map(|s| s.auth_url.clone())
+                .ok_or_else(|| EXPIRED.into());
         }
-        if let Some(flow) = &state.active {
-            return Ok(flow.url.clone());
-        }
-        state.preparing = Some(stop);
-    }
-    let result = tokio::select! {
-        result = agy::start_session() => result,
-        _ = cancelled => return Err("OAuth 流程已取消".into()),
+        state.begin(&flow_id, account_id.as_deref())
     };
-    let mut state = coordinator();
-    if generation != state.generation {
-        return Err("OAuth 流程已取消".into());
-    }
-    state.preparing = None;
-    let session = result?;
-    let url = session.auth_url.clone();
-    let (sender, receiver) = oneshot::channel();
-    state.active = Some(OAuthFlow {
-        url: url.clone(),
-        session: Some(session),
-        cancel: watch::channel(false).0,
-        sender: Some(sender),
-        receiver: Some(receiver),
+    let result = tokio::select! {
+        result = agy::start_session(account_id.as_deref()) => result,
+        _ = cancelled.changed() => return Err(EXPIRED.into()),
+    };
+    let url = {
+        let mut state = coordinator();
+        let session = result.inspect_err(|_| {
+            state.clear(&flow_id, generation);
+        })?;
+        let flow = state.current(&flow_id, generation).ok_or(EXPIRED)?;
+        let url = session.auth_url.clone();
+        flow.session = Some(session);
+        url
+    };
+    // Copied links have no authorize() waiter yet. A closed/reloaded webview
+    // must not keep an isolated CLI and a pending code alive indefinitely.
+    tokio::spawn(async move {
+        if timeout(LOGIN_TIMEOUT, cancelled.changed()).await.is_err() {
+            coordinator().expire_unclaimed(&flow_id, generation);
+        }
     });
-    drop(state);
-    let _ = app.emit("oauth-url-generated", &url);
     Ok(url)
 }
 
-pub async fn submit_oauth_callback_url(app: AppHandle, input: &str) -> Result<(), String> {
+pub async fn submit_oauth_callback_url(
+    app: AppHandle,
+    flow_id: &str,
+    input: &str,
+) -> Result<(), String> {
     let (generation, session, mut cancel) = {
         let mut state = coordinator();
-        let generation = state.generation;
-        let flow = state
-            .active
-            .as_mut()
-            .ok_or("OAuth 状态不存在，请先发起授权")?;
-        let session = flow
-            .session
-            .take()
-            .ok_or("OAuth 回调已处理或会话已失效，请重新发起授权")?;
-        (generation, session, flow.cancel.subscribe())
+        let flow = state.flows.get_mut(flow_id).ok_or(EXPIRED)?;
+        let session = flow.session.take().ok_or(EXPIRED)?;
+        (flow.generation, session, flow.cancel.subscribe())
     };
     let result = tokio::select! {
         res = agy::submit_and_finish(session, input) => res,
-        _ = cancel.changed() => return Err("OAuth 授权已取消".into()),
+        _ = cancel.changed() => return Err(EXPIRED.into()),
     };
     let mut state = coordinator();
-    if state.generation != generation {
-        return Err("OAuth 授权已取消".into());
-    }
-    // When browser login is already waiting, deliver the CLI error through
-    // that login. Clearing it here would replace the real error with "cancelled".
+    let flow = state.current(flow_id, generation).ok_or(EXPIRED)?;
+    // A waiting browser command must receive the real CLI error. With a
+    // copied link there is no waiter, so return it to the submitter instead.
     if let Err(error) = &result {
-        if state
-            .active
-            .as_ref()
-            .is_some_and(|flow| flow.receiver.is_some())
-        {
-            state.clear(generation);
+        if flow.receiver.is_some() {
+            state.clear(flow_id, generation);
             return Err(error.clone());
         }
     }
-    let sender = state
-        .active
-        .as_mut()
-        .and_then(|flow| flow.sender.take())
-        .ok_or("OAuth 回调已处理，请勿重复提交")?;
+    let sender = flow.sender.take().ok_or(EXPIRED)?;
     drop(state);
-    if result.is_ok() && !sender.is_closed() {
-        let _ = app.emit("oauth-callback-received", ());
+    let notify = result.is_ok();
+    sender.send(result).map_err(|_| EXPIRED.to_owned())?;
+    if notify {
+        let _ = app.emit("oauth-callback-received", flow_id);
     }
-    sender
-        .send(result)
-        .map_err(|_| "OAuth 回调发送失败，请重新发起授权".into())
+    Ok(())
 }
 
-pub(crate) async fn authorize(app: &AppHandle, browser: Option<Option<String>>) -> CallbackResult {
-    let url = prepare_oauth_url(app.clone()).await?;
-    let (generation, receiver) = {
+pub(crate) async fn authorize(
+    app: &AppHandle,
+    flow_id: &str,
+    browser: Option<Option<String>>,
+) -> CallbackResult {
+    let (generation, url, receiver) = {
         let mut state = coordinator();
-        let generation = state.generation;
-        let flow = state
-            .active
-            .as_mut()
-            .filter(|f| f.url == url)
-            .ok_or("OAuth 状态不存在")?;
-        let receiver = flow.receiver.take().ok_or("OAuth 授权已在进行中")?;
-        (generation, receiver)
+        let flow = state.flows.get_mut(flow_id).ok_or(EXPIRED)?;
+        // A manual code can race the browser command. Once the session
+        // has been taken by the submitter, wait for it without reopening.
+        let url = flow
+            .session
+            .as_ref()
+            .map(|session| session.auth_url.clone());
+        let receiver = flow.receiver.take().ok_or(EXPIRED)?;
+        (flow.generation, url, receiver)
     };
-    if let Some(browser_id) = browser {
+    if let (Some(browser_id), Some(url)) = (browser, url) {
         if let Err(error) = super::authorization_browser::open_link(app, browser_id, &url).await {
-            coordinator().clear(generation);
+            coordinator().clear(flow_id, generation);
             return Err(error);
         }
     }
-    let result = timeout(Duration::from_secs(600), receiver).await;
-    let mut state = coordinator();
-    if state.generation != generation {
-        return Err("OAuth 授权已取消".into());
+    let result = timeout(LOGIN_TIMEOUT, receiver).await;
+    if !coordinator().clear(flow_id, generation) {
+        return Err(EXPIRED.into());
     }
-    state.clear(generation);
     result
-        .map_err(|_| "ANTIGRAVITY_OAUTH_TIMEOUT")?
+        .map_err(|_| EXPIRED)?
         .map_err(|_| "ANTIGRAVITY_OAUTH_FAILED")?
 }
 
@@ -176,32 +203,45 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_interrupts_preparation_without_cancelling_the_next_generation() {
-        let (sender, receiver) = oneshot::channel();
-        let mut state = Coordinator {
-            preparing: Some(sender),
-            ..Default::default()
-        };
-        let old = state.generation;
-        state.cancel();
-        assert!(receiver.await.is_ok());
-        let (next, mut waiting) = oneshot::channel();
-        state.preparing = Some(next);
-        state.clear(old);
-        assert!(matches!(
-            waiting.try_recv(),
-            Err(oneshot::error::TryRecvError::Empty)
-        ));
+        let mut state = Coordinator::default();
+        let (old, mut cancelled) = state.begin("dialog", Some("first"));
+        state.cancel("dialog");
+        cancelled.changed().await.unwrap();
+        assert!(*cancelled.borrow());
+        let (next, pending) = state.begin("dialog", Some("second"));
+        assert!(!state.clear("dialog", old));
+        state.expire_unclaimed("dialog", old);
+        assert!(state.current("dialog", next).is_some());
+        assert!(!*pending.borrow());
+    }
+
+    #[tokio::test]
+    async fn stale_dialog_cannot_consume_or_cancel_another_accounts_login() {
+        let mut state = Coordinator::default();
+        let (add, _) = state.begin("add", None);
+        let (auth, active) = state.begin("reauth", Some("account"));
+        assert!(state.current("reauth", add).is_none());
+        let flow = state.current("reauth", auth).unwrap();
+        let receiver = flow.receiver.take().unwrap();
+        assert!(flow.receiver.is_none());
+        let sender = flow.sender.take().unwrap();
+        state.cancel("add");
+        state.expire_unclaimed("reauth", auth);
+        assert!(!*active.borrow());
+        assert!(sender.send(Err("ANTIGRAVITY_OAUTH_NETWORK".into())).is_ok());
+        assert_eq!(
+            receiver.await.unwrap().err().as_deref(),
+            Some("ANTIGRAVITY_OAUTH_NETWORK")
+        );
+        assert!(state.clear("reauth", auth));
     }
 
     #[test]
-    fn late_waiter_cannot_cancel_a_new_login() {
+    fn abandoned_link_expires_without_a_browser_waiter() {
         let mut state = Coordinator::default();
-        let old = state.generation;
-        state.cancel();
-        let current = state.generation;
-        state.clear(old);
-        assert_eq!(state.generation, current);
-        state.clear(current);
-        assert_ne!(state.generation, current);
+        let (old, pending) = state.begin("copy", None);
+        state.expire_unclaimed("copy", old);
+        assert!(*pending.borrow());
+        assert!(state.flows.is_empty());
     }
 }
