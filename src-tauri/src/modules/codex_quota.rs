@@ -27,6 +27,7 @@ const COCKPIT_API_PLAN_TYPE: &str = "Cockpit Api";
 const LEGACY_NEW_API_EXCLUSIVE_PLAN_TYPE: &str = "NEW_API_EXCLUSIVE";
 const COCKPIT_API_BASE_URL: &str = "https://chongcodex.cn/v1";
 const CODEX_DESKTOP_ORIGINATOR: &str = "Codex Desktop";
+const QUOTA_UNAUTHORIZED_REFRESH_REASON: &str = "配额接口返回 401";
 const CHATGPT_WEB_REFERER: &str = "https://chatgpt.com/";
 const CHATGPT_WEB_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
 const RESET_CREDITS_MOCK_JSON_ENV: &str = "CODEX_RESET_CREDITS_MOCK_JSON";
@@ -126,6 +127,9 @@ pub(crate) fn is_local_proxy_error(message: &str) -> bool {
         .unwrap_or(message);
     let message = message
         .strip_prefix("Token 已过期且刷新失败: ")
+        .unwrap_or(message);
+    let message = message
+        .strip_prefix("配额接口返回 401，刷新 Token 失败: ")
         .unwrap_or(message);
     super::codex_proxy_engine_preflight::is_prerequisite_error(message)
         || matches!(
@@ -998,6 +1002,27 @@ async fn refresh_account_tokens(account: &mut CodexAccount, reason: &str) -> Res
     let refreshed = codex_account::force_refresh_managed_account(&account.id, reason)
         .await
         .map_err(|e| format!("{}，刷新 Token 失败: {}", reason, e))?;
+    *account = refreshed;
+    Ok(())
+}
+
+async fn refresh_account_tokens_after_observed(
+    account: &mut CodexAccount,
+    observed_generation: u64,
+    reason: &str,
+) -> Result<(), String> {
+    logger::log_info(&format!(
+        "Codex 账号 {} 触发强制 Token 刷新: {} (observed_generation={})",
+        account.email, reason, observed_generation
+    ));
+
+    let refreshed = codex_account::force_refresh_managed_account_after_observed(
+        &account.id,
+        observed_generation,
+        reason,
+    )
+    .await
+    .map_err(|e| format!("{}，刷新 Token 失败: {}", reason, e))?;
     *account = refreshed;
     Ok(())
 }
@@ -2019,6 +2044,85 @@ fn is_unauthorized_error(message: &str) -> bool {
     message.contains("401") || message.contains(&StatusCode::UNAUTHORIZED.to_string())
 }
 
+fn is_quota_api_unauthorized_error(message: &str) -> bool {
+    let trimmed = message.trim_start();
+    trimmed
+        .strip_prefix("API 返回错误 401")
+        .is_some_and(|rest| rest.is_empty() || !rest.as_bytes()[0].is_ascii_digit())
+}
+
+fn is_retryable_quota_unauthorized_error(message: &str) -> bool {
+    if !is_quota_api_unauthorized_error(message) {
+        return false;
+    }
+    let code = extract_error_code_from_message(message).map(|code| code.trim().to_ascii_lowercase());
+    !matches!(
+        code.as_deref(),
+        Some(
+            "token_revoked"
+                | "token_invalidated"
+                | "deactivated_workspace"
+                | "account_deactivated"
+        )
+    )
+}
+
+fn should_retry_quota_after_unauthorized(
+    account: &CodexAccount,
+    error: &str,
+    already_refreshed: bool,
+) -> bool {
+    !already_refreshed
+        && !account.is_api_key_auth()
+        && !account.is_agent_identity_auth()
+        && !account.is_web_session_auth()
+        && !codex_account::is_pending_oauth_account(account)
+        && !account.requires_reauth
+        && codex_account::account_has_refresh_token(account)
+        && is_retryable_quota_unauthorized_error(error)
+}
+
+#[derive(Debug)]
+enum QuotaFetchFailure {
+    Fetch(String),
+    RefreshAfterUnauthorized {
+        initial_error: String,
+        refresh_error: String,
+    },
+}
+
+async fn fetch_quota_with_unauthorized_retry(
+    account: &mut CodexAccount,
+    already_refreshed: bool,
+    mut fetch: impl AsyncFnMut(&CodexAccount) -> Result<FetchQuotaResult, String>,
+    refresh: impl AsyncFnOnce(&mut CodexAccount, u64) -> Result<(), String>,
+) -> Result<(FetchQuotaResult, std::time::Instant), (QuotaFetchFailure, std::time::Instant)> {
+    let mut query_started = std::time::Instant::now();
+    match fetch(account).await {
+        Ok(result) => Ok((result, query_started)),
+        Err(initial_error)
+            if should_retry_quota_after_unauthorized(account, &initial_error, already_refreshed) =>
+        {
+            let observed_generation = account.token_generation;
+            if let Err(refresh_error) = refresh(account, observed_generation).await {
+                return Err((
+                    QuotaFetchFailure::RefreshAfterUnauthorized {
+                        initial_error,
+                        refresh_error,
+                    },
+                    query_started,
+                ));
+            }
+            query_started = std::time::Instant::now();
+            match fetch(account).await {
+                Ok(result) => Ok((result, query_started)),
+                Err(retry_error) => Err((QuotaFetchFailure::Fetch(retry_error), query_started)),
+            }
+        }
+        Err(error) => Err((QuotaFetchFailure::Fetch(error), query_started)),
+    }
+}
+
 pub(crate) async fn consume_reset_credit_with_request_id(
     account_id: &str,
     redeem_request_id: &str,
@@ -2223,9 +2327,13 @@ async fn refresh_account_quota_once(
     }
 
     // 检查 token 是否过期，如果过期则刷新
-    if crate::modules::codex_oauth::is_token_expired(&account.tokens.access_token) {
+    let mut refreshed_before_fetch = false;
+    if !account.is_web_session_auth()
+        && crate::modules::codex_oauth::is_token_expired(&account.tokens.access_token)
+    {
         match refresh_account_tokens(&mut account, "Token 已过期").await {
             Ok(()) => {
+                refreshed_before_fetch = true;
                 logger::log_info(&format!("账号 {} 的 Token 刷新成功", account.email));
 
                 sync_subscription_expiry_from_current_id_token(&mut account);
@@ -2245,19 +2353,54 @@ async fn refresh_account_quota_once(
         }
     }
 
-    let quota_query_started = std::time::Instant::now();
-    let result = match fetch_quota(&account).await {
-        Ok(result) => result,
-        Err(e) => {
-            let error = e.clone();
+    let (result, quota_query_started) = match fetch_quota_with_unauthorized_retry(
+        &mut account,
+        refreshed_before_fetch,
+        async |current| fetch_quota(current).await,
+        async |current, observed_generation| {
+            refresh_account_tokens_after_observed(
+                current,
+                observed_generation,
+                QUOTA_UNAUTHORIZED_REFRESH_REASON,
+            )
+            .await?;
+            logger::log_info(&format!(
+                "账号 {} 收到配额 401 后 Token 刷新成功，准备重试配额请求",
+                current.email
+            ));
+            let previous_expiry = current.subscription_active_until.clone();
+            sync_subscription_expiry_from_current_id_token(current);
+            if current.subscription_active_until != previous_expiry {
+                codex_account::save_account_preserving_egress_proxy(current)?;
+            }
+            Ok(())
+        },
+    )
+    .await
+    {
+        Ok(ok) => ok,
+        Err((failure, query_started)) => {
+            let (persisted_error, returned_error) = match failure {
+                QuotaFetchFailure::Fetch(error) => (error.clone(), error),
+                QuotaFetchFailure::RefreshAfterUnauthorized {
+                    initial_error,
+                    refresh_error,
+                } => {
+                    logger::log_error(&format!(
+                        "账号 {} 收到配额 401 后自动刷新 Token 失败: {}",
+                        account.email, refresh_error
+                    ));
+                    (initial_error, refresh_error)
+                }
+            };
             let saved = tokio::task::spawn_blocking(move || {
-                codex_account::save_quota_sync_failure(&account, error, quota_query_started)
+                codex_account::save_quota_sync_failure(&account, persisted_error, query_started)
             })
             .await;
             if !matches!(saved, Ok(Ok(()))) {
                 logger::log_warn("[Codex Quota Sync] failed to persist refresh failure");
             }
-            return Err(e);
+            return Err(returned_error);
         }
     };
 
@@ -2709,5 +2852,238 @@ async fn regression_renewed_entitlement_survives_stale_subscription_detail() {
             Ok(parse_subscription_snapshot(&json!({"active_until":detail,"plan_type":"prolite"}), id))
         }).await.unwrap();
         assert_eq!(result.subscription_active_until.as_deref(), Some(expected));
+    }
+}
+
+#[cfg(test)]
+mod quota_unauthorized_retry_tests {
+    use super::*;
+    use crate::models::codex::{CodexAuthMode, CodexTokens};
+
+    fn oauth_account(refresh_token: Option<&str>) -> CodexAccount {
+        let mut account = CodexAccount::new(
+            "codex_test_account".to_string(),
+            "user@example.com".to_string(),
+            CodexTokens {
+                id_token: "id-token-v1".to_string(),
+                access_token: "access-token-v1".to_string(),
+                refresh_token: refresh_token.map(str::to_string),
+            },
+        );
+        account.token_generation = 4;
+        account
+    }
+
+    fn sample_fetch_result(weekly_percentage: i32) -> FetchQuotaResult {
+        FetchQuotaResult {
+            quota: CodexQuota {
+                hourly_percentage: 100,
+                hourly_reset_time: None,
+                hourly_window_minutes: Some(300),
+                hourly_window_present: Some(true),
+                weekly_percentage,
+                weekly_reset_time: None,
+                weekly_window_minutes: Some(10080),
+                weekly_window_present: Some(true),
+                reset_credits_available: None,
+                reset_credits: Vec::new(),
+                reset_credits_next_expires_at: None,
+                raw_data: None,
+            },
+            plan_type: Some("pro".to_string()),
+        }
+    }
+
+    #[test]
+    fn retryable_unauthorized_classifier_matches_only_retryable_401_api_errors() {
+        assert!(is_retryable_quota_unauthorized_error(
+            "API 返回错误 401 Unauthorized [error_code:token_expired] [body_len:149]"
+        ));
+        assert!(is_retryable_quota_unauthorized_error(
+            "API 返回错误 401 Unauthorized [body_len:0]"
+        ));
+        assert!(is_retryable_quota_unauthorized_error(
+            "API 返回错误 401 Unauthorized [error_code:invalid_token]"
+        ));
+
+        for terminal in [
+            "API 返回错误 401 Unauthorized [error_code:token_revoked]",
+            "API 返回错误 401 Unauthorized [error_code:token_invalidated]",
+            "API 返回错误 401 Unauthorized [error_code:deactivated_workspace]",
+            "API 返回错误 401 Unauthorized [error_code:account_deactivated]",
+            "API 返回错误 500 Internal Server Error [body_len:401]",
+            "API 返回错误 403 Forbidden [cf-ray:abc401def]",
+            "API 返回错误 4010 Custom",
+        ] {
+            assert!(
+                !is_retryable_quota_unauthorized_error(terminal),
+                "unexpected retryable match for: {terminal}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_proxy_error_strips_401_refresh_prefix() {
+        assert!(is_local_proxy_error(
+            "配额接口返回 401，刷新 Token 失败: PROXY_RUNTIME_BUSY"
+        ));
+        assert!(!is_local_proxy_error(
+            "配额接口返回 401，刷新 Token 失败: refresh_token_expired"
+        ));
+    }
+
+    #[tokio::test]
+    async fn retries_once_after_401_token_expired_and_succeeds_with_refreshed_account() {
+        let mut account = oauth_account(Some("rt-v1"));
+        let mut fetch_tokens = Vec::new();
+        let mut observed_generations = Vec::new();
+
+        let (result, _) = fetch_quota_with_unauthorized_retry(
+            &mut account,
+            false,
+            async |current| {
+                fetch_tokens.push(current.tokens.access_token.clone());
+                if fetch_tokens.len() == 1 {
+                    Err(
+                        "API 返回错误 401 Unauthorized [error_code:token_expired] [body_len:149]"
+                            .to_string(),
+                    )
+                } else {
+                    Ok(sample_fetch_result(88))
+                }
+            },
+            async |current, observed_generation| {
+                observed_generations.push(observed_generation);
+                current.tokens.access_token = "access-token-v2".to_string();
+                current.token_generation += 1;
+                Ok(())
+            },
+        )
+        .await
+        .expect("retry after 401 refresh should succeed");
+
+        assert_eq!(result.quota.weekly_percentage, 88);
+        assert_eq!(fetch_tokens, vec!["access-token-v1", "access-token-v2"]);
+        assert_eq!(observed_generations, vec![4]);
+        assert_eq!(account.token_generation, 5);
+    }
+
+    #[tokio::test]
+    async fn retries_at_most_once_when_refreshed_token_still_returns_401() {
+        let mut account = oauth_account(Some("rt-v1"));
+        let mut fetch_count = 0usize;
+        let mut refresh_count = 0usize;
+
+        let Err((failure, _)) = fetch_quota_with_unauthorized_retry(
+            &mut account,
+            false,
+            async |_| {
+                fetch_count += 1;
+                Err(format!(
+                    "API 返回错误 401 Unauthorized [error_code:token_expired] [attempt:{}]",
+                    fetch_count
+                ))
+            },
+            async |current, _| {
+                refresh_count += 1;
+                current.tokens.access_token = "access-token-v2".to_string();
+                current.token_generation += 1;
+                Ok(())
+            },
+        )
+        .await
+        else {
+            panic!("expected retry failure");
+        };
+
+        assert_eq!(fetch_count, 2);
+        assert_eq!(refresh_count, 1);
+        match failure {
+            QuotaFetchFailure::Fetch(error) => assert!(error.contains("[attempt:2]")),
+            other => panic!("unexpected failure variant: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn refresh_failure_after_401_preserves_initial_api_error_for_persistence() {
+        let mut account = oauth_account(Some("rt-v1"));
+        let mut fetch_count = 0usize;
+
+        let Err((failure, _)) = fetch_quota_with_unauthorized_retry(
+            &mut account,
+            false,
+            async |_| {
+                fetch_count += 1;
+                Err("API 返回错误 401 Unauthorized [error_code:token_expired]".to_string())
+            },
+            async |_, _| {
+                Err("配额接口返回 401，刷新 Token 失败: Codex 登录授权已过期".to_string())
+            },
+        )
+        .await
+        else {
+            panic!("expected refresh failure");
+        };
+
+        assert_eq!(fetch_count, 1);
+        match failure {
+            QuotaFetchFailure::RefreshAfterUnauthorized {
+                initial_error,
+                refresh_error,
+            } => {
+                assert!(initial_error.starts_with("API 返回错误 401 Unauthorized"));
+                assert!(refresh_error.contains("配额接口返回 401，刷新 Token 失败"));
+            }
+            QuotaFetchFailure::Fetch(error) => {
+                panic!("expected RefreshAfterUnauthorized, got {error}")
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn skips_refresh_for_terminal_revocations_and_ineligible_accounts() {
+        let mut cases = Vec::new();
+
+        let revoked_err = "API 返回错误 401 Unauthorized [error_code:token_revoked]";
+        cases.push((oauth_account(Some("rt-v1")), false, revoked_err));
+
+        let mut web_session = oauth_account(Some("rt-v1"));
+        web_session.token_source_mode = "chatgpt_web_session".to_string();
+        let expired_err = "API 返回错误 401 Unauthorized [error_code:token_expired]";
+        cases.push((web_session, false, expired_err));
+
+        let mut no_refresh_token = oauth_account(None);
+        no_refresh_token.tokens.refresh_token = Some("   ".to_string());
+        cases.push((no_refresh_token, false, expired_err));
+
+        let mut already_requires_reauth = oauth_account(Some("rt-v1"));
+        already_requires_reauth.requires_reauth = true;
+        cases.push((already_requires_reauth, false, expired_err));
+
+        let mut api_key = oauth_account(Some("rt-v1"));
+        api_key.auth_mode = CodexAuthMode::Apikey;
+        cases.push((api_key, false, expired_err));
+
+        cases.push((oauth_account(Some("rt-v1")), true, expired_err));
+
+        for (mut account, already_refreshed, error_message) in cases {
+            let mut refreshed = false;
+            let result = fetch_quota_with_unauthorized_retry(
+                &mut account,
+                already_refreshed,
+                async |_| Err(error_message.to_string()),
+                async |_, _| {
+                    refreshed = true;
+                    Ok(())
+                },
+            )
+            .await;
+
+            assert!(result.is_err());
+            assert!(
+                !refreshed,
+                "refresh must not run for an ineligible account"
+            );
+        }
     }
 }
