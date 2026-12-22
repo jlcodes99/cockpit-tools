@@ -99,7 +99,7 @@
     const entries = [...(root.document?.scripts ?? [])].map(script => script.src)
       .filter(url => /^app:\/\/-\/assets\/\d+\.[a-f0-9]+\.js$/.test(url));
     // Only the live adapter can handle a split entry without reading all scripts.
-    const live = wantPredictions && state.apiKeyAuthVerified && !state.apiService
+    const live = wantPredictions
       && root.__cockpitLivePredictions?.runtimeEntry(entries);
     if (!entries.length || (entries.length > 8 && !live)) return { ok: false, reason: "unsupported-entry" };
     const read = async url => {
@@ -290,4 +290,5 @@
   }
 
   root.__cockpitServiceRspack = { preload, verifyRequestedDocument };
+  root.__cockpitLivePredictions?.schedule?.();
 })();
