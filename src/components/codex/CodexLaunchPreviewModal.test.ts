@@ -11,6 +11,11 @@ import type { saveCodexInstanceConfiguration, updateInstance } from '../../servi
 // Evaluate the actual preview's routing decisions and event handlers together.
 // Mock the React state and IPC boundaries without opening a desktop window.
 const source = readFileSync(new URL('./CodexLaunchPreviewModal.tsx', import.meta.url), 'utf8');
+
+test('the launch preview passes the selected account to the shared quota rows', () => {
+  assert.match(source, /<CodexQuotaMiniRows\s+items=\{displayQuotaItems\}\s+account=\{account \?\? undefined\}\s+t=\{t\}\s*\/>/);
+});
+
 const file = ts.createSourceFile('preview.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const declarations: string[] = [];
 let inRouting = false;

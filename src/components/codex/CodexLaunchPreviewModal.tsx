@@ -1944,7 +1944,7 @@ export function CodexLaunchPreviewModal({
 
               {displayQuotaItems.length > 0 && (
                 <div className="codex-launch-preview-quota">
-                  <CodexQuotaMiniRows items={displayQuotaItems} t={t} />
+                  <CodexQuotaMiniRows items={displayQuotaItems} account={account ?? undefined} t={t} />
                 </div>
               )}
 
