@@ -1236,6 +1236,7 @@ pub(crate) fn provider_gateway_wire_api_for_account(account: &CodexAccount) -> S
         "cc-api.pipellm.ai",
         "openrouter.ai",
         "api.therouter.ai",
+        "api.sidehop.com",
     ];
     if chat_hosts.iter().any(|pattern| host.contains(pattern)) {
         "chat_completions".to_string()
