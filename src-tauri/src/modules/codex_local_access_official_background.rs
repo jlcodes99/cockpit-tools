@@ -221,3 +221,64 @@ async fn run_bound_official_wakeup(
         http_status,
     })
 }
+
+// Fingerprinting has an independent wire contract. Revalidate the same pinned
+// grant on each send, including the trailing tokenizer baseline.
+async fn official_fingerprint_request(
+    authorization: &OfficialBackgroundAuthorization,
+    body: &Value,
+) -> Result<(reqwest::Response, std::time::Instant), String> {
+    let (token, authorization_revision) =
+        crate::modules::chatgpt_plan::inference_snapshot_for_source(
+            &authorization.registration_id,
+            &authorization.account.id,
+            false,
+        )
+        .await?;
+    let url = crate::modules::chatgpt_plan::inference_url("/responses");
+    let client = Box::pin(official_background_http_client(authorization, &url, &token)).await?;
+    crate::modules::chatgpt_plan::validate_source_binding(
+        &authorization.registration_id,
+        &authorization.account.id,
+    )
+    .await?;
+    let snapshot = authorization.snapshot.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::modules::chatgpt_plan::validate_source_association_snapshot_for_commit(&snapshot)
+    })
+    .await
+    .map_err(|_| "CHATGPT_PLAN_STORAGE")??;
+    if !crate::modules::chatgpt_plan::authorization_epoch_matches(
+        &authorization.registration_id,
+        Some(&authorization.account.id),
+        &authorization_revision,
+    )
+    .await
+    {
+        return Err("CHATGPT_PLAN_REGISTRATION_CHANGED".into());
+    }
+
+    let request = client
+        .post(url)
+        .bearer_auth(&token)
+        .header(ACCEPT, "text/event-stream")
+        .json(body);
+    let start = std::time::Instant::now();
+    let response = request.send().await.map_err(|_| "CHATGPT_PLAN_NETWORK")?;
+    if !response.status().is_success() {
+        let status = response.status().as_u16();
+        let raw = pelican_read_error_body(response).await?;
+        let value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+        let error = crate::modules::chatgpt_plan::inference_error(status, &value);
+        crate::modules::chatgpt_plan::observe_inference_result(
+            &authorization.registration_id,
+            &authorization_revision,
+            &crate::modules::chatgpt_plan::token_fingerprint(&token),
+            status,
+            Some(&error),
+        )
+        .await;
+        return Err(error.replace(&token, "[REDACTED]"));
+    }
+    Ok((response, start))
+}

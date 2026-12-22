@@ -1,0 +1,6 @@
+prompt-font.otf is a character subset of Noto Sans CJK SC (Regular),
+licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).
+Copyright notices and OFL-1.1 metadata are preserved inside the font's name table.
+
+Subset sourced from Ikaleio/dubias (MIT License) at commit
+9db0f219503bbad738f98d26624992486e47108a (shared/prompt-font.otf).

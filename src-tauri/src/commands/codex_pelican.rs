@@ -1,5 +1,6 @@
 use crate::modules::codex_pelican::{
-    self, Artifact, Batch, CleanupSummary, History, RetentionSettings, StartRequest,
+    self, Artifact, Batch, CleanupSummary, FingerprintDataStatus, History, PreparedChallenge,
+    RetentionSettings, StartRequest,
 };
 
 #[tauri::command]
@@ -15,8 +16,9 @@ pub async fn codex_pelican_retry(
     app: tauri::AppHandle,
     batch_id: String,
     item_id: String,
+    prepared_challenges: Option<Vec<PreparedChallenge>>,
 ) -> Result<Batch, String> {
-    codex_pelican::retry(app, batch_id, item_id).await
+    codex_pelican::retry(app, batch_id, item_id, prepared_challenges).await
 }
 
 #[tauri::command]
@@ -78,4 +80,31 @@ pub async fn codex_pelican_artifact(batch_id: String, item_id: String) -> Result
 #[tauri::command]
 pub async fn codex_pelican_delete(batch_id: String) -> Result<(), String> {
     codex_pelican::delete(batch_id).await
+}
+
+#[tauri::command]
+pub async fn codex_pelican_fingerprint_data_status() -> Result<FingerprintDataStatus, String> {
+    codex_pelican::data_status().await
+}
+
+#[tauri::command]
+pub async fn codex_pelican_fingerprint_data_refresh(
+    force: bool,
+) -> Result<FingerprintDataStatus, String> {
+    codex_pelican::data_refresh(force).await
+}
+
+#[tauri::command]
+pub async fn codex_pelican_fingerprint_prepare_challenges(
+    target_count: usize,
+) -> Result<Vec<Vec<PreparedChallenge>>, String> {
+    codex_pelican::prepare_challenges(target_count)
+}
+
+#[tauri::command]
+pub async fn codex_pelican_fingerprint_stop_probe(
+    batch_id: String,
+    item_id: Option<String>,
+) -> Result<Batch, String> {
+    codex_pelican::stop_probe(batch_id, item_id)
 }

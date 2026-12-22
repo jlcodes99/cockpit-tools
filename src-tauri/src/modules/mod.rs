@@ -128,6 +128,7 @@ pub mod authorization_browser;
 pub(crate) mod codex_provider_protocol;
 pub(crate) mod codex_provider_discovered_models;
 pub(crate) mod codex_provider_tool_search;
+pub mod dubias_core;
 pub mod codex_pelican;
 pub mod codex_pelican_preview;
 pub mod codex_official_app_server;

@@ -1,26 +1,41 @@
 import { create } from 'zustand';
-import { CODEX_PELICAN_DEFAULT_MODEL, isPelicanRunning, type CodexPelicanBatch, type CodexPelicanRequest } from '../types/codexPelican';
+import {
+  CODEX_PELICAN_DEFAULT_MODEL,
+  isPelicanRunning,
+  type BatchFingerprintConfig,
+  type CodexPelicanBatch,
+  type CodexPelicanProviderTarget,
+  type CodexPelicanRequest,
+  type CodexPelicanTestMode,
+} from '../types/codexPelican';
 import * as service from '../services/codexPelicanService';
 import { mergePelicanSnapshot } from '../components/codex/pelican/pelicanState';
-import type { CodexPelicanProviderTarget } from '../types/codexPelican';
 
 type View = 'setup' | 'results' | 'history';
 interface PelicanState {
   visible: boolean;
   view: View;
+  testMode: CodexPelicanTestMode;
   active: CodexPelicanBatch | null;
   activatedBatchId: string | null;
   batch: CodexPelicanBatch | null;
   selectedAccountIds: string[];
   sourceMode: 'accounts' | 'providers';
   providerTargets: CodexPelicanProviderTarget[];
+  fingerprintOptions: BatchFingerprintConfig;
+  fingerprintEffort: string;
   draft: Pick<CodexPelicanRequest, 'model' | 'effort' | 'concurrency'> & { prompt?: string };
   dismissedIds: Set<string>;
   starting: boolean;
   startSnapshots: Map<string, CodexPelicanBatch>;
   open: (accountIds?: string[]) => void;
   openProviders: (targets: CodexPelicanProviderTarget[]) => void;
+  setTestMode: (mode: CodexPelicanTestMode) => void;
+  setSourceMode: (mode: 'accounts' | 'providers') => void;
+  setSelectedAccountIds: (accountIds: string[]) => void;
   setProviderTargets: (targets: CodexPelicanProviderTarget[]) => void;
+  updateFingerprintOptions: (options: Partial<BatchFingerprintConfig>) => void;
+  setFingerprintEffort: (effort: string) => void;
   updateDraft: (draft: Partial<PelicanState['draft']>) => void;
   editBatch: (batch: CodexPelicanBatch) => void;
   show: (view: View) => void;
@@ -35,12 +50,15 @@ interface PelicanState {
 export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   visible: false,
   view: 'setup',
+  testMode: 'benchmark',
   active: null,
   activatedBatchId: null,
   batch: null,
   selectedAccountIds: [],
   sourceMode: 'accounts',
   providerTargets: [],
+  fingerprintOptions: { image: false, tokenizer: false },
+  fingerprintEffort: '',
   draft: { model: CODEX_PELICAN_DEFAULT_MODEL, effort: 'medium', concurrency: 3 },
   dismissedIds: new Set(),
   starting: false,
@@ -48,26 +66,61 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   open: (accountIds) => {
     const active = get().active;
     const showResults = !!active && (accountIds === undefined || isPelicanRunning(active) || get().starting);
-    set({ visible: true, view: showResults ? 'results' : 'setup', batch: showResults ? active : null,
-      ...(!showResults && accountIds ? { selectedAccountIds: accountIds, sourceMode: 'accounts' as const } : {}) });
+    set({
+      visible: true,
+      view: showResults ? 'results' : 'setup',
+      batch: showResults ? active : null,
+      ...(!showResults && accountIds ? { selectedAccountIds: accountIds, sourceMode: 'accounts' as const } : {}),
+    });
   },
   openProviders: (targets) => {
     if (get().starting || isPelicanRunning(get().active)) {
       set({ visible: true, view: get().active ? 'results' : get().view, batch: get().active });
       return;
     }
-    set({ visible: true, view: 'setup', batch: null, sourceMode: 'providers', providerTargets: targets.map((target) => ({ ...target })) });
+    set({
+      visible: true,
+      view: 'setup',
+      batch: null,
+      sourceMode: 'providers',
+      providerTargets: targets.map((target) => ({ ...target })),
+    });
   },
+  setTestMode: (testMode) => set({ testMode }),
+  setSourceMode: (sourceMode) => set({ sourceMode }),
+  setSelectedAccountIds: (selectedAccountIds) => set({ selectedAccountIds }),
   setProviderTargets: (providerTargets) => set({ providerTargets }),
+  updateFingerprintOptions: (options) =>
+    set((state) => ({ fingerprintOptions: { ...state.fingerprintOptions, ...options } })),
+  setFingerprintEffort: (fingerprintEffort) => set({ fingerprintEffort }),
   updateDraft: (draft) => set((state) => ({ draft: { ...state.draft, ...draft } })),
   editBatch: (batch) => {
     if (get().starting || isPelicanRunning(get().active) || isPelicanRunning(batch)) return;
+    const accountIds = [...new Set(batch.items.filter((item) => !item.provider).map((item) => item.accountId))];
+    const providerTargets = batch.items.flatMap((item) =>
+      item.provider
+        ? [{ providerId: item.provider.providerId, apiKeyId: item.provider.apiKeyId, model: item.provider.model }]
+        : [],
+    );
+    const mode: CodexPelicanTestMode = batch.mode === 'fingerprint' ? 'fingerprint' : 'benchmark';
     set({
-      visible: true, view: 'setup', batch: null,
-      selectedAccountIds: [...new Set(batch.items.map((item) => item.accountId))],
-      sourceMode: batch.items.some((item) => item.provider) ? 'providers' : 'accounts',
-      providerTargets: batch.items.flatMap((item) => item.provider ? [{ providerId: item.provider.providerId, apiKeyId: item.provider.apiKeyId, model: item.provider.model }] : []),
-      draft: { prompt: batch.prompt, model: batch.model, effort: batch.effort, concurrency: batch.concurrency },
+      visible: true,
+      view: 'setup',
+      batch: null,
+      testMode: mode,
+      selectedAccountIds: accountIds,
+      sourceMode: accountIds.length > 0 ? 'accounts' : providerTargets.length > 0 ? 'providers' : 'accounts',
+      providerTargets,
+      fingerprintOptions: batch.fingerprint
+        ? { image: Boolean(batch.fingerprint.image), tokenizer: Boolean(batch.fingerprint.tokenizer) }
+        : { image: false, tokenizer: false },
+      ...(mode === 'fingerprint' ? { fingerprintEffort: batch.effort || '' } : {}),
+      draft: {
+        ...(mode === 'benchmark' ? { prompt: batch.prompt } : {}),
+        model: batch.model || CODEX_PELICAN_DEFAULT_MODEL,
+        effort: mode === 'benchmark' ? (batch.effort || 'medium') : get().draft.effort,
+        concurrency: batch.concurrency,
+      },
     });
   },
   show: (view) => set({ visible: true, view, ...(view === 'results' ? { batch: get().active } : {}) }),
@@ -80,8 +133,14 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       ? new Map(state.startSnapshots).set(batch.id, batch) : state.startSnapshots;
     return {
       startSnapshots,
-      ...(activate ? { active: mergePelicanSnapshot(state.active, batch, state.dismissedIds,
-        state.active?.id === state.activatedBatchId ? state.activatedBatchId : null) } : {}),
+      ...(activate ? {
+        active: mergePelicanSnapshot(
+          state.active,
+          batch,
+          state.dismissedIds,
+          state.active?.id === state.activatedBatchId ? state.activatedBatchId : null,
+        ),
+      } : {}),
       ...(state.batch?.id === batch.id && batch.revision >= state.batch.revision ? { batch } : {}),
     };
   }),

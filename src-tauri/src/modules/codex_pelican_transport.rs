@@ -570,3 +570,145 @@ async fn pelican_consume_response(
     output.quota = quota;
     Ok(output)
 }
+
+// Resolve once per fingerprint item. A revoked independent grant must never
+// cause a later probe to switch to the original OAuth credentials.
+pub(crate) struct PelicanFingerprintAccount {
+    account: CodexAccount,
+    grant: Option<OfficialBackgroundAuthorization>,
+}
+
+pub(crate) async fn prepare_pelican_fingerprint(
+    account_id: &str,
+) -> Result<PelicanFingerprintAccount, String> {
+    if let Some(grant) = prepare_official_background_authorization(account_id).await? {
+        return Ok(PelicanFingerprintAccount {
+            account: grant.account.clone(),
+            grant: Some(grant),
+        });
+    }
+    let id = account_id.to_owned();
+    let permit = PELICAN_PREPARATION_SLOTS
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| "pelican.error.stateUnavailable")?;
+    let handle = tokio::runtime::Handle::current();
+    let account = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        handle.block_on(async {
+            timeout(Duration::from_secs(85), prepare_direct_codex_account(&id))
+                .await
+                .map_err(|_| "PELICAN_TIMEOUT")?
+        })
+    })
+    .await
+    .map_err(|_| "pelican.error.accountUnavailable")??;
+    if account.is_api_key_auth() || account.is_web_session_auth() || account.id != account_id {
+        return Err("PELICAN_UNSUPPORTED_ACCOUNT".into());
+    }
+    Ok(PelicanFingerprintAccount {
+        account,
+        grant: None,
+    })
+}
+
+impl PelicanFingerprintAccount {
+    pub(crate) fn independent(&self) -> bool {
+        self.grant.is_some()
+    }
+
+    pub(crate) fn quota(&self, response: &reqwest::Response) -> Option<PelicanQuotaSnapshot> {
+        if self.independent() {
+            None
+        } else {
+            pelican_quota_snapshot_from_headers(response.headers())
+        }
+    }
+
+    pub(crate) async fn send(
+        &self,
+        body: &Value,
+    ) -> Result<(reqwest::Response, std::time::Instant), String> {
+        if let Some(grant) = &self.grant {
+            return Box::pin(official_fingerprint_request(grant, body)).await;
+        }
+        let account = &self.account;
+        let target = resolve_upstream_target(RESPONSES_PATH)?;
+        let (url, authorization) = if account.is_agent_identity_auth() {
+            let (_, auth_headers, _) =
+                codex_agent_identity::build_authentication_headers_with_base_url(
+                    account,
+                    None,
+                    codex_agent_identity::AGENT_IDENTITY_AUTH_API_BASE_URL,
+                )
+                .await?;
+            let authorization = auth_headers
+                .get(AUTHORIZATION)
+                .and_then(|value| value.to_str().ok())
+                .ok_or("PELICAN_UNSUPPORTED_ACCOUNT")?;
+            (
+                format!(
+                    "{}{}",
+                    UPSTREAM_CODEX_BASE_URL.trim_end_matches('/'),
+                    target
+                ),
+                authorization.to_owned(),
+            )
+        } else {
+            (
+                build_upstream_url(account, &target)?,
+                format!("Bearer {}", account_upstream_token(account)?),
+            )
+        };
+        // Reuse identity headers and proxy/pool selection. Send the pristine
+        // JSON, discarding the general purpose transport's body decorations.
+        let (scratch, mut headers) = direct_codex_request(json!({}))?;
+        for name in CODEX_OFFICIAL_EMPTY_HEADERS {
+            headers.entry((*name).to_string()).or_default();
+        }
+        if account
+            .agent_identity
+            .as_ref()
+            .is_some_and(|v| v.chatgpt_account_is_fedramp)
+        {
+            headers.insert("x-openai-fedramp".into(), "true".into());
+        }
+        let (client, _, headers) = Box::pin(prepare_direct_account_transport(
+            account,
+            &url,
+            &headers,
+            &scratch,
+            &authorization,
+            None,
+            DEFAULT_UPSTREAM_CONNECT_TIMEOUT,
+        ))
+        .await?;
+        let mut request = client.post(&url);
+        for (name, value) in headers {
+            if !matches!(
+                name.as_str(),
+                "authorization"
+                    | "host"
+                    | "content-length"
+                    | "connection"
+                    | "accept-encoding"
+                    | "proxy-connection"
+                    | "x-api-key"
+                    | "user-agent"
+                    | "originator"
+            ) {
+                request = request.header(name, value);
+            }
+        }
+        let request = request
+            .header(AUTHORIZATION, authorization)
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .header(USER_AGENT, DEFAULT_CODEX_USER_AGENT)
+            .header("Originator", DEFAULT_CODEX_ORIGINATOR)
+            .json(body);
+        let start = std::time::Instant::now();
+        let response = request.send().await.map_err(|_| "PELICAN_NETWORK")?;
+        Ok((response, start))
+    }
+}

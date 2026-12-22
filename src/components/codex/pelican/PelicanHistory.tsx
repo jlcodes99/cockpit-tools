@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cleanupExpiredPelican, clearAllPelican, deletePelican, getPelican, historyPelican, retentionSettingsPelican, updateRetentionDaysPelican } from '../../../services/codexPelicanService';
 import { useCodexPelicanStore } from '../../../stores/useCodexPelicanStore';
-import { isPelicanRunning, type CodexPelicanBatch } from '../../../types/codexPelican';
+import { isFingerprintBatch, isPelicanRunning, type CodexPelicanBatch } from '../../../types/codexPelican';
 import { ModalErrorMessage, useModalErrorState } from '../../ModalErrorMessage';
 import { PelicanConfirm } from './PelicanConfirm';
 import { pelicanError } from './pelicanUtils';
@@ -42,6 +42,35 @@ export function PelicanHistory() {
     finally { setRetentionBusy(false); }
   };
 
+  const describeBatch = (batch: CodexPelicanBatch) => {
+    const models = [...new Set(batch.items.map((item) => item.provider?.model ?? batch.model).filter(Boolean))].join(', ');
+    if (isFingerprintBatch(batch)) {
+      const effortLabel = batch.effort
+        ? (batch.effort === 'none'
+          ? t('pelican.fingerprint.effortNone')
+          : batch.effort === 'minimal'
+            ? t('pelican.fingerprint.effortMinimal')
+            : t(`codex.wakeup.reasoningEfforts.${batch.effort}`, { defaultValue: batch.effort }))
+        : null;
+      const flags = [
+        effortLabel,
+        batch.fingerprint?.image ? t('pelican.fingerprint.imageModeBadge') : null,
+        batch.fingerprint?.tokenizer ? t('pelican.fingerprint.tokenizerLabel') : null,
+      ].filter(Boolean);
+      return [
+        t('pelican.fingerprint.modeFingerprint'),
+        models || batch.model,
+        ...flags,
+        String(batch.items.length),
+        t(`pelican.${batch.status}`),
+      ].join(' · ');
+    }
+    const targetPrefix = batch.items.some((item) => item.provider)
+      ? `${t('pelican.providers')} · ${models}`
+      : batch.model;
+    return `${targetPrefix} · ${batch.effort} · ${batch.items.length} · ${t(`pelican.${batch.status}`)}`;
+  };
+
   return <>
     <div className="pelican-section-heading"><h3>{t('pelican.history')}</h3><div className="pelican-actions"><button className="btn btn-secondary" disabled={loading || retentionBusy} onClick={() => void load(0)}>{t('common.refresh')}</button><button className="btn btn-danger" disabled={loading || retentionBusy} onClick={() => { setClearError(null); setClearConfirm(true); }}>{t('pelican.clearAll')}</button></div></div>
     <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} />
@@ -49,7 +78,7 @@ export function PelicanHistory() {
     {loading && items.length > 0 && <p className="pelican-muted" role="status">{t('common.loading')}</p>}
     {!items.length && <p className="pelican-muted">{t(loading ? 'common.loading' : 'pelican.historyEmpty')}</p>}
     {items.map((batch) => <article key={batch.id} className="pelican-history-row">
-      <div><strong>{new Date(batch.createdAt).toLocaleString()}</strong><p className="pelican-muted">{batch.items.some((item) => item.provider) ? `${t('pelican.providers')} · ${[...new Set(batch.items.map((item) => item.provider?.model ?? batch.model))].join(', ')}` : batch.model} · {batch.effort} · {batch.items.length} · {t(`pelican.${batch.status}`)}</p></div>
+      <div><strong>{new Date(batch.createdAt).toLocaleString()}</strong><p className="pelican-muted">{describeBatch(batch)}</p></div>
       <div className="pelican-actions"><button className="btn btn-secondary" disabled={loading} onClick={async () => {
         error.clear(); setLoading(true);
         try { useCodexPelicanStore.getState().showBatch(await getPelican(batch.id)); }
