@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+- Codex account tags and group membership can be managed from `cockpit-cli` and its MCP server. The new `account tags` and `account group add|remove|move` commands expose tag updates, group listing, and membership changes through the existing automation protocol under `codex_account_organization_v1`.
+
 ## [1.6.6] - 2026-12-22
 
 ### Added

@@ -189,6 +189,37 @@ struct PelicanHistoryInput {
     limit: Option<usize>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CodexTagUpdateInput {
+    /// Saved Codex account IDs.
+    account_ids: Vec<String>,
+    /// Tags to add; omitted when only removing tags.
+    add: Option<Vec<String>>,
+    /// Tags to remove; omitted when only adding tags.
+    remove: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CodexGroupMembershipInput {
+    /// Group ID or unique group name.
+    group: String,
+    /// Saved Codex account IDs.
+    account_ids: Vec<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CodexGroupMoveInput {
+    /// Source group ID or unique group name.
+    from_group: String,
+    /// Destination group ID or unique group name.
+    to_group: String,
+    /// Saved Codex account IDs.
+    account_ids: Vec<String>,
+}
+
 struct CockpitMcp {
     tool_router: ToolRouter<Self>,
 }
@@ -473,6 +504,111 @@ impl CockpitMcp {
         tool_result(
             automation::call(Operation::CodexPelicanCancel {
                 batch_id: input.batch_id,
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Add or remove tags on saved Codex accounts. Tags are trimmed, lowercased and deduplicated; other existing tags are preserved. At least one tag to add or remove is required.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false,
+            idempotent_hint = false
+        )
+    )]
+    async fn update_codex_account_tags(
+        &self,
+        Parameters(input): Parameters<CodexTagUpdateInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountTagsUpdate {
+                account_ids: input.account_ids,
+                add: input.add.unwrap_or_default(),
+                remove: input.remove.unwrap_or_default(),
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "List Codex account groups, including member account IDs and the current group revision. Empty groups may omit accountIds.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_codex_account_groups(&self) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountGroupsList).await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Add saved Codex accounts to a group by group ID or unique name. Existing memberships in other groups are preserved.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn add_codex_group_members(
+        &self,
+        Parameters(input): Parameters<CodexGroupMembershipInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountGroupAdd {
+                group: input.group,
+                account_ids: input.account_ids,
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Remove saved Codex accounts from a group by group ID or unique name. Memberships in other groups are preserved.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn remove_codex_group_members(
+        &self,
+        Parameters(input): Parameters<CodexGroupMembershipInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountGroupRemove {
+                group: input.group,
+                account_ids: input.account_ids,
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Move saved Codex accounts from one group to another by group ID or unique name. Only selected accounts currently in the source group are transferred; their source membership is removed, their destination membership is added, and memberships in unrelated groups are preserved.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn move_codex_group_members(
+        &self,
+        Parameters(input): Parameters<CodexGroupMoveInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountGroupMove {
+                from_group: input.from_group,
+                to_group: input.to_group,
+                account_ids: input.account_ids,
             })
             .await,
             None,

@@ -10,6 +10,8 @@
 
 ## [Unreleased]
 
+- Codex 账号标签与分组可通过 `cockpit-cli` 及其 MCP 服务管理。新增的 `account tags` 与 `account group add|remove|move` 命令通过现有自动化协议提供标签更新、分组列表和成员变更，能力标识为 `codex_account_organization_v1`。
+
 ## [1.6.6] - 2026-12-22
 
 ### 新增

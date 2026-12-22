@@ -10,7 +10,8 @@ use tokio::time::timeout;
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 use cockpit_core::modules::automation_protocol::{
-    CLIENT_ACTIONS_FEATURE, PELICAN_TESTS_FEATURE, REQUEST_TYPE, RESPONSE_TYPE, VERSION,
+    CLIENT_ACTIONS_FEATURE, CODEX_ACCOUNT_ORGANIZATION_FEATURE, PELICAN_TESTS_FEATURE,
+    REQUEST_TYPE, RESPONSE_TYPE, VERSION,
 };
 
 const CLI: &str = env!("CARGO_BIN_EXE_cockpit-cli");
@@ -270,6 +271,7 @@ async fn serves_all_tools_and_routes_read_write_and_refresh_to_the_desktop() {
         names,
         [
             "add_api_service_members",
+            "add_codex_group_members",
             "cancel_pelican_test",
             "check_connection",
             "get_account_quota",
@@ -278,15 +280,19 @@ async fn serves_all_tools_and_routes_read_write_and_refresh_to_the_desktop() {
             "get_pelican_test",
             "list_accounts",
             "list_api_service_members",
+            "list_codex_account_groups",
             "list_pelican_tests",
             "list_platforms",
             "list_t3code_instances",
             "list_t3code_providers",
+            "move_codex_group_members",
             "refresh_account_quota",
             "remove_api_service_members",
+            "remove_codex_group_members",
             "start_pelican_test",
             "switch_account",
-            "switch_t3code_provider_account"
+            "switch_t3code_provider_account",
+            "update_codex_account_tags"
         ]
     );
     let platforms = mcp.call("list_platforms", json!({})).await;
@@ -578,6 +584,311 @@ async fn old_desktop_rejects_pelican_commands_before_sending_any_request() {
     .unwrap();
     let output = Command::new(CLI)
         .args(["pelican", "active", "--json"])
+        .env("COCKPIT_TOOLS_DATA_DIR", data.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported_host_feature"));
+    assert!(timeout(Duration::from_millis(50), listener.accept())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn codex_organization_tools_route_to_the_desktop() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [
+                CLIENT_ACTIONS_FEATURE,
+                PELICAN_TESTS_FEATURE,
+                CODEX_ACCOUNT_ORGANIZATION_FEATURE
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let tag_result = json!({
+        "accounts": [
+            {"id": "account-1", "email": "one@example.com", "tags": ["正常"]}
+        ]
+    });
+    let groups_v1 = json!({
+        "groups": [
+            {"id": "g1", "name": "正常", "accountIds": []},
+            {"id": "g2", "name": "降智", "accountIds": ["account-1"]}
+        ],
+        "revision": 1
+    });
+    let groups_v2 = json!({
+        "groups": [
+            {"id": "g1", "name": "正常", "accountIds": ["account-1"]},
+            {"id": "g2", "name": "降智", "accountIds": []}
+        ],
+        "revision": 2
+    });
+    let groups_v3 = json!({
+        "groups": [
+            {"id": "g1", "name": "正常", "accountIds": []},
+            {"id": "g2", "name": "降智", "accountIds": []}
+        ],
+        "revision": 3
+    });
+    let groups_v4 = json!({
+        "groups": [
+            {"id": "g1", "name": "正常", "accountIds": ["account-1"]},
+            {"id": "g2", "name": "降智", "accountIds": []}
+        ],
+        "revision": 4
+    });
+
+    let desktop = tokio::spawn(async move {
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_tags_update",
+                "accountIds": ["account-1"],
+                "add": ["正常"],
+                "remove": ["降智"]
+            }),
+            tag_result,
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({"operation": "codex_account_groups_list"}),
+            groups_v1,
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_group_add",
+                "group": "正常",
+                "accountIds": ["account-1"]
+            }),
+            groups_v2,
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_group_remove",
+                "group": "正常",
+                "accountIds": ["account-1"]
+            }),
+            groups_v3,
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_group_move",
+                "fromGroup": "降智",
+                "toGroup": "正常",
+                "accountIds": ["account-1"]
+            }),
+            groups_v4,
+        )
+        .await;
+    });
+
+    let mut mcp = Session::start(data.path()).await;
+    let tags = mcp
+        .call(
+            "update_codex_account_tags",
+            json!({
+                "accountIds": ["account-1"],
+                "add": ["正常"],
+                "remove": ["降智"]
+            }),
+        )
+        .await;
+    assert_eq!(tags["isError"], false, "{tags}");
+    assert_eq!(tags["structuredContent"]["accounts"][0]["tags"][0], "正常");
+    let groups = mcp.call("list_codex_account_groups", json!({})).await;
+    assert_eq!(groups["structuredContent"]["revision"], 1);
+    let added = mcp
+        .call(
+            "add_codex_group_members",
+            json!({"group": "正常", "accountIds": ["account-1"]}),
+        )
+        .await;
+    assert_eq!(added["structuredContent"]["revision"], 2);
+    let removed = mcp
+        .call(
+            "remove_codex_group_members",
+            json!({"group": "正常", "accountIds": ["account-1"]}),
+        )
+        .await;
+    assert_eq!(removed["structuredContent"]["revision"], 3);
+    let moved = mcp
+        .call(
+            "move_codex_group_members",
+            json!({
+                "fromGroup": "降智",
+                "toGroup": "正常",
+                "accountIds": ["account-1"]
+            }),
+        )
+        .await;
+    assert_eq!(moved["structuredContent"]["revision"], 4);
+    desktop.await.unwrap();
+    mcp.close().await;
+}
+
+#[tokio::test]
+async fn cli_codex_organization_commands_send_expected_operations() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [
+                CLIENT_ACTIONS_FEATURE,
+                PELICAN_TESTS_FEATURE,
+                CODEX_ACCOUNT_ORGANIZATION_FEATURE
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let tag_result = json!({
+        "accounts": [
+            {"id": "account-1", "email": "one@example.com", "tags": ["正常"]},
+            {"id": "account-2", "email": "two@example.com", "tags": ["正常"]}
+        ]
+    });
+    let desktop = tokio::spawn(async move {
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_tags_update",
+                "accountIds": ["account-1", "account-2"],
+                "add": ["正常"],
+                "remove": ["降智"]
+            }),
+            tag_result,
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({"operation": "codex_account_groups_list"}),
+            json!({"groups": [{"id": "g1", "name": "正常"}], "revision": 1}),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_group_add",
+                "group": "正常",
+                "accountIds": ["account-1"]
+            }),
+            json!({"groups": [{"id": "g1", "name": "正常", "accountIds": ["account-1"]}], "revision": 2}),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_group_remove",
+                "group": "正常",
+                "accountIds": ["account-1"]
+            }),
+            json!({"groups": [{"id": "g1", "name": "正常", "accountIds": []}], "revision": 3}),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_group_move",
+                "fromGroup": "降智",
+                "toGroup": "正常",
+                "accountIds": ["account-1"]
+            }),
+            json!({"groups": [{"id": "g1", "name": "正常", "accountIds": ["account-1"]}], "revision": 4}),
+        )
+        .await;
+    });
+
+    let run = |args: &'static [&'static str]| {
+        let data_path = data.path().to_owned();
+        async move {
+            let output = Command::new(CLI)
+                .args(args)
+                .env("COCKPIT_TOOLS_DATA_DIR", data_path)
+                .output()
+                .await
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        }
+    };
+    let tags = run(&[
+        "account",
+        "tags",
+        "account-1",
+        "account-2",
+        "--add",
+        "正常",
+        "--remove",
+        "降智",
+        "--json",
+    ])
+    .await;
+    assert_eq!(tags["accounts"][0]["tags"][0], "正常");
+    let groups = run(&["account", "groups", "--json"]).await;
+    assert_eq!(groups["revision"], 1);
+    let added = run(&["account", "group", "add", "正常", "account-1", "--json"]).await;
+    assert_eq!(added["revision"], 2);
+    let removed = run(&["account", "group", "remove", "正常", "account-1", "--json"]).await;
+    assert_eq!(removed["revision"], 3);
+    let moved = run(&[
+        "account",
+        "group",
+        "move",
+        "--from",
+        "降智",
+        "--to",
+        "正常",
+        "account-1",
+        "--json",
+    ])
+    .await;
+    assert_eq!(moved["revision"], 4);
+    desktop.await.unwrap();
+}
+
+#[tokio::test]
+async fn old_desktop_rejects_codex_organization_commands_before_sending_any_request() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let output = Command::new(CLI)
+        .args(["account", "groups", "--json"])
         .env("COCKPIT_TOOLS_DATA_DIR", data.path())
         .output()
         .await

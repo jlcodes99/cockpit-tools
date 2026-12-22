@@ -517,6 +517,11 @@ cockpit-cli pelican active --json
 cockpit-cli pelican get "batch-id" --json
 cockpit-cli pelican history --json
 cockpit-cli pelican cancel "batch-id" --json
+cockpit-cli account tags "codex-account-id" --add "正常" --remove "降智" --json
+cockpit-cli account groups --json
+cockpit-cli account group add "正常" "codex-account-id" --json
+cockpit-cli account group remove "正常" "codex-account-id" --json
+cockpit-cli account group move --from "降智" --to "正常" "codex-account-id" --json
 ```
 
 - `account platforms` lists the supported target IDs. `account list` returns account IDs, display details, original plan names, and tags. Use an exact account ID from the selected target for quota and switching.
@@ -528,6 +533,7 @@ cockpit-cli pelican cancel "batch-id" --json
 - `account switch codebuddy_cn_cli` requires CodeBuddy Code CLI to be installed and a running Cockpit desktop version that supports this target. Use an account ID from the list to launch the Chinese-site CLI in Cockpit's configured terminal. The selection applies to that launch only. `cli_launch_dispatched` means the launch command was handed to the terminal.
 - `api-service members` returns the global member list with member and source IDs, routing mode, and paused status. `add` adds saved Codex accounts under the existing local access rules and reports added IDs and skip reasons. `remove` takes the member's `accountId`, reports the IDs it removed, and keeps the saved accounts.
 - `pelican start <account ID>... --prompt <prompt> --model <model> --effort <effort> [--concurrency N] --json` starts a Codex account test (Pelican test) in the desktop app and returns the batch ID immediately; the test consumes quota on the selected accounts. `pelican active`, `pelican get <batch ID>`, and `pelican history` inspect progress and results. `pelican cancel <batch ID>` stops a test. This requires a desktop app that advertises `pelican_tests_v1`.
+- `account tags <account ID>... --add <tag> --remove <tag> --json` updates one or more Codex accounts' tags. Supply at least one `--add` or `--remove`. Tags are trimmed, lowercased, limited to 20 characters, and deduplicated; other existing tags are preserved. `account groups --json` lists Codex groups and member account IDs. `account group add/remove/move` changes membership by group ID or unique group name. Add and remove preserve other group memberships. Move uses `--from` and `--to`, transfers only selected accounts currently in the source group, and preserves unrelated groups. These operations require a desktop app that advertises `codex_account_organization_v1`.
 - The new commands write JSON to stdout. Use `--json` for compact, single-line output. Failures use a nonzero exit code and stderr. The original top-level `list` and `switch` retain their existing standalone platform support.
 
 #### Local MCP and Agent Skill

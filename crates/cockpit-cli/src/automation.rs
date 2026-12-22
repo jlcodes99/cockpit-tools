@@ -38,6 +38,53 @@ pub enum AccountCommand {
     },
     /// Show the bound account and runtime state of the default Codex instance
     CodexStatus,
+    /// Add or remove tags on saved Codex accounts
+    Tags {
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
+        /// Tag to add; repeat the option to add multiple tags
+        #[arg(long = "add", value_name = "TAG")]
+        add: Vec<String>,
+        /// Tag to remove; repeat the option to remove multiple tags
+        #[arg(long = "remove", value_name = "TAG")]
+        remove: Vec<String>,
+    },
+    /// List Codex account groups
+    Groups,
+    /// Change Codex account group membership
+    Group {
+        #[command(subcommand)]
+        command: AccountGroupCommand,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum AccountGroupCommand {
+    /// Add accounts to a Codex group (preserves memberships in other groups)
+    Add {
+        /// Group ID or unique group name
+        group: String,
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
+    },
+    /// Remove accounts from a Codex group
+    Remove {
+        /// Group ID or unique group name
+        group: String,
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
+    },
+    /// Move accounts currently in one Codex group to another
+    Move {
+        /// Source group ID or unique name
+        #[arg(long)]
+        from: String,
+        /// Destination group ID or unique name
+        #[arg(long)]
+        to: String,
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -167,6 +214,28 @@ impl From<PelicanCommand> for Operation {
     }
 }
 
+impl From<AccountGroupCommand> for Operation {
+    fn from(command: AccountGroupCommand) -> Self {
+        match command {
+            AccountGroupCommand::Add { group, account_ids } => {
+                Self::CodexAccountGroupAdd { group, account_ids }
+            }
+            AccountGroupCommand::Remove { group, account_ids } => {
+                Self::CodexAccountGroupRemove { group, account_ids }
+            }
+            AccountGroupCommand::Move {
+                from,
+                to,
+                account_ids,
+            } => Self::CodexAccountGroupMove {
+                from_group: from,
+                to_group: to,
+                account_ids,
+            },
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct ServerStatus {
     ws_port: u16,
@@ -292,6 +361,17 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
             account_id,
         },
         AccountCommand::CodexStatus => Operation::CodexDefaultStatus,
+        AccountCommand::Tags {
+            account_ids,
+            add,
+            remove,
+        } => Operation::CodexAccountTagsUpdate {
+            account_ids,
+            add,
+            remove,
+        },
+        AccountCommand::Groups => Operation::CodexAccountGroupsList,
+        AccountCommand::Group { command } => command.into(),
     };
     call(command).await
 }
