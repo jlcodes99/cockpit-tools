@@ -173,7 +173,7 @@ fn normalize_non_empty(value: Option<&str>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-fn normalize_antigravity_credential_secret(secret: &str) -> Result<String, String> {
+pub(super) fn normalize_antigravity_credential_secret(secret: &str) -> Result<String, String> {
     let trimmed = secret.trim();
     if trimmed.is_empty() {
         return Err("Antigravity 系统凭据为空".to_string());
@@ -190,7 +190,7 @@ fn normalize_antigravity_credential_secret(secret: &str) -> Result<String, Strin
     Ok(trimmed.to_string())
 }
 
-fn parse_antigravity_system_credential(
+pub(super) fn parse_antigravity_system_credential(
     secret: &str,
 ) -> Result<AntigravitySystemCredential, String> {
     let payload_json = normalize_antigravity_credential_secret(secret)?;
@@ -977,6 +977,112 @@ pub fn read_antigravity_system_credential() -> Result<Option<AntigravitySystemCr
     parse_antigravity_system_credential(&secret).map(Some)
 }
 
+pub(super) fn read_antigravity_desktop_credential_raw() -> Result<Option<String>, String> {
+    let dir = dirs::home_dir().ok_or("无法获取 Home 目录")?.join(".gemini");
+    let route = desktop_storage::resolve(&dir)?;
+    if !route.file_only {
+        let user = if route.unified { UNIFIED_USER } else { LEGACY_USER };
+        if let Some(secret) = read_system_secret_for(user)? {
+            return Ok(Some(secret));
+        }
+    }
+    match std::fs::read_to_string(route.file(&dir)) {
+        Ok(secret) => Ok(Some(secret)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("读取 Antigravity 桌面凭据文件失败: {error}")),
+    }
+}
+
+/// Synchronize Antigravity desktop profile metadata (`credential-user-scope` cleanup and
+/// `agy.onboarding.lastLoginUsername` in `app_storage.json`) after switching the shared account.
+pub(crate) fn sync_desktop_profile_state(
+    profile_dir: &std::path::Path,
+    email: &str,
+) -> Result<(), String> {
+    let trimmed_email = email.trim();
+    if trimmed_email.is_empty() {
+        return Ok(());
+    }
+    match std::fs::symlink_metadata(profile_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(format!(
+                    "拒绝在符号链接目录上同步桌面登录状态: {}",
+                    profile_dir.display()
+                ));
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(format!("读取 Antigravity 桌面目录失败: {err}")),
+    }
+
+    let scope_path = profile_dir.join("credential-user-scope");
+    match std::fs::symlink_metadata(&scope_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(format!(
+                    "拒绝删除符号链接 credential-user-scope: {}",
+                    scope_path.display()
+                ));
+            }
+            if meta.is_file() {
+                std::fs::remove_file(&scope_path)
+                    .map_err(|err| format!("清理 credential-user-scope 失败: {err}"))?;
+            } else if meta.is_dir() {
+                std::fs::remove_dir_all(&scope_path)
+                    .map_err(|err| format!("清理 credential-user-scope 目录失败: {err}"))?;
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(format!("读取 credential-user-scope 失败: {err}")),
+    }
+
+    let storage_path = profile_dir.join("app_storage.json");
+    match std::fs::symlink_metadata(&storage_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(format!(
+                    "拒绝修改符号链接 app_storage.json: {}",
+                    storage_path.display()
+                ));
+            }
+            crate::modules::atomic_write::update_existing_string_atomic(
+                &storage_path,
+                4 * 1024 * 1024,
+                |current| {
+                    let mut root = if current.trim().is_empty() {
+                        serde_json::Map::new()
+                    } else {
+                        match serde_json::from_str::<serde_json::Value>(current)
+                            .map_err(|err| format!("解析 app_storage.json 失败: {err}"))?
+                        {
+                            serde_json::Value::Object(map) => map,
+                            _ => return Err("app_storage.json 根节点不是 JSON 对象".to_string()),
+                        }
+                    };
+                    if root
+                        .get("agy.onboarding.lastLoginUsername")
+                        .and_then(|value| value.as_str())
+                        == Some(trimmed_email)
+                    {
+                        return Ok(None);
+                    }
+                    root.insert(
+                        "agy.onboarding.lastLoginUsername".to_string(),
+                        serde_json::Value::String(trimmed_email.to_string()),
+                    );
+                    serde_json::to_string_pretty(&serde_json::Value::Object(root))
+                        .map(Some)
+                        .map_err(|err| format!("序列化 app_storage.json 失败: {err}"))
+                },
+            )?;
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(format!("读取 app_storage.json 失败: {err}")),
+    }
+    Ok(())
+}
+
 pub fn read_antigravity_desktop_credential() -> Result<Option<AntigravitySystemCredential>, String>
 {
     let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
@@ -1352,6 +1458,27 @@ pub(super) fn read_antigravity_credential_file(
 
 #[cfg(test)]
 mod instance_credential_tests {
+    #[test]
+    fn sync_desktop_profile_state_clears_scope_and_updates_last_login_username() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("credential-user-scope"), "old-scope").unwrap();
+        std::fs::write(
+            dir.path().join("app_storage.json"),
+            r#"{"agy.onboarding.lastLoginUsername":"old@example.com","otherFlag":true}"#,
+        )
+        .unwrap();
+
+        sync_desktop_profile_state(dir.path(), "new@example.com").unwrap();
+        assert!(!dir.path().join("credential-user-scope").exists());
+        let storage: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("app_storage.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(storage["agy.onboarding.lastLoginUsername"], "new@example.com");
+        assert_eq!(storage["otherFlag"], true);
+    }
+
+
     use super::*;
 
     pub(super) fn account_with_id_token(id_token: Option<&str>) -> crate::models::Account {

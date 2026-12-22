@@ -39,6 +39,7 @@ mod antigravity_tier;
 pub(crate) mod antigravity_unified_oauth;
 mod antigravity_login_files;
 pub mod antigravity_credential;
+pub mod agy_powertools_sync;
 pub mod antigravity_ssh;
 pub(crate) mod antigravity_standalone_acp;
 pub mod antigravity_legacy_instance;

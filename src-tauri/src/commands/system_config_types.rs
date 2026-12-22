@@ -296,6 +296,8 @@ pub struct GeneralConfig {
     pub top_right_ad_visible: bool,
     /// Antigravity 切号是否启用“本地落盘 + 扩展无感”且不重启
     pub antigravity_dual_switch_no_restart_enabled: bool,
+    /// Antigravity 与 agy-powertools 自动双向同步开关
+    pub antigravity_powertools_auto_sync: bool,
     /// 是否启用自动切号
     pub auto_switch_enabled: bool,
     #[serde(default)]
@@ -1438,6 +1440,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "codex_hide_relay_quota"
             | "top_right_ad_visible"
             | "antigravity_dual_switch_no_restart_enabled"
+            | "antigravity_powertools_auto_sync"
             | "auto_switch_enabled"
             | "auto_switch_weekly_reset_first"
             | "auto_switch_threshold"

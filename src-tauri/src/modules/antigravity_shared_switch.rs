@@ -167,10 +167,32 @@ pub(crate) fn switch(
             SwitchTarget::Cli => {
                 antigravity_credential::write_antigravity_cli_switch_credentials(account)
             }
-            _ => antigravity_credential::write_antigravity_desktop_switch_credentials(
-                account,
-                desktop_is_shared,
-            ),
+            _ => {
+                antigravity_credential::write_antigravity_desktop_switch_credentials(
+                    account,
+                    desktop_is_shared,
+                )?;
+                if desktop_is_shared {
+                    match modules::antigravity_paths::legacy_default_user_data_dir() {
+                        Ok(profile_dir) => {
+                            if let Err(error) = antigravity_credential::sync_desktop_profile_state(
+                                &profile_dir,
+                                &account.email,
+                            ) {
+                                modules::logger::log_warn(&format!(
+                                    "[Antigravity] 同步桌面登录状态失败: {error}"
+                                ));
+                            }
+                        }
+                        Err(error) => {
+                            modules::logger::log_warn(&format!(
+                                "[Antigravity] 获取桌面配置目录失败: {error}"
+                            ));
+                        }
+                    }
+                }
+                Ok(())
+            }
         };
         sync_ide_profile(ide_profile.as_deref(), account, write_credentials)
     })();

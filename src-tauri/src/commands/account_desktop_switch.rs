@@ -76,5 +76,17 @@ async fn perform_desktop_switch_inner(
     modules::websocket::broadcast_account_switched(&account.id, &account.email);
     #[cfg(target_os = "windows")]
     super::antigravity_legacy_instance::emit_usage_changed();
+    if modules::config::get_user_config().antigravity_powertools_auto_sync {
+        let sync_result =
+            tokio::task::spawn_blocking(modules::agy_powertools_sync::sync_accounts)
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|res| res);
+        if let Err(error) = sync_result {
+            modules::logger::log_warn(&format!(
+                "[PowertoolsSync] 切号后自动同步失败: {error}"
+            ));
+        }
+    }
     Ok((account, launch_error, permit))
 }

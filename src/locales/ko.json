@@ -11132,6 +11132,14 @@
         "cancelled": "{{host}} 동기화가 취소되었습니다."
       }
     },
+    "powertoolsSync": {
+      "title": "agy-powertools와 계정 자동 양방향 동기화",
+      "description": "사용 설정하면 Antigravity 데스크톱 계정 전환 및 백그라운드 확인 시 Cockpit Tools와 agy-powertools 간의 사용 가능한 계정과 현재 로그인 상태를 양방향 동기화합니다.",
+      "syncNow": "지금 동기화",
+      "pendingSwitch": "Powertools가 계정 전환 중이므로 이번 동기화를 건너뛰었습니다.",
+      "syncedSummary": "동기화 완료: Cockpit으로 {{imported}}개 가져오기/업데이트, Powertools로 {{exported}}개 동기화됨.",
+      "syncFailed": "동기화 실패: {{error}}"
+    },
     "proxy": {
       "followHint": "설정의 전역 프록시를 사용합니다. 비활성화된 경우 기본 네트워크를 사용합니다.",
       "independentHint": "이 계정에만 적용되며 전역 프록시보다 우선합니다.",

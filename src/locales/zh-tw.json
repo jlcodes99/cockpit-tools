@@ -11132,6 +11132,14 @@
         "cancelled": "{{host}} 的同步已取消。"
       }
     },
+    "powertoolsSync": {
+      "title": "與 agy-powertools 自動雙向同步帳號",
+      "description": "啟用後在 Antigravity 桌面切號及背景輪詢時雙向同步 Cockpit Tools 與 agy-powertools 的可用帳號及目前登入狀態。",
+      "syncNow": "立即同步",
+      "pendingSwitch": "Powertools 正在切換帳號，已略過本次同步。",
+      "syncedSummary": "同步完成：匯入/更新 {{imported}} 個到 Cockpit，同步 {{exported}} 個到 Powertools。",
+      "syncFailed": "同步失敗：{{error}}"
+    },
     "proxy": {
       "followHint": "使用設定中的全域代理；未啟用時使用預設網路。",
       "independentHint": "只變更這個帳號，優先於全域代理。",

@@ -278,6 +278,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   codex_hide_relay_quota?: boolean;
   top_right_ad_visible?: boolean;
   antigravity_dual_switch_no_restart_enabled: boolean;
+  antigravity_powertools_auto_sync?: boolean;
   auto_switch_claude_enabled?: boolean;
   auto_switch_claude_threshold?: number | null;
   auto_switch_antigravity_enabled?: boolean;
@@ -775,6 +776,7 @@ export function useSettingsPageController() {
   const [codexHideRelayQuota, setCodexHideRelayQuota] = useState(false);
   const [topRightAdVisible, setTopRightAdVisible] = useState(true);
   const [antigravityDualSwitchNoRestartEnabled, setAntigravityDualSwitchNoRestartEnabled] = useState(false);
+  const [antigravityPowertoolsAutoSync, setAntigravityPowertoolsAutoSync] = useState(false);
   const [autoSwitchEnabled, setAutoSwitchEnabled] = useState(false);
   const [autoSwitchWeeklyResetFirst, setAutoSwitchWeeklyResetFirst] = useState(false);
   const [autoSwitchThreshold, setAutoSwitchThreshold] = useState('20');
@@ -1327,6 +1329,7 @@ export function useSettingsPageController() {
       codex_hide_relay_quota: codexHideRelayQuota,
       top_right_ad_visible: topRightAdVisible,
       antigravity_dual_switch_no_restart_enabled: antigravityDualSwitchNoRestartEnabled,
+      antigravity_powertools_auto_sync: antigravityPowertoolsAutoSync,
       ...agFamilySettings,
       auto_switch_enabled: autoSwitchEnabled,
       auto_switch_weekly_reset_first: autoSwitchWeeklyResetFirst,
@@ -1627,6 +1630,7 @@ export function useSettingsPageController() {
     codexHideRelayQuota,
     topRightAdVisible,
     antigravityDualSwitchNoRestartEnabled,
+    antigravityPowertoolsAutoSync,
     autoSwitchEnabled,
     autoSwitchWeeklyResetFirst,
     autoSwitchThreshold,
@@ -2004,6 +2008,7 @@ export function useSettingsPageController() {
       setAntigravityDualSwitchNoRestartEnabled(
         config.antigravity_dual_switch_no_restart_enabled ?? false
       );
+      setAntigravityPowertoolsAutoSync(config.antigravity_powertools_auto_sync ?? false);
       setAgFamilySettings({
         auto_switch_claude_enabled: config.auto_switch_claude_enabled ?? true,
         auto_switch_claude_threshold: config.auto_switch_claude_threshold ?? null,
@@ -3452,6 +3457,7 @@ export function useSettingsPageController() {
     antigravityAppPath,
     antigravityLegacyAppPath,
     antigravityDualSwitchNoRestartEnabled,
+    antigravityPowertoolsAutoSync,
     antigravityLaunchOnSwitch,
     antigravityDesktopSettings,
     antigravityScopeAccounts,
@@ -3690,6 +3696,7 @@ export function useSettingsPageController() {
     setAntigravityAppPath,
     setAntigravityLegacyAppPath,
     setAntigravityDualSwitchNoRestartEnabled,
+    setAntigravityPowertoolsAutoSync,
     setAntigravityLaunchOnSwitch,
     setAntigravityDesktopSettings,
     setAppAutoLaunchEnabled,

@@ -103,6 +103,10 @@ pub fn ensure_started(app_handle: AppHandle) {
     });
 }
 
+pub fn wake_powertools_sync() {
+    CONFIG_CHANGED.notify_one();
+}
+
 pub fn notify_config_changed(enabled: bool) {
     logger::log_info(&format!(
         "[AutoLocalImport] 本机账号自动导入设置已{}",
@@ -813,10 +817,34 @@ pub async fn reconcile_antigravity_now(app_handle: &AppHandle) -> Result<Option<
 }
 
 async fn run_watch_cycle(app_handle: &AppHandle) {
-    if !config::get_user_config().auto_import_from_local_enabled {
-        return;
+    let user_config = config::get_user_config();
+    if user_config.auto_import_from_local_enabled {
+        let _ = run_watch_cycle_with_mode(app_handle, WatchMode::PollOnChange).await;
     }
-    let _ = run_watch_cycle_with_mode(app_handle, WatchMode::PollOnChange).await;
+    if user_config.antigravity_powertools_auto_sync {
+        match tokio::task::spawn_blocking(crate::modules::agy_powertools_sync::sync_accounts).await
+        {
+            Ok(Ok(report)) => {
+                if report.changed_cockpit() {
+                    let _ = app_handle.emit(
+                        "accounts:changed",
+                        serde_json::json!({
+                            "platformId": "antigravity",
+                            "reason": "agy_powertools_auto_sync",
+                        }),
+                    );
+                    crate::modules::websocket::broadcast_data_changed("agy_powertools_auto_sync");
+                    let _ = crate::modules::tray::update_tray_menu(app_handle);
+                }
+            }
+            Ok(Err(error)) => {
+                logger::log_warn(&format!("[PowertoolsSync] 后台自动同步失败: {error}"));
+            }
+            Err(error) => {
+                logger::log_warn(&format!("[PowertoolsSync] 后台自动同步任务异常: {error}"));
+            }
+        }
+    }
 }
 
 struct PeekDecision {

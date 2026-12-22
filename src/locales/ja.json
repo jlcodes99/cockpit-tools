@@ -11132,6 +11132,14 @@
         "cancelled": "{{host}} への同期を取り消しました。"
       }
     },
+    "powertoolsSync": {
+      "title": "agy-powertools との自動双方向アカウント同期",
+      "description": "有効にすると、Antigravity デスクトップのアカウント切替およびバックグラウンド確認時に Cockpit Tools と agy-powertools 間で利用可能なアカウントと現在のログイン状態を双方向同期します。",
+      "syncNow": "今すぐ同期",
+      "pendingSwitch": "Powertools でアカウント切替が進行中のため、今回の同期をスキップしました。",
+      "syncedSummary": "同期完了：Cockpit へ {{imported}} 件を取り込み/更新、Powertools へ {{exported}} 件を同期しました。",
+      "syncFailed": "同期に失敗しました：{{error}}"
+    },
     "proxy": {
       "followHint": "設定のグローバルプロキシを使用します。無効な場合は既定のネットワークを使用します。",
       "independentHint": "このアカウントのみに適用され、グローバルプロキシより優先されます。",

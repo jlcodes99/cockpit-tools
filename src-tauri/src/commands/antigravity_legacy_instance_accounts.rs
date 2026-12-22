@@ -20,6 +20,14 @@ fn account_id_for_credential(
     accounts
         .iter()
         .find(|account| account.token.refresh_token == credential.refresh_token)
+        .or_else(|| {
+            let email = credential.id_token_email.as_deref()?.trim();
+            (!email.is_empty()).then(|| {
+                accounts
+                    .iter()
+                    .find(|account| account.email.eq_ignore_ascii_case(email))
+            })?
+        })
         .map(|account| account.id.clone())
 }
 

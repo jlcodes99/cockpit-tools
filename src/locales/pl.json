@@ -11132,6 +11132,14 @@
         "cancelled": "Synchronizacja z {{host}} została anulowana."
       }
     },
+    "powertoolsSync": {
+      "title": "Automatyczna dwukierunkowa synchronizacja z agy-powertools",
+      "description": "Automatycznie synchronizuje kwalifikujące się konta Antigravity oraz aktywne logowanie między Cockpit Tools a agy-powertools podczas przełączania na pulpicie i kontroli w tle.",
+      "syncNow": "Synchronizuj teraz",
+      "pendingSwitch": "Pominięto synchronizację, ponieważ Powertools jest w trakcie przełączania konta.",
+      "syncedSummary": "Synchronizacja zakończona: {{imported}} zaimportowano/zaktualizowano w Cockpit, {{exported}} zsynchronizowano z Powertools.",
+      "syncFailed": "Synchronizacja nie powiodła się: {{error}}"
+    },
     "proxy": {
       "followHint": "Używa globalnego proxy z ustawień; gdy wyłączone, używa sieci domyślnej.",
       "independentHint": "Dotyczy tylko tego konta i ma pierwszeństwo przed globalnym proxy.",

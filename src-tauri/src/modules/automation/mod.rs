@@ -346,6 +346,8 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
             concurrency,
         } => {
             let request = codex_pelican::StartRequest {
+                mode: Default::default(),
+                fingerprint: None,
                 account_ids,
                 provider_targets: Vec::new(),
                 prompt,
