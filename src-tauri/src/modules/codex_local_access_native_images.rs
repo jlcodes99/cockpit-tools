@@ -37,7 +37,9 @@ async fn native_image_route(
     let Err(error) = &first else {
         return first;
     };
-    let max_wait = Duration::from_millis(host.collection().await?.max_retry_interval_ms);
+    let max_wait = crate::modules::codex_native_api::contract::recoverable_route_cooldown_wait_limit(
+        Duration::from_millis(host.collection().await?.max_retry_interval_ms),
+    );
     if let Some(wait) = error
         .retry_after
         .filter(|wait| !wait.is_zero() && *wait <= max_wait)
