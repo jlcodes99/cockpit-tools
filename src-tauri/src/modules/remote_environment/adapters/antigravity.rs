@@ -141,7 +141,7 @@ pub(crate) async fn switch_account(
     let output = transport::run_ssh(
         env,
         transport::REMOTE_CMD_TIMEOUT_SECS,
-        &["sh", "-c", &cmd],
+        &[&cmd],
         Some(payload),
     )
     .await?;
