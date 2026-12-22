@@ -43,6 +43,7 @@ export function getLocalCodexProxyErrorCode(message?: string | null): string | n
   for (const prefix of [
     'Token 已过期，刷新 Token 失败: ',
     'Token 已过期且刷新失败: ',
+    '配额接口返回 401，刷新 Token 失败: ',
   ]) {
     if (localMessage.startsWith(prefix)) localMessage = localMessage.slice(prefix.length);
   }
