@@ -1,3 +1,4 @@
+import { getCodexAccountAlias } from "../utils/codexAccountAlias";
 import { getCodexServiceAccountDisplay, getCodexServiceSourceId } from "../utils/chatgptPlanOverview";
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
 import {
@@ -921,9 +922,9 @@ export function buildCodexAccountPresentation(
   // Verified bindings borrow original account display data only. Endpoint
   // credentials, eligibility and runtime health never consume this copy.
   account = getCodexServiceAccountDisplay(account);
-  const displayName = isCodexApiKeyAccount(account)
+  const displayName = getCodexAccountAlias(account) || (isCodexApiKeyAccount(account)
     ? resolveCodexAccountDisplayName(account, t("common.apiKeyAccount"))
-    : account.email;
+    : account.email);
   const effectiveQuota = getCodexEffectiveQuotaPercentages(account.quota);
   const weeklyBlocksHourlyHint = effectiveQuota.weeklyBlocksHourly
     ? t("codex.quota.weeklyBlocksHourly", "周额度为 0，5小时额度已不可用")

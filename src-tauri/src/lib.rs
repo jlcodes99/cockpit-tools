@@ -1265,6 +1265,7 @@ pub fn run() {
             commands::codex::list_codex_accounts,
             commands::codex::get_codex_account,
             commands::codex::get_current_codex_account,
+            commands::codex::get_local_codex_display_account_id,
             commands::codex::get_codex_profile_lifetime_tokens,
             commands::codex::get_codex_config_toml_path,
             commands::codex::get_codex_storage_paths,
