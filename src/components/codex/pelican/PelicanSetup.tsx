@@ -164,7 +164,10 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
         return failField(providerMode ? 'providers' : 'accounts');
       }
       if (selectedIds.length > 0 && !model.trim()) return failField('model');
-      if (providerTargets.length > 0 && !providersValid) return failField('providers');
+      if (providerTargets.length > 0 && !providersValid) {
+        if (!providerMode) setSourceMode?.('providers');
+        return failField('providers');
+      }
 
       setBusy(true);
       try {
@@ -246,8 +249,9 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
     });
   }
 
-  const showAccountPicker = fingerprintMode ? !providerMode : !providerMode;
-  const showProviderPicker = fingerprintMode ? providerMode : providerMode;
+  const showAccountPicker = !providerMode;
+  const showProviderPicker = providerMode;
+  const showFingerprintAccountModel = !providerMode || selectedIds.length > 0;
   const mainRequestsCount = totalFingerprintTargets * 3;
 
   return (
@@ -320,7 +324,7 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
             </div>
           )}
           <PelicanReference prompt={prompt} />
-          <div className="pelican-fields">
+          <div className={`pelican-fields${providerMode ? ' pelican-fields-two-col' : ''}`}>
             {!providerMode && (
               <label>{t('pelican.model')}
                 <input
@@ -357,23 +361,6 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
                   label: t(`codex.wakeup.reasoningEfforts.${value}`),
                 }))}
                 onChange={(value) => { setEffort(value); fieldChanged(); }}
-              />
-            </label>
-            <label>{t('pelican.effort')}
-              <SingleSelectDropdown
-                value={fingerprintEffort}
-                ariaLabel={t('pelican.effort')}
-                disabled={busy}
-                options={[
-                  { value: '', label: t('pelican.fingerprint.effortDefault') },
-                  { value: 'none', label: t('pelican.fingerprint.effortNone') },
-                  { value: 'minimal', label: t('pelican.fingerprint.effortMinimal') },
-                  ...['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map((value) => ({
-                    value,
-                    label: t(`codex.wakeup.reasoningEfforts.${value}`),
-                  })),
-                ]}
-                onChange={(value) => { setFingerprintEffort(value); fieldChanged(); }}
               />
             </label>
             <label>{t('pelican.concurrency')}
@@ -447,8 +434,8 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
             <span className="pelican-muted pelican-fp-mixed-hint">{t('pelican.fingerprint.mixedBatchHint')}</span>
           </div>
 
-          <div className="pelican-fields pelican-fp-fields">
-            {(!providerMode || selectedIds.length > 0) && (
+          <div className={`pelican-fields pelican-fp-fields${!showFingerprintAccountModel ? ' pelican-fields-two-col' : ''}`}>
+            {showFingerprintAccountModel && (
               <label>{t('pelican.fingerprint.accountModel')}
                 <input
                   data-field="model"
@@ -624,7 +611,7 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
 
       <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} />
 
-      <div className="pelican-actions pelican-setup-footer">
+      <div className="pelican-actions">
         {fingerprintMode && (
           <span className="pelican-muted pelican-fp-cost-summary">
             {t('pelican.fingerprint.requestSummary', {

@@ -70,7 +70,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       visible: true,
       view: showResults ? 'results' : 'setup',
       batch: showResults ? active : null,
-      ...(!showResults && accountIds ? { selectedAccountIds: accountIds, sourceMode: 'accounts' as const } : {}),
+      ...(!showResults && accountIds ? { selectedAccountIds: accountIds, providerTargets: [], sourceMode: 'accounts' as const } : {}),
     });
   },
   openProviders: (targets) => {
@@ -83,6 +83,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       view: 'setup',
       batch: null,
       sourceMode: 'providers',
+      selectedAccountIds: [],
       providerTargets: targets.map((target) => ({ ...target })),
     });
   },

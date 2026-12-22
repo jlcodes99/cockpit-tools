@@ -341,7 +341,7 @@
 .pelican-fp-fields {
   grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr) minmax(100px, 1fr);
 }
-.pelican-provider-mode .pelican-fp-fields {
+.pelican-fields.pelican-fields-two-col {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .pelican-fp-advanced {
@@ -377,10 +377,8 @@
 .pelican-fp-option-row strong { font-size: 12px; }
 .pelican-fp-option-row small { font-size: 11px; }
 
-.pelican-setup-footer {
-  justify-content: space-between;
-}
 .pelican-fp-cost-summary {
+  margin-inline-end: auto;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -692,6 +690,7 @@
 }
 
 @media (max-width: 650px) {
+  .pelican-fields.pelican-fields-two-col,
   .pelican-fp-fields { grid-template-columns: 1fr; }
   .pelican-fp-bank-bar { flex-direction: column; align-items: stretch; }
   .pelican-fp-grid { grid-template-columns: 1fr; }
