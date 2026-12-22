@@ -16,6 +16,8 @@ pub(super) struct LaunchRequest {
     pub env: Vec<(String, String)>,
     pub codex_home: Option<String>,
     pub app_user_data_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_cli: Option<PathBuf>,
     pub result_path: PathBuf,
     pub nonce: String,
     #[serde(default)]
@@ -98,7 +100,13 @@ impl LaunchRequest {
         command.args(&self.args).envs(self.env.iter().cloned());
         // No launch payload or inherited Codex profile reaches the official client.
         command.env_remove(PAYLOAD_ENV);
-        command.env_remove("CODEX_CLI_PATH");
+        // Package activation crosses a process boundary. Recheck the explicit path here.
+        let cli = self
+            .desktop_cli
+            .as_deref()
+            .filter(|_| self.app_user_data_dir.is_none())
+            .and_then(super::codex_desktop_cli::validate);
+        super::codex_desktop_cli::apply(&mut command, cli.as_deref());
         for (key, value) in [
             ("CODEX_HOME", self.codex_home.as_deref()),
             (

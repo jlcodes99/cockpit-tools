@@ -64,6 +64,7 @@ fn prepare_codex_windows_default_command(
     cmd: &mut Command,
     extra_args: &[String],
     codex_home: Option<&str>,
+    desktop_cli: Option<&Path>,
 ) {
     match codex_home {
         Some(home) => {
@@ -73,8 +74,8 @@ fn prepare_codex_windows_default_command(
             cmd.env_remove("CODEX_HOME");
         }
     }
+    codex_desktop_cli::apply(cmd, desktop_cli);
     cmd.env_remove("CODEX_ELECTRON_USER_DATA_PATH")
-        .env_remove("CODEX_CLI_PATH")
         .args(build_codex_windows_profile_args(extra_args, None));
 }
 

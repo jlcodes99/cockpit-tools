@@ -14,11 +14,13 @@ fn codex_default_store_shell_command(
     codex_home: Option<&str>,
     extra_args: &[String],
     has_env_overrides: bool,
+    desktop_cli: Option<&Path>,
 ) -> Option<Command> {
     // Explorer activates the installed app through the shell and cannot pass
     // our process environment or command-line switches to it.
     if codex_home.is_some()
         || has_env_overrides
+        || desktop_cli.is_some()
         || extra_args.iter().any(|arg| !arg.trim().is_empty())
     {
         return None;
@@ -122,6 +124,7 @@ fn start_windows_codex_default(
     launch_proxy: &CodexLaunchProxy,
     prepared_home: Option<&Path>,
 ) -> Result<u32, String> {
+    let desktop_cli = codex_desktop_cli::configured();
     let configured = config::get_user_config().codex_app_path;
     let initial = normalize_custom_path(Some(&configured)).map(PathBuf::from);
     let default_home_path = resolve_codex_default_launch_home(prepared_home)?;
@@ -154,6 +157,7 @@ fn start_windows_codex_default(
                 extra_args,
                 fast_after_close,
                 launch_proxy,
+                desktop_cli.as_deref(),
             )
         },
     )?;
@@ -172,6 +176,7 @@ fn try_windows_codex_default_path(
     extra_args: &[String],
     fast_after_close: bool,
     launch_proxy: &CodexLaunchProxy,
+    desktop_cli: Option<&Path>,
 ) -> Result<(u32, PathBuf), CodexDefaultLaunchFailure> {
     use std::os::windows::process::CommandExt;
     use CodexDefaultLaunchFailure::{Dispatched, NotStarted};
@@ -224,6 +229,7 @@ fn try_windows_codex_default_path(
                     codex_home,
                     extra_args,
                     !env.is_empty(),
+                    desktop_cli,
                 )
             })
             .is_some_and(|mut shell| match spawn_command_with_trace(&mut shell) {
@@ -254,8 +260,10 @@ fn try_windows_codex_default_path(
             activate_codex_default_package_with_refresh(
                 package,
                 |package| {
-                    run_codex_package_activation(package, codex_home, None, extra_args, &env)
-                        .map(|pid| receipt_pid = Some(pid))
+                    run_codex_package_activation(
+                        package, codex_home, None, extra_args, &env, desktop_cli,
+                    )
+                    .map(|pid| receipt_pid = Some(pid))
                 },
                 || {
                     query_codex_registered_launch(selected)?
@@ -280,7 +288,7 @@ fn try_windows_codex_default_path(
                 .stderr(Stdio::null());
         }
         // The GUI client needs to spawn its own CLI; keep the existing GUI flags.
-        prepare_codex_windows_default_command(&mut command, extra_args, codex_home);
+        prepare_codex_windows_default_command(&mut command, extra_args, codex_home, desktop_cli);
         let child = spawn_command_with_trace(&mut command)
             .map_err(|error| NotStarted(format!("启动 Codex 失败: {error}")))?;
         crate::modules::logger::log_info(&format!("[Codex Start] exe launcher pid={}", child.id()));

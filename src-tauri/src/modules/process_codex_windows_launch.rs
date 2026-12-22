@@ -325,8 +325,8 @@ fn codex_package_launch_request(
     app_user_data_dir: Option<&Path>,
     extra_args: &[String],
     env: &[(String, String)],
-    result_path: PathBuf,
-    nonce: String,
+    desktop_cli: Option<&Path>,
+    receipt: &codex_package_launcher::PendingReceipt,
 ) -> codex_package_launcher::LaunchRequest {
     codex_package_launcher::LaunchRequest {
         family_name: package.family_name.clone(),
@@ -336,8 +336,9 @@ fn codex_package_launch_request(
         env: env.to_vec(),
         codex_home: codex_home.map(str::to_string),
         app_user_data_dir: app_user_data_dir.map(|path| path.to_string_lossy().into_owned()),
-        result_path,
-        nonce,
+        desktop_cli: desktop_cli.map(Path::to_path_buf),
+        result_path: receipt.path.clone(),
+        nonce: receipt.nonce.clone(),
         verify_only: false,
     }
 }
@@ -400,6 +401,7 @@ fn launch_codex_via_package_identity(
         Some(app_user_data_dir),
         extra_args,
         &env,
+        None,
     )
     .map_err(|error| match error.strip_prefix(CODEX_PACKAGE_CLIENT_NOT_CREATED) {
         Some(message) => message.to_owned(),
@@ -414,6 +416,7 @@ fn run_codex_package_activation(
     app_user_data_dir: Option<&Path>,
     extra_args: &[String],
     env: &[(String, String)],
+    desktop_cli: Option<&Path>,
 ) -> Result<u32, String> {
     use codex_package_launcher::PendingReceipt;
     let helper = process_codex_windows_vcruntime::prepare_package_helper()?;
@@ -424,8 +427,8 @@ fn run_codex_package_activation(
         app_user_data_dir,
         extra_args,
         env,
-        receipt.path.clone(),
-        receipt.nonce.clone(),
+        desktop_cli,
+        &receipt,
     );
     let script = build_codex_package_activation_script(&request, &helper.path)?;
     let started = Instant::now();
