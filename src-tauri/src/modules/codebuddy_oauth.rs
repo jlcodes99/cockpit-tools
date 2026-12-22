@@ -4,9 +4,10 @@ use std::sync::{Arc, Mutex};
 use crate::models::codebuddy::{CodebuddyOAuthCompletePayload, CodebuddyOAuthStartResponse};
 use crate::modules::logger;
 
-const CODEBUDDY_API_ENDPOINT: &str = "https://www.codebuddy.ai";
+// CodeBuddy 已更名为 WorkBuddy Code（国内版），官方授权网关改用 copilot.tencent.com。
+const CODEBUDDY_API_ENDPOINT: &str = "https://copilot.tencent.com";
 const CODEBUDDY_API_PREFIX: &str = "/v2/plugin";
-const CODEBUDDY_PLATFORM: &str = "ide";
+const CODEBUDDY_PLATFORM: &str = "workbuddy";
 const OAUTH_TIMEOUT_SECONDS: u64 = 600;
 const OAUTH_POLL_INTERVAL_MS: u64 = 1500;
 const ENTERPRISE_PACKAGE_CODE: &str = "TCACA_code_enterprise";
@@ -217,7 +218,10 @@ pub async fn start_login() -> Result<CodebuddyOAuthStartResponse, String> {
     .flatten();
 
     let base_verification_uri = if auth_url.is_empty() {
-        format!("{}/login?state={}", CODEBUDDY_API_ENDPOINT, state)
+        format!(
+            "{}/login?platform={}&state={}",
+            CODEBUDDY_API_ENDPOINT, CODEBUDDY_PLATFORM, state
+        )
     } else {
         auth_url.clone()
     };
