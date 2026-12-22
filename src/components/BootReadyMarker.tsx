@@ -10,9 +10,12 @@ export function BootReadyMarker() {
 
 export function VisibleBootPage({
   when,
+  motion = false,
   children,
 }: {
   when: boolean;
+  /** Apply the shared layered page-entrance animation (motion.css). */
+  motion?: boolean;
   children: ReactNode;
 }) {
   if (!when) {
@@ -20,7 +23,7 @@ export function VisibleBootPage({
   }
   return (
     <>
-      {children}
+      {motion ? <div className="anim-tab-enter">{children}</div> : children}
       <BootReadyMarker />
     </>
   );

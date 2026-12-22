@@ -3959,16 +3959,16 @@ function MainApp() {
           <VisibleBootPage when={page === 'verification'}>
             <WakeupVerificationPage onNavigate={setPage} />
           </VisibleBootPage>
-          <VisibleBootPage when={page === 'proxy-management'}>
+          <VisibleBootPage when={page === 'proxy-management'} motion>
             <ProxyManagementPage />
           </VisibleBootPage>
-          <VisibleBootPage when={page === '2fa'}>
+          <VisibleBootPage when={page === '2fa'} motion>
             <TwoFactorAuthPage />
           </VisibleBootPage>
-          <VisibleBootPage when={page === 'mcp-manager'}>
+          <VisibleBootPage when={page === 'mcp-manager'} motion>
             <ClientExtensionsPage kind="mcp" />
           </VisibleBootPage>
-          <VisibleBootPage when={page === 'skills-manager'}>
+          <VisibleBootPage when={page === 'skills-manager'} motion>
             <ClientExtensionsPage kind="skills" />
           </VisibleBootPage>
           <VisibleBootPage when={page === 'manual'}>
