@@ -2325,6 +2325,8 @@
     },
     "tabs": {
       "general": "General",
+      "appearance": "Appearance",
+      "platforms": "Platforms",
       "network": "Network",
       "data": "Data",
       "about": "About"
@@ -2555,6 +2557,7 @@
       }
     },
     "network": {
+      "externalTitle": "External network",
       "apiTitle": "Antigravity Cockpit API",
       "wsService": "WebSocket Service",
       "wsServiceDesc": "Allow external programs (e.g., VS Code extension) to connect",

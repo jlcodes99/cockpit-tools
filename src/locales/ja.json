@@ -1686,6 +1686,8 @@
     "subtitle": "Cockpit Tools の利用体験をカスタマイズします。",
     "tabs": {
       "general": "全般",
+      "appearance": "外観",
+      "platforms": "プラットフォーム",
       "network": "ネットワーク設定",
       "about": "本アプリについて",
       "data": "データ管理"
@@ -2078,6 +2080,7 @@
       "orcaAppPathDesc": "空欄の場合は既定のインストール先を使用します"
     },
     "network": {
+      "externalTitle": "外部ネットワーク",
       "apiTitle": "反重力コックピット API",
       "wsService": "WebSocket サービス",
       "wsServiceDesc": "外部プログラム（VS Code 拡張機能など）からの接続を許可する",

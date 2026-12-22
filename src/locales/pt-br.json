@@ -1686,6 +1686,8 @@
     "subtitle": "Personalize sua experiência no Cockpit Tools.",
     "tabs": {
       "general": "Geral",
+      "appearance": "Aparência",
+      "platforms": "Plataformas",
       "network": "Rede",
       "about": "Sobre",
       "data": "Gerenciamento de Dados"
@@ -2078,6 +2080,7 @@
       "orcaAppPathDesc": "Deixe em branco para usar o caminho padrão"
     },
     "network": {
+      "externalTitle": "Rede externa",
       "apiTitle": "API de cockpit antigravidade",
       "wsService": "Serviço WebSocket",
       "wsServiceDesc": "Permitir que programas externos (ex: extensão do VS Code) se conectem",

@@ -1686,6 +1686,8 @@
     "subtitle": "Cockpit Tools deneyiminizi özelleştirin.",
     "tabs": {
       "general": "Genel",
+      "appearance": "Görünüm",
+      "platforms": "Platformlar",
       "network": "Ağ",
       "about": "Hakkında",
       "data": "Veri Yönetimi"
@@ -2078,6 +2080,7 @@
       "orcaAppPathDesc": "Varsayılan kurulum yolunu kullanmak için boş bırakın"
     },
     "network": {
+      "externalTitle": "Harici ağ",
       "apiTitle": "Yerçekimine Karşı Kokpit API'si",
       "wsService": "WebSocket Servisi",
       "wsServiceDesc": "Harici programların (örn. VS Code eklentisi) bağlanmasına izin ver",

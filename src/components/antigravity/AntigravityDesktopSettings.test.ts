@@ -126,7 +126,7 @@ test('neither settings entry reads or writes the retired quota policy', () => {
 });
 
 test('both settings entries wire the desktop language field and the same quota polling hint', () => {
-  const general = readFileSync(new URL('../../pages/SettingsGeneralPanel.tsx', import.meta.url), 'utf8');
+  const general = readFileSync(new URL('../../pages/settings/SettingsPlatformsPanel.tsx', import.meta.url), 'utf8');
   const quick = readFileSync(new URL('../QuickSettingsPopover.tsx', import.meta.url), 'utf8');
   assert.match(general, /<AntigravityDesktopSettingsFields\b[^>]*\bvariant="general"/);
   assert.match(quick, /<AntigravityDesktopSettingsFields\b[^>]*\bvariant="quick"/);

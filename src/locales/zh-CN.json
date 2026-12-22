@@ -2325,6 +2325,8 @@
     },
     "tabs": {
       "general": "通用",
+      "appearance": "外观",
+      "platforms": "平台设置",
       "network": "网络服务",
       "data": "数据管理",
       "about": "关于"
@@ -2555,6 +2557,7 @@
       }
     },
     "network": {
+      "externalTitle": "外部网络",
       "apiTitle": "反重力驾驶舱 API",
       "wsService": "WebSocket 服务",
       "wsServiceDesc": "允许外部程序（如 VS Code 插件）连接控制",

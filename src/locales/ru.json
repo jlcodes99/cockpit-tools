@@ -1686,6 +1686,8 @@
     "subtitle": "Настройте работу Cockpit Tools под себя.",
     "tabs": {
       "general": "Общие",
+      "appearance": "Внешний вид",
+      "platforms": "Платформы",
       "network": "Сеть",
       "about": "О приложении",
       "data": "Управление данными"
@@ -2078,6 +2080,7 @@
       "orcaAppPathDesc": "Оставьте пустым для использования пути по умолчанию"
     },
     "network": {
+      "externalTitle": "Внешняя сеть",
       "apiTitle": "API антигравитационной кабины",
       "wsService": "Сервис WebSocket",
       "wsServiceDesc": "Разрешить внешним программам (например, расширению VS Code) подключаться",

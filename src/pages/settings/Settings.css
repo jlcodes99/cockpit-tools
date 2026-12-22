@@ -1645,3 +1645,48 @@ input:checked + .slider:before {
     grid-column: 1 / -1;
   }
 }
+
+/* Platform settings chip selector: horizontal scroll, distinct from the
+   top-level settings filter-tabs (smaller, bordered, icon + label). */
+.settings-platform-chip-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 12px;
+  margin-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.settings-platform-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-light);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.settings-platform-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-light);
+}
+
+.settings-platform-chip.is-active {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-weight: 600;
+  border-color: var(--accent, var(--border-light));
+  box-shadow: var(--shadow-sm);
+}
+
+.settings-platform-chip svg {
+  flex: 0 0 auto;
+}

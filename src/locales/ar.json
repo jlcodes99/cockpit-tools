@@ -1733,6 +1733,8 @@
     "subtitle": "قم بتخصيص تجربة Antigravity Cockpit Tools الخاصة بك.",
     "tabs": {
       "general": "عام",
+      "appearance": "المظهر",
+      "platforms": "المنصات",
       "network": "خدمات الشبكة",
       "about": "حول",
       "data": "إدارة البيانات"
@@ -2125,6 +2127,7 @@
       "orcaAppPathDesc": "اتركه فارغاً لاستخدام المسار الافتراضي"
     },
     "network": {
+      "externalTitle": "الشبكة الخارجية",
       "apiTitle": "واجهة برمجة تطبيقات قمرة القيادة المضادة للجاذبية",
       "wsService": "خدمة WebSocket",
       "wsServiceDesc": "يسمح للبرامج الخارجية (مثل ملحق VS Code) بالاتصال والتحكم",

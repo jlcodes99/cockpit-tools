@@ -1686,6 +1686,8 @@
     "subtitle": "Dostosuj działanie narzędzi Cockpit Tools.",
     "tabs": {
       "general": "Ogólne",
+      "appearance": "Wygląd",
+      "platforms": "Platformy",
       "network": "Sieć",
       "about": "O aplikacji",
       "data": "Zarządzanie danymi"
@@ -2078,6 +2080,7 @@
       "orcaAppPathDesc": "Pozostaw puste, aby użyć ścieżki domyślnej"
     },
     "network": {
+      "externalTitle": "Sieć zewnętrzna",
       "apiTitle": "API kokpitu antygrawitacyjnego",
       "wsService": "Usługa WebSocket",
       "wsServiceDesc": "Zezwalaj na połączenie programom zewnętrznym (np. rozszerzenie VS Code)",

@@ -1686,6 +1686,8 @@
     "subtitle": "個性化您的 Cockpit Tools 體驗。",
     "tabs": {
       "general": "通用",
+      "appearance": "外觀",
+      "platforms": "平台設定",
       "network": "網路服務",
       "about": "關於",
       "data": "數據管理"
@@ -2078,6 +2080,7 @@
       "orcaAppPathDesc": "留空則使用預設安裝路徑"
     },
     "network": {
+      "externalTitle": "外部網路",
       "apiTitle": "反重力駕駛艙 API",
       "wsService": "WebSocket 服務",
       "wsServiceDesc": "允許外部程式 (如 VS Code 擴充功能) 連接控制",

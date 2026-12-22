@@ -1,0 +1,111 @@
+/* Atomic motion utilities.
+   Single source for page/panel enter animations: use the classes below
+   instead of per-file @keyframes or inline animation styles.
+
+   Usage:
+     .anim-fade-in | .anim-fade-up | .anim-scale-in   enter animation
+     .anim-fast | .anim-slow                          duration modifier
+     .anim-tab-enter | .anim-layered                  two-layer entrance:
+                                                      containers rise+fade first,
+                                                      text inside follows 60ms later
+     .anim-tab-enter                                 fades every direct child
+                                                     without adding a box
+   Duration/easing can also be overridden locally via --motion-duration,
+   --motion-delay and --motion-ease. */
+
+:root {
+  --motion-duration-fast: 0.16s;
+  --motion-duration-base: 0.3s;
+  --motion-duration-slow: 0.5s;
+  --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-layer-container: 0.32s;
+  --motion-layer-text: 0.28s;
+  --motion-text-delay: 60ms;
+}
+
+@keyframes motion-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes motion-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes motion-scale-in {
+  from { opacity: 0; transform: scale(0.98); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* Layered entrance: the container layer moves a little further and settles
+   first; text inside catches up after a short beat. */
+@keyframes motion-layer-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes motion-layer-text {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* backwards (not both): keeps the start frame during the delay, then lets the
+   element fall back to its base styles, so no transform / stacking context
+   lingers after the animation finishes. */
+.anim-fade-in,
+.anim-fade-up,
+.anim-scale-in {
+  animation-duration: var(--motion-duration, var(--motion-duration-base));
+  animation-timing-function: var(--motion-ease, var(--motion-ease-out));
+  animation-delay: var(--motion-delay, 0s);
+  animation-fill-mode: backwards;
+}
+
+.anim-fade-in { animation-name: motion-fade-in; }
+.anim-fade-up { animation-name: motion-fade-up; }
+.anim-scale-in { animation-name: motion-scale-in; }
+
+.anim-fast {
+  --motion-duration: var(--motion-duration-fast);
+  --motion-layer-text: 0.22s;
+  --motion-text-delay: 32ms;
+}
+.anim-slow { --motion-duration: var(--motion-duration-slow); }
+
+/* .anim-tab-enter generates no box of its own, so the parent's flex/grid
+   layout and gaps stay exactly as they were. It and .anim-layered animate
+   their direct children as the container layer. Animations on a boxless
+   element have no visual effect, so a display: contents wrapper must also
+   carry the class on the element whose children generate the boxes. */
+.anim-tab-enter {
+  display: contents;
+}
+
+.anim-layered > *,
+.anim-tab-enter > * {
+  animation: motion-layer-rise var(--motion-duration, var(--motion-layer-container))
+    var(--motion-ease, var(--motion-ease-out)) backwards;
+}
+
+.anim-layered > .group-title,
+.anim-tab-enter > .group-title,
+.anim-layered > * :is(.row-title, .row-desc, h2, h3, p),
+.anim-tab-enter > * :is(.row-title, .row-desc, h2, h3, p) {
+  animation: motion-layer-text var(--motion-layer-text)
+    var(--motion-ease, var(--motion-ease-out)) var(--motion-text-delay, 60ms) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-fade-in,
+  .anim-fade-up,
+  .anim-scale-in,
+  .anim-layered > *,
+  .anim-tab-enter > *,
+  .anim-layered > .group-title,
+  .anim-tab-enter > .group-title,
+  .anim-layered > * :is(.row-title, .row-desc, h2, h3, p),
+  .anim-tab-enter > * :is(.row-title, .row-desc, h2, h3, p) {
+    animation: none !important;
+  }
+}
