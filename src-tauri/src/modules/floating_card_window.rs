@@ -711,6 +711,8 @@ fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> Result<(WebviewWindow<R
 
     // Builder already got size from config; re-apply for maximized / DPI edge cases.
     main_window_state::restore_to_window(&window);
+    #[cfg(target_os = "windows")]
+    crate::modules::main_window_theme::apply_to_window(&window);
 
     logger::log_info("[Window] WebView 主窗口已重新创建");
     Ok((window, true))
