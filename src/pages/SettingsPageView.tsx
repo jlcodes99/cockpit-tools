@@ -9,7 +9,8 @@ import { SettingsDesktopCliSection } from '../components/SettingsDesktopCliSecti
 import { AntigravityMenuBarQuotaSelect } from '../components/AntigravityMenuBarQuotaSelect';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import './settings/Settings.css';
-import { Github, User, Rocket, Save, AlertCircle, RefreshCw, Heart, MessageSquare, FileText, Download, X } from 'lucide-react';
+import { Github, User, Save, AlertCircle, RefreshCw, Heart, MessageSquare, FileText, Download, X } from 'lucide-react';
+import productIcon from '../../src-tauri/icons/256x256.png';
 import type { MenuBarQuotaPlatform, useSettingsPageController } from "./SettingsPage";
 import { SettingsGeneralPanel } from "./SettingsGeneralPanel";
 import { SettingsAppearancePanel } from "./settings/SettingsAppearancePanel";
@@ -483,7 +484,7 @@ export function SettingsPageView(props: SettingsPageViewProps) {
                 onClick={handleAboutAvatarTap}
                 onMouseDown={(event) => event.preventDefault()}
               >
-                <Rocket size={40} />
+                <img src={productIcon} alt="" className="app-icon-squircle-image" draggable={false} />
               </div>
               <div className="app-info">
                 <h2>{t('settings.about.appName')}</h2>
