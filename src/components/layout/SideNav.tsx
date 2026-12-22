@@ -1,4 +1,4 @@
-import cockpitIcon from '../../../src-tauri/icons/64x64.png';
+import productIcon from '../../../src-tauri/icons/256x256.png';
 import { openProxyManagement } from '../../utils/proxyManagementNavigation';
 import { Settings, GaugeCircle, LayoutGrid, SlidersHorizontal, FileText, ChevronDown, PanelLeftClose, PanelLeftOpen, ShieldCheck, Globe2, PlugZap, Blocks, LockKeyhole } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -452,7 +452,6 @@ export function SideNav({
       {!isClassicLayout && <span className="tooltip">{title}</span>}
     </button>
   ));
-  const classicBrandLogoIconSize = Math.max(14, Math.round(20 * classicAdaptiveScale));
   const classicHandleIconSize = Math.max(12, Math.round(16 * classicAdaptiveScale));
 
   const classicScaleStyle = isClassicLayout
@@ -789,7 +788,7 @@ export function SideNav({
             onClick={handleLogoClick}
             title={hasBreakoutSession ? t('breakout.resumeGameNav', '继续游戏') : undefined}
           >
-            <img src={cockpitIcon} alt="" width={isClassicLayout ? classicBrandLogoIconSize : 24} height={isClassicLayout ? classicBrandLogoIconSize : 24} />
+            <img src={productIcon} alt="" className="brand-logo-image" draggable={false} />
             {hasBreakoutSession && <span className="rocket-session-indicator" aria-hidden="true" />}
             {!hasBreakoutSession && easterEggClickCount > 0 && (
               <span className="rocket-click-count">{easterEggClickCount}</span>

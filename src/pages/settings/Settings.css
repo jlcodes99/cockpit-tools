@@ -652,15 +652,23 @@ input:checked + .slider:before {
   width: 80px;
   height: 80px;
   border-radius: 22px;
-  background: var(--gradient-primary);
+  background: transparent;
   color: white;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-lg);
+  box-shadow: none;
   position: relative;
   cursor: pointer;
   user-select: none;
+}
+
+.app-icon-squircle-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
 }
 
 .app-icon-squircle.unlock-fireworks-active {
