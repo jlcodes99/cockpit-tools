@@ -3,7 +3,7 @@ use super::automation_protocol::{
     VERSION,
 };
 use super::codebuddy_cli::{AccountRef, LaunchTarget, Region};
-use super::{codex_local_access, config, i18n, logger};
+use super::{codex_local_access, codex_pelican, config, i18n, logger};
 use crate::commands;
 use serde_json::{json, Value};
 use std::sync::LazyLock;
@@ -119,6 +119,58 @@ impl Failure {
             _ => return Self::host(error),
         };
         Self::new(&error, key)
+    }
+
+    fn pelican(error: String) -> Self {
+        let code = error.split(':').next().unwrap_or_default();
+        let Some(suffix) = code.strip_prefix("pelican.error.") else {
+            logger::log_warn(&format!("[Automation] Pelican error: {code}"));
+            return Self::new("operation_failed", "common.automation.operationFailed");
+        };
+        let code = match suffix {
+            "stateUnavailable" => (
+                "pelican_state_unavailable",
+                "pelican.error.stateUnavailable",
+            ),
+            "accountsRequired" => (
+                "pelican_accounts_required",
+                "pelican.error.accountsRequired",
+            ),
+            "invalidAccount" => ("pelican_invalid_account", "pelican.error.invalidAccount"),
+            "invalidRequest" => ("pelican_invalid_request", "pelican.error.invalidRequest"),
+            "invalidConcurrency" => (
+                "pelican_invalid_concurrency",
+                "pelican.error.invalidConcurrency",
+            ),
+            "invalidRetention" => (
+                "pelican_invalid_retention",
+                "pelican.error.invalidRetention",
+            ),
+            "alreadyRunning" => ("pelican_already_running", "pelican.error.alreadyRunning"),
+            "artifactMissing" => ("pelican_artifact_missing", "pelican.error.artifactMissing"),
+            "cancelTimeout" => ("pelican_cancel_timeout", "pelican.error.cancelTimeout"),
+            "stillRunning" => ("pelican_still_running", "pelican.error.stillRunning"),
+            "workerFailed" => ("pelican_worker_failed", "pelican.error.workerFailed"),
+            "storageTimeout" => ("pelican_storage_timeout", "pelican.error.storageTimeout"),
+            "accountUnavailable" => (
+                "pelican_account_unavailable",
+                "pelican.error.accountUnavailable",
+            ),
+            "storage" => ("pelican_storage", "pelican.error.storage"),
+            "unsafePath" => ("pelican_unsafe_path", "pelican.error.unsafePath"),
+            "historyMissing" => ("pelican_history_missing", "pelican.error.historyMissing"),
+            "invalidId" => ("pelican_invalid_id", "pelican.error.invalidId"),
+            "providerUnavailable" => (
+                "pelican_provider_unavailable",
+                "pelican.error.providerUnavailable",
+            ),
+            "providerChanged" => ("pelican_provider_changed", "pelican.error.providerChanged"),
+            _ => {
+                logger::log_warn(&format!("[Automation] Unknown Pelican error: {code}"));
+                ("operation_failed", "common.automation.operationFailed")
+            }
+        };
+        Self::new(code.0, code.1)
     }
 }
 
@@ -285,6 +337,47 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
                 let _ = app()?.emit("codex-local-access-state-updated", ());
             }
             Ok(json!({ "members": state.service_members, "removedAccountIds": removed_ids }))
+        }
+        Operation::CodexPelicanStart {
+            account_ids,
+            prompt,
+            model,
+            effort,
+            concurrency,
+        } => {
+            let request = codex_pelican::StartRequest {
+                account_ids,
+                provider_targets: Vec::new(),
+                prompt,
+                model,
+                effort,
+                concurrency,
+            };
+            let batch = codex_pelican::start(app()?, request)
+                .await
+                .map_err(Failure::pelican)?;
+            Ok(json!(batch))
+        }
+        Operation::CodexPelicanActive => {
+            Ok(json!(codex_pelican::active().map_err(Failure::pelican)?))
+        }
+        Operation::CodexPelicanGet { batch_id } => {
+            let batch = codex_pelican::get(batch_id)
+                .await
+                .map_err(Failure::pelican)?;
+            Ok(json!(batch))
+        }
+        Operation::CodexPelicanHistory { offset, limit } => {
+            let history = codex_pelican::history(offset, limit)
+                .await
+                .map_err(Failure::pelican)?;
+            Ok(json!(history))
+        }
+        Operation::CodexPelicanCancel { batch_id } => {
+            let batch = codex_pelican::cancel(batch_id)
+                .await
+                .map_err(Failure::pelican)?;
+            Ok(json!(batch))
         }
     }
 }
@@ -637,4 +730,36 @@ async fn switch(
         effect.kind = "client_started";
     }
     Ok(effect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Failure;
+
+    fn mapped(error: &str) -> (String, &'static str) {
+        let failure = Failure::pelican(error.to_owned());
+        (failure.code, failure.key)
+    }
+
+    #[test]
+    fn maps_pelican_errors_without_exposing_details() {
+        assert_eq!(
+            mapped("pelican.error.alreadyRunning"),
+            (
+                "pelican_already_running".to_owned(),
+                "pelican.error.alreadyRunning"
+            )
+        );
+        assert_eq!(
+            mapped("pelican.error.storage: C:\\private\\pelican\\history.sqlite3"),
+            ("pelican_storage".to_owned(), "pelican.error.storage")
+        );
+        assert_eq!(
+            mapped("unexpected failure"),
+            (
+                "operation_failed".to_owned(),
+                "common.automation.operationFailed"
+            )
+        );
+    }
 }

@@ -508,6 +508,11 @@ cockpit-cli account switch codebuddy_cn_cli "account-id" --json
 cockpit-cli api-service members --json
 cockpit-cli api-service add "codex-account-id" --json
 cockpit-cli api-service remove "service-member-account-id" --json
+cockpit-cli pelican start "codex-account-id-1" "codex-account-id-2" --prompt "shared test prompt" --model "gpt-6.3-astra" --effort low --json
+cockpit-cli pelican active --json
+cockpit-cli pelican get "batch-id" --json
+cockpit-cli pelican history --json
+cockpit-cli pelican cancel "batch-id" --json
 ```
 
 - `account platforms` lists the supported target IDs. `account list` returns account IDs, display details, original plan names, and tags. Use an exact account ID from the selected target for quota and switching.
@@ -518,6 +523,7 @@ cockpit-cli api-service remove "service-member-account-id" --json
 - Both queries include `rateLimit` from existing model probe results and associated local WorkBuddy logs. Entries include the model when known, the expected reset time `resetAtMs`, and the confirmed recovery time `recoveredAtMs`. `reset_elapsed` means the expected reset time passed and recovery is pending confirmation. `not_observed` means there are no recent records. `unavailable` means the records could not be read. Queries do not trigger a model probe.
 - `account switch codebuddy_cn_cli` requires CodeBuddy Code CLI to be installed and a running Cockpit desktop version that supports this target. Use an account ID from the list to launch the Chinese-site CLI in Cockpit's configured terminal. The selection applies to that launch only. `cli_launch_dispatched` means the launch command was handed to the terminal.
 - `api-service members` returns the global member list with member and source IDs, routing mode, and paused status. `add` adds saved Codex accounts under the existing local access rules and reports added IDs and skip reasons. `remove` takes the member's `accountId`, reports the IDs it removed, and keeps the saved accounts.
+- `pelican start <account ID>... --prompt <prompt> --model <model> --effort <effort> [--concurrency N] --json` starts a Codex account test (Pelican test) in the desktop app and returns the batch ID immediately; the test consumes quota on the selected accounts. `pelican active`, `pelican get <batch ID>`, and `pelican history` inspect progress and results. `pelican cancel <batch ID>` stops a test. This requires a desktop app that advertises `pelican_tests_v1`.
 - The new commands write JSON to stdout. Use `--json` for compact, single-line output. Failures use a nonzero exit code and stderr. The original top-level `list` and `switch` retain their existing standalone platform support.
 
 #### Local MCP and Agent Skill
@@ -530,7 +536,7 @@ On macOS or Windows, install or update the command under **Settings â†’ About â†
 codex mcp add cockpit-tools -- "/absolute/path/to/cockpit-cli" mcp
 ```
 
-Account operations use the Cockpit desktop app running on the same machine, under the same OS user and data profile. The tools list platforms and accounts, read stored quota, request live refreshes, switch accounts, and list, add or remove Codex API Service members. `list_platforms` also works against the CLI's own supported target list. Switches can start or restart clients and return the actual effect and warnings.
+Account operations use the Cockpit desktop app running on the same machine, under the same OS user and data profile. The tools list platforms and accounts, read stored quota, request live refreshes, switch accounts, start, inspect and stop Codex account tests, and list, add or remove Codex API Service members. `list_platforms` also works against the CLI's own supported target list. Switches can start or restart clients and return the actual effect and warnings.
 
 Select **Export skill** to save `SKILL.md`, or run `cockpit-cli skill` to get the same [cockpit-local skill](skills/cockpit-local/SKILL.md). Save the file in a `cockpit-local` skill directory used by your client. The skill can use the connected MCP server or invoke the equivalent CLI commands with `--json`.
 

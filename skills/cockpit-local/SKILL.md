@@ -1,6 +1,6 @@
 ---
 name: cockpit-local
-description: Inspect Cockpit Tools accounts, remaining quota, and reset times. Switch or launch a client with a saved account, change a provider's account inside T3 Code, or manage local Codex API Service membership.
+description: Inspect Cockpit Tools accounts, remaining quota, and reset times. Switch or launch a client with a saved account, start and inspect Codex account tests, change a provider's account inside T3 Code, or manage local Codex API Service membership.
 ---
 
 # Cockpit Tools
@@ -12,6 +12,13 @@ Use the connected `cockpit-tools` MCP server when available. Otherwise run the e
 1. Resolve the target with `list_platforms` (`cockpit-cli account platforms --json`) and find accounts with `list_accounts` (`cockpit-cli account list <platform> --json`). Use the platform's exact returned ID and its saved account ID.
 2. Read saved quota with `get_account_quota` (`cockpit-cli account quota <platform> <id> --json`). To fetch live data when requested, use `refresh_account_quota` (add `--refresh`). Report `stale`, `failed`, and `unavailable` separately. Compare like windows and units. For Codex, use `windowMinutes` when present and report known reset times and remaining reset credits.
 3. For CodeBuddy CN expiring credits, use `remainingCredits`, `expiringCredits`, `expiringWithinHours`, and `nextExpiryAtMs` in `quota.data`. Respect `unlimited` and `expiryComplete`. `nextExpiryAtMs` is milliseconds since the Unix epoch.
+
+## Codex account tests (Pelican tests)
+
+1. Resolve saved Codex accounts with `list_accounts` (`cockpit-cli account list codex --json`). These tests accept saved Codex accounts only; API-key and web-session-only accounts are not supported.
+2. Start a test with `start_pelican_test` (`cockpit-cli pelican start <account-id>... --prompt "..." --model <model> --effort <effort> [--concurrency N] --json`). The call returns the new batch immediately. Tests run in the desktop app and consume each account's quota. A second concurrent test fails with `pelican_already_running`.
+3. Inspect results with `get_active_pelican_test` (`cockpit-cli pelican active --json`), `get_pelican_test` (`cockpit-cli pelican get <batch-id> --json`), or `list_pelican_tests` (`cockpit-cli pelican history [--offset N] [--limit N] --json`). Each item includes `startedAt`, `finishedAt`, `status`, and `usage` for comparing accounts. Stop a running test with `cancel_pelican_test` (`cockpit-cli pelican cancel <batch-id> --json`).
+4. These commands require a desktop app that advertises the `pelican_tests_v1` automation feature. Older hosts return `unsupported_host_feature`.
 
 ## Changes
 

@@ -3003,7 +3003,10 @@ pub fn init_server_status(actual_port: u16, auth_token: String) -> Result<(), St
         automation_version: super::automation_protocol::VERSION,
         automation_switch_targets: vec![super::automation_protocol::CODEBUDDY_CN_CLI_TARGET.into()],
         automation_query_targets: vec![super::automation_protocol::CODEBUDDY_CN_CLI_TARGET.into()],
-        automation_features: vec![super::automation_protocol::CLIENT_ACTIONS_FEATURE.into()],
+        automation_features: vec![
+            super::automation_protocol::CLIENT_ACTIONS_FEATURE.into(),
+            super::automation_protocol::PELICAN_TESTS_FEATURE.into(),
+        ],
     };
 
     save_server_status(&status)?;

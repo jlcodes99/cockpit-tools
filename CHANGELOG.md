@@ -72,6 +72,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Large Codex conversations use less memory when saving continuation history. An oversized partial turn no longer displaces other conversations from the recovery cache.
 - When Astra explicitly rejects Ultra, Codex can retry with Max on that account. If an account rejects audio input before execution, Codex can try a compatible Astra account when the conversation can be safely replayed. The original media is preserved.
 
+### Added
+
+- **Codex account tests** can be started, inspected and stopped from `cockpit-cli` and its MCP server. The new `pelican` commands reuse the desktop app's existing tests and consume quota on the selected accounts.
+
 ## [1.6.3] - 2026-12-19
 
 ### Added

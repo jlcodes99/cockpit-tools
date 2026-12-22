@@ -158,6 +158,37 @@ struct MemberIds {
     member_ids: Vec<String>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct PelicanStartInput {
+    /// Saved Codex account IDs to test.
+    account_ids: Vec<String>,
+    /// Prompt sent to every tested account.
+    prompt: String,
+    /// Model ID for the test, for example gpt-6.3-astra.
+    model: String,
+    /// Reasoning effort accepted by the model.
+    effort: String,
+    /// Number of accounts tested at the same time (1-10). Defaults to 3.
+    concurrency: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct PelicanBatchInput {
+    /// Batch ID returned by start_pelican_test.
+    batch_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct PelicanHistoryInput {
+    /// Number of newer batches to skip. Defaults to 0.
+    offset: Option<usize>,
+    /// Maximum number of batches to return (1-50). Defaults to 20.
+    limit: Option<usize>,
+}
+
 struct CockpitMcp {
     tool_router: ToolRouter<Self>,
 }
@@ -352,6 +383,96 @@ impl CockpitMcp {
         tool_result(
             automation::call_api_service(ApiServiceCommand::Remove {
                 account_ids: input.member_ids,
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Start a Codex account test (Pelican test) with one prompt across saved Codex accounts. The desktop app runs the test in the background and consumes each account's quota; the new batch is returned immediately. Inspect it with get_pelican_test or list_pelican_tests.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = true,
+            idempotent_hint = false
+        )
+    )]
+    async fn start_pelican_test(
+        &self,
+        Parameters(input): Parameters<PelicanStartInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexPelicanStart {
+                account_ids: input.account_ids,
+                prompt: input.prompt,
+                model: input.model,
+                effort: input.effort,
+                concurrency: input.concurrency.unwrap_or(3),
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Show the active Codex account test, including a completed batch until it is dismissed. Returns null when there is no active batch.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_active_pelican_test(&self) -> CallToolResult {
+        tool_result(automation::call(Operation::CodexPelicanActive).await, None)
+    }
+
+    #[tool(
+        description = "Show one Codex account test batch by ID, including per-account timing, status and token usage.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_pelican_test(
+        &self,
+        Parameters(input): Parameters<PelicanBatchInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexPelicanGet {
+                batch_id: input.batch_id,
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "List saved Codex account test batches, newest first. Use offset and limit to page through the history.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_pelican_tests(
+        &self,
+        Parameters(input): Parameters<PelicanHistoryInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexPelicanHistory {
+                offset: input.offset.unwrap_or(0),
+                limit: input.limit.unwrap_or(20),
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Stop a running Codex account test. Saved results are kept; a completed batch is returned unchanged.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true
+        )
+    )]
+    async fn cancel_pelican_test(
+        &self,
+        Parameters(input): Parameters<PelicanBatchInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexPelicanCancel {
+                batch_id: input.batch_id,
             })
             .await,
             None,
