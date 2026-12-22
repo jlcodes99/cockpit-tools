@@ -1,3 +1,12 @@
+import {
+  getCodexPlanFilterKey,
+  getCodexQuotaClass,
+  isCodexAgentIdentityAccount,
+  isCodexApiKeyAccount,
+  isCodexPendingOAuthAccount,
+  isCodexWebSessionAccount,
+  type CodexAccount,
+} from "../../types/codex";
 import type { UnifiedQuotaMetric } from "../../presentation/platformAccountPresentation";
 import {
   estimateCodexWindowFullCostUsd,
@@ -109,11 +118,91 @@ function CodexQuotaMiniRow({
   );
 }
 
+function SkydiveQuotaRow({ account, t }: { account: CodexAccount; t: Translate }) {
+  const quota = account.quota;
+  const raw = quota?.raw_data as { cockpit_skydive?: {
+    enabled?: boolean;
+    holiday_promo?: boolean | null;
+    checked_at?: number;
+    usage?: {
+      remaining_percent: number;
+      is_trial: boolean;
+      reset_at?: number | null;
+      will_reset?: boolean | null;
+      allowed?: boolean | null;
+      limit_reached?: boolean | null;
+    };
+  } } | undefined;
+  const status = raw?.cockpit_skydive;
+  const enabled = account.quota_error ? undefined : status?.enabled;
+  const usage = account.quota_error ? undefined : status?.usage;
+  const promoActive = Date.now() < Date.parse("2027-01-02T18:00:00Z");
+  const promo = promoActive && (usage?.is_trial === true || status?.holiday_promo === true);
+  const plan = (account.plan_type ?? "").trim().toLowerCase().replace(/-/g, "_");
+  const shared = enabled === true && !promo
+    && (getCodexPlanFilterKey(account) === "PRO" || plan === "business_premium");
+  const windows = [
+    quota?.hourly_window_present ? quota.hourly_percentage : undefined,
+    quota?.weekly_window_present ? quota.weekly_percentage : undefined,
+  ].filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const sourcePercent = usage?.remaining_percent;
+  const sourceApplies = promo ? usage?.is_trial === true : shared && usage?.is_trial === false;
+  const hasSourcePercent = sourceApplies && typeof sourcePercent === "number"
+    && Number.isFinite(sourcePercent) && sourcePercent >= 0 && sourcePercent <= 100;
+  const percent = hasSourcePercent ? sourcePercent
+    : shared && windows.length ? Math.min(...windows) : undefined;
+  const trialMinutes = promo && usage?.is_trial === true && percent !== undefined
+    ? (60 * percent / 100).toLocaleString(undefined, { maximumFractionDigits: 1 })
+    : undefined;
+  const access = enabled === true
+    ? t("codex.skydive.enabled", "Enabled")
+    : enabled === false
+      ? t("codex.skydive.disabled", "Unavailable")
+      : t("codex.skydive.unknown", "Status unknown");
+  const limit = trialMinutes !== undefined
+    ? t("codex.skydive.trialRemaining", { defaultValue: "≈{{minutes}} / 60 min left", minutes: trialMinutes })
+    : enabled !== true ? undefined : promo
+      ? t("codex.skydive.promoLimit", "60 min/week · remaining unknown")
+      : shared
+        ? t("codex.skydive.shared", "Shared with Codex and ChatGPT Work")
+        : t("codex.skydive.limitUnknown", "Limit unknown");
+  const reset = hasSourcePercent && usage?.reset_at && usage.will_reset !== false
+    ? t("codex.skydive.resetAt", { defaultValue: "Reset {{date}}", date: new Date(usage.reset_at * 1000).toLocaleString() })
+    : undefined;
+  const checked = status?.checked_at
+    ? new Date(status.checked_at * 1000).toLocaleString()
+    : undefined;
+  const detail = [access, limit, reset, checked].filter(Boolean).join(" · ");
+  const quotaClass = percent === undefined ? "neutral" : getCodexQuotaClass(percent);
+  return (
+    <div className="codex-quota-mini" title={detail}>
+      <div className="codex-quota-mini-head">
+        <span className="codex-quota-mini-label">Skydive</span>
+      </div>
+      <div className="codex-quota-mini-meter">
+        <div className="codex-quota-mini-track" aria-hidden="true">
+          {percent !== undefined && (
+            <div className={`codex-quota-mini-bar ${quotaClass}`}
+              style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
+          )}
+        </div>
+        <span className={`codex-quota-mini-pct ${quotaClass}`}>
+          {percent === undefined ? access : `${percent.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`}
+        </span>
+      </div>
+      {limit && <div className="codex-quota-mini-reset">{limit}</div>}
+      {reset && <div className="codex-quota-mini-reset">{reset}</div>}
+    </div>
+  );
+}
+
 export function CodexQuotaMiniRows({
   items,
+  account,
   t,
 }: {
   items: UnifiedQuotaMetric[];
+  account?: CodexAccount;
   t: Translate;
 }) {
   return (
@@ -121,6 +210,9 @@ export function CodexQuotaMiniRows({
       {items.map((item) => (
         <CodexQuotaMiniRow key={item.key} item={item} t={t} />
       ))}
+      {account && !isCodexApiKeyAccount(account) && !isCodexAgentIdentityAccount(account)
+        && !isCodexWebSessionAccount(account) && !isCodexPendingOAuthAccount(account)
+        && <SkydiveQuotaRow account={account} t={t} />}
     </div>
   );
 }

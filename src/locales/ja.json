@@ -3217,6 +3217,16 @@
     "other_group": "その他のモデル"
   },
   "codex": {
+    "skydive": {
+      "enabled": "利用可能",
+      "disabled": "利用不可",
+      "unknown": "状態不明",
+      "promoLimit": "週60分 · 残り時間不明",
+      "trialRemaining": "残り約 {{minutes}} / 60 分",
+      "resetAt": "リセット {{date}}",
+      "shared": "Codex と ChatGPT Work と共通の使用枠",
+      "limitUnknown": "上限不明"
+    },
     "acpLaunch": {
       "effortManagedByModel": "モデルが指定",
       "instanceUnavailable": "このインスタンスは利用できなくなりました。プレビューを開き直し、別のインスタンスを選んでください。",

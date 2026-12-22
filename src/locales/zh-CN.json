@@ -3469,6 +3469,16 @@
     "other_group": "其他模型"
   },
   "codex": {
+    "skydive": {
+      "enabled": "可用",
+      "disabled": "不可用",
+      "unknown": "状态未知",
+      "promoLimit": "每周 60 分钟 · 剩余未知",
+      "trialRemaining": "剩余约 {{minutes}} / 60 分钟",
+      "resetAt": "重置时间 {{date}}",
+      "shared": "与 Codex 和 ChatGPT Work 共享额度",
+      "limitUnknown": "额度未知"
+    },
     "acpLaunch": {
       "effortManagedByModel": "由模型决定",
       "instanceUnavailable": "该实例已不可用，请重新打开预览并选择实例。",

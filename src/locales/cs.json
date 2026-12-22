@@ -3217,6 +3217,16 @@
     "other_group": "Ostatní modely"
   },
   "codex": {
+    "skydive": {
+      "enabled": "Dostupné",
+      "disabled": "Nedostupné",
+      "unknown": "Neznámý stav",
+      "promoLimit": "60 min/týden · zbývající čas neznámý",
+      "trialRemaining": "Zbývá ≈{{minutes}} / 60 min",
+      "resetAt": "Obnovení {{date}}",
+      "shared": "Sdílený limit s Codex a ChatGPT Work",
+      "limitUnknown": "Neznámý limit"
+    },
     "acpLaunch": {
       "effortManagedByModel": "Řídí model",
       "instanceUnavailable": "Tato instance už není dostupná. Otevřete náhled znovu a vyberte jinou.",

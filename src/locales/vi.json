@@ -3217,6 +3217,16 @@
     "other_group": "Mô hình khác"
   },
   "codex": {
+    "skydive": {
+      "enabled": "Có thể sử dụng",
+      "disabled": "Không khả dụng",
+      "unknown": "Trạng thái chưa xác định",
+      "promoLimit": "60 phút/tuần · chưa rõ thời gian còn lại",
+      "trialRemaining": "Còn ≈{{minutes}} / 60 phút",
+      "resetAt": "Đặt lại {{date}}",
+      "shared": "Hạn mức dùng chung với Codex và ChatGPT Work",
+      "limitUnknown": "Chưa rõ hạn mức"
+    },
     "acpLaunch": {
       "effortManagedByModel": "Do mô hình đặt",
       "instanceUnavailable": "Phiên bản này không còn khả dụng. Mở lại bản xem trước để chọn phiên bản khác.",

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 // 使用 wham/usage 端点（Quotio 使用的）
 const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
+const SKYDIVE_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage?source=skydive";
 const PROFILE_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/profiles/me";
 const RESET_CREDITS_URL: &str = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 const RESET_CREDITS_CONSUME_URL: &str =
@@ -1105,11 +1106,262 @@ async fn fetch_quota_at(
     let usage: UsageResponse =
         serde_json::from_str(&body).map_err(|e| format!("解析 JSON 失败: {}", e))?;
 
-    let quota = parse_quota_from_usage(&usage, &body)?;
+    let mut quota = parse_quota_from_usage(&usage, &body)?;
+    if usage_url == USAGE_URL && !import_preview {
+        if let Some(raw) = quota.raw_data.as_mut().and_then(serde_json::Value::as_object_mut) {
+            raw.remove("cockpit_skydive");
+            if let Some(status) = fetch_skydive_status(account, account_id.as_deref()).await {
+                raw.insert("cockpit_skydive".into(), status);
+            }
+        }
+    }
     let plan_type = usage.plan_type.clone();
 
     restrictions::observe_account(account, restrictions::QUOTA, "usage_response", observation_started, false).await;
     Ok(FetchQuotaResult { quota, plan_type })
+}
+
+// Keep trial usage separate from the standard Codex usage response. The
+// desktop bootstrap reports availability; the source-specific usage API reports
+// the actual account's consumption and reset time.
+async fn fetch_skydive_status(
+    account: &CodexAccount,
+    account_id: Option<&str>,
+) -> Option<serde_json::Value> {
+    let account_id = account_id?;
+    if account.is_agent_identity_auth()
+        || account.is_api_key_auth()
+        || account.is_web_session_auth()
+    {
+        return None;
+    }
+    let timeout = std::time::Duration::from_secs(8);
+    let builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    let client = tokio::time::timeout(
+        timeout,
+        crate::modules::codex_proxy_runtime::client_builder(account, builder),
+    )
+    .await
+    .ok()?
+    .ok()?
+    .build()
+    .ok()?;
+    let (bootstrap, usage) = tokio::join!(
+        tokio::time::timeout(
+            timeout,
+            request_skydive_status(&client, account, account_id)
+        ),
+        tokio::time::timeout(timeout, request_skydive_usage(&client, account, account_id)),
+    );
+    let status = bootstrap
+        .ok()
+        .flatten()
+        .and_then(|response| parse_skydive_status(&response, account_id, &account.email));
+    let usage = usage.ok().flatten();
+    if status.is_none() && usage.is_none() {
+        return None;
+    }
+    let mut status = status.unwrap_or_else(|| {
+        json!({
+            "checked_at": chrono::Utc::now().timestamp(),
+        })
+    });
+    if let Some(usage) = usage {
+        status.as_object_mut()?.insert("usage".into(), usage);
+    }
+    Some(status)
+}
+
+async fn request_skydive_status(
+    client: &reqwest::Client,
+    account: &CodexAccount,
+    account_id: &str,
+) -> Option<serde_json::Value> {
+    // The rollout decision requires an installed desktop version. The Windows
+    // resolver supports this today; usage can still be fetched independently.
+    let version =
+        tokio::task::spawn_blocking(crate::modules::process::installed_skydive_desktop_version)
+            .await
+            .ok()??;
+    static STABLE_ID: std::sync::OnceLock<uuid::Uuid> = std::sync::OnceLock::new();
+    let body = json!({
+        "app_session_id": uuid::Uuid::new_v4(),
+        "app_version": version,
+        "brand_name": "codex",
+        "build_flavor": "prod",
+        "stable_id": STABLE_ID.get_or_init(uuid::Uuid::new_v4),
+        "system_name": "Windows",
+        "system_version": sysinfo::System::os_version().unwrap_or_default(),
+        "window_type": "electron",
+    });
+    let response: serde_json::Value = client
+        .post("https://chatgpt.com/backend-api/wham/statsig/bootstrap")
+        .headers(build_codex_api_headers(account, Some(account_id)).ok()?)
+        .header("OAI-App-Brand", "codex")
+        .json(&body)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    serde_json::from_str(response.get("statsigPayload")?.as_str()?).ok()
+}
+
+async fn request_skydive_usage(
+    client: &reqwest::Client,
+    account: &CodexAccount,
+    account_id: &str,
+) -> Option<serde_json::Value> {
+    let response: serde_json::Value = client
+        .get(SKYDIVE_USAGE_URL)
+        .headers(build_codex_api_headers(account, Some(account_id)).ok()?)
+        .header("OAI-App-Brand", "chatgpt")
+        .header("x-openai-codex-pricing-chooser", "1")
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    parse_skydive_usage(&response, account_id, &account.email)
+}
+
+fn parse_skydive_usage(
+    response: &serde_json::Value,
+    account_id: &str,
+    email: &str,
+) -> Option<serde_json::Value> {
+    if response.get("account_id")?.as_str()? != account_id
+        || !response.get("email")?.as_str()?.eq_ignore_ascii_case(email)
+    {
+        return None;
+    }
+    let limit = response.get("rate_limit")?;
+    let windows = ["primary_window", "secondary_window"]
+        .into_iter()
+        .filter_map(|key| {
+            let window = limit.get(key)?;
+            let used = window.get("used_percent")?.as_f64()?;
+            if !used.is_finite() || !(0.0..=100.0).contains(&used) {
+                return None;
+            }
+            Some((window, used))
+        });
+    // A trial is its own weekly allowance. For shared plans, show the most
+    // restrictive of the two usage windows and its associated reset time.
+    let (window, used) = windows.max_by(|(left, left_used), (right, right_used)| {
+        let trial = |value: &serde_json::Value| {
+            value.get("is_trial").and_then(serde_json::Value::as_bool) == Some(true)
+        };
+        trial(left)
+            .cmp(&trial(right))
+            .then_with(|| left_used.total_cmp(right_used))
+    })?;
+    let reset_at = window.get("reset_at").and_then(serde_json::Value::as_i64);
+    Some(json!({
+        "remaining_percent": 100.0 - used,
+        "is_trial": window.get("is_trial").and_then(serde_json::Value::as_bool) == Some(true),
+        "reset_at": reset_at,
+        "will_reset": window.get("will_reset").and_then(serde_json::Value::as_bool),
+        "allowed": limit.get("allowed").and_then(serde_json::Value::as_bool),
+        "limit_reached": limit.get("limit_reached").and_then(serde_json::Value::as_bool),
+    }))
+}
+
+#[cfg(test)]
+mod skydive_usage_tests {
+    use super::*;
+
+    #[test]
+    fn trial_usage_is_independent_of_shared_limits_and_validated() {
+        let mut response = json!({
+            "account_id": "account-a",
+            "email": "a@example.com",
+            "rate_limit": {
+                "allowed": true,
+                "limit_reached": false,
+                "primary_window": {"used_percent": 25, "is_trial": true, "reset_at": 2000000000, "will_reset": true},
+                "secondary_window": {"used_percent": 99},
+            }
+        });
+        let parse =
+            |value: &serde_json::Value| parse_skydive_usage(value, "account-a", "a@example.com");
+        let usage = parse(&response).unwrap();
+        assert_eq!(usage["remaining_percent"].as_f64(), Some(75.0));
+        assert_eq!(usage["is_trial"], true);
+        assert_eq!(usage["reset_at"], 2000000000);
+        response["rate_limit"]["primary_window"]["used_percent"] = json!(100);
+        assert_eq!(
+            parse(&response).unwrap()["remaining_percent"].as_f64(),
+            Some(0.0)
+        );
+        response["rate_limit"]["primary_window"]["used_percent"] = json!(0);
+        assert_eq!(
+            parse(&response).unwrap()["remaining_percent"].as_f64(),
+            Some(100.0)
+        );
+        response["account_id"] = json!("account-b");
+        assert!(parse(&response).is_none());
+    }
+
+    #[test]
+    fn shared_usage_selects_the_most_restrictive_window() {
+        let mut response = json!({
+            "account_id": "account-a",
+            "email": "a@example.com",
+            "rate_limit": {
+                "primary_window": {"used_percent": 10, "reset_at": 2000000000},
+                "secondary_window": {"used_percent": 75, "reset_at": 2000000100},
+            }
+        });
+        let parse =
+            |value: &serde_json::Value| parse_skydive_usage(value, "account-a", "a@example.com");
+        let usage = parse(&response).unwrap();
+        assert_eq!(usage["remaining_percent"].as_f64(), Some(25.0));
+        assert_eq!(usage["reset_at"], 2000000100);
+        assert_eq!(usage["is_trial"], false);
+        response["rate_limit"]["primary_window"]["used_percent"] = json!(101);
+        response["rate_limit"]["secondary_window"]["used_percent"] = json!(-1);
+        assert!(parse(&response).is_none());
+    }
+}
+
+fn parse_skydive_status(
+    payload: &serde_json::Value,
+    account_id: &str,
+    email: &str,
+) -> Option<serde_json::Value> {
+    let user = payload.get("user")?;
+    if user.pointer("/customIDs/account_id")?.as_str()? != account_id
+        || !user.get("email")?.as_str()?.eq_ignore_ascii_case(email)
+    {
+        return None;
+    }
+    // Statsig DJB2 is the SDK's unsigned 31-based string hash.
+    let evaluate = |group: &str, name: &str| {
+        let key = match payload.get("hash_used").and_then(serde_json::Value::as_str) {
+            Some("djb2") => name
+                .encode_utf16()
+                .fold(0u32, |hash, unit| {
+                    hash.wrapping_mul(31).wrapping_add(u32::from(unit))
+                })
+                .to_string(),
+            Some("none") => name.to_owned(),
+            _ => return None,
+        };
+        payload.get(group)?.get(key)?.get("value")
+    };
+    Some(json!({
+        "enabled": evaluate("feature_gates", "codex-app-skydive")?.as_bool()?,
+        "holiday_promo": evaluate("layer_configs", "skydive_holiday_promo")
+            .and_then(|value| value.get("enabled")).and_then(serde_json::Value::as_bool),
+        "checked_at": chrono::Utc::now().timestamp(),
+    }))
 }
 
 fn validate_usage_identity(account: &CodexAccount, body: &str) -> Result<(), String> {

@@ -3217,6 +3217,16 @@
     "other_group": "其他模型"
   },
   "codex": {
+    "skydive": {
+      "enabled": "可用",
+      "disabled": "無法使用",
+      "unknown": "狀態未知",
+      "promoLimit": "每週 60 分鐘 · 剩餘未知",
+      "trialRemaining": "剩餘約 {{minutes}} / 60 分鐘",
+      "resetAt": "重設時間 {{date}}",
+      "shared": "與 Codex 和 ChatGPT Work 共用額度",
+      "limitUnknown": "額度未知"
+    },
     "acpLaunch": {
       "effortManagedByModel": "由模型決定",
       "instanceUnavailable": "該執行個體已無法使用，請重新開啟預覽以選擇執行個體。",
