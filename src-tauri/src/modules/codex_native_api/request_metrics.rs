@@ -7,6 +7,68 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+// A zero-length top-level tools field is normal for Codex clients declaring
+// tools in input. Compare only structural counters, never content or schemas.
+#[derive(Default)]
+struct ContinuationShape {
+    checkpoints: usize,
+    instructions: usize,
+    tools: usize,
+    inline_tools: usize,
+    message_audio: usize,
+    tool_audio: usize,
+}
+
+impl ContinuationShape {
+    fn inspect(body: &Value) -> Self {
+        let mut shape = Self {
+            tools: body["tools"].as_array().map_or(0, Vec::len),
+            ..Default::default()
+        };
+        let audio = |parts: &Value| parts.as_array().map_or(0, |parts| {
+            parts.iter().filter(|part| part["type"] == "input_audio").count()
+        });
+        for item in body["input"].as_array().into_iter().flatten() {
+            match item["type"].as_str() {
+                Some("compaction" | "compaction_summary" | "context_compaction") => shape.checkpoints += 1,
+                Some("additional_tools") => {
+                    shape.inline_tools += item["tools"].as_array().map_or(0, Vec::len);
+                }
+                Some("message") | None => {
+                    if matches!(item["role"].as_str(), Some("system" | "developer")) {
+                        shape.instructions += 1;
+                    }
+                    shape.message_audio += audio(&item["content"]);
+                }
+                Some("function_call_output" | "custom_tool_call_output") => {
+                    shape.tool_audio += audio(&item["output"]);
+                }
+                _ => {}
+            }
+        }
+        shape
+    }
+}
+
+pub(super) fn trace_continuation(request_id: &str, source: &Value, wire: &Value) {
+    if !tracing::enabled!(target: "codex_api", tracing::Level::INFO) {
+        return;
+    }
+    let sent = ContinuationShape::inspect(wire);
+    if sent.checkpoints == 0 && sent.message_audio == 0 && sent.tool_audio == 0 {
+        return;
+    }
+    let client = ContinuationShape::inspect(source);
+    tracing::info!(target: "codex_api", request_id,
+        checkpoints_in=client.checkpoints, checkpoints_out=sent.checkpoints,
+        instruction_items_in=client.instructions, instruction_items_out=sent.instructions,
+        tools_in=client.tools, tools_out=sent.tools,
+        inline_tools_in=client.inline_tools, inline_tools_out=sent.inline_tools,
+        message_audio_in=client.message_audio, message_audio_out=sent.message_audio,
+        tool_audio_in=client.tool_audio, tool_audio_out=sent.tool_audio,
+        "[NativeAPI][continuation_shape]");
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestSize {

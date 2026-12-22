@@ -314,6 +314,35 @@ fn reasoning_effort_max_repair(body: &Value, error: &Value) -> Option<Repair> {
         .then_some(Repair::ReasoningEffortMax)
 }
 
+fn contains_inline_audio(parts: &Value) -> bool {
+    parts.as_array().is_some_and(|parts| parts.iter().any(|part| {
+        part["type"] == "input_audio" && part["audio_url"].as_str().is_some_and(|url| {
+            url.strip_prefix("data:audio/")
+                .and_then(|rest| rest.split_once(";base64,"))
+                .is_some_and(|(format, data)| !format.trim().is_empty() && !data.trim().is_empty())
+        })
+    }))
+}
+
+/// Media emitted by a client tool is carried by the result's output array.
+/// Never parse text, arguments, opaque references or tool schemas as media.
+/// The full identity and portability checks in mapping still run afterwards.
+fn has_replayable_audio_input(body: &Value) -> bool {
+    let Some(items) = body["input"].as_array() else { return false };
+    let mut tool_audio = false;
+    for item in items {
+        match item["type"].as_str() {
+            Some("message") | None if item["role"] == "user"
+                && contains_inline_audio(&item["content"]) => return true,
+            Some("function_call_output" | "custom_tool_call_output")
+                if item["call_id"].as_str().is_some_and(|id| !id.trim().is_empty())
+                    && contains_inline_audio(&item["output"]) => tool_audio = true,
+            _ => {}
+        }
+    }
+    tool_audio && super::identity::rebuild::paired_tools(items)
+}
+
 /// This signal is only for a checked capability replacement. It never
 /// authorizes deleting audio, retrying a transient failure, or cooling a key.
 pub(super) fn audio_rejection(
@@ -333,15 +362,7 @@ pub(super) fn audio_rejection(
         && prepared.request.target_account_id.is_none()
         && prepared.request.auxiliary.is_none()
         && prepared.request.required_capabilities.iter().any(|id| id == "audio_input")
-        && prepared.body["input"].as_array().is_some_and(|items| items.iter().any(|item| {
-            item["role"] == "user" && item["content"].as_array().is_some_and(|parts| {
-                parts.iter().any(|part| {
-                    part["type"] == "input_audio" && part["audio_url"].as_str()
-                        .is_some_and(|url| url.starts_with("data:audio/")
-                            && url.split_once(";base64,").is_some_and(|(_, data)| !data.is_empty()))
-                })
-            })
-        }))
+        && has_replayable_audio_input(&prepared.body)
 }
 
 fn repair(body: &Value, error: &Value) -> Option<Repair> {

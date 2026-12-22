@@ -34,25 +34,50 @@ pub(super) fn add_compaction_trigger(body: &mut Value) -> Result<(), ServiceErro
     Ok(())
 }
 
-/// A completed compaction item replaces the history before it. Some clients
-/// keep that old prefix in the next request as well, defeating compaction and
-/// causing an otherwise valid continuation to be rejected as malformed.
-/// Pending tool receipts are intentionally left untouched.
+/// A standalone compact response is a *window*, not just its encrypted item.
+/// Its prefix can carry the only tool declarations, instructions, user messages,
+/// or settings. An inline trigger need not carry those tools in its ciphertext.
+/// Never infer redundancy from a marker alone. Only collapse an exact duplicate
+/// of the entire leading window with the very same identified checkpoint.
 pub(super) fn trim_redundant_compacted_history(body: &mut Value) -> bool {
-    let Some(items) = body.get_mut("input").and_then(Value::as_array_mut) else { return false; };
-    let Some(index) = items.iter().rposition(|item| {
-        item["type"] == "compaction"
-            && item["encrypted_content"].as_str().is_some_and(|value| !value.trim().is_empty())
-    }) else { return false; };
-    if index == 0 || index + 1 >= items.len() { return false; }
-    let tail = &items[index + 1..];
-    if tail.iter().any(|item| matches!(item["type"].as_str(), Some("function_call_output" | "computer_call_output" | "custom_tool_call_output"))) {
+    if ["previous_response_id", "conversation", "conversation_id"]
+        .iter()
+        .any(|key| body.get(key).is_some_and(|v| !v.is_null()))
+    {
         return false;
     }
-    if !tail.iter().any(|item| item["role"] == "user" || (item["type"] == "message" && item["role"] == "user")) {
+    let Some(items) = body.get_mut("input").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    let Some(index) = items.iter().position(|item| item["type"] == "compaction") else {
+        return false;
+    };
+    let window = index + 1;
+    if window > (items.len() - 1) / 2
+        || !["id", "encrypted_content"].iter().all(|key| {
+            items[index][*key].as_str().is_some_and(|s| !s.trim().is_empty())
+        })
+        || items[window + index] != items[index]
+        || items[..window] != items[window..2 * window]
+    {
         return false;
     }
-    items.drain(..index);
+    // No partial conversations, unrecognised extensions, or in-flight tool
+    // pairs. A newer invocation may refer to any of the original item IDs.
+    let ordinary = |item: &Value| match item["type"].as_str() {
+        Some("message") | None => matches!(item["role"].as_str(),
+            Some("user" | "developer" | "system" | "assistant")),
+        Some("additional_tools" | "configuration_update") => true,
+        _ => false,
+    };
+    let tail = &items[2 * window..];
+    if !items[..index].iter().all(ordinary)
+        || !tail.iter().all(ordinary)
+        || !tail.iter().any(|item| item["role"] == "user")
+    {
+        return false;
+    }
+    items.drain(..window);
     true
 }
 
@@ -314,15 +339,35 @@ mod compact_history_tests {
     use super::*;
 
     #[test]
-    fn trims_prefix_only_for_a_new_user_turn() {
+    fn retains_unique_history_before_a_fresh_user_turn() {
         let mut body = json!({"input":[
             {"type":"message","role":"user","content":"old"},
             {"type":"compaction","encrypted_content":"cipher"},
             {"type":"message","role":"user","content":"new"}
         ]});
-        assert!(trim_redundant_compacted_history(&mut body));
-        assert_eq!(body["input"].as_array().unwrap().len(), 2);
-        assert_eq!(body["input"][0]["type"], "compaction");
+        let original = body.clone();
+        assert!(!trim_redundant_compacted_history(&mut body));
+        assert_eq!(body, original);
+    }
+
+    #[test]
+    fn preserves_compaction_window_with_inline_tools_and_instructions() {
+        let mut body = json!({"input":[
+            {"type":"message","role":"system","content":"system policy"},
+            {"type":"message","role":"developer","content":"current instructions"},
+            {"type":"additional_tools","role":"developer","tools":[
+                {"type":"function","name":"inspect_file","parameters":{"type":"object"}}
+            ]},
+            {"type":"message","role":"user","content":"original constraints"},
+            {"type":"configuration_update","reasoning":{"effort":"max"}},
+            {"type":"function_call","name":"inspect_file","arguments":"{}","call_id":"probe"},
+            {"type":"function_call_output","call_id":"probe","output":"already checked"},
+            {"type":"compaction","id":"cmp_1","encrypted_content":"opaque-state"},
+            {"type":"message","role":"user","content":"continue"}
+        ]});
+        let original = body.clone();
+        assert!(!trim_redundant_compacted_history(&mut body));
+        assert_eq!(body, original);
     }
 
     #[test]
@@ -345,5 +390,53 @@ mod compact_history_tests {
             {"type":"function_call_output","call_id":"call_1","output":"done"}
         ]});
         assert!(!trim_redundant_compacted_history(&mut body));
+    }
+
+    fn duplicated_window() -> Value {
+        let mut items = vec![
+            json!({"type":"message","role":"developer","content":"preserve instructions"}),
+            json!({"type":"additional_tools","tools":[{"type":"function","name":"probe"}]}),
+            json!({"type":"message","role":"user","content":"save the complete track"}),
+            json!({"type":"compaction","id":"cmp_a","encrypted_content":"opaque"}),
+        ];
+        items.extend_from_within(..);
+        items.push(json!({"type":"configuration_update","reasoning":{"effort":"max"}}));
+        items.push(json!({"role":"user","content":"continue"}));
+        json!({"input":items, "tools":[{"type":"web_search"}], "instructions":"keep this"})
+    }
+
+    #[test]
+    fn only_an_exact_repeated_window_is_collapsed_once() {
+        let mut body = duplicated_window();
+        let mut expected = body.clone();
+        expected["input"].as_array_mut().unwrap().drain(..4);
+        assert!(trim_redundant_compacted_history(&mut body));
+        assert_eq!(body, expected);
+        assert!(!trim_redundant_compacted_history(&mut body));
+        assert_eq!(body, expected);
+    }
+
+    #[test]
+    fn ambiguous_anchored_or_inflight_history_is_preserved() {
+        for variant in 0..12 {
+            let mut body = duplicated_window();
+            match variant {
+                0 => body["previous_response_id"] = json!("resp_parent"),
+                1 => body["conversation_id"] = json!("conv_owner"),
+                2 => body["conversation"] = json!({"id":"conv_owner"}),
+                3 => body["input"][7]["id"] = json!("cmp_b"),
+                4 => body["input"][7]["encrypted_content"] = json!("new-state"),
+                5 => body["input"][5]["tools"][0]["name"] = json!("different"),
+                6 => body["input"][4]["content"] = json!("new instructions"),
+                7 => body["input"][9] = json!({"type":"function_call_output","call_id":"pending","output":"ok"}),
+                8 => body["input"][8] = json!({"type":"context_compaction","encrypted_content":"next"}),
+                9 => for i in [3, 7] { body["input"][i]["id"] = Value::Null; },
+                10 => for i in [3, 7] { body["input"][i]["encrypted_content"] = json!(" "); },
+                _ => for i in [0, 4] { body["input"][i] = json!({"type":"unknown_extension"}); },
+            }
+            let original = body.clone();
+            assert!(!trim_redundant_compacted_history(&mut body), "{variant}");
+            assert_eq!(body, original, "{variant}");
+        }
     }
 }

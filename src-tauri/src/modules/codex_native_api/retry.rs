@@ -334,10 +334,15 @@ async fn send_inner(
         } else {
             prepared.plan_tools_context = None;
             if !compact
+                && raw.is_none()
                 && prepared.route.chatgpt
+                && prepared.route.wire_api == WireApi::Responses
                 && !super::grok_errors::applies(&prepared.route)
                 && prepared.raw_chat.is_none()
                 && prepared.image_route_request.is_none()
+                && prepared.request.auxiliary.is_none()
+                && !headers.contains_key("x-codex-turn-state")
+                && !headers.contains_key("conversation_id")
             {
                 super::codex_wire::trim_redundant_compacted_history(&mut body);
             }
@@ -470,6 +475,11 @@ async fn send_inner(
                 parent,
             ))
             .await?;
+        if codex_backend && !prepared.route.chatgpt_plan && !compact && protocol == WireApi::Responses {
+            super::request_metrics::trace_continuation(
+                tracker.diagnostic_request_id(), &prepared.source_body, &body,
+            );
+        }
         let request = prepared.route.client.post(url).headers(headers);
         let request = match summary_body {
             Some(encoded) => request.body(encoded),
