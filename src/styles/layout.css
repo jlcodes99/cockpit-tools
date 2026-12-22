@@ -449,13 +449,21 @@ html[data-reduced-motion="true"] .windows-window-titlebar::before {
   width: 44px; /* 加大 logo (was 40px) */
   height: 44px;
   border-radius: 16px;
-  background: var(--gradient-primary);
+  background: transparent;
   color: white;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   cursor: default;
+}
+
+.brand-logo-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
 }
 
 .nav-items {
