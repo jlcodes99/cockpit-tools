@@ -125,6 +125,7 @@ pub mod codex_api_identity;
 pub mod codex_managed_model_catalog_version;
 pub mod codex_oauth;
 pub mod authorization_browser;
+pub mod edge_host;
 pub(crate) mod codex_provider_protocol;
 pub(crate) mod codex_provider_discovered_models;
 pub(crate) mod codex_provider_tool_search;

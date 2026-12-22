@@ -1422,6 +1422,48 @@ fn try_parse_pending_oauth_delimited_line(line: &str) -> Option<(String, CodexAc
     ))
 }
 
+#[cfg(test)]
+#[test]
+fn pasted_aliases_keep_their_own_details_after_reopening_storage() {
+    use crate::modules::secure_account_storage::{read_at, write_at};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let rows = [
+        ("demo@example.invalid", r"test\*一", "JBSWY3DPEHPK3PXP"),
+        ("demo+tag@example.invalid", "test,#二", "GEZDGNBVGY3TQOJQ"),
+    ];
+    let mut index = Vec::new();
+    for (email, password, factor) in rows {
+        let line = format!("{email}----{password}----{factor}");
+        let (address, update) = try_parse_pending_oauth_delimited_line(&line).unwrap();
+        let id = build_account_storage_id(&address, Some("pending_oauth"), None);
+        let detail = serde_json::json!({
+            "id": id, "email": address, "account_password": update.account_password,
+            "two_factor_secret": update.two_factor_secret,
+        });
+        let path = root.join(format!("{id}.json"));
+        write_at(root, &path, "codex", &detail, &[]).unwrap();
+        index.push((id, address));
+    }
+
+    let path = root.join("fixture-index.json");
+    std::fs::write(&path, serde_json::to_vec(&index).unwrap()).unwrap();
+    drop(index);
+    let restored: Vec<(String, String)> =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    for (email, password, factor) in rows.into_iter().rev() {
+        let selected = pending_import_id(
+            &email.to_ascii_uppercase(),
+            restored.iter().map(|(id, address)| (id.as_str(), address.as_str())),
+        ).unwrap().unwrap();
+        let detail: serde_json::Value =
+            read_at(root, &root.join(format!("{selected}.json"))).unwrap();
+        assert_eq!(detail["email"], email);
+        assert_eq!(detail["account_password"], password);
+        assert_eq!(detail["two_factor_secret"], factor);
+    }
+}
+
 async fn import_accounts_from_token_lines(content: &str) -> Result<Vec<CodexAccount>, String> {
     let lines: Vec<String> = content
         .lines()

@@ -14,6 +14,9 @@ mod macos_login_restore;
 mod windows_startup;
 
 #[cfg(windows)]
+pub use modules::edge_host::try_run as try_run_edge_host;
+
+#[cfg(windows)]
 pub fn try_run_antigravity_background_worker() -> Option<i32> {
     modules::antigravity_background::windows::try_run()
 }
@@ -1342,7 +1345,9 @@ pub fn run() {
             commands::codex::codex_oauth_device_auth_start,
             modules::authorization_browser::authorization_list_browsers,
             modules::authorization_browser::authorization_validate_browser,
+            modules::edge_host::configure_edge_host,
             commands::codex::codex_oauth_open_browser,
+            commands::codex::codex_open_saved_login_browser,
             modules::authorization_browser::authorization_open_link,
             commands::codex::codex_oauth_open_incognito_window,
             commands::codex::codex_oauth_open_incognito_browser,
@@ -1418,6 +1423,7 @@ pub fn run() {
             commands::codex::update_codex_account_api_model_mappings,
             commands::codex::update_codex_account_instance_access,
             commands::codex::create_pending_codex_oauth_account,
+            commands::codex::import_codex_pasted_login,
             commands::codex::fetch_codex_account_note_mail_url,
             commands::codex::codex_wakeup_get_cli_status,
             #[cfg(any(unix, windows))]

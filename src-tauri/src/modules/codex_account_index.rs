@@ -1131,12 +1131,23 @@ fn save_account_with_tombstone_guard(account: &CodexAccount) -> Result<(), Strin
 }
 
 fn save_account_unchecked(account: &CodexAccount) -> Result<(), String> {
+    save_account_detail_checked(account, |_| Ok(()))
+}
+
+fn save_account_detail_checked(
+    account: &CodexAccount,
+    validate: impl FnOnce(Option<&serde_json::Value>) -> Result<(), String>,
+) -> Result<(), String> {
     if account.official_registration_id.is_some() {
         return Err("API_SERVICE_RUNTIME_ACCOUNT_READ_ONLY".into());
     }
     let path = get_accounts_dir().join(format!("{}.json", &account.id));
-    crate::modules::secure_account_storage::write_account_preserving_switch_time(&path, "codex",
-        &crate::modules::codex_account_proxy::storage_value(account)?)?;
+    crate::modules::secure_account_storage::write_account_with_switch_time_check(
+        &path,
+        "codex",
+        &crate::modules::codex_account_proxy::storage_value(account)?,
+        validate,
+    )?;
     routing_cache::invalidate(&path);
     Ok(())
 }
@@ -1149,13 +1160,20 @@ fn save_account_from_user_action(account: &mut CodexAccount) -> Result<(), Strin
 }
 
 fn save_account_from_user_action_unlocked(account: &mut CodexAccount) -> Result<(), String> {
+    save_account_from_user_action_checked(account, |_| Ok(()))
+}
+
+fn save_account_from_user_action_checked(
+    account: &mut CodexAccount,
+    validate: impl FnOnce(Option<&serde_json::Value>) -> Result<(), String>,
+) -> Result<(), String> {
     let tombstone = read_account_tombstone(&account.id);
     if let Some(tombstone) = tombstone.as_ref() {
         account.token_generation = account
             .token_generation
             .max(tombstone.generation.saturating_add(1));
     }
-    save_account_unchecked(account)?;
+    save_account_detail_checked(account, validate)?;
     if tombstone.is_some() {
         write_account_tombstone(
             &account.id,

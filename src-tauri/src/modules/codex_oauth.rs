@@ -4,7 +4,6 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::net::TcpListener;
@@ -14,6 +13,19 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 use uuid::Uuid;
+
+#[cfg(windows)]
+#[path = "codex_login_menu.rs"]
+pub(crate) mod login_menu;
+
+// A new browser or WebView launch invalidates the previous autofill choice,
+// including a retry of the same OAuth request.
+#[cfg(windows)]
+pub(crate) static LOGIN_SURFACE: AtomicU64 = AtomicU64::new(0);
+
+#[path = "codex_saved_login.rs"]
+mod saved_login;
+pub use saved_login::SavedLogin;
 
 const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const AUTH_ENDPOINT: &str = "https://auth.openai.com/oauth/authorize";
@@ -132,6 +144,9 @@ struct OAuthState {
     exchange_redirect_uri: Option<String>,
     #[serde(default)]
     proxy_required: bool,
+    // Never restore an account choice in another desktop process.
+    #[serde(skip)]
+    saved_login: Option<SavedLogin>,
 }
 
 struct PendingOAuthProxy {
@@ -144,6 +159,7 @@ struct PendingOAuthProxy {
 
 pub struct CodexOAuthCompletion {
     pub tokens: CodexTokens,
+    pub saved_login: Option<SavedLogin>,
     pub proxy_url: Option<String>,
 }
 
@@ -228,7 +244,8 @@ fn persist_state_to_disk(state: Option<&OAuthState>) {
     let result = match state {
         // Device auth is tied to an in-process poller. Do not restore a stale
         // device code after restart as if it were a local callback flow.
-        Some(value) if value.device_auth_id.is_some() => {
+        // Explicit account choices are scoped to this desktop dialog, too.
+        Some(value) if value.device_auth_id.is_some() || value.saved_login.is_some() => {
             crate::modules::oauth_pending_state::clear(OAUTH_STATE_FILE)
         }
         Some(value) => crate::modules::oauth_pending_state::save(OAUTH_STATE_FILE, value),
@@ -346,7 +363,7 @@ async fn prepare_proxy(login_id: String, input: String) -> Result<PendingOAuthPr
 }
 
 fn ensure_callback_listener_for_state(app_handle: &AppHandle, state: &OAuthState) {
-    if state.device_auth_id.is_some() {
+    if state.device_auth_id.is_some() || state.code.is_some() {
         return;
     }
     if state.expires_at <= now_timestamp() {
@@ -654,6 +671,7 @@ pub async fn start_device_auth(
         device_poll_interval_seconds: Some(poll_interval_seconds),
         exchange_redirect_uri: Some(DEVICE_EXCHANGE_REDIRECT_URI.to_string()),
         proxy_required: false,
+        saved_login: None,
     };
     install_oauth_state(state, None)?;
     tokio::spawn(poll_device_token(
@@ -671,52 +689,12 @@ pub async fn start_device_auth(
     })
 }
 
-fn decode_query_component(value: &str) -> String {
-    urlencoding::decode(value)
-        .map(|v| v.into_owned())
-        .unwrap_or_else(|_| value.to_string())
-}
+#[path = "codex_oauth_callback.rs"]
+mod callback;
 
-fn parse_query_params(query: &str) -> HashMap<String, String> {
-    query
-        .split('&')
-        .filter_map(|pair| {
-            let mut parts = pair.splitn(2, '=');
-            let key = parts.next()?.trim();
-            if key.is_empty() {
-                return None;
-            }
-            let raw_value = parts.next().unwrap_or("");
-            Some((key.to_string(), decode_query_component(raw_value)))
-        })
-        .collect()
-}
-
-fn parse_callback_url(callback_url: &str, port: u16) -> Result<Url, String> {
-    let trimmed = callback_url.trim();
-    if trimmed.is_empty() {
-        return Err("回调链接不能为空".to_string());
-    }
-
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        return Url::parse(trimmed).map_err(|e| format!("回调链接格式无效: {}", e));
-    }
-
-    if trimmed.starts_with('/') {
-        return Url::parse(format!("http://localhost:{}{}", port, trimmed).as_str())
-            .map_err(|e| format!("回调链接格式无效: {}", e));
-    }
-
-    Url::parse(
-        format!(
-            "http://localhost:{}/auth/callback?{}",
-            port,
-            trimmed.trim_start_matches('?')
-        )
-        .as_str(),
-    )
-    .map_err(|e| format!("回调链接格式无效: {}", e))
-}
+#[cfg(any(windows, test))]
+#[path = "codex_edge_launch.rs"]
+pub(crate) mod edge_launch;
 
 fn build_auth_url(redirect_uri: &str, code_challenge: &str, state: &str) -> String {
     let mut url = Url::parse(AUTH_ENDPOINT).expect("valid Codex OAuth authorize endpoint");
@@ -801,21 +779,54 @@ fn browser_authorization_url(pending: &OAuthState, login_id: &str) -> Result<Str
     Ok(pending.auth_url.clone())
 }
 
-pub(crate) fn open_oauth_browser(login_id: &str, browser_id: &str) -> Result<(), String> {
+fn verify_saved_login(choice: &SavedLogin) -> Result<(), String> {
+    let index = crate::modules::codex_account::load_account_index();
+    choice.check_index(
+        index.accounts.iter().map(|row| (row.id.as_str(), row.email.as_str())),
+    )
+}
+
+fn browser_login_link(link: Url, choice: Option<&SavedLogin>) -> Result<Url, String> {
+    if let Some(choice) = choice {
+        return selected_window_url(&link, &choice.email);
+    }
+    Ok(link)
+}
+
+pub(crate) fn saved_browser_choice(login_id: &str) -> Result<(Option<SavedLogin>, String), String> {
     hydrate_oauth_state_if_missing();
-    let auth_url = {
-        let state = OAUTH_STATE.lock().map_err(|_| "AUTHORIZATION_BROWSER_OPEN_FAILED")?;
-        let pending = state.as_ref().ok_or("CODEX_PRIVATE_BROWSER_SESSION_INVALID")?;
-        browser_authorization_url(pending, login_id)?
+    let (choice, auth_url) = {
+        let state = OAUTH_STATE
+            .lock()
+            .map_err(|_| "AUTHORIZATION_BROWSER_OPEN_FAILED")?;
+        let pending = state
+            .as_ref()
+            .ok_or("CODEX_PRIVATE_BROWSER_SESSION_INVALID")?;
+        (
+            pending.saved_login.clone(),
+            browser_authorization_url(pending, login_id)?,
+        )
     };
-    let link = browser::web_url(&auth_url)?;
+    if let Some(choice) = &choice {
+        verify_saved_login(choice)?;
+    }
+    Ok((choice, auth_url))
+}
+
+pub(crate) fn oauth_browser_link(login_id: &str) -> Result<Url, String> {
+    let (choice, auth_url) = saved_browser_choice(login_id)?;
+    checked_browser_link(&auth_url, choice.as_ref())
+}
+
+fn checked_browser_link(auth_url: &str, choice: Option<&SavedLogin>) -> Result<Url, String> {
+    let link = browser::web_url(auth_url)?;
     if link.scheme() != "https"
         || link.host_str() != Some("chatgpt.com")
         || link.path() != "/codex/desktop-auth"
     {
         return Err("CODEX_PRIVATE_BROWSER_SESSION_INVALID".into());
     }
-    browser::open_browser(browser_id, &link)
+    browser_login_link(link, choice)
 }
 
 /// 将授权地址包装成官方桌面使用的 hosted login 地址。
@@ -851,14 +862,59 @@ fn authorize_url_matches_pending(url: &Url, pending: &OAuthState) -> bool {
     Url::parse(&pending.auth_url).is_ok_and(|expected| expected == *url)
 }
 
-fn is_callback_navigation(url: &Url, callback_port: u16) -> bool {
-    url.scheme() == "http"
-        && url.host_str() == Some("localhost")
-        && url.port() == Some(callback_port)
-        && url.path() == "/auth/callback"
+// Validate both endpoints without sending the selected address before a click.
+fn selected_window_url(hosted: &Url, email: &str) -> Result<Url, String> {
+    let invalid = "CODEX_PRIVATE_BROWSER_SESSION_INVALID";
+    let endpoint = |url: &Url, expected: &str| {
+        let mut base = url.clone();
+        base.set_query(None);
+        base.as_str() == expected
+    };
+    if !endpoint(hosted, OFFICIAL_HOSTED_AUTH_ENDPOINT)
+        || hosted.query_pairs().any(|(key, _)| key == "login_hint")
+        || email.matches('@').count() != 1 || email.contains("----")
+        || email.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(invalid.into());
+    }
+    let mut links = hosted.query_pairs().filter(|(key, _)| key == "authorize_url");
+    let (_, inner) = links.next().ok_or(invalid)?;
+    let url = Url::parse(&inner).map_err(|_| invalid)?;
+    if links.next().is_some() || !endpoint(&url, AUTH_ENDPOINT)
+        || url.query_pairs().any(|(key, _)| key == "login_hint")
+    {
+        return Err(invalid.into());
+    }
+    Ok(hosted.clone())
 }
 
-pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<(), String> {
+#[cfg(test)]
+#[test]
+fn selected_login_keeps_the_email_out_of_both_authorization_urls() {
+    let hosted = |url: &str| Url::parse(&hosted_auth_url(url)).unwrap();
+    let base = hosted(&format!("{AUTH_ENDPOINT}?state=test%2Bvalue&scope=openid"));
+    let selected = selected_window_url(&base, "demo+tag@example.invalid").unwrap();
+    assert_eq!(selected, base);
+    assert!(!selected.as_str().contains("login_hint"));
+    let inner_hint = hosted(&format!("{AUTH_ENDPOINT}?login_hint=other"));
+    assert!(selected_window_url(&inner_hint, "demo@example.invalid").is_err());
+    let mut outer_hint = base.clone();
+    outer_hint.query_pairs_mut().append_pair("login_hint", "other");
+    assert!(selected_window_url(&outer_hint, "demo@example.invalid").is_err());
+    assert!(selected_window_url(&base, "demo@example.invalid----fixture").is_err());
+    assert!(selected_window_url(&hosted("https://example.invalid/"), "a@example.invalid").is_err());
+    let mut wrong_host = base.clone();
+    wrong_host.set_host(Some("example.invalid")).unwrap();
+    assert!(selected_window_url(&wrong_host, "a@example.invalid").is_err());
+}
+
+pub fn open_incognito_oauth_window(
+    app: &AppHandle,
+    auth_url: &str,
+    selected_account_id: Option<&str>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    let opener = selected_account_id.and_then(|_| login_menu::active_opener(app));
     hydrate_oauth_state_if_missing();
     let parsed = Url::parse(auth_url.trim())
         .map_err(|error| format!("Codex OAuth 授权地址无效: {}", error))?;
@@ -871,10 +927,32 @@ pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<()
     if pending.expires_at <= now_timestamp() {
         return Err("Codex OAuth 登录已超时，请重新发起授权".to_string());
     }
+    if pending.code.is_some() || pending.device_auth_id.is_some() {
+        return Err("CODEX_PRIVATE_BROWSER_SESSION_INVALID".into());
+    }
     if !authorize_url_matches_pending(&parsed, &pending) {
         return Err("Codex OAuth 授权地址与当前登录会话不匹配".to_string());
     }
 
+    if let Some(choice) = &pending.saved_login {
+        choice.check_target(selected_account_id)?;
+    }
+    let selected = if let Some(id) = selected_account_id {
+        let index = crate::modules::codex_account::load_account_index();
+        if let Some(choice) = &pending.saved_login {
+            choice.check_index(
+                index.accounts.iter().map(|row| (row.id.as_str(), row.email.as_str())),
+            )?;
+        }
+        Some(index.accounts.into_iter().find(|item| item.id == id)
+            .ok_or("CODEX_PRIVATE_BROWSER_SESSION_INVALID")?)
+    } else {
+        None
+    };
+    let parsed = match selected.as_ref() {
+        Some(entry) => selected_window_url(&parsed, &entry.email)?,
+        None => parsed,
+    };
     let browser_proxy = if pending.proxy_required {
         if cfg!(target_os = "macos") {
             return Err("PROXY_OAUTH_BROWSER_UNSUPPORTED".into());
@@ -886,7 +964,9 @@ pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<()
     };
     let callback = Url::parse(&format!("http://localhost:{}/auth/callback", pending.port))
         .map_err(|_| "Codex OAuth callback is invalid")?;
-    build_incognito_oauth_window(
+    #[cfg(windows)]
+    let surface = LOGIN_SURFACE.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    let window = build_incognito_oauth_window(
         app,
         OAUTH_WINDOW_LABEL,
         "Codex OAuth",
@@ -894,7 +974,20 @@ pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<()
         callback,
         browser_proxy,
         &pending.login_id,
-    )
+    )?;
+    #[cfg(windows)]
+    if let Some(entry) = selected {
+        if login_menu::install(&window, pending.login_id, entry.id, entry.email, surface).is_err() {
+            // The official sign-in must remain usable even if the OS menu fails.
+            logger::log_warn("Codex OAuth 登录菜单不可用");
+        }
+        if let Some(main) = opener {
+            login_menu::focus_opened_window(&window, main, surface);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+    Ok(())
 }
 
 /// Shared ephemeral WebView for independent OAuth registrations. The caller
@@ -908,7 +1001,7 @@ pub(crate) fn build_incognito_oauth_window(
     callback: Url,
     browser_proxy: Option<Url>,
     login_id: &str,
-) -> Result<(), String> {
+) -> Result<tauri::WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(label) {
         window.destroy().map_err(|_| "OAuth window reset failed")?;
     }
@@ -958,9 +1051,7 @@ pub(crate) fn build_incognito_oauth_window(
             allowed
         })
         .build()
-        .map_err(|error| format!("创建 Codex OAuth 无痕窗口失败: {}", error))?;
-
-    Ok(())
+        .map_err(|error| format!("创建 Codex OAuth 无痕窗口失败: {}", error))
 }
 
 pub fn close_oauth_window(app: &AppHandle) -> Result<(), String> {
@@ -1014,6 +1105,28 @@ impl PrivateBrowserKind {
     }
 }
 
+#[cfg(any(windows, test))]
+fn private_browser_choice(id: &str) -> Option<PrivateBrowserKind> {
+    match id {
+        "edge" => Some(PrivateBrowserKind::Edge),
+        "chrome" | "chromium" => Some(PrivateBrowserKind::Chrome),
+        "firefox" => Some(PrivateBrowserKind::Firefox),
+        "brave" => Some(PrivateBrowserKind::Brave),
+        "opera" => Some(PrivateBrowserKind::Opera),
+        "vivaldi" => Some(PrivateBrowserKind::Vivaldi),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn private_browser_choice_requires_an_exact_id() {
+    let kind = private_browser_choice("edge").unwrap();
+    assert_eq!(kind.launch_args("url"), ["--inprivate", "--new-window", "url"]);
+    assert_eq!(private_browser_choice("custom:edge.exe"), None);
+    assert_eq!(private_browser_choice("unknown"), None);
+}
+
 fn parse_windows_command_executable(command_line: &str) -> Option<std::path::PathBuf> {
     let trimmed = command_line.trim();
     if trimmed.is_empty() {
@@ -1046,7 +1159,7 @@ fn parse_windows_command_executable(command_line: &str) -> Option<std::path::Pat
 const PRIVATE_BROWSER_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[cfg(target_os = "windows")]
-fn windows_default_browser_prog_id() -> Option<String> {
+pub(crate) fn windows_default_browser_prog_id() -> Option<String> {
     let mut command = std::process::Command::new("reg.exe");
     command.args([
         "query",
@@ -1100,8 +1213,20 @@ fn windows_prog_id_executable(prog_id: &str) -> Option<std::path::PathBuf> {
 #[cfg(target_os = "windows")]
 fn open_windows_private_browser(
     auth_url: &str,
+    browser_id: Option<&str>,
 ) -> Result<(std::path::PathBuf, PrivateBrowserKind), String> {
     use std::os::windows::process::CommandExt;
+    // An explicit browser must never silently fall back to a different profile.
+    if let Some(id) = browser_id {
+        let kind = private_browser_choice(id).ok_or("CODEX_PRIVATE_BROWSER_UNAVAILABLE")?;
+        let path = browser::installed_application(id).ok_or("CODEX_PRIVATE_BROWSER_UNAVAILABLE")?;
+        std::process::Command::new(&path)
+            .creation_flags(0x08000000)
+            .args(kind.launch_args(auth_url))
+            .spawn()
+            .map_err(private_browser_launch_error)?;
+        return Ok((path, kind));
+    }
     let default_prog_id = windows_default_browser_prog_id();
     let default_kind = default_prog_id
         .as_deref()
@@ -1389,7 +1514,7 @@ fn private_browser_launch_error(error: impl std::fmt::Display) -> String {
     "CODEX_PRIVATE_BROWSER_LAUNCH_FAILED".to_string()
 }
 
-pub fn open_incognito_oauth_browser(auth_url: &str) -> Result<(), String> {
+pub fn open_incognito_oauth_browser(auth_url: &str, browser_id: Option<&str>) -> Result<(), String> {
     hydrate_oauth_state_if_missing();
     const INVALID_SESSION: &str = "CODEX_PRIVATE_BROWSER_SESSION_INVALID";
     let parsed = Url::parse(auth_url.trim()).map_err(|_| INVALID_SESSION.to_string())?;
@@ -1399,16 +1524,26 @@ pub fn open_incognito_oauth_browser(auth_url: &str) -> Result<(), String> {
         .as_ref()
         .cloned()
         .ok_or_else(|| INVALID_SESSION.to_string())?;
-    if pending.expires_at <= now_timestamp() || !authorize_url_matches_pending(&parsed, &pending) {
+    if pending.expires_at <= now_timestamp()
+        || pending.code.is_some()
+        || pending.device_auth_id.is_some()
+        || !authorize_url_matches_pending(&parsed, &pending)
+    {
         return Err(INVALID_SESSION.to_string());
     }
     if pending.proxy_required {
         return Err("PROXY_OAUTH_BROWSER_UNSUPPORTED".to_string());
     }
 
+    if let Some(choice) = &pending.saved_login {
+        verify_saved_login(choice)?;
+    }
+    let parsed = browser_login_link(parsed, pending.saved_login.as_ref())?;
+    #[cfg(not(windows))]
+    let _ = browser_id;
     #[cfg(target_os = "windows")]
     let kind = {
-        let (_browser, kind) = open_windows_private_browser(parsed.as_str())?;
+        let (_browser, kind) = open_windows_private_browser(parsed.as_str(), browser_id)?;
         kind
     };
 
@@ -1466,10 +1601,23 @@ fn take_matching_login(
 // The listener checks its own login every 100 ms. Sending /cancel by port could hit
 // a different login that has already rebound that port.
 fn remove_oauth_state(login_id: Option<&str>, state: Option<&str>) -> Result<bool, String> {
+    remove_oauth_state_if(login_id, state, |_| true)
+}
+
+fn remove_oauth_state_if(
+    login_id: Option<&str>,
+    state: Option<&str>,
+    should_remove: impl FnOnce(&OAuthState) -> bool,
+) -> Result<bool, String> {
     let mut guard = OAUTH_STATE.lock().unwrap();
+    if !guard.as_ref().is_some_and(should_remove) {
+        return Ok(false);
+    }
     if take_matching_login(&mut guard, login_id, state)?.is_none() {
         return Ok(false);
     }
+    #[cfg(windows)]
+    LOGIN_SURFACE.fetch_add(1, Ordering::AcqRel);
     persist_state_to_disk(None);
     let lease = OAUTH_PROXY.lock().map_err(|_| "PROXY_OAUTH_UNAVAILABLE")?.take();
     drop(guard);
@@ -1502,7 +1650,14 @@ pub async fn start_oauth_login(
     app_handle: AppHandle,
     proxy_url: Option<String>,
     reauth_account_id: Option<String>,
+    saved_login: Option<SavedLogin>,
 ) -> Result<CodexOAuthLoginStartResponse, String> {
+    if let Some(choice) = &saved_login {
+        if reauth_account_id.is_some() {
+            choice.check_target(reauth_account_id.as_deref())?;
+        }
+        verify_saved_login(choice)?;
+    }
     let _start_guard = OAUTH_START_GATE
         .try_lock()
         .map_err(|_| "CODEX_OAUTH_START_BUSY")?;
@@ -1549,6 +1704,9 @@ pub async fn start_oauth_login(
                 drop(oauth_state);
                 clear_oauth_state_if_matches(&expected_state, &expected_login_id);
             } else {
+                if state.saved_login != saved_login || state.device_auth_id.is_some() {
+                    return Err("CODEX_PRIVATE_BROWSER_SESSION_INVALID".into());
+                }
                 if state.proxy_required != requested_proxy.is_some()
                     || (state.proxy_required
                         && active_proxy(&state.login_id).map_or(true, |(raw, _, _)| {
@@ -1606,6 +1764,7 @@ pub async fn start_oauth_login(
         device_poll_interval_seconds: None,
         exchange_redirect_uri: None,
         proxy_required: prepared_proxy.is_some(),
+        saved_login,
     };
 
     install_oauth_state(oauth_state, prepared_proxy)?;
@@ -1639,7 +1798,7 @@ async fn start_callback_server(
     callback_url: String,
     app_handle: AppHandle,
 ) {
-    use tiny_http::Response;
+    use callback::Rejection;
     let timeout = std::time::Duration::from_secs(OAUTH_TIMEOUT_SECONDS as u64);
 
     logger::log_info(&format!(
@@ -1650,177 +1809,101 @@ async fn start_callback_server(
     ));
 
     let start = std::time::Instant::now();
-    let mut clear_state_on_exit = false;
-
     loop {
-        let should_stop = {
-            let oauth_state = OAUTH_STATE.lock().unwrap();
-            match oauth_state.as_ref() {
-                Some(state) => state.state != expected_state || state.login_id != expected_login_id,
-                None => true,
+        let expired = {
+            let guard = OAUTH_STATE.lock().unwrap();
+            let Some(current) = guard.as_ref() else {
+                return;
+            };
+            if current.state != expected_state
+                || current.login_id != expected_login_id
+                || current.port != port
+                || current.code.is_some()
+                || current.device_auth_id.is_some()
+            {
+                return;
             }
+            current.expires_at <= now_timestamp() || start.elapsed() >= timeout
         };
-
-        if should_stop {
-            logger::log_info(&format!(
-                "Codex OAuth 已取消或状态已变更，停止回调监听: login_id={}",
-                expected_login_id
-            ));
+        if expired {
             break;
         }
 
-        if start.elapsed() > timeout {
-            logger::log_error(&format!(
-                "Codex OAuth 回调超时: login_id={}, callback_url={}, elapsed={}s",
-                expected_login_id,
-                callback_url,
-                start.elapsed().as_secs()
-            ));
-            clear_state_on_exit = true;
-            break;
+        #[cfg(windows)]
+        if let Some(surface) = crate::modules::edge_host::missed_connection(&expected_login_id) {
+            // Only the main window needs this launch number. Never send the
+            // selected address, the authorization URL or any form values.
+            let _ = app_handle.emit_to("main", "codex-edge-not-connected", surface.to_string());
         }
-
         if let Ok(Some(request)) = server.try_recv() {
-            let url = request.url().to_string();
-
-            if url.starts_with("/auth/callback") {
-                let has_query = url.contains('?');
-                logger::log_info(&format!(
-                    "Codex OAuth 收到回调请求: login_id={}, path=/auth/callback, has_query={}",
-                    expected_login_id, has_query
-                ));
-                let query = url.split('?').nth(1).unwrap_or("");
-                let params = parse_query_params(query);
-                let code = params.get("code").cloned().unwrap_or_default();
-                let state = params.get("state").cloned().unwrap_or_default();
-                logger::log_info(&format!(
-                    "Codex OAuth 回调参数检查: login_id={}, has_code={}, has_state={}",
-                    expected_login_id,
-                    !code.is_empty(),
-                    !state.is_empty()
-                ));
-
-                if state != expected_state {
-                    logger::log_warn(&format!(
-                        "Codex OAuth 回调 state 不匹配: login_id={}, expected_state={}, actual_state={}",
-                        expected_login_id, expected_state, state
-                    ));
-                    let response = Response::from_string("State mismatch").with_status_code(400);
-                    let _ = request.respond(response);
-                    continue;
-                }
-
-                if params.get("error_description").is_some_and(|text|
-                    crate::modules::codex_device_restrictions::explicit_message(text)) {
-                    crate::modules::codex_device_restrictions::observe(format!("login:{expected_login_id}"),
-                        crate::modules::codex_device_restrictions::OAUTH, "oauth_callback", None,
-                        crate::modules::codex_device_restrictions::now(), true).await;
-                    emit_device_auth_error(&app_handle, &expected_login_id, crate::modules::codex_device_restrictions::paused_message());
-                    let _ = request.respond(Response::from_string(crate::modules::codex_device_restrictions::paused_message()).with_status_code(403));
-                    break;
-                }
-
-                if code.is_empty() {
-                    let mut param_keys = params.keys().cloned().collect::<Vec<_>>();
-                    param_keys.sort();
-                    logger::log_warn(&format!(
-                        "Codex OAuth 回调缺少 code: login_id={}, param_keys={:?}",
-                        expected_login_id, param_keys
-                    ));
-                    let response = Response::from_string("Missing code").with_status_code(400);
-                    let _ = request.respond(response);
-                    continue;
-                }
-
-                let html = r#"<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <title>授权成功</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
-        .container { text-align: center; color: white; }
-        h1 { font-size: 2.5rem; margin-bottom: 1rem; }
-        p { font-size: 1.2rem; opacity: 0.9; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>✅ 授权成功</h1>
-        <p>您可以关闭此窗口并返回应用</p>
-    </div>
-</body>
-</html>"#;
-
-                let response = Response::from_string(html).with_header(
-                    tiny_http::Header::from_bytes(
-                        &b"Content-Type"[..],
-                        &b"text/html; charset=utf-8"[..],
-                    )
-                    .unwrap(),
-                );
-                let _ = request.respond(response);
-
-                let login_id = {
-                    let mut oauth_state = OAUTH_STATE.lock().unwrap();
-                    if let Some(state_data) = oauth_state.as_mut() {
-                        if state_data.state == expected_state
-                            && state_data.login_id == expected_login_id
-                        {
-                            state_data.code = Some(code.clone());
-                            persist_state_to_disk(Some(state_data));
-                            Some(state_data.login_id.clone())
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
+            #[cfg(windows)]
+            if request.url().starts_with(edge_launch::PREFIX) {
+                edge_launch::respond(request, port, &expected_login_id);
+                continue;
+            }
+            let received = callback::handle_request(request, port, |target| {
+                callback::receive(&expected_login_id, Some((&expected_state, port)), target)
+            });
+            match received {
+                Ok(()) => {
+                    // Preserve both desktop event names. The browser receipt does
+                    // not imply that token exchange or account saving succeeded.
+                    for event in ["codex-oauth-login-completed", "ghcp-oauth-login-completed"] {
+                        let _ = app_handle.emit(
+                            event,
+                            CodexOAuthLoginCallbackEvent {
+                                login_id: expected_login_id.clone(),
+                            },
+                        );
                     }
-                };
-
-                if let Some(login_id) = login_id {
-                    let _ = app_handle.emit(
-                        "codex-oauth-login-completed",
-                        CodexOAuthLoginCallbackEvent { login_id },
-                    );
-                    // 兼容新前端页面（GitHub Copilot 账号管理）使用的事件名。
-                    // 目前仍复用 Codex OAuth 的后端实现，因此在这里双发事件，前端可逐步迁移。
-                    let _ = app_handle.emit(
-                        "ghcp-oauth-login-completed",
-                        CodexOAuthLoginCallbackEvent {
-                            login_id: expected_login_id.clone(),
-                        },
-                    );
-                    logger::log_info(&format!(
-                        "Codex OAuth 回调校验通过并已通知前端: login_id={}",
-                        expected_login_id
-                    ));
                     if let Err(error) = close_oauth_window(&app_handle) {
                         logger::log_warn(&error);
                     }
+                    return;
                 }
-
-                break;
-            } else if url.starts_with("/cancel") {
-                let response = Response::from_string("Login cancelled").with_status_code(200);
-                let _ = request.respond(response);
-                clear_oauth_state_if_matches(&expected_state, &expected_login_id);
-                logger::log_info(&format!(
-                    "Codex OAuth 收到本地取消请求: login_id={}",
-                    expected_login_id
-                ));
-                break;
-            } else {
-                let response = Response::from_string("Not Found").with_status_code(404);
-                let _ = request.respond(response);
+                Err(Rejection::DeviceLimit) => {
+                    if remove_oauth_state_if(
+                        Some(&expected_login_id),
+                        Some(&expected_state),
+                        |current| current.code.is_none(),
+                    )
+                    .unwrap_or(false)
+                    {
+                        use crate::modules::codex_device_restrictions as restrictions;
+                        restrictions::observe(
+                            format!("login:{expected_login_id}"),
+                            restrictions::OAUTH,
+                            "oauth_callback",
+                            None,
+                            restrictions::now(),
+                            true,
+                        )
+                        .await;
+                        let _ = app_handle.emit(
+                            "codex-device-auth-error",
+                            CodexDeviceAuthErrorEvent {
+                                login_id: expected_login_id,
+                                error: restrictions::paused_message(),
+                            },
+                        );
+                    }
+                    return;
+                }
+                Err(Rejection::AlreadyReceived | Rejection::Replaced) => return,
+                Err(Rejection::Expired) => break,
+                Err(Rejection::Invalid) => {}
             }
         }
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
     }
 
-    if clear_state_on_exit {
-        clear_oauth_state_if_matches(&expected_state, &expected_login_id);
+    // A manual callback may have won the race with the listener's last tick.
+    if remove_oauth_state_if(Some(&expected_login_id), Some(&expected_state), |current| {
+        current.code.is_none()
+    })
+    .unwrap_or(false)
+    {
         logger::log_info(&format!(
             "Codex OAuth 已在超时后清理状态: login_id={}",
             expected_login_id
@@ -1988,7 +2071,7 @@ fn resolve_exchange_redirect_uri(port: u16, exchange_redirect_uri: Option<&str>)
 const OAUTH_SESSION_MISSING: &str =
     "CODEX_OAUTH_RESTART_REQUIRED: OAuth 状态不存在，请重新发起授权";
 
-pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion, String> {
+pub async fn complete_oauth_login(login_id: &str, target_id: Option<&str>) -> Result<CodexOAuthCompletion, String> {
     hydrate_oauth_state_if_missing();
     let attempt_id = COMPLETE_ATTEMPT_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     let started_at_ms = chrono::Utc::now().timestamp_millis();
@@ -1996,7 +2079,7 @@ pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion
         "Codex OAuth 开始完成登录: attempt_id={}, login_id={}, started_at_ms={}",
         attempt_id, login_id, started_at_ms
     ));
-    let (code, code_verifier, port, exchange_redirect_uri, proxy_required) = {
+    let (code, code_verifier, port, exchange_redirect_uri, proxy_required, saved_login) = {
         let oauth_state = OAUTH_STATE.lock().unwrap();
         let state = oauth_state
             .as_ref()
@@ -2026,8 +2109,13 @@ pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion
             state.port,
             state.exchange_redirect_uri.clone(),
             state.proxy_required,
+            state.saved_login.clone(),
         )
     };
+    if let Some(choice) = &saved_login {
+        choice.check_target(target_id)?;
+        verify_saved_login(choice).map_err(|_| saved_login::CHANGED)?;
+    }
 
     let (raw_proxy, request_proxy) = if proxy_required {
         let (raw, _, request) = active_proxy(login_id)?;
@@ -2069,7 +2157,10 @@ pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion
         }),
     );
 
-    clear_oauth_state_for_login_id(login_id);
+    // An exchange may finish after the user closed or replaced this dialog.
+    if !remove_oauth_state(Some(login_id), None)? {
+        return Err(OAUTH_SESSION_MISSING.into());
+    }
 
     logger::log_info(&format!(
         "Codex OAuth 完成并清理状态: attempt_id={}, login_id={}, duration_ms={}",
@@ -2079,6 +2170,7 @@ pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion
     ));
     Ok(CodexOAuthCompletion {
         tokens,
+        saved_login,
         proxy_url: raw_proxy,
     })
 }
@@ -2088,56 +2180,15 @@ pub fn cancel_oauth_flow_for(login_id: Option<&str>) -> Result<bool, String> {
     remove_oauth_state(login_id, None)
 }
 
-pub fn submit_callback_url(login_id: &str, callback_url: &str) -> Result<(), String> {
+/// Return true only for the first receipt. The same callback may also arrive
+/// via HTTP while the manual submission is in flight.
+pub fn submit_callback_url(login_id: &str, callback_url: &str) -> Result<bool, String> {
     hydrate_oauth_state_if_missing();
-    let (expected_state, port) = {
-        let guard = OAUTH_STATE.lock().unwrap();
-        let state = guard
-            .as_ref()
-            .ok_or_else(|| OAUTH_SESSION_MISSING.to_string())?;
-        if state.login_id != login_id {
-            return Err("OAuth loginId 不匹配".to_string());
-        }
-        (state.state.clone(), state.port)
-    };
-
-    let parsed = parse_callback_url(callback_url, port)?;
-    if parsed.path() != "/auth/callback" {
-        return Err("回调链接路径无效，必须为 /auth/callback".to_string());
+    match callback::receive(login_id, None, callback_url) {
+        Ok(()) => Ok(true),
+        Err(callback::Rejection::AlreadyReceived) => Ok(false),
+        Err(reason) => Err(reason.message()),
     }
-
-    let params = parse_query_params(parsed.query().unwrap_or_default());
-    let code = params
-        .get("code")
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "回调链接中缺少 code 参数".to_string())?
-        .to_string();
-    let state = params
-        .get("state")
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "回调链接中缺少 state 参数".to_string())?;
-
-    if state != expected_state {
-        return Err("回调 state 校验失败，请确认粘贴的是当前登录会话链接".to_string());
-    }
-
-    let mut guard = OAUTH_STATE.lock().unwrap();
-    let current = guard
-        .as_mut()
-        .ok_or_else(|| OAUTH_SESSION_MISSING.to_string())?;
-    if current.login_id != login_id {
-        return Err("OAuth loginId 不匹配".to_string());
-    }
-    current.code = Some(code);
-    persist_state_to_disk(Some(current));
-
-    logger::log_info(&format!(
-        "Codex OAuth 已接收手动回调链接: login_id={}",
-        login_id
-    ));
-    Ok(())
 }
 
 pub fn restore_pending_oauth_listener(app_handle: AppHandle) {

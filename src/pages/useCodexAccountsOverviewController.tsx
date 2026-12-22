@@ -23,7 +23,7 @@ import { CODEX_LOCAL_ACCESS_STATUS_KEYS, resolveCodexLocalAccessRuntimeStatus } 
 import { CODEX_API_SERVICE_BIND_ID } from "../types/instance";
 import { createCodexOverviewAccountComparator, filterAndSortCodexOverviewAccounts, writeCodexCustomSortActive, writeCodexCustomSortOrder } from "../utils/codexAccountOverview";
 import { buildPaginatedGroups, buildPaginationPageSizeStorageKey, isEveryIdSelected, usePagination } from "../hooks/usePagination";
-import { formatCockpitApiInteger, formatCockpitApiTokenCount, getCodexAccountNoteTitle, isPendingOAuthCodexAccount, resolveApiKeyUsageMode, shouldAutoHideBatchDeleteJob } from "./codexAccountsControllerModel";
+import { formatCockpitApiInteger, formatCockpitApiTokenCount, getCodexAccountNoteTitle, hasCodexAccountNoteDetails, isPendingOAuthCodexAccount, resolveApiKeyUsageMode, shouldAutoHideBatchDeleteJob } from "./codexAccountsControllerModel";
 import type { useCodexAccountsBaseController } from "./useCodexAccountsBaseController";
 import type { useCodexAccountsOAuthController } from "./useCodexAccountsOAuthController";
 import type { useCodexAccountsAccessController } from "./useCodexAccountsAccessController";
@@ -621,8 +621,9 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
           id: "account-note",
           label: t("codex.accountNote.short", "账号备注"),
           description:
-            getCodexAccountNoteTitle(account, "") ||
-            t("codex.accountNote.emptyTitle", "填写账号备注"),
+            getCodexAccountNoteTitle(account, hasCodexAccountNoteDetails(account)
+            ? t("codex.accountNote.short", "账号备注")
+            : t("codex.accountNote.emptyTitle", "填写账号备注")),
           actionLabel: t("instances.actions.edit", "编辑"),
           onAction: () => {
             openAccountNoteModal(account);

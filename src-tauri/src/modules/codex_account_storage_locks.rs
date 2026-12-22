@@ -12,6 +12,12 @@ pub(crate) fn client_instance_id_for_profile_dir(base_dir: &Path) -> String {
 
 /// 旧版数据目录（~/Library/Application Support/com.antigravity.cockpit-tools/）
 fn get_old_codex_data_dir() -> PathBuf {
+    // A storage test may initialize the index and trigger the legacy migration.
+    // Windows Known Folders are independent of HOME and LOCALAPPDATA overrides.
+    #[cfg(test)]
+    if let Some(root) = std::env::var_os("COCKPIT_TOOLS_TEST_DATA_DIR").filter(|s| !s.is_empty()) {
+        return PathBuf::from(root).join("test-legacy-codex");
+    }
     dirs::data_local_dir()
         .unwrap_or_else(|| dirs::home_dir().expect("无法获取用户目录"))
         .join("com.antigravity.cockpit-tools")
@@ -34,6 +40,17 @@ fn migrate_codex_data_if_needed(new_data_dir: &PathBuf) {
     let old_accounts_dir = old_dir.join("codex_accounts");
     let new_accounts_dir = new_data_dir.join("codex_accounts");
     if old_accounts_dir.exists() && old_accounts_dir.is_dir() {
+        // The first write may be the migration itself. Create the destination
+        // before copying so a profile with only legacy detail files is not
+        // silently left behind when the index is initialized later.
+        if let Err(error) = fs::create_dir_all(&new_accounts_dir) {
+            logger::log_warn(&format!(
+                "[Codex Migration] 创建新账号目录失败: {}, error={}",
+                new_accounts_dir.display(),
+                error
+            ));
+            return;
+        }
         if let Ok(entries) = fs::read_dir(&old_accounts_dir) {
             for entry in entries.flatten() {
                 let old_path = entry.path();

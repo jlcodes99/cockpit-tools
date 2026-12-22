@@ -1,12 +1,12 @@
 import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { browserErrorKey, openAuthorizationLink, type AuthorizationBrowser } from "../services/authorizationBrowserService";
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import { useCodexAccountStore } from "../stores/useCodexAccountStore";
 import * as codexService from "../services/codexService";
 import * as codexInstanceService from "../services/codexInstanceService";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { useModalErrorState } from "../components/ModalErrorMessage";
-import { isCodexApiKeyAccount, type CodexApiProviderMode } from "../types/codex";
+import { isCodexApiKeyAccount, isCodexPendingOAuthAccount, type CodexApiProviderMode } from "../types/codex";
 import { isCodexOAuthBindingEligibleAccount } from "../utils/codexLocalAccessAccounts";
 import { isCodexLaunchUnconfirmed } from "../utils/codexLaunchConfirmation";
 import { shouldDispatchSwitchedCli } from "../utils/codexLaunchProgress";
@@ -22,6 +22,7 @@ import { resolveCodexModelProviderAccountName } from "../utils/codexModelProvide
 import { CODEX_CUSTOM_SORT_RESTORED_EVENT, readCodexCustomSortActive, readCodexCustomSortOrder } from "../utils/codexAccountOverview";
 import { shouldDefaultReauthProxy, oauthProxyUseAfterStart, oauthStartProxyArgs } from "../utils/codexOAuthReauthProxy";
 import { useAuthorizationBrowserPreference } from "../hooks/useAuthorizationBrowserPreference";
+import { codexLoginEmailKey, isCodexLoginEmail, resolveSavedCodexLogin, type CodexLoginWindow } from "../utils/codexSavedLogin";
 import { usePlatformRuntimeSupport } from "../hooks/usePlatformRuntimeSupport";
 import { CODEX_API_PROVIDER_CUSTOM_ID, COCKPIT_API_PROVIDER_ID, COCKPIT_API_PROVIDER_NAME, DEEPSEEK_API_PROVIDER_ID, codexApiProviderPresetVisionSupport, findCodexApiProviderPresetById, isCockpitApiProviderBaseUrl } from "../utils/codexProviderPresets";
 import { isApiKeyFunProviderBaseUrl } from "../utils/apikeyFunLinks";
@@ -31,8 +32,8 @@ import { contextWindowDraftsFromRecord } from "../utils/codexModelContextWindows
 import { resolveCodexModelProviderForApiKey } from "../utils/codexModelProviderKeyConfig";
 import { findCodexModelProviderById, findCodexModelProviderByBaseUrl, findCodexModelProviderForAccount, listCodexModelProviders, mergeCodexModelProviderApiKeysFromAccounts, type CodexModelProvider } from "../services/codexModelProviderService";
 import { readCodexApiKeyUsageCache, type CodexApiKeyUsageState } from "../services/codexApiKeyUsageRefreshService";
-import { parseMfaCredentialInput } from "../utils/mfaVault";
-import { upsertSavedMfaRecord } from "../services/mfaRecoveryService";
+import { parseCodexLoginSecret } from "../utils/codexLoginOtp";
+import { EMPTY_CODEX_ACCOUNT_NOTE_FORM, hasCodexAccountNoteFormDetails } from "./codexAccountsControllerModel";
 import { parseWindowsOperationError } from "../utils/windowsOperationError";
 import { DEFAULT_CODEX_API_BASE_URL, DEFAULT_CODEX_API_PROVIDER_ID, getDefaultApiProviderPresetId, isSameHttpBaseUrl, normalizeHttpBaseUrl, normalizeSponsorApiProviderTemplates, OPENAI_OFFICIAL_PRESET_ID, parseApiModelCatalogText, resolveApiProviderPresetDefaults, type OAuthBindingQuotaReserveFieldErrors, type OAuthBindingTargetKind, type SponsorApiProviderTemplate } from "./codexAccountsControllerModel";
 import type { useCodexAccountsBaseController } from "./useCodexAccountsBaseController";
@@ -42,6 +43,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   | "accounts"
   | "addStatus"
   | "addTab"
+  | "codexAddRevisionRef"
   | "apiKeyUsageDetailAccountId"
   | "applyAccountSnapshot"
   | "assignCodexAccountsToTargetGroup"
@@ -57,7 +59,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   | "reauthRetryInstance"
   | "reauthRetryOAuthBinding"
   | "reauthRetrySwitch"
+  | "reauthTargetAccount"
   | "reauthTargetAccountId"
+  | "savedLoginChoice"
+  | "setSavedLoginChoice"
   | "reloadLocalAccessState"
   | "savingPendingOAuthAccount"
   | "setAccountNoteError"
@@ -67,7 +72,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   | "setPendingOAuthEmailInput"
   | "setPendingOAuthFieldErrors"
   | "setReauthTargetAccount"
-  | "setSavedMfaRecords"
+  | "setPendingOAuthNoteForm"
   | "setSavingPendingOAuthAccount"
   | "setSortBy"
   | "showAddModal"
@@ -81,6 +86,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     accounts,
     addStatus,
     addTab,
+    codexAddRevisionRef,
     apiKeyUsageDetailAccountId,
     applyAccountSnapshot,
     assignCodexAccountsToTargetGroup,
@@ -96,7 +102,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     reauthRetryInstance,
     reauthRetryOAuthBinding,
     reauthRetrySwitch,
+    reauthTargetAccount,
     reauthTargetAccountId,
+    savedLoginChoice,
+    setSavedLoginChoice,
     reloadLocalAccessState,
     savingPendingOAuthAccount,
     setAccountNoteError,
@@ -106,7 +115,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     setPendingOAuthEmailInput,
     setPendingOAuthFieldErrors,
     setReauthTargetAccount,
-    setSavedMfaRecords,
+    setPendingOAuthNoteForm,
     setSavingPendingOAuthAccount,
     setSortBy,
     showAddModal,
@@ -119,19 +128,58 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   // Keep the completed exchange separate from the remaining local save steps.
   // A retry must not reuse an already consumed OAuth authorization code.
   const oauthCompletedAccountRef = useRef<{ loginId: string; account: CodexAccount } | null>(null);
+  // Auto-open only for one explicitly selected import row or pending account card.
+  const pastedOAuthTargetRef = useRef<{ accountId: string; mode: CodexLoginWindow } | null>(null);
   const pendingOAuthNoteFormRef = useRef(pendingOAuthNoteForm);
   pendingOAuthNoteFormRef.current = pendingOAuthNoteForm;
+  const pendingOAuthEmailRef = useRef(pendingOAuthEmailInput);
+  pendingOAuthEmailRef.current = pendingOAuthEmailInput;
+  const pendingOAuthDraftOwnerRef = useRef("");
+  const pendingOAuthSaveRef = useRef<number | null>(null);
+  // Bind when details are entered, never while typing a partial email suffix.
+  useLayoutEffect(() => {
+    if (!hasCodexAccountNoteFormDetails(pendingOAuthNoteForm)) {
+      if (pendingOAuthDraftOwnerRef.current) {
+        setPendingOAuthFieldErrors(prev => prev.email ? { ...prev, email: undefined } : prev);
+      }
+      pendingOAuthDraftOwnerRef.current = "";
+    } else if (!pendingOAuthDraftOwnerRef.current && isCodexLoginEmail(pendingOAuthEmailRef.current)) {
+      pendingOAuthDraftOwnerRef.current = codexLoginEmailKey(pendingOAuthEmailRef.current);
+    }
+  }, [pendingOAuthNoteForm, setPendingOAuthFieldErrors]);
   const [oauthUrl, setOauthUrl] = useState<string | null>(null);
   const [oauthSelectedError, setOauthSelectedError] = useState<string | null>(null);
+  const [edgeAttempt, setEdgeAttempt] = useState<{ surface: string; missed: boolean } | null>(null);
   const [openingBrowserLoginId, setOpeningChromeLoginId] = useState<string | null>(null);
   const openingBrowserLogin = useRef<string | null>(null);
   const oauthSelectedActive = showAddModal && addTab === "oauth";
+  const dialogRevision = codexAddRevisionRef.current;
+  const activeOAuthRevision = useRef<number | null>(null);
+  const [changingSavedLogin, setChangingSavedLogin] = useState(false);
+  const savedLoginChange = useRef<number | null>(null);
+  // Each explicit pick creates a fresh { id, email } object. A later refresh
+  // can restore a record, but it cannot renew permission for the old request.
+  const [retiredLogin, setRetiredLogin] = useState<typeof savedLoginChoice>(null);
+  const pickedLogin = savedLoginChoice && savedLoginChoice !== retiredLogin &&
+    savedLoginChoice.id === reauthTargetAccountId
+    ? resolveSavedCodexLogin(accounts, savedLoginChoice) : null;
+  const lostSavedLogin = Boolean(savedLoginChoice && !pickedLogin);
+  // A pending card opened from a paste is also an explicit, single-account
+  // login. A normal reauthorization may still follow a verified email change.
+  const loginBinding = useMemo(() => {
+    if (savedLoginChoice) return savedLoginChoice;
+    if (!reauthTargetAccount || !isCodexPendingOAuthAccount(reauthTargetAccount)) return null;
+    return { id: reauthTargetAccount.id, email: reauthTargetAccount.email.trim() };
+  }, [savedLoginChoice, reauthTargetAccount]);
   const { browser, remember, select, setRemember, rememberNewAccount } = useAuthorizationBrowserPreference(
     oauthSelectedActive,
     reauthTargetAccountId || null,
     () => setOauthSelectedError(t("common.shared.authorizationBrowser.saveFailed")),
   );
-  useEffect(() => { setOauthSelectedError(null); }, [oauthSelectedActive, reauthTargetAccountId, oauthUrl]);
+  useEffect(() => {
+    setOauthSelectedError(null);
+    setEdgeAttempt(null);
+  }, [oauthSelectedActive, reauthTargetAccountId, oauthUrl]);
   const [oauthProxyEnabled, setOauthProxyEnabled] = useState(false);
   const [oauthProxyInput, setOauthProxyInput] = useState("");
   const [oauthProxyReady, setOauthProxyReady] = useState(false);
@@ -946,26 +994,46 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   
     const handlePendingOAuthEmailInputChange = useCallback(
       (value: string) => {
+        const owner = pendingOAuthDraftOwnerRef.current;
+        pendingOAuthEmailRef.current = value;
         setPendingOAuthEmailInput(value);
         setPendingOAuthFieldErrors((prev) => ({
           ...prev,
-          email: undefined,
+          email: owner && owner !== codexLoginEmailKey(value) ? t("codex.pendingAuth.draftMismatch") : undefined,
         }));
         setAccountNoteError(null);
+        if (oauthCompletedAccountRef.current) return;
         setAddStatus("idle");
         setAddMessage("");
       },
-      [setAccountNoteError, setAddMessage, setAddStatus],
+      [setAccountNoteError, setAddMessage, setAddStatus, t],
     );
+
+    const clearPendingDraftDetails = () => {
+      pendingOAuthDraftOwnerRef.current = "";
+      pendingOAuthNoteFormRef.current = EMPTY_CODEX_ACCOUNT_NOTE_FORM;
+      setPendingOAuthNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
+      setPendingOAuthFieldErrors({});
+      setAccountNoteFieldErrors({});
+      setAccountNoteError(null);
+      if (oauthCompletedAccountRef.current) return;
+      setAddStatus("idle");
+      setAddMessage("");
+    };
   
     const buildPendingOAuthNoteUpdate = useCallback(() => {
+      const owner = pendingOAuthDraftOwnerRef.current;
+      if (owner && owner !== codexLoginEmailKey(pendingOAuthEmailRef.current)) {
+        setPendingOAuthFieldErrors({ email: t("codex.pendingAuth.draftMismatch") });
+        return null;
+      }
       setPendingOAuthFieldErrors({});
       setAccountNoteFieldErrors({});
       setAccountNoteError(null);
       const form = pendingOAuthNoteFormRef.current;
       const rawTwoFactorSecret = form.twoFactorSecret.trim();
       const parsedTwoFactorSecret = rawTwoFactorSecret
-        ? parseMfaCredentialInput(rawTwoFactorSecret)
+        ? parseCodexLoginSecret(rawTwoFactorSecret)
         : null;
       if (rawTwoFactorSecret && !parsedTwoFactorSecret) {
         const error = t("codex.accountNote.twoFactorSecretInvalid");
@@ -975,24 +1043,34 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         return null;
       }
   
-      return {
+      // Saving an email draft may resolve to an existing local account.
+      // Only the dedicated editor can intentionally clear a saved field.
+      const fields = {
         note: form.note,
-        twoFactorSecret: parsedTwoFactorSecret?.secret ?? rawTwoFactorSecret,
+        twoFactorSecret: parsedTwoFactorSecret ?? rawTwoFactorSecret,
         accountPassword: form.accountPassword,
         phoneNumber: form.phoneNumber,
         mailUrl: form.mailUrl,
       };
+      const update: CodexAccountNoteUpdate = Object.fromEntries(
+        Object.entries(fields).filter(([, value]) => value.trim().length > 0),
+      );
+      return update;
     }, [openPendingOAuthNoteModal, setAccountNoteError, setAccountNoteFieldErrors, setPendingOAuthFieldErrors, t]);
   
     const handleSavePendingOAuthAccount = useCallback(async () => {
-      if (savingPendingOAuthAccount) return;
+      if (savingPendingOAuthAccount || oauthProxyChanging.current || reauthTargetAccountId) return;
+      const revision = codexAddRevisionRef.current;
+      const isCurrent = () => revision === codexAddRevisionRef.current &&
+        showAddModalRef.current && addTabRef.current === "oauth";
+      if (!isCurrent() || pendingOAuthSaveRef.current === revision) return;
       const email = pendingOAuthEmailInput.trim();
       setPendingOAuthFieldErrors({});
       setOauthPrepareError(null);
       setAddStatus("idle");
       setAddMessage("");
   
-      if (!email) {
+      if (!isCodexLoginEmail(email)) {
         setPendingOAuthFieldErrors({
           email: t("codex.pendingAuth.emailRequired", "请输入账号邮箱"),
         });
@@ -1002,6 +1080,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       const noteUpdate = buildPendingOAuthNoteUpdate();
       if (!noteUpdate) return;
   
+      pendingOAuthSaveRef.current = revision;
       setSavingPendingOAuthAccount(true);
       setAddStatus("loading");
       setAddMessage(t("codex.pendingAuth.saving", "正在保存待授权账号..."));
@@ -1010,30 +1089,30 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           email,
           noteUpdate,
         );
-        if (noteUpdate.twoFactorSecret.trim()) {
-          void upsertSavedMfaRecord({
-            secret: noteUpdate.twoFactorSecret,
-            accountName: email,
-            remark: noteUpdate.note,
-          }).then(setSavedMfaRecords);
-        }
         applyAccountSnapshot(account);
-        await assignCodexAccountsToTargetGroup([account]);
+        const grouped = await assignCodexAccountsToTargetGroup([account]).catch(() => false);
         await emitAccountsChanged({
           platformId: "codex",
           accountId: account.id,
           reason: "pending_oauth",
         });
+        if (!isCurrent()) return;
+        if (!grouped) {
+          setAddStatus("error");
+          setAddMessage(t("codex.pendingAuth.groupNotSaved"));
+          return;
+        }
         setAddStatus("success");
         setAddMessage(t("codex.pendingAuth.saved", "待授权账号已保存"));
         setReauthTargetAccount(account);
         const savedAttempt = oauthAttemptSeqRef.current;
         window.setTimeout(() => {
-          if (savedAttempt !== oauthAttemptSeqRef.current || addStatusRef.current !== "success") return;
+          if (!isCurrent() || savedAttempt !== oauthAttemptSeqRef.current || addStatusRef.current !== "success") return;
           setShowAddModal(false);
           resetAddModalState();
         }, 900);
       } catch (error) {
+        if (!isCurrent()) return;
         setAddStatus("error");
         setAddMessage(
           t("codex.pendingAuth.saveFailed", {
@@ -1042,13 +1121,16 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           }),
         );
       } finally {
-        setSavingPendingOAuthAccount(false);
+        if (pendingOAuthSaveRef.current === revision) pendingOAuthSaveRef.current = null;
+        if (isCurrent()) setSavingPendingOAuthAccount(false);
       }
     }, [
+      codexAddRevisionRef,
       buildPendingOAuthNoteUpdate,
       assignCodexAccountsToTargetGroup,
       applyAccountSnapshot,
       pendingOAuthEmailInput,
+      reauthTargetAccountId,
       resetAddModalState,
       savingPendingOAuthAccount,
       setAddMessage,
@@ -1109,40 +1191,49 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     );
   
     const resolveCompletedOauthAccount = useCallback(async (loginId: string) => {
+      const revision = codexAddRevisionRef.current;
       const completed = oauthCompletedAccountRef.current;
       if (completed?.loginId === loginId) return completed.account;
       const account = await codexService.completeCodexOAuthLogin(
         loginId,
         reauthTargetAccountId || null,
       );
-      if (oauthLoginIdRef.current !== loginId || !showAddModalRef.current || addTabRef.current !== "oauth") {
+      if (revision !== codexAddRevisionRef.current || oauthLoginIdRef.current !== loginId ||
+          !showAddModalRef.current || addTabRef.current !== "oauth") {
         return null;
       }
       oauthCompletedAccountRef.current = { loginId, account };
       return account;
-    }, [reauthTargetAccountId]);
+    }, [codexAddRevisionRef, reauthTargetAccountId]);
 
     const completeOauthSuccess = useCallback(
       async (account?: CodexAccount | null) => {
         if (!account) return;
         const loginId = oauthLoginIdRef.current;
-        const isCurrentSession = () => oauthLoginIdRef.current === loginId
+        const revision = codexAddRevisionRef.current;
+        const isCurrentSession = () => revision === codexAddRevisionRef.current && oauthLoginIdRef.current === loginId
           && showAddModalRef.current && addTabRef.current === "oauth";
         if (!isCurrentSession()) return;
-        if (account) {
-          const note = buildPendingOAuthNoteUpdate();
-          if (!note) {
+        if (account && !reauthTargetAccountId) {
+          const update = buildPendingOAuthNoteUpdate();
+          if (!update) {
             setAddStatus("error");
-            setAddMessage(t("codex.accountNote.twoFactorSecretInvalid"));
+            setAddMessage(t(pendingOAuthDraftOwnerRef.current &&
+              pendingOAuthDraftOwnerRef.current !== codexLoginEmailKey(pendingOAuthEmailRef.current)
+              ? "codex.pendingAuth.draftMismatch" : "codex.accountNote.twoFactorSecretInvalid"));
             setOauthRetryAction("exchange");
             return;
           }
-          // An empty draft must not clear details already stored on a reauthorized
-          // or deduplicated account. Only fields entered for this login are applied.
-          const update: CodexAccountNoteUpdate = Object.fromEntries(
-            Object.entries(note).filter(([, value]) => value.trim().length > 0),
-          );
           if (Object.keys(update).length > 0) {
+            const draftEmail = pendingOAuthEmailRef.current;
+            if (!isCodexLoginEmail(draftEmail) || !isCodexLoginEmail(account.email) ||
+                codexLoginEmailKey(draftEmail) !== codexLoginEmailKey(account.email)) {
+              applyAccountSnapshot(account);
+              setAddStatus("error");
+              setAddMessage(t("codex.pendingAuth.callbackMismatch"));
+              setOauthRetryAction("exchange");
+              return;
+            }
             try {
               account = await codexService.updateCodexAccountNote(account.id, update);
               if (!isCurrentSession()) return;
@@ -1181,6 +1272,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
                 account.id,
                 reauthRetryOAuthBinding.quotaReserve ?? null,
               );
+              if (!isCurrentSession()) return;
               await reloadLocalAccessState();
             } else if (reauthRetryOAuthBinding.targetAccountId) {
               await updateApiKeyBoundOAuthAccount(
@@ -1199,6 +1291,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
               );
             }
           } catch (error) {
+            if (!isCurrentSession()) return;
             setAddStatus("error");
             setAddMessage(
               t("codex.api.oauthBinding.saveFailed", {
@@ -1208,17 +1301,21 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             );
             return;
           }
+          if (!isCurrentSession()) return;
         }
         if (!reauthTargetAccountId) {
           await assignCodexAccountsToTargetGroup([account]);
+          if (!isCurrentSession()) return;
         }
         await emitAccountsChanged({
           platformId: "codex",
           reason: "oauth",
         });
+        if (!isCurrentSession()) return;
         const clearCompletedLogin = () => {
           oauthActiveRef.current = false;
           oauthCompletingRef.current = false;
+          setOauthCallbackSubmitting(false);
           oauthLoginIdRef.current = null;
           oauthCompletedAccountRef.current = null;
         };
@@ -1226,6 +1323,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           try {
             await syncImportedAccountsToApiService([account.id]);
           } catch (error) {
+            if (!isCurrentSession()) return;
             setAddStatus("error");
             setAddMessage(
               t(
@@ -1273,6 +1371,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             if (launchAfterSwitch && launchMode === "cli" && isCurrentSession()) {
               await codexInstanceService.executeCodexInstanceLaunchCommand("__default__", undefined, undefined, { afterSwitch: true });
             }
+            if (!isCurrentSession()) return;
           } catch (error) {
             if (!isCurrentSession() || deferToLaunchConfirmation(error)) return;
             setAddStatus("error");
@@ -1338,7 +1437,6 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         setOauthPortInUse(null);
         setOauthTimeoutInfo(null);
         setOauthCallbackInput("");
-        setOauthCallbackSubmitting(false);
         setOauthCallbackError(null);
         setOauthRetryAction(null);
         setDeviceAuthInfo(null);
@@ -1346,8 +1444,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         setOauthMethod("browser");
         setDeviceCodeCopied(false);
         const completedAttempt = oauthAttemptSeqRef.current;
+        const completedRevision = codexAddRevisionRef.current;
         setTimeout(() => {
-          if (completedAttempt !== oauthAttemptSeqRef.current || addStatusRef.current !== "success") return;
+          if (completedRevision !== codexAddRevisionRef.current || completedAttempt !== oauthAttemptSeqRef.current ||
+              !showAddModalRef.current || addTabRef.current !== "oauth" || addStatusRef.current !== "success") return;
           setShowAddModal(false);
           resetAddModalState();
         }, 1200);
@@ -1356,6 +1456,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         assignCodexAccountsToTargetGroup,
         applyAccountSnapshot,
         buildPendingOAuthNoteUpdate,
+        codexAddRevisionRef,
         oauthMethod,
         oauthProxyEnabled,
         rememberNewAccount,
@@ -1379,8 +1480,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   
     const completeOauthError = useCallback(
       (error: unknown, allowTokenExchangeRetry = false, manualCallback = false) => {
-        const message = describeOauthProxyError(error);
         const restartPrefix = "CODEX_OAUTH_RESTART_REQUIRED: ";
+        const rawMessage = describeOauthProxyError(error);
+        const message = rawMessage === restartPrefix + "CODEX_SAVED_LOGIN_CHANGED"
+          ? restartPrefix + t("codex.token.selectionGone") : rawMessage;
         const restartRequired = message.startsWith(restartPrefix);
         if (manualCallback && !allowTokenExchangeRetry && !restartRequired) {
           setAddStatus("idle");
@@ -1404,39 +1507,77 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       () => !!oauthTimeoutInfo,
       [oauthTimeoutInfo],
     );
+
+    // A late exchange must not report errors or clear a newer dialog's busy state.
+    const finishOauthLogin = useCallback(async (
+      loginId: string, source: "event" | "retry" | { callbackUrl: string },
+    ) => {
+      const revision = codexAddRevisionRef.current;
+      const isCurrent = () => revision === codexAddRevisionRef.current &&
+        oauthLoginIdRef.current === loginId && showAddModalRef.current && addTabRef.current === "oauth";
+      if (!isCurrent() || oauthCompletingRef.current || oauthProxyChanging.current || lostSavedLogin) return;
+      oauthCompletingRef.current = true;
+      if (source === "event") {
+        ++oauthAttemptSeqRef.current;
+      } else {
+        setOauthCallbackSubmitting(true);
+        setOauthCallbackError(null);
+        setOauthRetryAction(null);
+      }
+      const completed = oauthCompletedAccountRef.current?.loginId === loginId;
+      let tokenExchangeStarted = false;
+      try {
+        if (typeof source === "object" && !completed) {
+          await codexService.submitCodexOAuthCallbackUrl(loginId, source.callbackUrl);
+          if (!isCurrent()) return;
+        }
+        setAddStatus("loading");
+        setAddMessage(completed ? t("common.saving") : t("codex.oauth.exchanging", "正在交换令牌..."));
+        tokenExchangeStarted = true;
+        const account = await resolveCompletedOauthAccount(loginId);
+        if (isCurrent()) await completeOauthSuccess(account);
+      } catch (error) {
+        if (isCurrent()) completeOauthError(error, tokenExchangeStarted, typeof source === "object");
+      } finally {
+        if (isCurrent()) {
+          oauthCompletingRef.current = false;
+          if (source !== "event") setOauthCallbackSubmitting(false);
+        }
+      }
+    }, [
+      codexAddRevisionRef, completeOauthError, completeOauthSuccess, lostSavedLogin,
+      resolveCompletedOauthAccount, setAddMessage, setAddStatus, t,
+    ]);
   
+    // A retry can use the same OAuth login and email. Match the individual
+    // launch so a delayed notification never interrupts the next window.
+    const reportMissingEdge = useCallback((surface: string) => {
+      setEdgeAttempt(current => current && current.surface === surface && !current.missed
+        ? { ...current, missed: true } : current);
+    }, []);
+
     useEffect(() => {
+      let unlistenEdge: UnlistenFn | undefined;
       let unlistenExtension: UnlistenFn | undefined;
       let unlistenTimeout: UnlistenFn | undefined;
       let unlistenDeviceError: UnlistenFn | undefined;
       let disposed = false;
   
+      listen<string>("codex-edge-not-connected", event => {
+        if (!disposed && showAddModalRef.current && addTabRef.current === "oauth" &&
+            !oauthCompletingRef.current && !lostSavedLogin) reportMissingEdge(event.payload);
+      }).then(fn => {
+        if (disposed) fn();
+        else unlistenEdge = fn;
+      });
+
       listen<{ loginId?: string }>(
         "codex-oauth-login-completed",
         async (event) => {
+          if (disposed) return;
           ++oauthEventSeqRef.current;
-          if (
-            !showAddModalRef.current ||
-            addTabRef.current !== "oauth" ||
-            addStatusRef.current === "loading" ||
-            oauthCompletingRef.current
-          )
-            return;
           const loginId = event.payload?.loginId;
-          if (!loginId) return;
-          if (oauthLoginIdRef.current !== loginId) return;
-          ++oauthAttemptSeqRef.current;
-          setAddStatus("loading");
-          setAddMessage(t("codex.oauth.exchanging", "正在交换令牌..."));
-          oauthCompletingRef.current = true;
-          try {
-            const account = await resolveCompletedOauthAccount(loginId);
-            await completeOauthSuccess(account);
-          } catch (e) {
-            completeOauthError(e, true);
-          } finally {
-            oauthCompletingRef.current = false;
-          }
+          if (loginId && addStatusRef.current !== "loading") await finishOauthLogin(loginId, "event");
         },
       ).then((fn) => {
         if (disposed) fn();
@@ -1446,15 +1587,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       listen<{ loginId?: string; callbackUrl?: string; timeoutSeconds?: number }>(
         "codex-oauth-login-timeout",
         async (event) => {
-          if (!showAddModalRef.current || addTabRef.current !== "oauth") return;
+          if (disposed || !showAddModalRef.current || addTabRef.current !== "oauth" ||
+              oauthProxyChanging.current || lostSavedLogin) return;
           const payload = event.payload ?? {};
-          const loginId = payload.loginId;
-          if (
-            oauthLoginIdRef.current &&
-            loginId &&
-            oauthLoginIdRef.current !== loginId
-          )
-            return;
+          if (!payload.loginId || oauthLoginIdRef.current !== payload.loginId) return;
           oauthActiveRef.current = false;
           setOauthUrlCopied(false);
           setOauthPortInUse(null);
@@ -1475,11 +1611,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       listen<{ loginId?: string; error?: string }>(
         "codex-device-auth-error",
         (event) => {
-          if (
-            event.payload?.loginId &&
-            oauthLoginIdRef.current !== event.payload.loginId
-          )
-            return;
+          if (disposed || !showAddModalRef.current || addTabRef.current !== "oauth" ||
+              !event.payload?.loginId || oauthLoginIdRef.current !== event.payload.loginId ||
+              oauthProxyChanging.current || lostSavedLogin) return;
           oauthActiveRef.current = false;
           completeOauthError(event.payload?.error || t("common.shared.oauth.failed"));
           setDeviceAuthError(
@@ -1494,14 +1628,16 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   
       return () => {
         disposed = true;
+        unlistenEdge?.();
         unlistenExtension?.();
         unlistenTimeout?.();
         unlistenDeviceError?.();
       };
     }, [
       completeOauthError,
-      completeOauthSuccess,
-      resolveCompletedOauthAccount,
+      finishOauthLogin,
+      reportMissingEdge,
+      lostSavedLogin,
       t,
       setAddStatus,
       setAddMessage,
@@ -1527,7 +1663,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       return task;
     }, []);
 
-    const discardOauthForProxyChoice = async () => {
+    const discardOauthForProxyChoice = async (source: codexService.OAuthCancelSource = "proxy_changed") => {
       ++oauthAttemptSeqRef.current;
       const loginId = oauthCancelLoginId.current ?? oauthLoginIdRef.current;
       oauthActiveRef.current = false;
@@ -1541,12 +1677,87 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       // A start already in flight must finish its stale-session cleanup before a
       // replacement is allowed to start. Concurrent edits share cancellation.
       await Promise.all([
-        loginId ? cancelOauthSession(loginId, "proxy_changed") : Promise.resolve(),
+        loginId ? cancelOauthSession(loginId, source) : Promise.resolve(),
         oauthStartTask.current,
       ]);
     };
 
+    const retireMissingLogin = () => {
+      if (retiredLogin && retiredLogin !== savedLoginChoice) setRetiredLogin(null);
+      if (!oauthSelectedActive || !savedLoginChoice || savedLoginChoice === retiredLogin ||
+          !lostSavedLogin || changingSavedLogin || oauthCompletingRef.current || addStatus === "success") return;
+      setRetiredLogin(savedLoginChoice);
+      pastedOAuthTargetRef.current = null;
+      setOauthCallbackInput("");
+      setOauthUrlCopied(false);
+      setOauthRetryAction(null);
+      // Discard captures the request ID synchronously and keeps a failed
+      // cancellation retryable. Ignore late events even while IPC is pending.
+      void discardOauthForProxyChoice("account_changed").catch(() => {});
+      oauthLoginIdRef.current = null;
+      oauthCompletedAccountRef.current = null;
+    };
+    useLayoutEffect(retireMissingLogin);
+
+    // A selection changes the identity of the pending OAuth request. Retire
+    // its listener and any in-flight start before preparing a new link.
+    const selectSavedLogin = async (choice: Pick<CodexAccount, "id" | "email"> | null) => {
+      if (!oauthSelectedActive || oauthMethod !== "browser" ||
+          oauthProxyChanging.current || openingBrowserLogin.current ||
+          oauthCompletingRef.current || oauthCallbackSubmitting || savingPendingOAuthAccount ||
+          addStatus === "loading" || addStatus === "success" ||
+          (reauthTargetAccountId && savedLoginChoice?.id !== reauthTargetAccountId)) return;
+      if (choice && !resolveSavedCodexLogin(accounts, choice)) return;
+      const sequence = ++oauthProxyChangeSequence.current;
+      oauthProxyChanging.current = true;
+      pastedOAuthTargetRef.current = null;
+      savedLoginChange.current = sequence;
+      setChangingSavedLogin(true);
+      setOauthCallbackInput("");
+      setOauthUrlCopied(false);
+      setOauthRetryAction(null);
+      try {
+        await discardOauthForProxyChoice("account_changed");
+        if (sequence !== oauthProxyChangeSequence.current || !showAddModalRef.current ||
+            addTabRef.current !== "oauth") return;
+        const next = choice ? resolveSavedCodexLogin(useCodexAccountStore.getState().accounts, choice) : null;
+        if (choice && !next) {
+          setOauthPrepareError(t("codex.token.selectionGone"));
+          return;
+        }
+        setOauthProxyDefaultAccountId(null);
+        setOauthProxyInput("");
+        setOauthProxyFieldError(null);
+        setOauthProxyEnabled(false);
+        setOauthProxyReady(false);
+        setOauthProxyUsesAccountExit(false);
+        setOauthProxyExitLabel(null);
+        setPendingOAuthEmailInput("");
+        setPendingOAuthNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
+        setPendingOAuthFieldErrors({});
+        setAddStatus("idle");
+        setAddMessage("");
+        setSavedLoginChoice(next ? { id: next.id, email: next.email } : null);
+        setReauthTargetAccount(next);
+      } catch {
+        if (sequence === oauthProxyChangeSequence.current && showAddModalRef.current &&
+            addTabRef.current === "oauth") {
+          setOauthPrepareError(t("codex.token.selectionFailed"));
+        }
+      } finally {
+        if (savedLoginChange.current === sequence) {
+          savedLoginChange.current = null;
+          setChangingSavedLogin(false);
+        }
+        if (sequence === oauthProxyChangeSequence.current) {
+          oauthProxyChanging.current = false;
+          setOauthSessionRevision(value => value + 1);
+        }
+      }
+    };
+
     const handleOauthProxyToggle = async (enabled: boolean) => {
+      if (savedLoginChange.current !== null || lostSavedLogin) return;
       const sequence = ++oauthProxyChangeSequence.current;
       oauthProxyChanging.current = true;
       setOauthProxyReady(false);
@@ -1572,6 +1783,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     };
 
     const handleOauthProxyInputChange = (value: string) => {
+      if (savedLoginChange.current !== null || lostSavedLogin) return;
       setOauthProxyInput(value);
       setOauthProxyFieldError(null);
       // 用户改成其他地址：不再沿用账号生效出口，出口说明改由本次输入决定。
@@ -1594,6 +1806,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     };
 
     const handleOauthProxyStart = async () => {
+      if (savedLoginChange.current !== null || lostSavedLogin) return;
       if (!oauthProxyInput.trim() && !oauthProxyUsesAccountExit) {
         setOauthProxyFieldError(t("codex.oauthProxy.required"));
         return;
@@ -1622,8 +1835,15 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     };
 
     const prepareOauthUrl = useCallback(() => {
+      if (savedLoginChange.current !== null || lostSavedLogin) return;
       if (!showAddModalRef.current || addTabRef.current !== "oauth") return;
-      if (oauthActiveRef.current || oauthProxyChanging.current || oauthStartTask.current || oauthCancelLoginId.current) return;
+      if (oauthActiveRef.current || oauthProxyChanging.current || oauthStartTask.current) return;
+      if (oauthCancelLoginId.current) {
+        // Closing a dialog clears its errors, but a failed cancellation still
+        // owns the previous listener. Offer a retry without starting a second one.
+        if (!oauthCancelTask.current) setOauthPrepareError(t("codex.oauth.browserMode.sessionInvalid"));
+        return;
+      }
       const attemptSeq = ++oauthAttemptSeqRef.current;
       oauthActiveRef.current = true;
       setOauthPrepareError(null);
@@ -1644,6 +1864,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         .startCodexOAuthLogin(
           proxyArgs.proxyUrl ?? undefined,
           proxyArgs.reauthAccountId ?? undefined,
+          loginBinding,
         )
         .then(async ({ loginId, authUrl, proxy }) => {
           if (attemptSeq !== oauthAttemptSeqRef.current) {
@@ -1697,6 +1918,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       });
     }, [
       handleOauthPrepareError,
+      loginBinding,
+      changingSavedLogin,
+      lostSavedLogin,
       oauthLog,
       oauthProxyEnabled,
       oauthProxyInput,
@@ -1732,6 +1956,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         // Success clears the authorization URL before the dialog closes.
         // Do not start another login during that delay.
         addStatus === "success" ||
+        lostSavedLogin || changingSavedLogin ||
         oauthUrl ||
         oauthPrepareError ||
         oauthTimeoutInfo ||
@@ -1752,6 +1977,8 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       oauthUrl,
       oauthPrepareError,
       oauthSessionRevision,
+      changingSavedLogin,
+      lostSavedLogin,
       oauthTimeoutInfo,
       oauthMethod,
       oauthProxyEnabled,
@@ -1765,8 +1992,23 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       prepareOauthUrl,
     ]);
   
-    useEffect(() => {
-      if (showAddModal && addTab === "oauth") return;
+    useLayoutEffect(() => {
+      // A cross-page request may replace an open OAuth dialog in place. Retire
+      // the old listener before the new account can use the old browser URL.
+      const previous = activeOAuthRevision.current;
+      activeOAuthRevision.current = oauthSelectedActive ? dialogRevision : null;
+      if (oauthSelectedActive) {
+        if (previous === null || previous === dialogRevision) return;
+        setAddStatus("idle");
+        setAddMessage("");
+      } else {
+        pastedOAuthTargetRef.current = null;
+        setSavedLoginChoice(null);
+      }
+      openingBrowserLogin.current = null;
+      setOpeningChromeLoginId(null);
+      savedLoginChange.current = null;
+      setChangingSavedLogin(false);
       // Invalidate pending proxy edits even if the dialog is reopened before
       // their cancellation IPC completes.
       oauthProxyChangeSequence.current += 1;
@@ -1790,6 +2032,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         oauthPortInUse !== null ||
         oauthUrlCopied;
       if (
+        !oauthSelectedActive &&
         !loginId &&
         !oauthActiveRef.current &&
         !oauthCompletingRef.current &&
@@ -1826,6 +2069,11 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       setOauthProxyExitLabel(null);
       setOauthProxyDefaultAccountId(null);
     }, [
+      oauthSelectedActive,
+      dialogRevision,
+      setAddMessage,
+      setAddStatus,
+      setSavedLoginChoice,
       showAddModal,
       addTab,
       oauthUrl,
@@ -1851,6 +2099,8 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     useEffect(
       () => () => {
         oauthAttemptSeqRef.current += 1;
+        ++oauthProxyChangeSequence.current;
+        savedLoginChange.current = null;
         const loginId = oauthLoginIdRef.current ?? undefined;
         if (loginId) {
           oauthLog("页面卸载，准备取消授权流程", { loginId });
@@ -1865,7 +2115,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     );
   
     const handleCopyOauthUrl = async () => {
-      if (!oauthUrl) return;
+      if (!oauthUrl || lostSavedLogin || oauthProxyChanging.current) return;
       try {
         await navigator.clipboard.writeText(oauthUrl);
         setOauthUrlCopied(true);
@@ -1904,7 +2154,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     };
   
     const handleRetryOauthAfterTimeout = async () => {
-      if (oauthProxyChanging.current || oauthCancelLoginId.current) {
+      if (savedLoginChange.current !== null || lostSavedLogin || oauthProxyChanging.current ||
+          oauthStartTask.current || oauthCompletingRef.current ||
+          !showAddModalRef.current || addTabRef.current !== "oauth") return;
+      if (oauthCancelLoginId.current) {
         const sequence = ++oauthProxyChangeSequence.current;
         oauthProxyChanging.current = true;
         try {
@@ -1936,11 +2189,13 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       setOauthRetryAction(null);
       setAddStatus("idle");
       setAddMessage("");
-      prepareOauthUrl();
+      // Re-evaluate the current account and proxy in the preparation effect.
+      // Either can have changed while cancellation was awaiting a response.
+      setOauthSessionRevision(value => value + 1);
     };
   
     const handleOpenOauthUrl = async () => {
-      if (!oauthUrl) return;
+      if (!oauthUrl || lostSavedLogin || oauthProxyChanging.current) return;
       if (oauthProxyEnabled) {
         await handleOpenOauthIncognitoWindow();
         return;
@@ -1953,35 +2208,28 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     };
   
     const openOauthBrowser = async (browserId: string | null) => {
+      if (lostSavedLogin || oauthProxyChanging.current) return;
       const loginId = oauthLoginIdRef.current;
-      if (!loginId || openingBrowserLogin.current === loginId) return;
-      openingBrowserLogin.current = loginId;
-      setOpeningChromeLoginId(loginId);
+      if (!loginId || openingBrowserLogin.current || !showAddModalRef.current ||
+          addTabRef.current !== "oauth" || codexAddRevisionRef.current !== dialogRevision) return;
       setOauthSelectedError(null);
       try {
-        if (browserId) {
-          await codexService.openCodexOAuthBrowser(loginId, browserId);
-        } else if (oauthUrl) {
-          await openAuthorizationLink(null, oauthUrl);
-        }
+        await handleOpenAuthorizationBrowser("oauth", false, browserId);
       } catch (error) {
-        if (oauthLoginIdRef.current !== loginId) return;
-        const key = String(error).replace(/^Error:\s*/, '') === "CODEX_PRIVATE_BROWSER_SESSION_INVALID"
-          ? "codex.oauth.browserMode.sessionInvalid"
-          : browserErrorKey(error);
-        setOauthSelectedError(t(key));
-      } finally {
-        if (openingBrowserLogin.current === loginId) {
-          openingBrowserLogin.current = null;
-          setOpeningChromeLoginId(null);
-        }
+        if (oauthLoginIdRef.current !== loginId || !showAddModalRef.current ||
+            addTabRef.current !== "oauth" || codexAddRevisionRef.current !== dialogRevision) return;
+        setOauthSelectedError(error instanceof Error
+          ? error.message : t("common.shared.authorizationBrowser.launchFailed"));
       }
     };
 
     const oauthSelectedBrowser = {
       browser, remember, error: oauthSelectedError,
+      needsEdgeSetup: Boolean(edgeAttempt?.missed && savedLoginChoice && !lostSavedLogin &&
+        !changingSavedLogin && !oauthTimeoutInfo && !oauthPrepareError && addStatus !== "success"),
       opening: openingBrowserLoginId !== null && openingBrowserLoginId === oauthLoginIdRef.current,
       select(next: AuthorizationBrowser | null) {
+        setEdgeAttempt(null);
         setOauthSelectedError(null);
         select(next);
       },
@@ -1992,32 +2240,102 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       open: openOauthBrowser,
     };
 
-    const handleOpenOauthIncognitoWindow = async () => {
-      if (!oauthUrl) return;
+    const handleOpenOauthIncognitoWindow = async (selection = reauthTargetAccountId) => {
+      if (lostSavedLogin || oauthProxyChanging.current) return;
+      const loginId = oauthLoginIdRef.current;
+      if (!oauthUrl || !loginId || openingBrowserLogin.current || changingSavedLogin ||
+          oauthCompletingRef.current || oauthCallbackSubmitting || oauthTimeoutInfo ||
+          codexAddRevisionRef.current !== dialogRevision || oauthMethod !== "browser" ||
+          selection !== reauthTargetAccountId || !showAddModalRef.current || addTabRef.current !== "oauth") return;
+      openingBrowserLogin.current = loginId;
+      setEdgeAttempt(null);
+      setOpeningChromeLoginId(loginId);
       setAddStatus("idle");
       setAddMessage("");
       try {
-        await codexService.openCodexOAuthIncognitoWindow(oauthUrl);
+        await codexService.openCodexOAuthIncognitoWindow(oauthUrl, selection || undefined);
       } catch (error) {
+        if (oauthLoginIdRef.current !== loginId || !showAddModalRef.current ||
+            addTabRef.current !== "oauth" || codexAddRevisionRef.current !== dialogRevision) return;
         setAddStatus("error");
         setAddMessage(
           t("common.shared.oauth.failed", "授权失败") +
             ": " +
             describeOauthProxyError(error),
         );
+      } finally {
+        if (openingBrowserLogin.current === loginId) {
+          openingBrowserLogin.current = null;
+          setOpeningChromeLoginId(null);
+        }
       }
     };
 
+    const launchPastedAccount = () => {
+      const target = pastedOAuthTargetRef.current;
+      if (!target) return;
+      if (!oauthSelectedActive || lostSavedLogin || changingSavedLogin ||
+          target.accountId !== reauthTargetAccountId ||
+          oauthMethod !== "browser" || oauthPrepareError || oauthTimeoutInfo) {
+        pastedOAuthTargetRef.current = null;
+        return;
+      }
+      if (!oauthUrl || !oauthLoginIdRef.current) return;
+      pastedOAuthTargetRef.current = null;
+      const explicitEdge = target.mode === "edge" || target.mode === "edge-private";
+      if (oauthProxyEnabled && explicitEdge) {
+        setAddStatus("error");
+        setAddMessage(t("codex.oauthProxy.deviceUnavailable"));
+      } else if (oauthProxyEnabled || target.mode === "cockpit") {
+        void handleOpenOauthIncognitoWindow(target.accountId);
+      } else if (target.mode === "private" || target.mode === "edge-private") {
+        const loginId = oauthLoginIdRef.current;
+        void handleOpenAuthorizationBrowser("oauth", true, explicitEdge ? "edge" : null).catch((error: unknown) => {
+          if (oauthLoginIdRef.current !== loginId || !showAddModalRef.current ||
+              addTabRef.current !== "oauth") return;
+          setOauthSelectedError(error instanceof Error
+            ? error.message : t("common.shared.authorizationBrowser.launchFailed"));
+        });
+      } else {
+        void openOauthBrowser(explicitEdge ? "edge" : browser?.id ?? null);
+      }
+    };
+    useEffect(launchPastedAccount, [oauthSelectedActive, reauthTargetAccountId, oauthMethod,
+      lostSavedLogin, changingSavedLogin, oauthPrepareError, oauthTimeoutInfo, oauthUrl, oauthProxyEnabled, browser?.id]);
+
     const handleOpenAuthorizationBrowser = async (target: "oauth" | "device", incognito: boolean, browserId: string | null = null) => {
+      if (target === "oauth" && (lostSavedLogin || changingSavedLogin || oauthProxyChanging.current ||
+          oauthProxyEnabled || oauthMethod !== "browser" || oauthTimeoutInfo || oauthPrepareError)) {
+        throw new Error(t("codex.oauth.browserMode.sessionInvalid"));
+      }
       const url = target === "device" ? deviceAuthInfo?.verificationUrl : oauthUrl;
-      if (!url) throw new Error(t("codex.oauth.browserMode.sessionInvalid"));
+      const loginId = oauthLoginIdRef.current;
+      if (!url || !loginId || !showAddModalRef.current || addTabRef.current !== "oauth" ||
+          codexAddRevisionRef.current !== dialogRevision || oauthCompletingRef.current || oauthCallbackSubmitting) {
+        throw new Error(t("codex.oauth.browserMode.sessionInvalid"));
+      }
+      if (openingBrowserLogin.current) return;
+      openingBrowserLogin.current = loginId;
+      setEdgeAttempt(null);
+      setOpeningChromeLoginId(loginId);
       try {
-        if (incognito) {
-          await codexService.openCodexOAuthIncognitoBrowser(url);
+        const chosenBrowser = incognito ? browserId ?? browser?.id ?? null : browserId;
+        if (target === "oauth" && savedLoginChoice) {
+          const surface = await codexService.openCodexSavedLoginBrowser(loginId, savedLoginChoice, chosenBrowser, incognito);
+          if (surface && oauthLoginIdRef.current === loginId && showAddModalRef.current &&
+              addTabRef.current === "oauth" && codexAddRevisionRef.current === dialogRevision) {
+            setEdgeAttempt({ surface, missed: false });
+          }
+        } else if (incognito) {
+          await codexService.openCodexOAuthIncognitoBrowser(url, chosenBrowser);
+        } else if (target === "oauth") {
+          await codexService.openCodexOAuthBrowser(loginId, browserId);
         } else {
           await openAuthorizationLink(browserId, url);
         }
       } catch (error) {
+        if (oauthLoginIdRef.current !== loginId || !showAddModalRef.current ||
+            addTabRef.current !== "oauth" || codexAddRevisionRef.current !== dialogRevision) return;
         switch (String(error).replace(/^Error:\s*/, "")) {
           case "CODEX_PRIVATE_BROWSER_UNAVAILABLE":
             throw new Error(t("codex.oauth.browserMode.unavailable"));
@@ -2026,10 +2344,16 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           default:
             throw new Error(t(browserErrorKey(error)));
         }
+      } finally {
+        if (openingBrowserLogin.current === loginId) {
+          openingBrowserLogin.current = null;
+          setOpeningChromeLoginId(null);
+        }
       }
     };
 
     const handleStartDeviceAuth = async () => {
+      if (lostSavedLogin || changingSavedLogin || savedLoginChoice) return;
       if (oauthProxyEnabled) {
         setDeviceAuthError(t("codex.oauthProxy.deviceUnavailable"));
         return;
@@ -2139,7 +2463,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     };
   
     const handleSubmitOauthCallbackUrl = async () => {
-      if (oauthCompletingRef.current) return;
+      if (oauthCompletingRef.current || lostSavedLogin || oauthProxyChanging.current) return;
       const callbackUrl = oauthCallbackInput.trim();
       if (!callbackUrl) return;
       const loginId = oauthLoginIdRef.current;
@@ -2148,48 +2472,12 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         return;
       }
   
-      setOauthCallbackSubmitting(true);
-      setOauthCallbackError(null);
-      setOauthRetryAction(null);
-      oauthCompletingRef.current = true;
-      let tokenExchangeStarted = false;
-      try {
-        if (oauthCompletedAccountRef.current?.loginId !== loginId) {
-          await codexService.submitCodexOAuthCallbackUrl(loginId, callbackUrl);
-        }
-        setAddStatus("loading");
-        setAddMessage(t("codex.oauth.exchanging", "正在交换令牌..."));
-        tokenExchangeStarted = true;
-        const account = await resolveCompletedOauthAccount(loginId);
-        await completeOauthSuccess(account);
-      } catch (e) {
-        completeOauthError(e, tokenExchangeStarted, true);
-      } finally {
-        oauthCompletingRef.current = false;
-        setOauthCallbackSubmitting(false);
-      }
+      await finishOauthLogin(loginId, { callbackUrl });
     };
   
     const handleRetryOauthTokenExchange = async () => {
       const loginId = oauthLoginIdRef.current;
-      if (!loginId || oauthCompletingRef.current) return;
-      setOauthCallbackSubmitting(true);
-      setOauthCallbackError(null);
-      setOauthRetryAction(null);
-      setAddStatus("loading");
-      setAddMessage(t(oauthCompletedAccountRef.current?.loginId === loginId
-        ? "common.saving"
-        : "codex.oauth.exchanging"));
-      oauthCompletingRef.current = true;
-      try {
-        const account = await resolveCompletedOauthAccount(loginId);
-        await completeOauthSuccess(account);
-      } catch (e) {
-        completeOauthError(e, true);
-      } finally {
-        oauthCompletingRef.current = false;
-        setOauthCallbackSubmitting(false);
-      }
+      if (loginId) await finishOauthLogin(loginId, "retry");
     };
   return {
     apiBaseUrlInput,
@@ -2273,6 +2561,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     oauthCallbackSubmitting,
     oauthCompletingRef,
     oauthLoginIdRef,
+    pastedOAuthTargetRef,
+    savedLoginPicker: { select: selectSavedLogin, changing: changingSavedLogin, selected: savedLoginChoice,
+      account: pickedLogin, missing: lostSavedLogin, clearDraftDetails: clearPendingDraftDetails },
     oauthSelectedBrowser,
     oauthMethod,
     oauthProxyEnabled,

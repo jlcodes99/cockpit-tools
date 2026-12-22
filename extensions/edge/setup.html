@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cockpit · Edge</title>
+  <link rel="stylesheet" href="setup.css">
+  <script defer src="setup.js"></script>
+</head>
+<body>
+  <main>
+    <header><b>C</b> Cockpit <span>Microsoft Edge</span></header>
+    <h1 id="heading"></h1>
+    <div class="item"><span id="installed"></span><strong id="done" role="status"></strong></div>
+    <p id="workerHint" hidden></p>
+    <button type="button" id="reload" hidden></button>
+    <div class="item"><span id="desktop"></span><strong id="connection" role="status"></strong></div>
+    <p id="repair" hidden></p>
+    <p id="pageStatus" role="status" hidden></p>
+    <div class="item"><span>InPrivate</span><strong id="state" role="status"></strong></div>
+    <p id="hint"></p>
+    <div class="actions">
+      <button type="button" id="configure" disabled></button>
+      <button type="button" id="retry" hidden></button>
+    </div>
+    <p id="fallback" hidden></p>
+    <footer id="scope"></footer>
+  </main>
+</body>
+</html>

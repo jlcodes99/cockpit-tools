@@ -2554,6 +2554,7 @@ async fn save_codex_oauth_tokens(
     tokens: CodexTokens,
     reauth_account_id: Option<&str>,
     proxy_url: Option<String>,
+    saved_login: Option<&codex_oauth::SavedLogin>,
 ) -> Result<CodexAccount, String> {
     let reauth_target = reauth_account_id.and_then(|value| {
         let trimmed = value.trim();
@@ -2571,7 +2572,9 @@ async fn save_codex_oauth_tokens(
         proxy_url
     };
     let selected_proxy = persisted_proxy.is_some();
-    let account = if let Some(account_id) = reauth_target {
+    let account = if let Some(choice) = saved_login {
+        codex_account::upsert_account_for_saved_login(tokens, &choice.id, &choice.email)?
+    } else if let Some(account_id) = reauth_target {
         codex_account::upsert_account_for_reauth(tokens, account_id)?
     } else if let Some(proxy_url) = persisted_proxy {
         codex_account::upsert_account_with_proxy(tokens, proxy_url)?
@@ -2612,10 +2615,7 @@ async fn save_codex_oauth_tokens(
             ));
         }
     }
-    logger::log_info(&format!(
-        "Codex OAuth 账号已保存: account_id={}, email={}",
-        loaded.id, loaded.email
-    ));
+    logger::log_info("Codex OAuth 账号已保存");
     Ok(loaded)
 }
 
@@ -2625,13 +2625,18 @@ async fn save_codex_oauth_tokens(
 /// （账号独立绑定 > 统一代理）；首次添加账号不传该参数。
 #[tauri::command]
 pub async fn codex_oauth_login_start(
+    window: tauri::WebviewWindow,
     app_handle: AppHandle,
     proxy_url: Option<String>,
     reauth_account_id: Option<String>,
+    saved_login: Option<codex_oauth::SavedLogin>,
 ) -> Result<codex_oauth::CodexOAuthLoginStartResponse, String> {
+    if saved_login.is_some() && window.label() != "main" {
+        return Err("CODEX_PRIVATE_BROWSER_SESSION_INVALID".into());
+    }
     logger::log_info("Codex OAuth start 命令触发");
     let response =
-        codex_oauth::start_oauth_login(app_handle, proxy_url, reauth_account_id).await?;
+        codex_oauth::start_oauth_login(app_handle, proxy_url, reauth_account_id, saved_login).await?;
     logger::log_info(&format!(
         "Codex OAuth start 命令成功: login_id={}",
         response.login_id
@@ -2650,17 +2655,27 @@ pub async fn codex_oauth_device_auth_start(
 
 /// OAuth：在内置无痕 WebView 中打开当前授权地址
 #[tauri::command]
-pub fn codex_oauth_open_incognito_window(
+pub async fn codex_oauth_open_incognito_window(
+    window: tauri::WebviewWindow,
     app_handle: AppHandle,
     auth_url: String,
+    selected_account_id: Option<String>,
 ) -> Result<(), String> {
-    codex_oauth::open_incognito_oauth_window(&app_handle, &auth_url)
+    if selected_account_id.is_some() && window.label() != "main" {
+        return Err("CODEX_PRIVATE_BROWSER_SESSION_INVALID".into());
+    }
+    codex_oauth::open_incognito_oauth_window(&app_handle, &auth_url, selected_account_id.as_deref())
 }
 
 /// OAuth：使用系统浏览器无痕模式打开当前授权地址
 #[tauri::command]
-pub async fn codex_oauth_open_incognito_browser(auth_url: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || codex_oauth::open_incognito_oauth_browser(&auth_url))
+pub async fn codex_oauth_open_incognito_browser(
+    auth_url: String,
+    browser_id: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        codex_oauth::open_incognito_oauth_browser(&auth_url, browser_id.as_deref())
+    })
         .await
         .map_err(|error| {
             logger::log_warn(&format!("Codex private browser worker failed: {error}"));
@@ -2669,10 +2684,84 @@ pub async fn codex_oauth_open_incognito_browser(auth_url: String) -> Result<(), 
 }
 
 #[tauri::command]
-pub(crate) async fn codex_oauth_open_browser(login_id: String, browser_id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || codex_oauth::open_oauth_browser(&login_id, &browser_id))
+pub(crate) async fn codex_oauth_open_browser(
+    app_handle: AppHandle,
+    login_id: String,
+    browser_id: Option<String>,
+) -> Result<(), String> {
+    let link = tauri::async_runtime::spawn_blocking(move || codex_oauth::oauth_browser_link(&login_id))
         .await
-        .map_err(|_| "AUTHORIZATION_BROWSER_OPEN_FAILED")?
+        .map_err(|_| "AUTHORIZATION_BROWSER_OPEN_FAILED")??;
+    crate::modules::authorization_browser::open_link(&app_handle, browser_id, link.as_str()).await
+}
+
+/// The main dialog supplies only its selection. The active OAuth request owns
+/// the URL, including the private-window path, and is checked again on launch.
+#[tauri::command]
+pub(crate) async fn codex_open_saved_login_browser(
+    window: tauri::WebviewWindow,
+    app_handle: AppHandle,
+    login_id: String,
+    saved_login: codex_oauth::SavedLogin,
+    browser_id: Option<String>,
+    incognito: bool,
+) -> Result<Option<String>, String> {
+    const INVALID: &str = "CODEX_PRIVATE_BROWSER_SESSION_INVALID";
+    if window.label() != "main" {
+        return Err(INVALID.into());
+    }
+    #[cfg(windows)]
+    let browser = browser_id.clone();
+    let (login_id, auth_url, _edge) = tauri::async_runtime::spawn_blocking(move || {
+        let (selected, auth_url) = codex_oauth::saved_browser_choice(&login_id)?;
+        if selected.as_ref() != Some(&saved_login) {
+            return Err(INVALID.to_string());
+        }
+        #[cfg(windows)]
+        let launch = {
+            let generation = codex_oauth::LOGIN_SURFACE
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel).wrapping_add(1);
+            let edge = match browser.as_deref() {
+                Some(id) => id == "edge",
+                None => codex_oauth::windows_default_browser_prog_id()
+                    .is_some_and(|id| id.eq_ignore_ascii_case("MSEdgeHTM")),
+            };
+            if edge {
+                let start = codex_oauth::edge_launch::prepare(
+                    &login_id, &saved_login, generation, incognito,
+                )?;
+                Some((generation, start))
+            } else {
+                None
+            }
+        };
+        #[cfg(not(windows))]
+        let launch = ();
+        Ok((login_id, auth_url, launch))
+    })
+    .await
+    .map_err(|_| "AUTHORIZATION_BROWSER_OPEN_FAILED")??;
+    #[cfg(windows)]
+    if let Some((generation, start)) = _edge {
+        // The browser gets a one-use loopback address. Only the active desktop
+        // session can resolve it to the exact authorization link it generated.
+        let opened = tauri::async_runtime::spawn_blocking(move || {
+            codex_oauth::edge_launch::open(&start, incognito)
+        })
+        .await
+        .map_err(|_| "AUTHORIZATION_BROWSER_OPEN_FAILED".to_string())
+        .and_then(|result| result);
+        if opened.is_err() {
+            crate::modules::edge_host::revoke(generation);
+        }
+        return opened.map(|_| Some(generation.to_string()));
+    }
+    if incognito {
+        codex_oauth_open_incognito_browser(auth_url, browser_id).await
+    } else {
+        codex_oauth_open_browser(app_handle, login_id, browser_id).await
+    }
+    .map(|_| None)
 }
 
 /// OAuth：浏览器授权完成后按 loginId 完成登录
@@ -2686,7 +2775,7 @@ pub async fn codex_oauth_login_completed(
         "Codex OAuth completed 命令开始: login_id={}, started_at_ms={}",
         login_id, started_at_ms
     ));
-    let completion = match codex_oauth::complete_oauth_login(&login_id).await {
+    let completion = match codex_oauth::complete_oauth_login(&login_id, reauth_account_id.as_deref()).await {
         Ok(completion) => completion,
         Err(e) => {
             logger::log_error(&format!(
@@ -2698,13 +2787,15 @@ pub async fn codex_oauth_login_completed(
             return Err(e);
         }
     };
-    let account = save_codex_oauth_tokens(completion.tokens, reauth_account_id.as_deref(), completion.proxy_url).await?;
+    let account = save_codex_oauth_tokens(
+        completion.tokens,
+        reauth_account_id.as_deref(),
+        completion.proxy_url,
+        completion.saved_login.as_ref(),
+    ).await?;
     logger::log_info(&format!(
-        "Codex OAuth completed 命令成功: login_id={}, duration_ms={}, account_id={}, account_email={}",
-        login_id,
-        chrono::Utc::now().timestamp_millis() - started_at_ms,
-        account.id,
-        account.email
+        "Codex OAuth completed 命令成功: duration_ms={}",
+        chrono::Utc::now().timestamp_millis() - started_at_ms
     ));
     Ok(account)
 }
@@ -2717,7 +2808,7 @@ pub fn codex_oauth_login_cancel(
     source: Option<String>,
 ) -> Result<(), String> {
     let source = match source.as_deref() {
-        Some(value @ ("modal_closed" | "tab_changed" | "proxy_changed" | "stale_start"
+        Some(value @ ("modal_closed" | "tab_changed" | "proxy_changed" | "account_changed" | "stale_start"
             | "unmount" | "device_start" | "stale_device" | "device_cancel")) => value,
         _ => "unknown",
     };
@@ -2741,11 +2832,15 @@ pub fn codex_oauth_submit_callback_url(
     login_id: String,
     callback_url: String,
 ) -> Result<(), String> {
-    codex_oauth::submit_callback_url(login_id.as_str(), callback_url.as_str())?;
+    if !codex_oauth::submit_callback_url(login_id.as_str(), callback_url.as_str())? {
+        return Ok(());
+    }
     let payload = serde_json::json!({ "loginId": login_id });
     let _ = app_handle.emit("codex-oauth-login-completed", payload.clone());
     let _ = app_handle.emit("ghcp-oauth-login-completed", payload);
-    codex_oauth::close_oauth_window(&app_handle)?;
+    if let Err(error) = codex_oauth::close_oauth_window(&app_handle) {
+        logger::log_warn(&error);
+    }
     Ok(())
 }
 
@@ -3087,6 +3182,27 @@ pub async fn update_codex_account_note(
         },
         chatgpt_account_id,
     )
+}
+
+#[tauri::command]
+pub async fn import_codex_pasted_login(
+    window: tauri::WebviewWindow,
+    email: String,
+    account_password: String,
+    two_factor_secret: String,
+) -> Result<codex_account::PastedLoginResult, String> {
+    if window.label() != "main" {
+        return Err("CODEX_PASTE_UNAVAILABLE".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        codex_account::import_pasted_login(email, account_password, two_factor_secret)
+    })
+    .await
+    .map_err(|_| "CODEX_PASTE_UNAVAILABLE")?
+    .map_err(|error| match error.as_str() {
+        "CODEX_PASTE_CONFLICT" | "CODEX_PASTE_INVALID" => error,
+        _ => "CODEX_PASTE_UNAVAILABLE".into(),
+    })
 }
 
 #[tauri::command]

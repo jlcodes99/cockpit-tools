@@ -233,7 +233,7 @@ export async function getCodexAccountGroups(refresh = false): Promise<CodexAccou
   });
 }
 
-export async function createCodexGroup(name: string, sortOrder?: number): Promise<CodexAccountGroup> {
+export async function createCodexGroup(name: string, sortOrder?: number, accountIds: readonly string[] = []): Promise<CodexAccountGroup> {
   return enqueue(async () => {
     const groups = await loadGroups();
     const maxOrder = groups.length > 0 ? Math.max(...groups.map(g => g.sortOrder)) : 0;
@@ -241,7 +241,7 @@ export async function createCodexGroup(name: string, sortOrder?: number): Promis
       id: generateId(),
       name: name.trim(),
       sortOrder: sortOrder ?? maxOrder + 1,
-      accountIds: [],
+      accountIds: [...new Set(accountIds)],
       createdAt: Date.now(),
       quotaAutoRefreshMinutes: null,
     };

@@ -96,12 +96,14 @@ function normalizeError(error: unknown): string {
   return String(error).replace(/^Error:\s*/, '');
 }
 
-function normalizeImportErrorMessage(
+function normalizeTransferErrorMessage(
   rawError: string,
   fallbackMessage: string,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): string {
   if (rawError === 'invalid_json') return t('common.shared.import.invalidJson');
+  if (rawError === 'backup_accounts_missing') return t('settings.transfer.errors.noExportableAccounts');
+  if (rawError === 'invalid_export_shape:codex') return t('settings.transfer.errors.invalidCodexExport');
   if (rawError === 'codex_top_layout_read_failed') return t('codex.more.topLayoutReadFailed');
   if (rawError === 'codex_top_layout_invalid') return t('settings.transfer.errors.codexTopLayoutInvalid');
   if (rawError === 'codex_top_layout_import_failed') return t('settings.transfer.errors.codexTopLayoutImportFailed');
@@ -271,7 +273,7 @@ export function SettingsAccountTransferSection({
       setFeedback({
         tone: 'error',
         text: t('messages.exportFailed', {
-          error: normalizeImportErrorMessage(normalizeError(error), t("messages.jsonRequired"), t),
+          error: normalizeTransferErrorMessage(normalizeError(error), t('messages.jsonRequired'), t),
         }),
       });
     },
@@ -551,7 +553,7 @@ export function SettingsAccountTransferSection({
         setTargetFeedback({
           tone: 'error',
           text: t('common.shared.import.failedMsg', {
-            error: normalizeImportErrorMessage(rawError, t('messages.jsonRequired'), t),
+            error: normalizeTransferErrorMessage(rawError, t('messages.jsonRequired'), t),
           }),
         });
         return false;
@@ -852,11 +854,11 @@ export function SettingsAccountTransferSection({
         setBackupFeedback(null);
         return;
       }
+      const rawError = normalizeError(error);
       setBackupFeedback({
         tone: 'error',
         text: t('settings.transfer.backup.feedback.runFailed', {
-          error: normalizeError(error) === 'codex_top_layout_read_failed'
-            ? t('codex.more.topLayoutReadFailed') : normalizeError(error),
+          error: normalizeTransferErrorMessage(rawError, rawError, t),
         }),
       });
     } finally {

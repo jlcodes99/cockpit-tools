@@ -619,15 +619,28 @@ export async function refreshCodexQuotasBatch(
 export async function startCodexOAuthLogin(
   proxyUrl?: string,
   reauthAccountId?: string,
+  savedLogin?: Pick<CodexAccount, "id" | "email"> | null,
 ): Promise<CodexOAuthLoginStartResponse> {
   return await invoke('codex_oauth_login_start', {
+    savedLogin: savedLogin ? { id: savedLogin.id, email: savedLogin.email } : null,
     proxyUrl: proxyUrl ?? null,
     reauthAccountId: reauthAccountId ?? null,
   });
 }
 
-export function openCodexOAuthBrowser(loginId: string, browserId: string): Promise<void> {
+export function openCodexOAuthBrowser(loginId: string, browserId: string | null): Promise<void> {
   return invoke('codex_oauth_open_browser', { loginId, browserId });
+}
+
+export function openCodexSavedLoginBrowser(
+  loginId: string,
+  savedLogin: Pick<CodexAccount, 'id' | 'email'>,
+  browserId: string | null,
+  incognito: boolean,
+): Promise<string | null> {
+  return invoke('codex_open_saved_login_browser', {
+    loginId, savedLogin: { id: savedLogin.id, email: savedLogin.email }, browserId, incognito,
+  });
 }
 
 /** 官方 Codex device-auth 流程：返回设备码并在后端轮询授权结果 */
@@ -636,13 +649,13 @@ export async function startCodexDeviceAuth(): Promise<CodexDeviceAuthStartRespon
 }
 
 /** 在内置无痕 WebView 中打开当前 Codex OAuth 授权地址 */
-export async function openCodexOAuthIncognitoWindow(authUrl: string): Promise<void> {
-  await invoke('codex_oauth_open_incognito_window', { authUrl });
+export async function openCodexOAuthIncognitoWindow(authUrl: string, selectedAccountId?: string): Promise<void> {
+  await invoke('codex_oauth_open_incognito_window', { authUrl, selectedAccountId });
 }
 
 /** 使用系统浏览器无痕模式打开 Codex OAuth 授权地址 */
-export async function openCodexOAuthIncognitoBrowser(authUrl: string): Promise<void> {
-  await invoke('codex_oauth_open_incognito_browser', { authUrl });
+export async function openCodexOAuthIncognitoBrowser(authUrl: string, browserId: string | null = null): Promise<void> {
+  await invoke('codex_oauth_open_incognito_browser', { authUrl, browserId });
 }
 
 /** 新 OAuth 流程：完成登录 */
@@ -657,7 +670,7 @@ export async function completeCodexOAuthLogin(
 }
 
 /** 新 OAuth 流程：取消登录 */
-export type OAuthCancelSource = 'modal_closed' | 'tab_changed' | 'proxy_changed' | 'stale_start'
+export type OAuthCancelSource = 'modal_closed' | 'tab_changed' | 'proxy_changed' | 'account_changed' | 'stale_start'
   | 'unmount' | 'device_start' | 'stale_device' | 'device_cancel';
 
 export async function cancelCodexOAuthLogin(loginId?: string, source?: OAuthCancelSource): Promise<void> {
@@ -907,6 +920,25 @@ export async function updateCodexAccountNote(
 ): Promise<CodexAccount> {
   const payload = typeof update === 'string' ? { note: update } : update;
   return await invoke('update_codex_account_note', { accountId, ...payload });
+}
+
+export interface PastedCodexLogin {
+  id: string;
+  email: string;
+  existing: boolean;
+  pending: boolean;
+}
+
+export function importCodexPastedLogin(fields: {
+  email: string;
+  accountPassword: string;
+  twoFactorSecret: string;
+}): Promise<PastedCodexLogin> {
+  return invoke('import_codex_pasted_login', {
+    email: fields.email,
+    accountPassword: fields.accountPassword,
+    twoFactorSecret: fields.twoFactorSecret,
+  });
 }
 
 export async function createPendingCodexOAuthAccount(

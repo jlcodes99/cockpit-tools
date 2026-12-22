@@ -272,6 +272,68 @@ function resolvePlatformPayload(rawSection: unknown): AccountTransferPlatformPay
   };
 }
 
+const CODEX_SENSITIVE_EXPORT_KEYS = [
+  'account_note', 'accountNote', 'note', 'notes', 'remark',
+  'two_factor_secret', 'twoFactorSecret', 'account_two_factor_secret', 'accountTwoFactorSecret',
+  'account_password', 'accountPassword', 'password',
+  'phone_number', 'phoneNumber', 'account_phone_number', 'accountPhoneNumber',
+  'mail_url', 'mailUrl', 'mail_address', 'mailAddress', 'mailQueryUrl', 'mail_query_url',
+] as const;
+
+const CODEX_TOKEN_KEYS = ['id_token', 'idToken', 'access_token', 'accessToken', 'refresh_token', 'refreshToken'];
+
+function hasCodexToken(value: Record<string, unknown>): boolean {
+  const hasToken = (row: Record<string, unknown>) =>
+    CODEX_TOKEN_KEYS.some((key) => typeof row[key] === 'string' && row[key].trim().length > 0);
+  return hasToken(value) || (isRecord(value.tokens) && hasToken(value.tokens));
+}
+
+function validCodexExportTokens(tokens: unknown): boolean {
+  return tokens == null || (isRecord(tokens) && Object.entries(tokens).every(([key, value]) =>
+    CODEX_TOKEN_KEYS.includes(key) && (value == null || typeof value === 'string'),
+  ));
+}
+
+// Restoring a tokenless draft without its local fields creates an empty card
+// that blocks a later paste for the same email. Omit its config references too.
+export function isUnrecoverablePendingCodexAccount(value: unknown): boolean {
+  if (!isRecord(value) || hasCodexToken(value)) return false;
+  const authMode = value.auth_mode ?? value.authMode;
+  if (typeof authMode === 'string' && authMode.trim().toLowerCase() === 'apikey') return false;
+  if (isRecord(value.agent_identity) || isRecord(value.agentIdentity)) return false;
+  if (typeof value.openai_api_key === 'string' && value.openai_api_key.trim()) return false;
+  const status = value.authorization_status ?? value.authorizationStatus;
+  if (typeof status === 'string' && status.trim().toLowerCase() === 'pending') return true;
+  const type = value.type;
+  if (typeof type === 'string' && type.trim().toLowerCase() === 'codex') return true;
+  return CODEX_SENSITIVE_EXPORT_KEYS.some((key) => {
+    const field = value[key];
+    return typeof field === 'string' && field.trim().length > 0;
+  });
+}
+
+/** Generic transfer and backup files must not carry local login notes or MFA seeds. */
+function sanitizeCodexTransferData(exportedData: unknown, requestedIds: string[]): Record<string, unknown>[] {
+  if (!Array.isArray(exportedData)) throw new Error('invalid_export_shape:codex');
+  const expected = new Set(requestedIds);
+  const rows: Record<string, unknown>[] = [];
+  for (const account of exportedData) {
+    // The desktop command returns individual account records, never wrapped bundles.
+    // Reject unknown or duplicate identities before handling even a pending row.
+    if (!isRecord(account) || typeof account.id !== 'string' || !expected.delete(account.id)
+      || 'accounts' in account || 'exported_data' in account || !validCodexExportTokens(account.tokens)) {
+      throw new Error('invalid_export_shape:codex');
+    }
+    if (isUnrecoverablePendingCodexAccount(account)) continue;
+    const sanitized = { ...account };
+    for (const key of CODEX_SENSITIVE_EXPORT_KEYS) delete sanitized[key];
+    rows.push(sanitized);
+  }
+  // The native exporter can skip a row when its file disappears between list and export.
+  if (expected.size) throw new Error('invalid_export_shape:codex');
+  return rows;
+}
+
 function estimatePayloadCount(payload: AccountTransferPlatformPayload): number {
   if (payload.account_count > 0) {
     return payload.account_count;
@@ -308,11 +370,14 @@ async function exportPlatformPayload(
 
   const exportedJson = await adapter.exportAccounts(accountIds);
   const exportedData = parseJsonOrThrow(exportedJson, `invalid_export_json:${platform}`);
-  const accountCount = Array.isArray(exportedData) ? exportedData.length : accountIds.length;
+  const safeExportedData = platform === 'codex'
+    ? sanitizeCodexTransferData(exportedData, accountIds)
+    : exportedData;
+  const accountCount = Array.isArray(safeExportedData) ? safeExportedData.length : accountIds.length;
 
   return {
     account_count: accountCount,
-    exported_data: exportedData,
+    exported_data: safeExportedData,
   };
 }
 
@@ -347,6 +412,9 @@ export async function buildAccountTransferBundle(purpose: 'transfer' | 'backup' 
 
 export async function exportAllAccountsTransferJson(): Promise<string> {
   const bundle = await buildAccountTransferBundle();
+  if (bundle.summary.account_count === 0) {
+    throw new Error('backup_accounts_missing');
+  }
   return JSON.stringify(bundle, null, 2);
 }
 

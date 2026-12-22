@@ -111,6 +111,7 @@ aes = "0.8"
 cbc = "0.1"
 pbkdf2 = "0.12"
 sha1 = "0.10"
+data-encoding = "2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 dotenvy = "0.15.7"
@@ -118,6 +119,8 @@ age = { version = "0.11", default-features = false }
 keyring = { version = "3.6", features = ["windows-native"] }
 socket2 = "0.6"
 webview2-com = "0.38.2"
+clipboard-win = "5.4"
+zeroize = "1"
 windows-core = "0.61"
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_IO", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Console", "Win32_System_Environment", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 winreg = "0.55"
