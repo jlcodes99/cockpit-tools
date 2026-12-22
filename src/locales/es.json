@@ -9951,6 +9951,8 @@
       "extra": "Uso extra",
       "empty": "Sin cuota",
       "unsupported": "No actualizable",
+      "sessionInvalid": "Sesión no válida",
+      "sessionInvalidHint": "Esta sesión ya no es válida, por lo que la cuota mostrada está desactualizada. Vuelve a iniciar sesión. Si no puedes, es posible que la cuenta esté desactivada.",
       "updatedAt": "Actualizado: {{time}}",
       "resetAt": "{{label}} reinicia: {{time}}",
       "refreshSuccess": "Cuota actualizada",

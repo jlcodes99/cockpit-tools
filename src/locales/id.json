@@ -9951,6 +9951,8 @@
       "extra": "Penggunaan ekstra",
       "empty": "Belum ada kuota",
       "unsupported": "Tidak bisa refresh",
+      "sessionInvalid": "Login tidak valid",
+      "sessionInvalidHint": "Login ini tidak lagi valid sehingga kuota yang ditampilkan sudah usang. Masuk kembali. Jika tidak bisa, akun mungkin telah dinonaktifkan.",
       "updatedAt": "Diperbarui: {{time}}",
       "resetAt": "{{label}} reset: {{time}}",
       "refreshSuccess": "Kuota diperbarui",

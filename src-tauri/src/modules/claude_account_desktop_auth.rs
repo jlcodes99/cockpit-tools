@@ -2157,6 +2157,43 @@ fn desktop_web_profile_error_message(profile: &Value) -> Option<String> {
     ))
 }
 
+/// Reported when Claude Web no longer accepts the saved login.
+const DESKTOP_SESSION_INVALID_CODE: &str = "desktop_session_invalid";
+const DESKTOP_USAGE_FAILED_CODE: &str = "desktop_usage_refresh_failed";
+
+fn desktop_usage_error_is_session_invalid(error: &str) -> bool {
+    error.contains("account_session_invalid")
+}
+
+fn desktop_web_usage_error_code(profile: &Value) -> &'static str {
+    let session_invalid = profile
+        .pointer("/errors/organizationUsage")
+        .and_then(Value::as_str)
+        .is_some_and(desktop_usage_error_is_session_invalid);
+    if session_invalid {
+        DESKTOP_SESSION_INVALID_CODE
+    } else {
+        DESKTOP_USAGE_FAILED_CODE
+    }
+}
+
+/// A network or Cloudflare failure says nothing about the login, so it must not
+/// clear an earlier rejection. A successful refresh or a new login does.
+fn set_desktop_usage_error(account: &mut ClaudeAccount, code: &str, message: String) {
+    let already_invalid = account
+        .quota_error
+        .as_ref()
+        .is_some_and(|error| error.code.as_deref() == Some(DESKTOP_SESSION_INVALID_CODE));
+    if already_invalid && code != DESKTOP_SESSION_INVALID_CODE {
+        return;
+    }
+    account.quota_error = Some(ClaudeQuotaErrorInfo {
+        code: Some(code.to_string()),
+        message,
+        timestamp: now_ts(),
+    });
+}
+
 fn desktop_web_usage_error_message(profile: &Value) -> Option<String> {
     let error = profile
         .get("errors")
@@ -2165,6 +2202,11 @@ fn desktop_web_usage_error_message(profile: &Value) -> Option<String> {
         .and_then(|value| normalize_non_empty(value.as_str()))?;
     if error.contains("missing lastActiveOrg") {
         return Some("Claude 账号缺少组织信息，暂时无法刷新额度。".to_string());
+    }
+    if desktop_usage_error_is_session_invalid(&error) {
+        return Some(
+            "Claude 登录已失效，请重新登录；如果无法登录，账号可能已被停用。".to_string(),
+        );
     }
     if desktop_error_is_cloudflare_challenge(&error) {
         return Some(
@@ -3224,11 +3266,11 @@ pub async fn refresh_account_quota(account_id: &str) -> Result<ClaudeAccount, St
                         if web_quota_available {
                             account.quota_error = None;
                         } else if let Some(message) = usage_error {
-                            account.quota_error = Some(ClaudeQuotaErrorInfo {
-                                code: Some("desktop_usage_refresh_failed".to_string()),
+                            set_desktop_usage_error(
+                                &mut account,
+                                desktop_web_usage_error_code(&web_profile),
                                 message,
-                                timestamp: now_ts(),
-                            });
+                            );
                         } else {
                             account.quota_error = None;
                         }
@@ -3252,11 +3294,7 @@ pub async fn refresh_account_quota(account_id: &str) -> Result<ClaudeAccount, St
                     ));
                     let message = format!("Claude 资料刷新失败: {}", error);
                     if local_profile_applied || desktop_account_has_real_profile_data(&account) {
-                        account.quota_error = Some(ClaudeQuotaErrorInfo {
-                            code: Some("desktop_usage_refresh_failed".to_string()),
-                            message,
-                            timestamp: now_ts(),
-                        });
+                        set_desktop_usage_error(&mut account, DESKTOP_USAGE_FAILED_CODE, message);
                         account.status = None;
                         account.status_reason = None;
                     } else {
@@ -3391,4 +3429,64 @@ pub async fn refresh_all_quotas() -> Result<Vec<(String, Result<ClaudeAccount, S
         results.push((id.clone(), refresh_account_quota(&id).await));
     }
     Ok(results)
+}
+
+#[cfg(test)]
+mod desktop_session_status_tests {
+    use super::*;
+
+    fn failed_usage(error: &str) -> Value {
+        json!({ "errors": { "organizationUsage": error } })
+    }
+
+    fn account() -> ClaudeAccount {
+        serde_json::from_value(json!({
+            "id": "claude_desktop_test",
+            "email": "user@example.com",
+            "auth_mode": "desktop_oauth",
+            "created_at": 0,
+            "last_used": 0
+        }))
+        .unwrap()
+    }
+
+    fn code(account: &ClaudeAccount) -> Option<&str> {
+        account.quota_error.as_ref()?.code.as_deref()
+    }
+
+    #[test]
+    fn only_a_rejected_login_is_reported_as_invalid() {
+        let rejected = failed_usage(
+            r#"HTTP 403 {"type":"error","error":{"type":"permission_error","message":"Invalid authorization","details":{"error_code":"account_session_invalid"}}}"#,
+        );
+        assert_eq!(
+            desktop_web_usage_error_code(&rejected),
+            DESKTOP_SESSION_INVALID_CODE
+        );
+        assert!(desktop_web_usage_error_message(&rejected)
+            .unwrap()
+            .contains("登录已失效"));
+
+        for error in [
+            "请求失败: error sending request",
+            "HTTP 403 <title>Just a moment...</title>",
+            r#"HTTP 403 {"error":{"type":"permission_error","message":"Forbidden"}}"#,
+        ] {
+            assert_eq!(
+                desktop_web_usage_error_code(&failed_usage(error)),
+                DESKTOP_USAGE_FAILED_CODE
+            );
+        }
+    }
+
+    #[test]
+    fn an_unrelated_failure_does_not_clear_a_rejected_login() {
+        let mut account = account();
+        set_desktop_usage_error(&mut account, DESKTOP_USAGE_FAILED_CODE, "offline".into());
+        assert_eq!(code(&account), Some(DESKTOP_USAGE_FAILED_CODE));
+        set_desktop_usage_error(&mut account, DESKTOP_SESSION_INVALID_CODE, "rejected".into());
+        assert_eq!(code(&account), Some(DESKTOP_SESSION_INVALID_CODE));
+        set_desktop_usage_error(&mut account, DESKTOP_USAGE_FAILED_CODE, "offline".into());
+        assert_eq!(code(&account), Some(DESKTOP_SESSION_INVALID_CODE));
+    }
 }

@@ -68,6 +68,7 @@ import { placeCodexMonthlyCreditsLast } from "../utils/codexQuotaItemOrder";
 import {
   formatClaudeResetTime,
   getClaudeAccountDisplayEmail,
+  isClaudeSessionInvalid,
 } from "../types/claude";
 import {
   resolveClaudeDisplayPercentage,
@@ -1069,6 +1070,19 @@ export function buildCodexAccountPresentation(
   };
 }
 
+export function getClaudeQuotaErrorMessage(
+  account: ClaudeAccount,
+  t: Translate,
+): string | undefined {
+  if (isClaudeSessionInvalid(account)) {
+    return t(
+      "claude.quota.sessionInvalidHint",
+      "登录已失效，显示的是失效前的额度。请重新登录；如果无法登录，账号可能已被停用。",
+    );
+  }
+  return account.quota_error?.message?.trim() || undefined;
+}
+
 export function buildClaudeAccountPresentation(
   account: ClaudeAccount,
   t: Translate,
@@ -1110,7 +1124,7 @@ export function buildClaudeAccountPresentation(
     displayName: getClaudeAccountDisplayEmail(account),
     ...planFields(getPlatformPlanBadge("claude_manager", account, t)),
     quotaItems,
-    sublineText: account.quota_error?.message,
+    sublineText: getClaudeQuotaErrorMessage(account, t),
     sublineClass: account.quota_error ? "critical" : undefined,
   };
 }

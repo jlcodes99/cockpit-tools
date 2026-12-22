@@ -4,6 +4,7 @@ import { AntigravityLaunchDialog } from '../components/AntigravityLaunchDialog';
 import { AntigravityQuotaForecast } from '../components/antigravity/AntigravityQuotaForecast';
 import * as antigravityLaunchService from '../services/accountService';
 import {
+  getRecommendedClaudeAccount,
   canSwitchCodexFromCard,
   getRecommendedCodexAccount,
   getRecommendedCodebuddyAccount,
@@ -1535,33 +1536,10 @@ export function DashboardPage({
     });
   });
 
-  const claudeRecommended = useMemo(() => {
-    if (claudeAccounts.length <= 1) return null;
-    const currentId = claudeCurrent?.id;
-    const others = claudeAccounts.filter((account) => account.id !== currentId);
-    if (others.length === 0) return null;
-
-    const getScore = (account: ClaudeAccount) => {
-      const usedValues = [
-        account.quota?.five_hour_percentage,
-        account.quota?.seven_day_percentage,
-      ].filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
-      const remaining = usedValues.length > 0 ? 100 - Math.max(...usedValues) : -1;
-      return {
-        remaining,
-        freshness: account.last_used || account.created_at || 0,
-      };
-    };
-
-    return others.reduce((best, candidate) => {
-      const bestScore = getScore(best);
-      const candidateScore = getScore(candidate);
-      if (candidateScore.remaining !== bestScore.remaining) {
-        return candidateScore.remaining > bestScore.remaining ? candidate : best;
-      }
-      return candidateScore.freshness > bestScore.freshness ? candidate : best;
-    });
-  }, [claudeAccounts, claudeCurrent?.id]);
+  const claudeRecommended = useMemo(
+    () => getRecommendedClaudeAccount(claudeAccounts, claudeCurrent?.id),
+    [claudeAccounts, claudeCurrent?.id],
+  );
 
   // This card presents subscription quotas. Provider keys use a separate balance query.
   const claudeCardRefreshIds = [claudeCurrent, claudeRecommended].flatMap((account) =>

@@ -9951,6 +9951,8 @@
       "extra": "額外用量",
       "empty": "暫無額度",
       "unsupported": "不可刷新",
+      "sessionInvalid": "登入已失效",
+      "sessionInvalidHint": "登入已失效，顯示的是失效前的額度。請重新登入；如果無法登入，帳號可能已被停用。",
       "updatedAt": "更新：{{time}}",
       "resetAt": "{{label}} 重置：{{time}}",
       "refreshSuccess": "額度已刷新",

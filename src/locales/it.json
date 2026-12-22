@@ -9951,6 +9951,8 @@
       "extra": "Uso extra",
       "empty": "Nessuna quota",
       "unsupported": "Non aggiornabile",
+      "sessionInvalid": "Accesso non valido",
+      "sessionInvalidHint": "Questo accesso non è più valido, quindi la quota mostrata non è aggiornata. Accedi di nuovo. Se non riesci, l’account potrebbe essere stato disattivato.",
       "updatedAt": "Aggiornato: {{time}}",
       "resetAt": "{{label}} reset: {{time}}",
       "refreshSuccess": "Quota aggiornata",

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { ClaudeAccount } from '../types/claude';
 import type { CodexAccount } from '../types/codex';
-import { getRecommendedCodexAccount } from './floatingCardSelectors';
+import { getRecommendedClaudeAccount, getRecommendedCodexAccount } from './floatingCardSelectors';
 
 test('desktop recommendations ignore quota-only and API-only identities but allow a renewable login', () => {
   const row = (id: string, percent: number, data = {}) => ({
@@ -16,4 +17,16 @@ test('desktop recommendations ignore quota-only and API-only identities but allo
   ];
   assert.equal(getRecommendedCodexAccount([current, ...unsupported, login], current.id), login);
   assert.equal(getRecommendedCodexAccount([current, ...unsupported], current.id), null);
+});
+
+test('a Claude account whose login was rejected is not recommended for its saved quota', () => {
+  const row = (id: string, used: number, code?: string) => ({
+    id, quota: { five_hour_percentage: used, seven_day_percentage: used },
+    quota_error: code ? { code, message: 'failed', timestamp: 0 } : null,
+  } as ClaudeAccount);
+  const current = row('current', 90);
+  const rejected = row('rejected', 0, 'desktop_session_invalid');
+  const offline = row('offline', 40, 'desktop_usage_refresh_failed');
+  assert.equal(getRecommendedClaudeAccount([current, rejected, offline], current.id), offline);
+  assert.equal(getRecommendedClaudeAccount([current, rejected], current.id), null);
 });

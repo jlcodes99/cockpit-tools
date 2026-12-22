@@ -9951,6 +9951,8 @@
       "extra": "Extra využití",
       "empty": "Bez kvóty",
       "unsupported": "Nelze obnovit",
+      "sessionInvalid": "Přihlášení neplatné",
+      "sessionInvalidHint": "Toto přihlášení již není platné, zobrazená kvóta je proto zastaralá. Přihlaste se znovu. Pokud to nejde, účet mohl být deaktivován.",
       "updatedAt": "Aktualizováno: {{time}}",
       "resetAt": "{{label}} reset: {{time}}",
       "refreshSuccess": "Kvóta obnovena",

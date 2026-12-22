@@ -9951,6 +9951,8 @@
       "extra": "Dodatkowe użycie",
       "empty": "Brak limitu",
       "unsupported": "Bez odświeżania",
+      "sessionInvalid": "Logowanie nieważne",
+      "sessionInvalidHint": "To logowanie nie jest już ważne, więc wyświetlany limit jest nieaktualny. Zaloguj się ponownie. Jeśli to niemożliwe, konto mogło zostać wyłączone.",
       "updatedAt": "Aktualizacja: {{time}}",
       "resetAt": "{{label}} reset: {{time}}",
       "refreshSuccess": "Limit odświeżony",

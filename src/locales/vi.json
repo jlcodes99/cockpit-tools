@@ -9951,6 +9951,8 @@
       "extra": "Mức dùng thêm",
       "empty": "Chưa có hạn mức",
       "unsupported": "Không làm mới",
+      "sessionInvalid": "Đăng nhập hết hiệu lực",
+      "sessionInvalidHint": "Thông tin đăng nhập này không còn hiệu lực nên hạn mức hiển thị đã cũ. Hãy đăng nhập lại. Nếu không thể đăng nhập, tài khoản có thể đã bị vô hiệu hóa.",
       "updatedAt": "Cập nhật: {{time}}",
       "resetAt": "{{label}} đặt lại: {{time}}",
       "refreshSuccess": "Đã làm mới hạn mức",

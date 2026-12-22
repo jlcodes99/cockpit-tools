@@ -9951,6 +9951,8 @@
       "extra": "Utilisation extra",
       "empty": "Aucun quota",
       "unsupported": "Non actualisable",
+      "sessionInvalid": "Connexion expirée",
+      "sessionInvalidHint": "Cette connexion n’est plus valide ; le quota affiché n’est donc plus à jour. Reconnectez-vous. Si vous n’y parvenez pas, le compte a peut-être été désactivé.",
       "updatedAt": "Mis à jour : {{time}}",
       "resetAt": "{{label}} réinit. : {{time}}",
       "refreshSuccess": "Quota actualisé",

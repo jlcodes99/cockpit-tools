@@ -279,6 +279,11 @@ export function getClaudeAccountDisplayEmail(account: ClaudeAccount): string {
   return account.id;
 }
 
+/** Claude rejected the saved login, so the stored plan and quota are out of date. */
+export function isClaudeSessionInvalid(account: Pick<ClaudeAccount, 'quota_error'>): boolean {
+  return account.quota_error?.code === 'desktop_session_invalid';
+}
+
 export function getClaudePlanBadge(account: ClaudePlanSource): string {
   // Desktop plan labels are authored by the backend; preserve custom/raw labels.
   if (isClaudeDesktopOAuthAccount(account)) {
