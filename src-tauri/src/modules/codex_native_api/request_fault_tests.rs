@@ -304,7 +304,7 @@ impl Host for AudioHost {
     fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
         Box::pin(async move {
             Ok(ExecutionPolicy {
-                total_timeout: Duration::from_secs(8),
+                total_timeout: Duration::from_secs(if self.scenario == "large_tool_audio" { 60 } else { 8 }),
                 credential_retries: if self.scenario == "limit_one" { 1 } else { 0 },
                 ..Default::default()
             })
@@ -332,7 +332,7 @@ impl Host for AudioHost {
     fn capability_fallback_decision<'a>(&'a self, _: &'a Caller, _: &'a Route, _: &'a RouteRequest)
         -> BoxFuture<'a, Result<CapabilityFallbackDecision, ServiceError>> {
         Box::pin(async move { Ok(CapabilityFallbackDecision {
-            enabled: self.scenario != "disabled", unsupported: vec![],
+            enabled: !matches!(self.scenario, "disabled" | "tool_audio_disabled"), unsupported: vec![],
         }) })
     }
     fn route_failed<'a>(&'a self, account: &'a str, status: u16, wait: Option<Duration>) -> BoxFuture<'a, ()> {
@@ -350,7 +350,25 @@ async fn audio_case(scenario: &'static str, expected: &[(&str, &str)], expected_
         let observed = observed.clone();
         async move {
             let effort = body["reasoning"]["effort"].clone();
+            let has_probe = body["input"].as_array().is_some_and(|items| items.iter().any(|item|
+                item["type"] == "additional_tools" && item["tools"][0]["name"] == "read_probe"
+            ));
+            let got_result = body["input"].as_array().is_some_and(|items| items.iter().any(|item|
+                item["type"] == "function_call_output" && item["call_id"] == "call_probe"
+                    && item["output"] == "probe_ok"
+            ));
             observed.lock().unwrap().push((account.clone(), body));
+            if scenario == "retained_tools" {
+                let output = if !has_probe {
+                    json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"no tools"}]}])
+                } else if got_result {
+                    json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"verified"}]}])
+                } else {
+                    json!([{"type":"function_call","call_id":"call_probe","name":"read_probe","arguments":"{}"}])
+                };
+                return (StatusCode::OK, Json(json!({"id":if got_result {"resp_done"} else {"resp_probe"},
+                    "status":"completed","output":output})));
+            }
             if effort == "ultra" && scenario != "ultra_supported" {
                 return (StatusCode::BAD_REQUEST, Json(json!({"error":{
                     "code":"invalid_value","type":"invalid_request_error","param":"reasoning.effort",
@@ -365,7 +383,7 @@ async fn audio_case(scenario: &'static str, expected: &[(&str, &str)], expected_
                 "message":"Audio input is not supported by this model."
             }});
             match scenario {
-                "execution" => error["error"]["executed"] = json!(true),
+                "execution" | "tool_output_rejected" => error["error"]["executed"] = json!(true),
                 "output" => error["output"] = json!([{"type":"message","content":[]}]),
                 "usage" => error["usage"] = json!({"output_tokens":1}),
                 "wrong_param" => error["error"]["param"] = json!("input[0]"),
@@ -376,7 +394,7 @@ async fn audio_case(scenario: &'static str, expected: &[(&str, &str)], expected_
             }
             (StatusCode::BAD_REQUEST, Json(error))
         }
-    }));
+    })).layer(axum::extract::DefaultBodyLimit::max(24 * 1024 * 1024));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let upstream = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -404,6 +422,45 @@ async fn audio_case(scenario: &'static str, expected: &[(&str, &str)], expected_
     });
     match scenario {
         "no_audio" => { req["input"][0]["content"].as_array_mut().unwrap().remove(0); }
+        "retained_tools" => {
+            req["input"] = json!([
+                {"type":"message","role":"developer","content":"keep export constraints"},
+                {"type":"additional_tools","role":"developer","tools":[
+                    {"type":"function","name":"read_probe","parameters":{"type":"object","properties":{}}}
+                ]},
+                {"type":"message","role":"user","content":"check first ten seconds"},
+                {"type":"compaction","encrypted_content":"opaque-history"},
+                {"type":"message","role":"user","content":"continue"}
+            ]);
+        }
+        "function_audio" | "custom_audio" | "orphan_audio" | "opaque_audio" | "large_tool_audio"
+        | "tool_output_rejected" | "tool_audio_disabled" | "wrong_receipt" => {
+            let media = req["input"][0]["content"].take();
+            let custom = scenario == "custom_audio";
+            let call = if custom {
+                json!({"type":"custom_tool_call","name":"listen","input":"sample","call_id":"call_t"})
+            } else {
+                json!({"type":"function_call","name":"listen","arguments":"{}","call_id":"call_t"})
+            };
+            let output = if custom { "custom_tool_call_output" } else { "function_call_output" };
+            req["input"] = json!([
+                {"type":"message","role":"user","content":"listen to a sample"},
+                call, {"type":output,"call_id":"call_t","output":media},
+                {"type":"message","role":"user","content":"continue"}
+            ]);
+            match scenario {
+                "large_tool_audio" => {
+                    // Synthetic inline bytes at the observed payload scale. No real media or accounts.
+                    req["input"][2]["output"][0]["audio_url"] =
+                        json!(format!("data:audio/wav;base64,{}", "QUJD".repeat(4_584_000)));
+                }
+                "orphan_audio" => { req["input"].as_array_mut().unwrap().remove(1); }
+                "wrong_receipt" => req["input"][2]["call_id"] = json!("different_id"),
+                "opaque_audio" => req["input"].as_array_mut().unwrap().insert(0,
+                    json!({"type":"compaction","encrypted_content":"opaque-state"})),
+                _ => {}
+            }
+        }
         "other_source" => req["model"] = json!("another-model"),
         "not_inline" => req["input"][0]["content"][0]["audio_url"] = json!("file-opaque"),
         "conversation" => req["conversation"] = json!("conv_owner"),
@@ -415,15 +472,42 @@ async fn audio_case(scenario: &'static str, expected: &[(&str, &str)], expected_
         .json(&req).send().await.unwrap();
     let status = response.status().as_u16();
     let text = response.text().await.unwrap();
+    let mut continuation = None;
+    if scenario == "retained_tools" {
+        let first: Value = serde_json::from_str(&text).unwrap();
+        let call = &first["output"][0];
+        assert_eq!(call["type"], "function_call");
+        assert_eq!(call["name"], "read_probe");
+        let mut next = req.clone();
+        next["input"].as_array_mut().unwrap().extend([
+            call.clone(),
+            json!({"type":"function_call_output","call_id":call["call_id"],"output":"probe_ok"}),
+        ]);
+        let second = reqwest::Client::builder().no_proxy().build().unwrap()
+            .post(format!("http://{}/v1/responses", service.addr))
+            .bearer_auth("fixture").header("Session-Id", "audio-case").header("Thread-Id", "audio-case")
+            .json(&next).send().await.unwrap();
+        assert_eq!(second.status(), 200);
+        let result: Value = second.json().await.unwrap();
+        assert_eq!(result["output"][0]["content"][0]["text"], "verified");
+        continuation = Some(next);
+    }
     service.shutdown(Duration::from_secs(2)).await.unwrap();
     upstream.abort();
     let requests = received.lock().unwrap();
+    if let Some(next) = continuation {
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].1["input"], req["input"]);
+        assert_eq!(requests[1].1["input"], next["input"]);
+        assert_eq!(host.host.reports.lock().unwrap().len(), 2);
+        return;
+    }
     let sent: Vec<_> = requests.iter().map(|(account, body)| (account.as_str(), body["reasoning"]["effort"].as_str().unwrap_or(""))).collect();
     assert_eq!(sent, expected, "{scenario} status={status} {text}");
     assert_eq!(status, expected_status, "{scenario} {text}");
     assert!(host.host.inner.failures.lock().unwrap().is_empty(), "{scenario} cooled an account");
     for (_, body) in requests.iter() {
-        assert_eq!(body["input"], req["input"], "{scenario} changed media");
+        assert!(body["input"] == req["input"], "{scenario} changed media or tool history");
         assert_eq!(body["model"], req["model"]);
         assert_eq!(body["reasoning"]["context"], "all_turns");
     }
@@ -440,6 +524,33 @@ async fn audio_case(scenario: &'static str, expected: &[(&str, &str)], expected_
         assert!(trace.capabilities.iter().any(|id| id == "audio_input"));
         assert_eq!(trace.from_account_id, "a");
         assert_eq!(trace.to_account_id, "b");
+    }
+}
+
+#[tokio::test]
+async fn astra_replay_preserves_inline_tools_after_compaction() {
+    audio_case("retained_tools", &[("a","max")], 200).await;
+}
+
+#[tokio::test]
+async fn astra_audio_from_paired_function_output_uses_compatible_account() {
+    audio_case("function_audio", &[("a","max"),("b","max")], 200).await;
+}
+
+#[tokio::test]
+async fn astra_audio_from_paired_custom_output_uses_compatible_account() {
+    audio_case("custom_audio", &[("a","max"),("b","max")], 200).await;
+}
+
+#[tokio::test]
+async fn astra_audio_large_paired_result_survives_compatible_replay() {
+    audio_case("large_tool_audio", &[("a","max"),("b","max")], 200).await;
+}
+
+#[tokio::test]
+async fn astra_audio_cannot_replay_incomplete_or_owner_bound_tool_history() {
+    for scenario in ["opaque_audio", "wrong_receipt", "orphan_audio", "tool_output_rejected", "tool_audio_disabled"] {
+        audio_case(scenario, &[("a","max")], 400).await;
     }
 }
 
