@@ -254,6 +254,7 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
   let permission: boolean | undefined | Promise<boolean>;
   const links: string[] = [];
   vm.runInNewContext(file("setup.js"), {
+    URL,
     fetch: async (url: string, options: { cache: string; redirect: string; credentials: string }) => {
       assert.equal(url, root + "manifest.json");
       assert.equal(options.cache, "no-store");
