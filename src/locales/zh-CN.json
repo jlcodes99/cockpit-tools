@@ -10261,6 +10261,17 @@
       "executeInTerminal": "在终端运行",
       "startSuccess": "Claude 已启动"
     },
+    "subscription": {
+      "label": "订阅",
+      "active": "有效",
+      "ending": "{{date}} 到期",
+      "ended": "已结束",
+      "paused": "已暂停",
+      "paymentFailed": "付款失败",
+      "renews": "{{date}} 续费",
+      "until": "至 {{date}}",
+      "accessUntil": "可用至 {{date}}"
+    },
     "quota": {
       "title": "额度",
       "fiveHour": "Current session",

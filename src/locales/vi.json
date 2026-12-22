@@ -9946,6 +9946,17 @@
       "executeInTerminal": "Chạy trong terminal",
       "startSuccess": "Đã khởi động Claude"
     },
+    "subscription": {
+      "label": "Gói đăng ký",
+      "active": "Đang hoạt động",
+      "ending": "Kết thúc {{date}}",
+      "ended": "Đã kết thúc",
+      "paused": "Tạm dừng",
+      "paymentFailed": "Thanh toán thất bại",
+      "renews": "Gia hạn {{date}}",
+      "until": "Đến {{date}}",
+      "accessUntil": "Dùng được đến {{date}}"
+    },
     "quota": {
       "title": "Hạn mức",
       "fiveHour": "Phiên hiện tại",

@@ -9946,6 +9946,17 @@
       "executeInTerminal": "Запустить в терминале",
       "startSuccess": "Claude запущен"
     },
+    "subscription": {
+      "label": "Подписка",
+      "active": "Активна",
+      "ending": "Заканчивается {{date}}",
+      "ended": "Завершена",
+      "paused": "Приостановлена",
+      "paymentFailed": "Ошибка оплаты",
+      "renews": "Продление {{date}}",
+      "until": "До {{date}}",
+      "accessUntil": "Доступ до {{date}}"
+    },
     "quota": {
       "title": "Лимит",
       "fiveHour": "Текущая сессия",

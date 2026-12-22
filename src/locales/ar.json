@@ -9946,6 +9946,17 @@
       "executeInTerminal": "تشغيل في الطرفية",
       "startSuccess": "تم تشغيل Claude"
     },
+    "subscription": {
+      "label": "الاشتراك",
+      "active": "نشط",
+      "ending": "ينتهي في {{date}}",
+      "ended": "انتهى",
+      "paused": "متوقف مؤقتًا",
+      "paymentFailed": "فشل الدفع",
+      "renews": "يتجدد في {{date}}",
+      "until": "حتى {{date}}",
+      "accessUntil": "الوصول حتى {{date}}"
+    },
     "quota": {
       "title": "الحصة",
       "fiveHour": "الجلسة الحالية",

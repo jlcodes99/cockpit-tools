@@ -9946,6 +9946,17 @@
       "executeInTerminal": "Im Terminal ausführen",
       "startSuccess": "Claude wurde gestartet"
     },
+    "subscription": {
+      "label": "Abonnement",
+      "active": "Aktiv",
+      "ending": "Endet am {{date}}",
+      "ended": "Beendet",
+      "paused": "Pausiert",
+      "paymentFailed": "Zahlung fehlgeschlagen",
+      "renews": "Verlängert sich am {{date}}",
+      "until": "Bis {{date}}",
+      "accessUntil": "Zugriff bis {{date}}"
+    },
     "quota": {
       "title": "Kontingent",
       "fiveHour": "Aktuelle Sitzung",

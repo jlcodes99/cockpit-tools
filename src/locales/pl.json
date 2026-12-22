@@ -9946,6 +9946,17 @@
       "executeInTerminal": "Uruchom w terminalu",
       "startSuccess": "Claude uruchomiony"
     },
+    "subscription": {
+      "label": "Subskrypcja",
+      "active": "Aktywna",
+      "ending": "Kończy się {{date}}",
+      "ended": "Zakończona",
+      "paused": "Wstrzymana",
+      "paymentFailed": "Płatność nieudana",
+      "renews": "Odnowienie {{date}}",
+      "until": "Do {{date}}",
+      "accessUntil": "Dostęp do {{date}}"
+    },
     "quota": {
       "title": "Limit",
       "fiveHour": "Bieżąca sesja",

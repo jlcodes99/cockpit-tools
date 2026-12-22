@@ -9946,6 +9946,17 @@
       "executeInTerminal": "터미널에서 실행",
       "startSuccess": "Claude을 시작했습니다"
     },
+    "subscription": {
+      "label": "구독",
+      "active": "활성",
+      "ending": "{{date}} 종료 예정",
+      "ended": "종료됨",
+      "paused": "일시 중지됨",
+      "paymentFailed": "결제 실패",
+      "renews": "{{date}} 갱신",
+      "until": "{{date}}까지",
+      "accessUntil": "{{date}}까지 이용 가능"
+    },
     "quota": {
       "title": "한도",
       "fiveHour": "현재 세션",

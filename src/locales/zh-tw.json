@@ -9946,6 +9946,17 @@
       "executeInTerminal": "在終端機執行",
       "startSuccess": "Claude 已啟動"
     },
+    "subscription": {
+      "label": "訂閱",
+      "active": "有效",
+      "ending": "{{date}} 到期",
+      "ended": "已結束",
+      "paused": "已暫停",
+      "paymentFailed": "付款失敗",
+      "renews": "{{date}} 續費",
+      "until": "至 {{date}}",
+      "accessUntil": "可用至 {{date}}"
+    },
     "quota": {
       "title": "額度",
       "fiveHour": "目前工作階段",

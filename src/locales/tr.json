@@ -9946,6 +9946,17 @@
       "executeInTerminal": "Terminalde çalıştır",
       "startSuccess": "Claude başlatıldı"
     },
+    "subscription": {
+      "label": "Abonelik",
+      "active": "Etkin",
+      "ending": "{{date}} tarihinde bitiyor",
+      "ended": "Sona erdi",
+      "paused": "Duraklatıldı",
+      "paymentFailed": "Ödeme başarısız",
+      "renews": "{{date}} tarihinde yenilenir",
+      "until": "{{date}} tarihine kadar",
+      "accessUntil": "Erişim: {{date}} tarihine kadar"
+    },
     "quota": {
       "title": "Kota",
       "fiveHour": "Geçerli oturum",

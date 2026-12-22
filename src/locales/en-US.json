@@ -10261,6 +10261,17 @@
       "executeInTerminal": "Run in terminal",
       "startSuccess": "Claude launched"
     },
+    "subscription": {
+      "label": "Subscription",
+      "active": "Active",
+      "ending": "Ends {{date}}",
+      "ended": "Ended",
+      "paused": "Paused",
+      "paymentFailed": "Payment failed",
+      "renews": "Renews {{date}}",
+      "until": "Until {{date}}",
+      "accessUntil": "Access until {{date}}"
+    },
     "quota": {
       "title": "Quota",
       "fiveHour": "Current session",

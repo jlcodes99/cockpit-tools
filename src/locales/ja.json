@@ -9946,6 +9946,17 @@
       "executeInTerminal": "ターミナルで実行",
       "startSuccess": "Claude を起動しました"
     },
+    "subscription": {
+      "label": "サブスクリプション",
+      "active": "有効",
+      "ending": "{{date}} に終了",
+      "ended": "終了",
+      "paused": "一時停止中",
+      "paymentFailed": "支払い失敗",
+      "renews": "{{date}} に更新",
+      "until": "{{date}} まで",
+      "accessUntil": "{{date}} まで利用可能"
+    },
     "quota": {
       "title": "上限",
       "fiveHour": "現在のセッション",

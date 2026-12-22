@@ -9946,6 +9946,17 @@
       "executeInTerminal": "Spustit v terminálu",
       "startSuccess": "Claude spuštěn"
     },
+    "subscription": {
+      "label": "Předplatné",
+      "active": "Aktivní",
+      "ending": "Končí {{date}}",
+      "ended": "Ukončeno",
+      "paused": "Pozastaveno",
+      "paymentFailed": "Platba selhala",
+      "renews": "Obnoví se {{date}}",
+      "until": "Do {{date}}",
+      "accessUntil": "Přístup do {{date}}"
+    },
     "quota": {
       "title": "Kvóta",
       "fiveHour": "Aktuální relace",
