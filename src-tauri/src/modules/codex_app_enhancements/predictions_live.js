@@ -4,7 +4,11 @@
   const root = window;
   if (root.__cockpitLivePredictions) return;
   const flag = "4290031608";
-  let release;
+  let release, timer, generation = 0;
+  const boundService = state => state?.nativePredictions === true
+    && state.apiService === true && state.apiKeyAuthVerified === false;
+  const graphReady = state => ["active", "ready"].includes(state.nativePredictionPatchState);
+  const hasGraph = state => graphReady(state) || state.nativePredictionPatchReason === "prediction-preloading";
   const pending = { ok: false, reason: "prediction-editor-pending" };
   const unsupported = { ok: false, reason: "prediction-live-unsupported" };
 
@@ -32,7 +36,7 @@
     return matches.length === 1 ? matches[0] : null;
   }
 
-  async function resolve(url) {
+  async function resolve(url, service) {
     const editor = document.querySelector('.ProseMirror[contenteditable="true"]');
     if (!editor || document.readyState !== "complete") return pending;
     // Like the speed menu, only import entry modules already used by this page.
@@ -52,23 +56,27 @@
       || !Object.getOwnPropertyDescriptor(services, "cumberbatch")?.writable) return unsupported;
     const manager = managerForHost(scope, "local");
     const auth = await manager.getAuthMethod();
-    if (!["apiKey", "apikey"].includes(auth) || !editor.isConnected) return pending;
+    if (!editor.isConnected || (service ? auth !== "chatgpt" : !["apiKey", "apikey"].includes(auth))) return pending;
     const nativeEnabled = s => read(s.get.bind(s), settings().enabled) === true;
     return { scope, services, gate, signal, managerForHost, nativeEnabled, editor };
   }
 
   async function install(entries) {
     const state = root.__cockpitEnhancements, api = root.__cockpitNativePredictions;
-    const eligible = () => root.__cockpitEnhancements === state && state?.nativePredictions === true
-      && state.apiKeyAuthVerified === true && !state.apiService && root.top === root
+    const epoch = generation, service = boundService(state);
+    const eligible = () => epoch === generation && root.__cockpitEnhancements === state
+      && state?.nativePredictions === true && root.top === root
+      && (service ? boundService(state) : state.apiKeyAuthVerified === true && !state.apiService)
       && location.protocol === "app:" && location.hostname === "-" && location.pathname === "/index.html";
     const url = runtimeEntry(entries);
     if (!eligible() || !api || !url) return unsupported;
     if (release) return { ok: api.runtime.allow("local"), live: true };
+    let installed = false;
     try {
-      const result = await resolve(url);
+      if (hasGraph(state)) return unsupported;
+      const result = await resolve(url, service);
       if (result.ok === false) return result;
-      if (!eligible() || release || state.nativePredictionPatchState === "active") return pending;
+      if (!eligible() || release || hasGraph(state) || !result.editor.isConnected) return pending;
       const { scope, services, gate, signal, managerForHost, nativeEnabled } = result;
       const original = services.cumberbatch, previous = scope.get(gate, flag);
       if (typeof previous !== "boolean") return unsupported;
@@ -85,6 +93,7 @@
         services.cumberbatch = original;
         if (!previous && scope.get(gate, flag) === true) scope.set(gate, flag, false);
       };
+      installed = true;
       services.cumberbatch = proxy;
       if (!api.setReady(true)) throw Error("prediction-not-ready");
       // The native signal still reads the user's composer preference. Only
@@ -97,17 +106,42 @@
       root.addEventListener("pagehide", dispose, { once: true });
       return { ok: true, live: true, reason };
     } catch {
-      if (release) api.runtime.dispose();
+      if (installed) api.runtime.dispose();
       return unsupported;
     }
   }
 
+  // Windows may register preload only for the next document. The current
+  // editor can still mount later, without a worker probe or a page reload.
+  function schedule() {
+    const state = root.__cockpitEnhancements;
+    if (!boundService(state) || root.top !== root || release) return;
+    const epoch = ++generation;
+    clearTimeout(timer);
+    const current = () => epoch === generation && root.__cockpitEnhancements === state
+      && boundService(state) && !release;
+    const delays = [250, 500, 1000, 2000, 4000, 8000, 15000];
+    const attempt = async () => {
+      if (!current()) return;
+      if (graphReady(state)) return;
+      if (document.readyState === "complete" && !hasGraph(state)) {
+        const result = await install(Array.from(document.scripts, script => script.src));
+        if (!current() || result.reason !== pending.reason) return;
+      }
+      if (delays.length) timer = setTimeout(attempt, delays.shift());
+    };
+    timer = setTimeout(attempt, 0);
+    root.addEventListener("pagehide", dispose, { once: true });
+  }
+
   function dispose() {
+    generation++;
+    clearTimeout(timer);
     const restore = release;
     release = undefined;
     if (restore) root.__cockpitNativePredictions.setReady(false);
     root.removeEventListener("pagehide", dispose);
     try { restore?.(); } catch { /* scope already destroyed */ }
   }
-  root.__cockpitLivePredictions = { install, dispose, runtimeEntry };
+  root.__cockpitLivePredictions = { install, dispose, runtimeEntry, schedule };
 })();
