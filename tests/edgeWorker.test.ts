@@ -123,6 +123,43 @@ test("only setup can check the loaded worker and its native host, without openin
   assert.equal(f.state.opened, 1);
 });
 
+test("popup diagnostics are bound to one live tab and never read another credential", async () => {
+  for (const incognito of [false, true]) {
+    const f = fixture(incognito);
+    const status = async (changes = {}) => {
+      const tab = { id: f.tab.id, windowId: f.tab.windowId, incognito, ...changes };
+      const request = { action: "autofill_status", tab };
+      const reply = await f.send(request, { url: root + "setup.html" });
+      assert.ok(reply);
+      assert.deepEqual(Object.keys(reply).sort(), ["nativeHost", "page", "script", "version"]);
+      return (reply as { page?: string }).page;
+    };
+    assert.equal(await status(), "inactive");
+    f.start();
+    assert.equal(await status(), "waiting");
+    await f.send({ action: "watch" });
+    assert.equal(await status(), "checking");
+    for (const state of ["offered", "unrecognized", "blocked", "next", "refresh"]) {
+      const report = { action: "page_state", state };
+      await f.send(report);
+      assert.equal(await status(), state);
+    }
+    for (const change of [{ id: 42 }, { windowId: 77 }, { incognito: !incognito }]) {
+      assert.equal(await status(change), "inactive");
+    }
+    const invalid = { action: "page_state", state: email };
+    await f.send(invalid);
+    const stale = { action: "page_state", state: "offered" };
+    await f.send(stale, { documentId: "retired" });
+    assert.equal(await status(), "refresh");
+    f.start({ url: auth + "/log-in/password" });
+    assert.equal(await status(), "waiting");
+    f.state.now += 120000;
+    assert.equal(await status(), "inactive");
+    assert.equal(f.state.calls.length, 1);
+  }
+});
+
 test("a direct visit, a subframe or a lookalike desktop link never opens a native port", async () => {
   const f = fixture();
   for (const change of [
@@ -359,6 +396,7 @@ test("a stale password form offers one gesture-only recovery and never replays a
         fill: () => true,
       }),
       chrome: { runtime: { sendMessage: async ({ action }: Message) => {
+        if (action === "page_state") return null;
         requests.push(action);
         if (action === "watch") return { watch: true, last: mode === "new-document" ? "password" : null };
         if (action === "fill_click") return { step: "password" };

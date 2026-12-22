@@ -309,6 +309,7 @@ test("an account edit revokes the selection even while the initial check is pend
       cockpitLoginFields: () => p.api, document, HTMLInputElement: p.Input, location: p.location, navigator: { language: "en" },
       window: { addEventListener() {} }, setTimeout: () => 1, clearTimeout() {},
       chrome: { runtime: { sendMessage: async ({ action }: { action: string }) => {
+        if (action === "page_state") return null;
         calls.push(action);
         if (action === "watch") return watch;
         if (action === "fill_click") return { wait: true };
@@ -336,6 +337,7 @@ async function clickPage(path = "/log-in") {
   type Click = (event: { isTrusted: boolean; detail?: number }) => Promise<void>;
   let click!: Click, tick!: () => Promise<void>;
   let button: { textContent?: string } | null = null;
+  const states: string[] = [];
   const hooks = { onRequest() {} };
   const document = {
     ...p.document, addEventListener() {}, documentElement: { append() {} },
@@ -351,6 +353,11 @@ async function clickPage(path = "/log-in") {
     navigator: { language: "en", userActivation: activation }, Date: { now: () => p.state.now },
     window: { addEventListener() {} }, clearTimeout() {}, setTimeout(fn: typeof tick) { tick = fn; },
     chrome: { runtime: { sendMessage: async (message: Record<string, string>) => {
+      if (message.action === "page_state") {
+        assert.deepEqual(Object.keys(message).sort(), ["action", "state"]);
+        states.push(message.state);
+        return null;
+      }
       calls.push(message.action);
       if (message.action === "watch") return { watch: true, last: null };
       if (message.action === "fill_click") {
@@ -363,9 +370,38 @@ async function clickPage(path = "/log-in") {
     } } },
   });
   await new Promise(resolve => setImmediate(resolve));
-  return { ...p, input, calls, hooks, activation, tick: () => tick(), click: () => click,
+  return { ...p, input, calls, states, hooks, activation, tick: () => tick(), click: () => click,
     label: () => button?.textContent };
 }
+
+test("an intermediate OAuth document waits for the actual sign-in page before claiming the session", async () => {
+  const p = await clickPage("/oauth/authorize?state=fixture");
+  await p.tick();
+  assert.deepEqual(p.calls, []);
+  assert.equal(p.label(), undefined);
+  p.location.pathname = "/log-in-or-create-account";
+  await p.tick();
+  assert.deepEqual(p.calls, ["watch"]);
+  assert.deepEqual(p.states, ["offered"]);
+  assert.equal(p.input.value, "");
+  await p.click()({ isTrusted: true });
+  assert.equal(p.input.value, email);
+});
+
+test("the popup receives deduplicated state changes without any input contents", async () => {
+  const p = await clickPage("/log-in-or-create-account");
+  p.input.covered = true;
+  await p.tick();
+  await p.tick();
+  p.input.covered = false;
+  p.input.value = other;
+  await p.tick();
+  p.input.value = "";
+  await p.tick();
+  await p.tick();
+  assert.deepEqual(p.states, ["offered", "unrecognized", "blocked", "offered"]);
+  assert.deepEqual(p.calls, ["watch"]);
+});
 
 test("the combined login and signup entry offers email only after a trusted click", async () => {
   for (const path of ["/log-in-or-create-account", "/log-in-or-create-account/?locale=zh-CN"]) {

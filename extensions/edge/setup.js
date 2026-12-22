@@ -31,15 +31,44 @@ async function probe(read) {
     clearTimeout(timer);
   }
 }
+async function workerStatus() {
+  const request = { action: "autofill_status" };
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab && Number.isSafeInteger(tab.id) && Number.isSafeInteger(tab.windowId) &&
+        typeof tab.incognito === "boolean" && tab.url && new URL(tab.url).origin === "https://auth.openai.com") {
+      request.tab = { id: tab.id, windowId: tab.windowId, incognito: tab.incognito };
+    }
+  } catch { /* The setup page can also run without a readable tab. */ }
+  return chrome.runtime.sendMessage(request);
+}
+
+function showPageStatus(page) {
+  const status = el("pageStatus");
+  const messages = {
+    inactive: tr("本页没有有效的登录会话。请回到 Cockpit 选好账号，再打开新窗口。", "No active sign-in for this tab. Select the account in Cockpit and open a new window."),
+    waiting: tr("已看到启动请求，登录页还没接上。请关闭面板并回到原标签页。", "Launch detected. Close this popup and return to the original sign-in tab to connect."),
+    checking: tr("登录页已连接，正在识别输入框。", "The sign-in page is connected. Checking the form."),
+    unrecognized: tr("登录页已连接，尚未识别到可安全填入的输入框。请关闭面板，点网页空白处收起其他弹窗。", "Connected, but no eligible field was detected. Close the popup and dismiss any overlays."),
+    blocked: tr("当前输入框已有内容，或尚不能核对账号。请核对后从 Cockpit 重新打开。", "The field is populated or the account cannot be confirmed. Check it and reopen sign-in from Cockpit."),
+    offered: tr("已识别输入框。请关闭面板，点网页顶部中间的蓝色 Cockpit 按钮。", "Field detected. Close this popup and click the blue Cockpit button at the top center of the page."),
+    next: tr("已填入上一步。请核对后点网页上的「继续」，等待下一步。", "Previous field filled. Check it and click Continue on the page to advance."),
+    refresh: tr("动态码即将更新。请稍等几秒，再点网页顶部的填入按钮。", "A new code is due. Wait a few seconds, then click the fill button on the page."),
+  };
+  status.textContent = Object.hasOwn(messages, page) ? messages[page] : "";
+  status.hidden = !status.textContent;
+}
+
 async function checkWorker(current) {
   const field = el("done");
   field.dataset.state = "pending";
   field.textContent = checking;
   reload.hidden = true;
+  showPageStatus();
   el("workerHint").hidden = true;
   // The in-memory manifest and worker can both be stale after a desktop update.
   const [reply, bundled] = await Promise.all([
-    probe(() => chrome.runtime.sendMessage({ action: "autofill_status" })),
+    probe(workerStatus),
     probe(async () => {
       const response = await fetch(chrome.runtime.getURL("manifest.json"), {
         cache: "no-store", redirect: "error", credentials: "omit",
@@ -68,6 +97,7 @@ async function checkWorker(current) {
   );
   reload.disabled = false;
   reload.hidden = ready;
+  if (ready) showPageStatus(reply.page);
 }
 async function checkDesktop(current) {
   const field = el("connection");

@@ -8,6 +8,14 @@
   let stopped = false;
   let last = null;
   let watching = false;
+  let reported;
+  // Only send an enum when it changes. The popup never receives a DOM
+  // snapshot, URL, account identifier, or field value.
+  function report(state) {
+    if (state === reported) return;
+    reported = state;
+    void send({ action: "page_state", state });
+  }
   let identityEdited = false;
   let busy = false;
   let timer;
@@ -64,6 +72,8 @@
     const host = document.createElement("div");
     const root = host.attachShadow({ mode: "closed" });
     const action = document.createElement("button");
+    // Keep the host visible if the page styles or hides unclassified divs.
+    host.style.cssText = "all:initial!important;display:block!important;position:fixed!important;top:0!important;left:0!important;z-index:2147483647!important";
     action.type = "button";
     action.textContent = "Cockpit · " + label;
     action.style.cssText = "all:revert;position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#155acb;color:white;padding:12px 20px;border:0;border-radius:12px;box-shadow:0 4px 16px #0003;font:600 15px/1.5 system-ui;cursor:pointer";
@@ -115,6 +125,7 @@
         !fields.fill(step, reply.value, reply.email, !!email)) return end(true);
     dismiss();
     last = step;
+    reported = undefined;
     const ack = await send({ action: "filled", step });
     if (!ack?.ok || step === "totp") end(false);
     else if (step === "password") passwordDocument = true;
@@ -140,6 +151,10 @@
     }
     busy = true;
     try {
+      // The initial OAuth redirect can briefly be a real document. Claiming
+      // the native port there races its replacement by the sign-in document.
+      // Recheck locally for a same-document transition, without a second grant.
+      if (!watching && /^\/oauth\/authorize\/?$/i.test(location.pathname)) return;
       if (!watching) {
         const reply = await send({ action: "watch" });
         if (stopped || !reply?.watch) return end(false);
@@ -150,6 +165,8 @@
       const found = fields.snapshot();
       if (!available(found)) {
         dismiss();
+        report(found?.step === "totp" && last === "password" ? "refresh" :
+          last ? "next" : found ? "blocked" : "unrecognized");
         return checkTransition();
       }
       clearRecovery();
@@ -158,6 +175,7 @@
       const item = { ...found, url: location.href };
       item.host = button(labels[item.step], () => fillOne(item));
       offer = item;
+      report("offered");
     } catch { end(true); }
     finally { busy = false; schedule(); }
   }

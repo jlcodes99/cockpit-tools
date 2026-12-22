@@ -83,6 +83,7 @@ chrome.webRequest.onBeforeRequest.addListener(details => {
   if (!flow || details.tabId !== flow.tabId || details.frameId !== 0) return;
   if (!safe(new URL(details.url), auth)) return;
   flow.document = null;
+  flow.pageState = null;
   flow.generation++;
   if (flow.pending) stop(flow);
 }, { urls: [new URL(auth).protocol + "//" + new URL(auth).hostname + "/*"], types: ["main_frame"] });
@@ -147,6 +148,7 @@ async function handle(flow, sender, message) {
       flow.email = reply.email;
     } else if (!flow.email || !flow.guard.navigate(page)) return stop(flow);
     flow.document = page.documentId;
+    flow.pageState = null;
     return { watch: true, last: flow.last };
   }
   if (!flow.email || flow.document !== page.documentId) return;
@@ -162,6 +164,7 @@ async function handle(flow, sender, message) {
         !flow.guard.finish(page, pending, true)) return stop(flow);
     flow.pending = null;
     flow.last = message.step;
+    flow.pageState = "next";
     if (flow.last === "totp") stop(flow);
     return { ok: true };
   }
@@ -190,12 +193,27 @@ async function handle(flow, sender, message) {
   return { step, value: reply.value, email: flow.email, issued };
 }
 
+// Only the extension's own popup may request a coarse status for the tab
+// it is displaying. Never look up a selection by its email or expose an
+// activity indicator for a different window, tab or private context.
+function tabState(tab) {
+  const flow = active;
+  if (!flow || tab.id !== flow.tabId || Date.now() - flow.started >= 120000 ||
+      Date.now() < flow.started) return "inactive";
+  if (flow.windowId === undefined) return "waiting";
+  if (tab.windowId !== flow.windowId || tab.incognito !== flow.incognito) return "inactive";
+  if (!flow.document) return "waiting";
+  return flow.pageState || "checking";
+}
+
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   // Edge can retain an older worker when switching unpacked builds with the
   // same ID and version. Report the host this module would actually open.
   if (message?.action === "autofill_status") {
     if (sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("setup.html")) {
-      respond({ script: self.location.href, version: chrome.runtime.getManifest().version, nativeHost });
+      const status = { script: self.location.href, version: chrome.runtime.getManifest().version, nativeHost };
+      if (message.tab) status.page = tabState(message.tab);
+      respond(status);
     }
     return false;
   }
@@ -203,6 +221,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (!flow || sender.id !== chrome.runtime.id || sender.tab?.id !== flow.tabId ||
       sender.frameId !== 0 || !sender.documentId || sender.origin !== auth ||
       sender.documentLifecycle !== "active") return false;
+  if (message?.action === "page_state") {
+    if (sender.documentId === flow.document && sender.tab.windowId === flow.windowId &&
+        sender.tab.incognito === flow.incognito &&
+        ["offered", "unrecognized", "blocked", "next", "refresh"].includes(message.state)) {
+      flow.pageState = message.state;
+    }
+    return false;
+  }
   handle(flow, sender, message).then(reply => respond(reply || null)).catch(() => {
     stop(flow);
     respond(null);

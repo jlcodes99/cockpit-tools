@@ -248,6 +248,8 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
   const ready = { script: root + manifest.background.service_worker, version: manifest.version, nativeHost: "tools.cockpit.edge" };
   let bundledVersion: unknown = manifest.version;
   let worker: unknown = ready;
+  let activeTab: { id: number; windowId: number; incognito: boolean; url: string } | undefined;
+  let lastRequest: unknown;
   let reloads = 0;
   let permission: boolean | undefined | Promise<boolean>;
   const links: string[] = [];
@@ -267,7 +269,8 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
       runtime: { id: "fixture", getManifest: () => manifest, getURL: (path: string) => root + path,
         reload: () => { reloads++; },
         sendMessage: async (request: unknown) => {
-          assert.equal(JSON.stringify(request), '{"action":"autofill_status"}');
+          lastRequest = structuredClone(request);
+          if (!activeTab) assert.equal(JSON.stringify(request), '{"action":"autofill_status"}');
           if (worker === undefined) throw new Error("no service worker");
           return worker;
         },
@@ -284,7 +287,7 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
         if (permission === undefined) throw new Error("unavailable");
         return permission;
       } },
-      tabs: { create: async ({ url }: { url: string }) => { links.push(url); throw new Error("restricted"); } },
+      tabs: { query: async () => [activeTab], create: async ({ url }: { url: string }) => { links.push(url); throw new Error("restricted"); } },
     },
   });
   await callbacks.focus();
@@ -327,6 +330,26 @@ test("InPrivate setup distinguishes denial from failure, handles a blocked link 
   assert.equal(fields.done.dataset.state, "on");
   assert.equal(fields.reload.hidden, true);
   assert.ok(fields.installed.textContent?.includes(manifest.version));
+  assert.equal(fields.pageStatus.hidden, true);
+  activeTab = { id: 42, windowId: 11, incognito: true, url: "https://auth.openai.com/log-in-or-create-account?state=fixture" };
+  worker = { ...ready, page: "offered" };
+  await callbacks.focus();
+  assert.deepEqual(lastRequest, { action: "autofill_status", tab: { id: 42, windowId: 11, incognito: true } });
+  assert.match(fields.pageStatus.textContent ?? "", /蓝色 Cockpit 按钮/);
+  worker = { ...ready, page: "unrecognized" };
+  await callbacks.focus();
+  assert.match(fields.pageStatus.textContent ?? "", /尚未识别/);
+  worker = { ...ready, page: "inactive" };
+  await callbacks.focus();
+  assert.match(fields.pageStatus.textContent ?? "", /没有有效/);
+  worker = { ...ready, page: "constructor" };
+  await callbacks.focus();
+  assert.equal(fields.pageStatus.hidden, true);
+  activeTab.url = "https://auth.openai.com.invalid/log-in";
+  worker = ready;
+  await callbacks.focus();
+  assert.deepEqual(lastRequest, { action: "autofill_status" });
+  activeTab = undefined;
   // The loaded worker still matches the old manifest after an in-place update.
   bundledVersion = "8.4.1";
   await callbacks.focus();
