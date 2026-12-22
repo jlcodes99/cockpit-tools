@@ -359,3 +359,4 @@ pub mod qoder_usage;
 
 pub mod client_extensions;
 pub(crate) mod main_window_theme;
+pub mod remote_environment;

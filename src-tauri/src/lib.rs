@@ -1637,6 +1637,16 @@ pub fn run() {
             commands::ssh_server::set_ssh_server_selected,
             commands::ssh_server::test_ssh_server_connection,
             commands::ssh_server::sync_current_codex_account_to_ssh_server,
+            // Remote Environments (SSH) Commands
+            commands::remote_environment::list_remote_environments,
+            commands::remote_environment::upsert_remote_environment,
+            commands::remote_environment::delete_remote_environment,
+            commands::remote_environment::list_remote_ssh_config_hosts,
+            commands::remote_environment::test_remote_environment_connection,
+            commands::remote_environment::probe_remote_agent,
+            commands::remote_environment::switch_remote_agent_account,
+            commands::remote_environment::import_remote_agent_account,
+            commands::remote_environment::set_remote_account_binding,
             // CodeBuddy CN Commands
             commands::codebuddy_cn::list_codebuddy_cn_accounts,
             commands::codebuddy_cn::delete_codebuddy_cn_account,

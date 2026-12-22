@@ -86,6 +86,8 @@ import * as claudeService from '../services/claudeService';
 import { useClaudeJsonImport } from './useClaudeJsonImport';
 import * as claudeInstanceService from '../services/claudeInstanceService';
 import { useClaudeAccountStore } from '../stores/useClaudeAccountStore';
+import { useRemotePlatformContext } from '../hooks/useRemotePlatformContext';
+import { RemoteEnvironmentUsageBadges } from '../components/remote-environment/RemoteEnvironmentUsageBadges';
 import { useAccountFormLoad } from '../hooks/useAccountFormLoad';
 import { AccountFormReadDialog } from '../components/AccountFormReadDialog';
 import { useClaudeInstanceStore } from '../stores/useClaudeInstanceStore';
@@ -629,6 +631,16 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
   const [cliLaunchingAccountId, setCliLaunchingAccountId] = useState<string | null>(null);
   const [cliLaunchModal, setCliLaunchModal] = useState<ClaudeCliLaunchModalState | null>(null);
   const [currentAccountId, setCurrentAccountId] = useState<string | null>(null);
+  const remoteClaudeCtx = useRemotePlatformContext('claude', currentAccountId);
+  const effectiveCurrentAccountId = remoteClaudeCtx.isRemote
+    ? remoteClaudeCtx.remoteActiveAccountId
+    : currentAccountId;
+
+  useEffect(() => {
+    if (remoteClaudeCtx.isRemote && activeSection !== 'cli') {
+      setActiveSection('cli');
+    }
+  }, [remoteClaudeCtx.isRemote, activeSection, setActiveSection]);
   const [tagAccountId, setTagAccountId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const clearSelection = useCallback(() => {
@@ -906,6 +918,10 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
         ].some((value) => value.toLowerCase().includes(query));
       });
 
+    if (remoteClaudeCtx.isRemote && remoteClaudeCtx.bindingFilter === 'bound') {
+      result = result.filter((account) => remoteClaudeCtx.boundAccountIds.has(account.id));
+    }
+
     if (grouping.activeGroupId) {
       result = grouping.filterAccountsByGroup(result);
     }
@@ -914,12 +930,20 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
       const currentFirstDiff = compareCurrentAccountFirst(
         a.id,
         b.id,
-        currentAccountId,
+        effectiveCurrentAccountId,
       );
       if (currentFirstDiff !== 0) return currentFirstDiff;
       return (b.last_used || b.created_at) - (a.last_used || a.created_at);
     });
-  }, [searchQuery, currentSubPlatformAccounts, grouping, currentAccountId]);
+  }, [
+    searchQuery,
+    currentSubPlatformAccounts,
+    grouping,
+    effectiveCurrentAccountId,
+    remoteClaudeCtx.isRemote,
+    remoteClaudeCtx.bindingFilter,
+    remoteClaudeCtx.boundAccountIds,
+  ]);
 
   const filteredIds = useMemo(
     () => filteredAccounts.map((account) => account.id),
@@ -1635,6 +1659,26 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
   const handleSwitch = async (account: ClaudeAccount) => {
     setSwitching(account.id);
     setMessage(null);
+    if (remoteClaudeCtx.isRemote) {
+      try {
+        await remoteClaudeCtx.switchRemoteAccount(account.id);
+        const displayName = maskAccountText(getClaudeAccountDisplayEmail(account));
+        setMessage({
+          text: t('remoteEnv.switchSuccess', '已将远端 {{env}} 切换为 {{label}}', {
+            env: remoteClaudeCtx.activeEnvironment?.name ?? 'SSH',
+            label: displayName,
+          }),
+        });
+      } catch (error) {
+        setMessage({
+          text: t('messages.switchFailed', { error: String(error) }),
+          tone: 'error',
+        });
+      } finally {
+        setSwitching(null);
+      }
+      return;
+    }
     try {
       await store.switchAccount(account.id);
       guideUsed('claude_manager', account.id);
@@ -2170,7 +2214,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
   };
 
   const renderAccountActions = (account: ClaudeAccount, variant: 'card' | 'table' = 'table') => {
-    const isCurrent = currentAccountId === account.id;
+    const isCurrent = effectiveCurrentAccountId === account.id;
     const authMode = normalizeClaudeAuthMode(account.auth_mode);
     const isApiKey = authMode === 'api_key';
     const isDesktopGateway = isClaudeDesktopGatewayAccount(account);
@@ -2211,29 +2255,44 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
         {variant === 'card' && editActions}
         <button
           className={`${buttonClass} ${!isCurrent ? 'success' : ''}`}
-          data-guide-use={account.id} onClick={() => void (isCliSubPlatform ? handleLaunchClaudeCli(account) : handleSwitch(account))}
+          data-guide-use={account.id}
+          onClick={() =>
+            void (
+              remoteClaudeCtx.isRemote
+                ? handleSwitch(account)
+                : isCliSubPlatform
+                  ? handleLaunchClaudeCli(account)
+                  : handleSwitch(account)
+            )
+          }
           disabled={
-            isCliSubPlatform
-              ? Boolean(cliLaunchingAccountId) || isDesktopRuntime
-              : Boolean(switching) || isApiKey
+            remoteClaudeCtx.isRemote
+              ? Boolean(switching) || isDesktopRuntime
+              : isCliSubPlatform
+                ? Boolean(cliLaunchingAccountId) || isDesktopRuntime
+                : Boolean(switching) || isApiKey
           }
           title={
-            isCliSubPlatform
+            remoteClaudeCtx.isRemote
               ? isDesktopRuntime
-                  ? t('claude.desktopOAuth.cliUnsupported')
-                  : t('common.cliQuickLaunch', 'CLI 启动')
-              : isApiKey
-                ? t('claude.apiKey.switchDisabled', 'API Key 账号不能写入本地登录态')
-                : isDesktopGateway
-                  ? t('claude.desktopGateway.switchHint')
-                  : isClaudeCodeOAuth
-                    ? t('claude.oauth.switchHint')
-                    : isDesktopRuntime
-                      ? t('claude.desktopOAuth.switchHint', '切换到官方 Claude')
-                      : t('common.shared.switchAccount', '切换账号')
+                ? t('claude.desktopOAuth.cliUnsupported')
+                : t('remoteEnv.switchRemoteAction', '切换远端 SSH 账号')
+              : isCliSubPlatform
+                ? isDesktopRuntime
+                    ? t('claude.desktopOAuth.cliUnsupported')
+                    : t('common.cliQuickLaunch', 'CLI 启动')
+                : isApiKey
+                  ? t('claude.apiKey.switchDisabled', 'API Key 账号不能写入本地登录态')
+                  : isDesktopGateway
+                    ? t('claude.desktopGateway.switchHint')
+                    : isClaudeCodeOAuth
+                      ? t('claude.oauth.switchHint')
+                      : isDesktopRuntime
+                        ? t('claude.desktopOAuth.switchHint', '切换到官方 Claude')
+                        : t('common.shared.switchAccount', '切换账号')
           }
         >
-          {(isCliSubPlatform ? cliLaunchingAccountId : switching) === account.id
+          {((!remoteClaudeCtx.isRemote && isCliSubPlatform) ? cliLaunchingAccountId : switching) === account.id
             ? <RefreshCw size={14} className="loading-spinner" />
             : <Play size={14} />}
         </button>
@@ -2500,23 +2559,31 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     key: ClaudePageSection;
     label: string;
     icon: ReactNode;
-  }> = [
-    {
-      key: 'desktop',
-      label: t('claude.subPlatform.desktop', 'Claude'),
-      icon: <ClaudeIcon className="tab-icon" />,
-    },
-    {
-      key: 'cli',
-      label: t('claude.subPlatform.cli', 'Claude CLI'),
-      icon: <Terminal className="tab-icon" />,
-    },
-    {
-      key: 'instances',
-      label: t('instances.title', '应用多开'),
-      icon: <Layers className="tab-icon" />,
-    },
-  ];
+  }> = remoteClaudeCtx.isRemote
+    ? [
+        {
+          key: 'cli',
+          label: t('claude.subPlatform.cli', 'Claude CLI'),
+          icon: <Terminal className="tab-icon" />,
+        },
+      ]
+    : [
+        {
+          key: 'desktop',
+          label: t('claude.subPlatform.desktop', 'Claude'),
+          icon: <ClaudeIcon className="tab-icon" />,
+        },
+        {
+          key: 'cli',
+          label: t('claude.subPlatform.cli', 'Claude CLI'),
+          icon: <Terminal className="tab-icon" />,
+        },
+        {
+          key: 'instances',
+          label: t('instances.title', '应用多开'),
+          icon: <Layers className="tab-icon" />,
+        },
+      ];
 
   const addModalBusy =
     importing ||
@@ -2758,7 +2825,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                     const isDesktopGateway = isClaudeDesktopGatewayAccount(account);
                     const isProviderAccount = isApiKey || isDesktopGateway;
                     const isSponsorApiKeyAccount = isProviderAccount && isClaudeApiKeyFunAccount(account);
-                    const isCurrent = currentAccountId === account.id;
+                    const isCurrent = effectiveCurrentAccountId === account.id;
                     const isSelected = selectedIds.has(account.id);
                     const tags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
                     const visibleTags = tags.slice(0, 2);
@@ -2793,6 +2860,12 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                           {renderSessionInvalidTag(account)}
                           {!isProviderAccount && renderPlanControl(account)}
                         </div>
+                        <RemoteEnvironmentUsageBadges
+                          badges={remoteClaudeCtx.getUsageBadges(account.id)}
+                          isRemoteMode={remoteClaudeCtx.isRemote}
+                          isBound={remoteClaudeCtx.isAccountBoundToActiveEnv(account.id)}
+                          onToggleBind={() => void remoteClaudeCtx.toggleAccountBinding(account.id)}
+                        />
                         {isProviderAccount ? (
                           <>
                             {renderApiKeyLine(account)}
@@ -2888,7 +2961,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                         const isDesktopGateway = isClaudeDesktopGatewayAccount(account);
                         const isProviderAccount = isApiKey || isDesktopGateway;
                         const isSponsorApiKeyAccount = isProviderAccount && isClaudeApiKeyFunAccount(account);
-                        const isCurrent = currentAccountId === account.id;
+                        const isCurrent = effectiveCurrentAccountId === account.id;
                         const isSelected = selectedIds.has(account.id);
                         const tags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
                         const tableTitle = isDesktopGateway
@@ -2914,6 +2987,12 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                                   {isCurrent && <span className="mini-tag current">{t('accounts.status.current', '当前')}</span>}
                                   {renderSessionInvalidTag(account)}
                                 </div>
+                                <RemoteEnvironmentUsageBadges
+                                  badges={remoteClaudeCtx.getUsageBadges(account.id)}
+                                  isRemoteMode={remoteClaudeCtx.isRemote}
+                                  isBound={remoteClaudeCtx.isAccountBoundToActiveEnv(account.id)}
+                                  onToggleBind={() => void remoteClaudeCtx.toggleAccountBinding(account.id)}
+                                />
                                 <div className="account-sub-line codex-account-meta-inline">
                                   {account.organization_name && !isProviderAccount && (
                                     <span className="codex-login-subline" title={account.organization_name}>

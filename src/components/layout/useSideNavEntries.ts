@@ -16,6 +16,11 @@ import {
 } from '../../stores/usePlatformLayoutStore';
 import { useSideNavLayoutStore } from '../../stores/useSideNavLayoutStore';
 import { useRemoteConfigStore } from '../../stores/useRemoteConfigStore';
+import {
+  LOCAL_ENVIRONMENT_ID,
+  REMOTE_SUPPORTED_PLATFORMS,
+  useRemoteEnvironmentStore,
+} from '../../stores/useRemoteEnvironmentStore';
 import { getPlatformLabel } from '../../utils/platformMeta';
 import { partitionSideNavEntries, resolveClassicPlatformSections } from '../../utils/sideNavPlatformEntries';
 
@@ -48,6 +53,8 @@ export function useSideNavEntries(sponsorEntryVisible = false) {
     apiRelayEntryOrder,
   } = usePlatformLayoutStore();
   const remoteHiddenPlatformIds = useRemoteConfigStore((state) => state.hiddenPlatformIds);
+  const activeEnvironmentId = useRemoteEnvironmentStore((state) => state.activeEnvironmentId);
+  const isRemoteEnvironment = activeEnvironmentId !== LOCAL_ENVIRONMENT_ID;
 
   const hiddenSet = useMemo(() => new Set(hiddenEntryIds), [hiddenEntryIds]);
   const sidebarSet = useMemo(() => new Set(sidebarEntryIds), [sidebarEntryIds]);
@@ -223,6 +230,28 @@ export function useSideNavEntries(sponsorEntryVisible = false) {
     },
     [isClassicLayout, classicMoreEntries, orderedEntries, sidebarMenuEntryIdSet, sidebarMenuPlatformIdSet],
   );
+
+  const remoteSidebarEntries = useMemo<SideNavEntry[]>(() => {
+    if (!isRemoteEnvironment) return [];
+    return REMOTE_SUPPORTED_PLATFORMS.map((platformId) => ({
+      id: makePlatformEntryId(platformId),
+      kind: 'platform' as const,
+      label: getPlatformLabel(platformId, t),
+      hidden: false,
+      targetPlatformId: platformId,
+      platformIds: [platformId],
+      group: null,
+    }));
+  }, [isRemoteEnvironment, t]);
+
+  if (isRemoteEnvironment) {
+    return {
+      platformGroups,
+      sidebarMenuEntries: remoteSidebarEntries,
+      moreMenuEntries: [],
+      sidebarMenuEntryIdSet: new Set(remoteSidebarEntries.map((entry) => entry.id)),
+    };
+  }
 
   return { platformGroups, sidebarMenuEntries, moreMenuEntries, sidebarMenuEntryIdSet };
 }

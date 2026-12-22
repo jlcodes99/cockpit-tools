@@ -18,6 +18,7 @@ import { applyPlatformLayoutSnapshot, hydrateUiPreferences } from "./utils/uiPre
 import { applyDurableUiSnapshot, hydrateDurableUiSettings } from "./utils/durableUiSettings";
 import { installAppScrollbars } from './utils/appScrollbars';
 import './styles/scrollbars.css';
+import './components/remote-environment/RemoteEnvironment.css';
 
 initErrorReporter();
 recordFrontendStage("script_loaded");

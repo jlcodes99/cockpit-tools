@@ -57,6 +57,7 @@ pub mod qoder;
 pub mod qoder_cn;
 pub mod qoder_instance;
 pub mod remote_config;
+pub mod remote_environment;
 pub mod ssh_server;
 pub mod system;
 pub mod t3code;

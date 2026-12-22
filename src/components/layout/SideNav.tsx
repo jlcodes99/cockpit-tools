@@ -20,6 +20,11 @@ import { useSideNavLayoutStore } from '../../stores/useSideNavLayoutStore';
 import { useGlobalModal } from '../../hooks/useGlobalModal';
 import { getPlatformLabel, renderPlatformIcon } from '../../utils/platformMeta';
 import { useSideNavEntries, type SideNavEntry, type SideNavEntryId } from './useSideNavEntries';
+import { RemoteEnvironmentSwitcher } from '../remote-environment/RemoteEnvironmentSwitcher';
+import {
+  LOCAL_ENVIRONMENT_ID,
+  useRemoteEnvironmentStore,
+} from '../../stores/useRemoteEnvironmentStore';
 import { useApiKeyFunCampaign } from '../../hooks/useApiKeyFunCampaign';
 import './SideNavCampaign.css';
 
@@ -172,6 +177,8 @@ export function SideNav({
   const isClassicLayout = sideNavLayoutMode === 'classic';
   const isClassicCollapsed = isClassicLayout && classicCollapsed;
   const showClassicLabels = isClassicLayout && !classicCollapsed;
+  const activeEnvironmentId = useRemoteEnvironmentStore((state) => state.activeEnvironmentId);
+  const isRemoteEnvironment = activeEnvironmentId !== LOCAL_ENVIRONMENT_ID;
   const rocketIdRef = useRef(0);
   const classicSwitchDontAskAgainRef = useRef(false);
   const sideNavRef = useRef<HTMLElement>(null);
@@ -823,24 +830,28 @@ export function SideNav({
 
       </div>
 
+      <RemoteEnvironmentSwitcher showLabel={showClassicLabels} />
+
       <div
         className={`nav-items${isClassicLayout && !classicNavNeedsScroll ? ' nav-items-no-scroll' : ''}`}
         ref={navItemsRef}
       >
-        <button
-          className={`nav-item ${page === 'dashboard' && !shouldLockActiveOnMore ? 'active' : ''}`}
-          onClick={() => setPage('dashboard')}
-          title={t('nav.dashboard')}
-        >
-          <GaugeCircle size={isClassicLayout ? classicMainIconSize : 20} />
-          {isClassicLayout ? (
-            <span className="nav-item-text" aria-hidden={isClassicCollapsed || undefined}>
-              {t('nav.dashboard')}
-            </span>
-          ) : (
-            <span className="tooltip">{t('nav.dashboard')}</span>
-          )}
-        </button>
+        {!isRemoteEnvironment && (
+          <button
+            className={`nav-item ${page === 'dashboard' && !shouldLockActiveOnMore ? 'active' : ''}`}
+            onClick={() => setPage('dashboard')}
+            title={t('nav.dashboard')}
+          >
+            <GaugeCircle size={isClassicLayout ? classicMainIconSize : 20} />
+            {isClassicLayout ? (
+              <span className="nav-item-text" aria-hidden={isClassicCollapsed || undefined}>
+                {t('nav.dashboard')}
+              </span>
+            ) : (
+              <span className="tooltip">{t('nav.dashboard')}</span>
+            )}
+          </button>
+        )}
 
         {sidebarMenuEntries.map((entry) => {
           const active = currentEntryId === entry.id && !shouldLockActiveOnMore;
@@ -868,21 +879,23 @@ export function SideNav({
           );
         })}
 
-        <button
-          ref={moreButtonRef}
-          className={`nav-item ${showMore || isMoreActive ? 'active' : ''}`}
-          onClick={() => setShowMore((prev) => !prev)}
-          title={t('nav.morePlatforms', '更多平台')}
-        >
-          <LayoutGrid size={isClassicLayout ? classicMainIconSize : 20} />
-          {isClassicLayout ? (
-            <span className="nav-item-text" aria-hidden={isClassicCollapsed || undefined}>
-              {t('nav.morePlatforms', '更多平台')}
-            </span>
-          ) : (
-            <span className="tooltip">{t('nav.morePlatforms', '更多平台')}</span>
-          )}
-        </button>
+        {!isRemoteEnvironment && (
+          <button
+            ref={moreButtonRef}
+            className={`nav-item ${showMore || isMoreActive ? 'active' : ''}`}
+            onClick={() => setShowMore((prev) => !prev)}
+            title={t('nav.morePlatforms', '更多平台')}
+          >
+            <LayoutGrid size={isClassicLayout ? classicMainIconSize : 20} />
+            {isClassicLayout ? (
+              <span className="nav-item-text" aria-hidden={isClassicCollapsed || undefined}>
+                {t('nav.morePlatforms', '更多平台')}
+              </span>
+            ) : (
+              <span className="tooltip">{t('nav.morePlatforms', '更多平台')}</span>
+            )}
+          </button>
+        )}
 
         {morePopoverContent && (
           typeof document !== 'undefined'
