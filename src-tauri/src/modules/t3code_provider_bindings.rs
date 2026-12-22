@@ -361,6 +361,20 @@ fn is_valid_verified_antigravity_cache(cache: &Value, expected_email: Option<&st
 
 fn antigravity_credentials_valid(state_dir: &Path, instance_id: &str) -> bool {
     let acp_dir = antigravity_profile_dir(state_dir, instance_id).join("antigravity-acp");
+    let unified_ok = acp_dir.join("antigravity-oauth-token-unified-session").is_file()
+        && fs::read_to_string(acp_dir.join("antigravity-oauth-token-unified"))
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .is_some_and(|val| {
+                val.get("auth_method").and_then(Value::as_str) == Some("consumer")
+                    && val
+                        .pointer("/token/refresh_token")
+                        .and_then(Value::as_str)
+                        .is_some_and(|t| !t.trim().is_empty())
+            });
+    if unified_ok {
+        return true;
+    }
     let cli_ok = fs::read_to_string(acp_dir.join("antigravity-oauth-token"))
         .ok()
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
@@ -1000,14 +1014,38 @@ fn build_claude_bindable_account(
     })
 }
 
-fn read_antigravity_binding_email(state_dir: &Path, instance_id: &str) -> Option<String> {
-    let path = antigravity_profile_dir(state_dir, instance_id)
-        .join("antigravity-acp")
-        .join("antigravity-oauth-token");
+fn read_email_from_oauth_token_file(path: &Path) -> Option<String> {
     let raw = fs::read_to_string(path).ok()?;
     let value = serde_json::from_str::<Value>(&raw).ok()?;
-    let email = value["id_token_email"].as_str()?.trim();
+    let email = value["id_token_email"].as_str().map(str::trim).filter(|e| !e.is_empty());
+    if let Some(email) = email {
+        return Some(email.to_owned());
+    }
+    let id_token = value["id_token"].as_str()?;
+    let payload_b64 = id_token.split('.').nth(1)?;
+    use base64::{
+        engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
+        Engine as _,
+    };
+    let decoded = URL_SAFE_NO_PAD
+        .decode(payload_b64)
+        .or_else(|_| URL_SAFE.decode(payload_b64))
+        .ok()?;
+    let claims = serde_json::from_slice::<Value>(&decoded).ok()?;
+    let email = claims["email"].as_str()?.trim();
     (!email.is_empty()).then(|| email.to_owned())
+}
+
+fn read_antigravity_binding_email(state_dir: &Path, instance_id: &str) -> Option<String> {
+    let acp_dir = antigravity_profile_dir(state_dir, instance_id).join("antigravity-acp");
+    if acp_dir.join("antigravity-oauth-token-unified-session").is_file() {
+        if let Some(email) =
+            read_email_from_oauth_token_file(&acp_dir.join("antigravity-oauth-token-unified"))
+        {
+            return Some(email);
+        }
+    }
+    read_email_from_oauth_token_file(&acp_dir.join("antigravity-oauth-token"))
 }
 
 fn unique_account(
@@ -2417,6 +2455,57 @@ pub(crate) fn write_antigravity_acp_oauth_profile(
     )
 }
 
+pub async fn sync_antigravity_account_for_switch(
+    account_id: &str,
+) -> Result<T3CodeProviderSwitchView, String> {
+    let account_id = account_id.trim().to_owned();
+    let (target_id, state_dir) = tokio::task::spawn_blocking(|| resolve_state_dir_for_t3_instance(None))
+        .await
+        .map_err(|error| error.to_string())??;
+    let initialized = state_dir.is_dir()
+        || state_dir.parent().is_some_and(Path::is_dir)
+        || t3code_instance::resolve_executable().is_ok();
+    if !initialized {
+        return Err("ANTIGRAVITY_T3CODE_NOT_FOUND".to_string());
+    }
+    let workspace = tokio::task::spawn_blocking({
+        let target_id = target_id.clone();
+        move || get_provider_workspace(Some(&target_id))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let provider_instance_id = workspace
+        .provider_instances
+        .iter()
+        .find(|row| {
+            row.driver == DRIVER_ANTIGRAVITY
+                && row.enabled
+                && row.bound_account_id.as_deref() == Some(account_id.as_str())
+        })
+        .or_else(|| {
+            workspace
+                .provider_instances
+                .iter()
+                .find(|row| row.driver == DRIVER_ANTIGRAVITY && row.instance_id == DRIVER_ANTIGRAVITY && row.enabled)
+        })
+        .or_else(|| {
+            workspace
+                .provider_instances
+                .iter()
+                .find(|row| row.driver == DRIVER_ANTIGRAVITY && row.enabled)
+        })
+        .map(|row| row.instance_id.as_str())
+        .unwrap_or(DRIVER_ANTIGRAVITY)
+        .to_owned();
+    switch_provider_instance_account(
+        Some(&target_id),
+        &provider_instance_id,
+        DRIVER_ANTIGRAVITY,
+        &account_id,
+    )
+    .await
+}
+
 pub(crate) fn write_antigravity_acp_profile(
     profile_dir: &Path,
     ag_account: &crate::models::Account,
@@ -2443,52 +2532,69 @@ pub(crate) fn write_antigravity_acp_profile(
         restrict_dir(dir);
     }
 
-    let mut acp_token = json!({
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "refresh_token": ag_account.token.refresh_token,
-    });
-    if let Some(project_id) = ag_account
-        .token
-        .project_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        acp_token["project_id"] = json!(project_id);
-    }
-    let acp_token_path = acp_dir.join("acp_token.json");
-    let acp_token_str = serde_json::to_string_pretty(&acp_token)
-        .map_err(|e| format!("序列化 acp_token.json 失败: {}", e))?;
-
-    let expiry_iso = Utc
-        .timestamp_opt(ag_account.token.expiry_timestamp, 0)
-        .single()
-        .ok_or_else(|| "Antigravity Token 到期时间无效".to_string())?
-        .to_rfc3339();
-    let cli_token = json!({
-        "auth_method": "consumer",
-        "id_token_email": ag_account.email,
-        "token": {
-            "access_token": ag_account.token.access_token,
-            "refresh_token": ag_account.token.refresh_token,
-            "expires_in": ag_account.token.expires_in,
-            "expiry": expiry_iso,
-            "token_type": "Bearer"
-        }
-    });
-    let cli_token_path = acp_dir.join("antigravity-oauth-token");
-    let cli_token_str = serde_json::to_string_pretty(&cli_token)
-        .map_err(|e| format!("序列化 antigravity-oauth-token 失败: {}", e))?;
     let profile_settings_str = serde_json::to_string(&profile_settings)
         .map_err(|e| format!("序列化 Antigravity settings.json 失败: {}", e))?;
+    let acp_token_path = acp_dir.join("acp_token.json");
+    let cli_token_path = acp_dir.join("antigravity-oauth-token");
+    let unified_token_path = acp_dir.join("antigravity-oauth-token-unified");
+    let unified_session_path = acp_dir.join("antigravity-oauth-token-unified-session");
 
-    let files = [
-        (&acp_token_path, &acp_token_str),
-        (&cli_token_path, &cli_token_str),
-        (&profile_settings_path, &profile_settings_str),
-    ];
-    let originals = files
+    let operations: Vec<(&Path, Option<String>)> = if ag_account.token.is_unified_oauth() {
+        let unified_str =
+            crate::modules::antigravity_credential::build_unified_credential_payload(ag_account)?;
+        vec![
+            (&unified_token_path, Some(unified_str)),
+            (&unified_session_path, Some(String::new())),
+            (&profile_settings_path, Some(profile_settings_str)),
+            (&acp_token_path, None),
+            (&cli_token_path, None),
+        ]
+    } else {
+        let mut acp_token = json!({
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": ag_account.token.refresh_token,
+        });
+        if let Some(project_id) = ag_account
+            .token
+            .project_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            acp_token["project_id"] = json!(project_id);
+        }
+        let acp_token_str = serde_json::to_string_pretty(&acp_token)
+            .map_err(|e| format!("序列化 acp_token.json 失败: {}", e))?;
+
+        let expiry_iso = Utc
+            .timestamp_opt(ag_account.token.expiry_timestamp, 0)
+            .single()
+            .ok_or_else(|| "Antigravity Token 到期时间无效".to_string())?
+            .to_rfc3339();
+        let cli_token = json!({
+            "auth_method": "consumer",
+            "id_token_email": ag_account.email,
+            "token": {
+                "access_token": ag_account.token.access_token,
+                "refresh_token": ag_account.token.refresh_token,
+                "expires_in": ag_account.token.expires_in,
+                "expiry": expiry_iso,
+                "token_type": "Bearer"
+            }
+        });
+        let cli_token_str = serde_json::to_string_pretty(&cli_token)
+            .map_err(|e| format!("序列化 antigravity-oauth-token 失败: {}", e))?;
+        vec![
+            (&acp_token_path, Some(acp_token_str)),
+            (&cli_token_path, Some(cli_token_str)),
+            (&profile_settings_path, Some(profile_settings_str)),
+            (&unified_token_path, None),
+            (&unified_session_path, None),
+        ]
+    };
+
+    let originals = operations
         .iter()
         .map(|(path, _)| match fs::read(path) {
             Ok(bytes) => Ok(Some(bytes)),
@@ -2498,19 +2604,32 @@ pub(crate) fn write_antigravity_acp_profile(
         .collect::<Result<Vec<_>, String>>()?;
     let mut written = 0;
     let result = (|| {
-        for (path, contents) in files {
-            atomic_write::write_string_atomic(path, contents)?;
-            restrict_file(path);
+        for (path, contents) in &operations {
+            match contents {
+                Some(text) => {
+                    atomic_write::write_string_atomic(path, text)?;
+                    restrict_file(path);
+                }
+                None => match fs::remove_file(path) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.to_string()),
+                },
+            }
             written += 1;
         }
         Ok::<(), String>(())
     })();
     if let Err(mut error) = result {
-        // The ACP and CLI read different files for the same login.
-        for ((path, _), previous) in files.into_iter().zip(originals).take(written) {
+        // Restore both active and removed opposite-format files on partial failure.
+        for ((path, _), previous) in operations.into_iter().zip(originals).take(written) {
             let restored = match previous {
                 Some(bytes) => atomic_write::write_bytes_atomic(path, &bytes),
-                None => fs::remove_file(path).map_err(|error| error.to_string()),
+                None => match fs::remove_file(path) {
+                    Ok(()) => Ok(()),
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(err) => Err(err.to_string()),
+                },
             };
             if let Err(restore_error) = restored {
                 error.push_str(&format!("\n{restore_error}"));
@@ -3631,4 +3750,68 @@ fn sync_t3_direct_models(home: &std::path::Path, account_id: &str) -> Result<(),
         codex_account::sync_discovered_provider_catalog_to_dir(home, &account)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod unified_t3_profile_tests {
+    use super::*;
+
+    fn test_account(unified: bool) -> crate::models::Account {
+        let mut token = crate::models::TokenData::new(
+            "access-1".into(),
+            "refresh-1".into(),
+            3600,
+            Some("team@example.org".into()),
+            None,
+            None,
+        );
+        if unified {
+            token.oauth_client_key =
+                Some(crate::modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
+            token.granted_scopes = Some(crate::modules::oauth::FLEXIBLE_API_SCOPE.into());
+        }
+        crate::models::Account::new("acc-1".into(), "team@example.org".into(), token)
+    }
+
+    #[test]
+    fn switching_between_unified_and_legacy_t3_profiles_cleans_opposite_files_and_rolls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let state_dir = dir.path();
+        let profile = antigravity_profile_dir(state_dir, DRIVER_ANTIGRAVITY);
+        let acp_dir = profile.join("antigravity-acp");
+
+        write_antigravity_acp_profile(&profile, &test_account(true), "", "").unwrap();
+        assert!(acp_dir.join("antigravity-oauth-token-unified").is_file());
+        assert!(acp_dir.join("antigravity-oauth-token-unified-session").is_file());
+        assert!(!acp_dir.join("antigravity-oauth-token").exists());
+        assert!(!acp_dir.join("acp_token.json").exists());
+        assert!(antigravity_credentials_valid(state_dir, DRIVER_ANTIGRAVITY));
+        assert_eq!(
+            read_antigravity_binding_email(state_dir, DRIVER_ANTIGRAVITY).as_deref(),
+            Some("team@example.org")
+        );
+
+        let snapshot =
+            live::rollback::ProviderProfileSnapshot::capture_for_account(
+                state_dir,
+                DRIVER_ANTIGRAVITY,
+                DRIVER_ANTIGRAVITY,
+                true,
+                "acc-1",
+            )
+            .unwrap();
+
+        write_antigravity_acp_profile(&profile, &test_account(false), "cid", "csec").unwrap();
+        assert!(acp_dir.join("antigravity-oauth-token").is_file());
+        assert!(acp_dir.join("acp_token.json").is_file());
+        assert!(!acp_dir.join("antigravity-oauth-token-unified").exists());
+        assert!(!acp_dir.join("antigravity-oauth-token-unified-session").exists());
+        assert!(antigravity_credentials_valid(state_dir, DRIVER_ANTIGRAVITY));
+
+        snapshot.restore().unwrap();
+        assert!(acp_dir.join("antigravity-oauth-token-unified").is_file());
+        assert!(acp_dir.join("antigravity-oauth-token-unified-session").is_file());
+        assert!(!acp_dir.join("antigravity-oauth-token").exists());
+        assert!(!acp_dir.join("acp_token.json").exists());
+    }
 }

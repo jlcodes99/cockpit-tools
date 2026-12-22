@@ -12,7 +12,7 @@ import { emitAccountsChanged } from '../utils/accountSyncEvents';
 import { LOCAL_HISTORY_TIMEOUT } from '../hooks/useLocalHistory';
 import { Plus, RefreshCw, Upload, Trash2, Rocket, X, Globe, KeyRound, Database, Plug, Copy, Check, LayoutGrid, List, Search, CircleAlert, Info, RotateCw, History, ArrowDownWideNarrow, ArrowUp, ArrowDown, Wrench, Rows3, GripVertical, Eye, EyeOff, BookOpen, FileUp, FolderOpen, FolderPlus, FileText } from 'lucide-react';
 import * as accountService from '../services/accountService';
-import { getAntigravityQuotaRefreshError, getAntigravityTierBadge, getQuotaClass, formatResetTimeDisplay, formatAgyCliDiagnostic, isAgyUserinfoConnectionClosed } from '../utils/account';
+import { getAntigravityQuotaRefreshError, getAntigravityTierBadge, getQuotaClass, formatResetTimeDisplay, formatAgyCliDiagnostic, isAgyUserinfoConnectionClosed, isAntigravityQuotaUnsupported, isAntigravityUnifiedOAuth } from '../utils/account';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
 import { PaginationControls } from '../components/PaginationControls';
@@ -1502,6 +1502,11 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                   <h2>{t('modals.quota.title')}</h2>
                   <div className="badges">
                     <span className={`pill ${tierClass}`} title={tierBadge.rawTier || tierBadge.label}>{tierBadge.label}</span>
+                    {tierBadge.tier === 'UNKNOWN' && isAntigravityUnifiedOAuth(account) && (
+                      <span className="pill pill-secondary" title={t('accounts.badge.unifiedAuthTitle')}>
+                        {t('accounts.badge.unifiedAuth')}
+                      </span>
+                    )}
                   </div>
                   <button
                     className="modal-close"
@@ -1517,7 +1522,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                     if (quotaDisplayItems.length === 0) {
                       return (
                         <div className="empty-state-small">
-                          {t('overview.noQuotaData')}
+                          {isAntigravityQuotaUnsupported(account) ? t('accounts.agyQuota.unsupported') : t('overview.noQuotaData')}
                         </div>
                       )
                     }

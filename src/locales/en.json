@@ -121,7 +121,13 @@
     "cliMissing": "agy was not found. Install the official Antigravity CLI and try again.",
     "terminalFailed": "Could not prepare the terminal. {{error}}",
     "switchedTerminalFailed": "Account switched, but the terminal could not open. {{error}}",
-    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time."
+    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time.",
+    "syncT3Code": "Also replace Antigravity account in T3 Code",
+    "syncT3CodeHint": "Updates T3 Code’s local Antigravity provider credentials to match this account (supports Unified / Team tokens).",
+    "t3CodeSyncFailed": "Account switched, but syncing to T3 Code failed. {{error}}",
+    "t3CodeSyncedLive": "T3 Code synced (applied live)",
+    "t3CodeSyncedSaved": "T3 Code synced (applies on next launch or reload)",
+    "t3CodeNotFound": "T3 Code installation or data directory was not found."
   },
   "pelican": {
     "caseKinds": {
@@ -2805,7 +2811,9 @@
           "verifyFailed": "The downloaded agy binary could not start on this system. Existing files were kept intact.",
           "generic": "Failed to install agy: {{error}}"
         }
-      }
+      },
+      "unsupported": "Quota display is not supported for this Team / Enterprise account",
+      "unsupportedShort": "Quota N/A"
     },
     "desktopInstanceUsage": {
       "mainConflict": "The main Antigravity instance uses this account. Select another account for the secondary instance.",
@@ -2831,7 +2839,9 @@
     "confirmDelete": "Are you sure you want to delete account {{email}}?",
     "badge": {
       "gcpTos": "GCP ToS",
-      "gcpTosTitle": "GCP ToS account"
+      "gcpTosTitle": "GCP ToS account",
+      "unifiedAuth": "Unified",
+      "unifiedAuthTitle": "Signed in via agy unified OAuth (Team / Enterprise compatible)"
     },
     "lastSwitchTime": "Switch time",
     "neverSwitched": "Never switched",

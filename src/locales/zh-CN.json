@@ -121,7 +121,13 @@
     "cliMissing": "未找到 agy，请安装官方 Antigravity CLI 后重试。",
     "terminalFailed": "无法准备终端。{{error}}",
     "switchedTerminalFailed": "账号已切换，但终端未打开。{{error}}",
-    "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。"
+    "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。",
+    "syncT3Code": "同时替换 T3 Code 中的 Antigravity 账号",
+    "syncT3CodeHint": "同步更新本地 T3 Code 的 Antigravity 提供方凭据（兼容 Team / 统一授权）。",
+    "t3CodeSyncFailed": "客户端账号已切换，但同步 T3 Code 失败。{{error}}",
+    "t3CodeSyncedLive": "已同步 T3 Code（实时生效）",
+    "t3CodeSyncedSaved": "已同步 T3 Code（下次启动或重载生效）",
+    "t3CodeNotFound": "未检测到 T3 Code 安装或本地数据目录。"
   },
   "pelican": {
     "caseKinds": {
@@ -2805,7 +2811,9 @@
           "verifyFailed": "下载的 agy 无法在当前系统正常启动校验，已取消替换。",
           "generic": "安装 agy 失败：{{error}}"
         }
-      }
+      },
+      "unsupported": "当前 Team / 企业账号暂不支持额度显示",
+      "unsupportedShort": "暂不支持额度"
     },
     "desktopInstanceUsage": {
       "mainConflict": "主实例正在使用此账号，请为副实例选择其他账号。",
@@ -2831,7 +2839,9 @@
     "confirmDelete": "确定要删除账号 {{email}} 吗？",
     "badge": {
       "gcpTos": "GCP ToS 账号",
-      "gcpTosTitle": "GCP ToS 账号"
+      "gcpTosTitle": "GCP ToS 账号",
+      "unifiedAuth": "统一授权",
+      "unifiedAuthTitle": "通过 agy 统一 OAuth 登录（兼容 Team / 企业账号）"
     },
     "lastSwitchTime": "切换时间",
     "neverSwitched": "从未切换",

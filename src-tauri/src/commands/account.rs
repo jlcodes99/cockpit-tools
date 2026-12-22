@@ -650,6 +650,17 @@ pub async fn sync_agy_powertools_accounts(
     Ok(report)
 }
 
+#[tauri::command]
+pub async fn sync_antigravity_t3code_account(
+    app: AppHandle,
+    account_id: String,
+) -> Result<models::t3code::T3CodeProviderSwitchView, String> {
+    let view =
+        modules::t3code_provider_bindings::sync_antigravity_account_for_switch(&account_id).await?;
+    let _ = crate::modules::tray::update_tray_menu(&app);
+    Ok(view)
+}
+
 /// 切换账号（完整流程：Token刷新 + 关闭程序 + 注入 + 重启）
 #[tauri::command]
 pub async fn switch_account(

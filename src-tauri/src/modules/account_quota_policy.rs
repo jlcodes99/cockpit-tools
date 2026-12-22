@@ -16,6 +16,23 @@ pub(super) async fn finish(
                 "Antigravity CLI quota refresh failed: account_id={}, reason={}",
                 account.id, error.reason
             ));
+            if error.reason == "ANTIGRAVITY_QUOTA_UNSUPPORTED" {
+                account.quota_error = None;
+                let check = AgyQuotaCheck {
+                    started_at,
+                    error: Some(error),
+                    fallback_succeeded: false,
+                };
+                let expected_token = account.token.clone();
+                persist(account, &expected_token, Some(check)).await?;
+                let mut quota = QuotaData::new();
+                quota.queried_with_agy = Some(true);
+                quota.quota_unsupported = Some(true);
+                merge_preserved_quota_metadata(&mut quota, account.quota.as_ref());
+                quota.project_id = account.token.project_id.clone().or(quota.project_id);
+                quota.is_gcp_tos = account.token.is_gcp_tos.or(quota.is_gcp_tos);
+                return Ok(quota);
+            }
             let reason = error.reason.clone();
             let check = AgyQuotaCheck {
                 started_at,
@@ -158,5 +175,35 @@ mod tests {
         account.agy_quota_check = Some(success.clone());
         assert!(quota_check_is_newer(&account, Some(&old_failure)));
         assert!(!quota_check_is_newer(&account, Some(&success)));
+    }
+
+    #[tokio::test]
+    async fn quota_unsupported_succeeds_without_error_or_fallback() {
+        let mut account = account();
+        account.token.oauth_client_key =
+            Some(crate::modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
+        let mut previous = QuotaData::new();
+        previous.subscription_tier = Some("TEAM".into());
+        account.quota = Some(previous);
+        let error = AgyQuotaError {
+            reason: "ANTIGRAVITY_QUOTA_UNSUPPORTED".into(),
+            detail: None,
+            validation_url: None,
+            appeal_url: None,
+            exit_code: None,
+            cli: None,
+        };
+        let result = finish(
+            &mut account,
+            10,
+            Err(error),
+            async |_, _, _| Ok(()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.quota_unsupported, Some(true));
+        assert_eq!(result.queried_with_agy, Some(true));
+        assert_eq!(result.subscription_tier.as_deref(), Some("TEAM"));
+        assert!(account.quota_error.is_none());
     }
 }

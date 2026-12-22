@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nextProvider } from 'react-i18next';
 import { loadHookModule } from '../../tests/helpers/reactHookHarness';
 import { AntigravityQuotaStatusNotice } from '../components/antigravity/AntigravityQuotaStatusNotice';
+import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection';
 import zh from '../locales/zh-CN.json';
 import { isAccountNeedsReauth } from '../presentation/platformAccountPresentation';
 import type { useAccountStore } from '../stores/useAccountStore';
@@ -116,4 +117,35 @@ test('a Google userinfo EOF stays visible when the legacy quota request succeeds
     assert.match(renderAgyNotice(refreshed), /<button[^>]+>.*连接 Google 时中断/);
     assert.equal(isAccountNeedsReauth(refreshed), false);
   }
+});
+
+test('unsupported Team/Enterprise quota hides errors and renders unsupported copy cleanly', () => {
+  const unsupportedAccount: Account = {
+    ...account,
+    quota: { models: [], last_updated: 200, queried_with_agy: true, quota_unsupported: true },
+    agy_quota_check: { started_at: 200, error: { reason: 'ANTIGRAVITY_QUOTA_UNSUPPORTED' }, fallback_succeeded: false },
+    quota_error: { reason: 'ANTIGRAVITY_QUOTA_UNSUPPORTED', message: 'ANTIGRAVITY_QUOTA_UNSUPPORTED', timestamp: 200 },
+  };
+  assert.equal(getAntigravityQuotaRefreshError(unsupportedAccount), undefined);
+  assert.equal(renderAgyNotice(unsupportedAccount), '');
+  const subsequentError = { reason: 'invalid_grant', message: 'invalid_grant', timestamp: 201 };
+  const unsupportedThenFailed: Account = {
+    ...unsupportedAccount,
+    agy_quota_check: { started_at: 201, error: { reason: 'invalid_grant' }, fallback_succeeded: false },
+    quota_error: subsequentError,
+  };
+  assert.equal(getAntigravityQuotaRefreshError(unsupportedThenFailed), subsequentError);
+  const t = ((key: string) => zh.accounts.agyQuota[key.split('.').pop() as keyof typeof zh.accounts.agyQuota] ?? key) as Parameters<typeof AntigravityQuotaSection>[0]['t'];
+  assert.match(
+    renderToStaticMarkup(createElement(AntigravityQuotaSection, { items: [], quotaUnsupported: true, t })),
+    /暂不支持额度显示/,
+  );
+  const { exports: compactExports } = loadHookModule(
+    new URL('../components/antigravity/AntigravityCompactQuotas.tsx', import.meta.url),
+    { '../../styles/CompactView.module.css': { default: { quotaLabel: 'quota-label' } } },
+  );
+  assert.match(
+    renderToStaticMarkup(createElement(compactExports.AntigravityCompactQuotas, { groups: [], quotaUnsupported: true, t })),
+    /暂不支持额度/,
+  );
 });

@@ -944,6 +944,7 @@ pub fn run() {
             commands::account::antigravity_launch_current,
             commands::account::sync_antigravity_standalone_acp,
             commands::account::sync_agy_powertools_accounts,
+            commands::account::sync_antigravity_t3code_account,
             commands::account::cli_launch::switch_antigravity_cli,
             commands::account::cli_launch::launch_antigravity_cli,
             commands::account::cli_launch::launch_isolated_antigravity_cli,

@@ -30,6 +30,16 @@ export function syncAgyPowertoolsAccounts(): Promise<PowertoolsSyncReport> {
     return invoke('sync_agy_powertools_accounts');
 }
 
+export interface T3CodeAntigravitySyncResult {
+    appliedLive: boolean;
+    restartRequired: boolean;
+    message: string;
+}
+
+export function syncAntigravityT3CodeAccount(accountId: string): Promise<T3CodeAntigravitySyncResult> {
+    return invoke('sync_antigravity_t3code_account', { accountId });
+}
+
 export async function addAccountWithToken(refreshToken: string, refreshQuota = false): Promise<Account> {
     return await invoke('add_account', { refreshToken, refreshQuota });
 }

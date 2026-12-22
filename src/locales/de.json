@@ -121,7 +121,13 @@
     "cliMissing": "agy wurde nicht gefunden. Installiere die offizielle Antigravity CLI und versuche es erneut.",
     "terminalFailed": "Das Terminal konnte nicht vorbereitet werden. {{error}}",
     "switchedTerminalFailed": "Das Konto wurde gewechselt, aber das Terminal konnte nicht geöffnet werden. {{error}}",
-    "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden."
+    "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden.",
+    "syncT3Code": "Antigravity-Konto auch in T3 Code ersetzen",
+    "syncT3CodeHint": "Aktualisiert die lokalen Antigravity-Anmeldedaten von T3 Code auf dieses Konto (unterstützt Team / einheitliche Tokens).",
+    "t3CodeSyncFailed": "Konto gewechselt, aber Synchronisierung mit T3 Code fehlgeschlagen. {{error}}",
+    "t3CodeSyncedLive": "T3 Code synchronisiert (sofort aktiv)",
+    "t3CodeSyncedSaved": "T3 Code synchronisiert (beim nächsten Start oder Neuladen aktiv)",
+    "t3CodeNotFound": "T3 Code-Installation oder Datenverzeichnis wurde nicht gefunden."
   },
   "pelican": {
     "caseKinds": {
@@ -2553,7 +2559,9 @@
           "verifyFailed": "Heruntergeladenes agy konnte nicht gestartet werden. Bestehende Dateien blieben erhalten.",
           "generic": "agy-Installation fehlgeschlagen: {{error}}"
         }
-      }
+      },
+      "unsupported": "Kontingentanzeige wird für dieses Team- / Enterprise-Konto nicht unterstützt",
+      "unsupportedShort": "Kein Kontingent"
     },
     "recycleBinDescription": "Gelöschte Konten bleiben lokal gespeichert und können wiederhergestellt oder exportiert werden. Die Wiederherstellung wechselt das aktive Konto und startet den Client nicht automatisch.",
     "autoSwitch": {
@@ -2575,7 +2583,9 @@
     "confirmDelete": "Sind Sie sicher, dass Sie das Konto {{email}} löschen möchten?",
     "badge": {
       "gcpTos": "GCP-ToS-Konto",
-      "gcpTosTitle": "GCP-ToS-Konto"
+      "gcpTosTitle": "GCP-ToS-Konto",
+      "unifiedAuth": "Einheitlich",
+      "unifiedAuthTitle": "Über einheitliches agy-OAuth angemeldet (Team-/Enterprise-kompatibel)"
     },
     "columns": {
       "email": "E-Mail",

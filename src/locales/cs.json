@@ -121,7 +121,13 @@
     "cliMissing": "agy nebyl nalezen. Nainstalujte oficiální Antigravity CLI a zkuste to znovu.",
     "terminalFailed": "Terminál se nepodařilo připravit. {{error}}",
     "switchedTerminalFailed": "Účet byl přepnut, ale terminál se nepodařilo otevřít. {{error}}",
-    "quickSwitchSetting": "Platí pro rychlé přepínání v Antigravity IDE. V dialogu účtu lze pokaždé zvolit, zda se má klient spustit."
+    "quickSwitchSetting": "Platí pro rychlé přepínání v Antigravity IDE. V dialogu účtu lze pokaždé zvolit, zda se má klient spustit.",
+    "syncT3Code": "Zároveň nahradit účet Antigravity v T3 Code",
+    "syncT3CodeHint": "Aktualizuje místní přihlašovací údaje poskytovatele Antigravity v T3 Code podle tohoto účtu (podporuje Team / sjednocené tokeny).",
+    "t3CodeSyncFailed": "Účet byl přepnut, ale synchronizace do T3 Code selhala. {{error}}",
+    "t3CodeSyncedLive": "T3 Code synchronizováno (použito okamžitě)",
+    "t3CodeSyncedSaved": "T3 Code synchronizováno (použije se při příštím spuštění nebo znovunačtení)",
+    "t3CodeNotFound": "Instalace nebo datový adresář T3 Code nebyly nalezeny."
   },
   "pelican": {
     "caseKinds": {
@@ -2553,7 +2559,9 @@
           "verifyFailed": "Stažený soubor agy nelze v tomto systému spustit. Původní soubory zůstaly zachovány.",
           "generic": "Instalace agy selhala: {{error}}"
         }
-      }
+      },
+      "unsupported": "Zobrazení kvóty není pro tento účet Team / Enterprise podporováno",
+      "unsupportedShort": "Kvóta N/A"
     },
     "recycleBinDescription": "Smazané účty zůstávají uložené místně a lze je obnovit nebo exportovat. Obnovení automaticky nepřepne aktivní účet ani nespustí klienta.",
     "autoSwitch": {
@@ -2575,7 +2583,9 @@
     "confirmDelete": "Opravdu chcete smazat účet {{email}}?",
     "badge": {
       "gcpTos": "Účet GCP ToS",
-      "gcpTosTitle": "Účet GCP ToS"
+      "gcpTosTitle": "Účet GCP ToS",
+      "unifiedAuth": "Sjednocené",
+      "unifiedAuthTitle": "Přihlášeno přes sjednocené agy OAuth (kompatibilní s Team / Enterprise)"
     },
     "columns": {
       "email": "E-mail",

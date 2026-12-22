@@ -121,7 +121,13 @@
     "cliMissing": "agy が見つかりません。公式の Antigravity CLI をインストールして再試行してください。",
     "terminalFailed": "ターミナルを準備できませんでした。{{error}}",
     "switchedTerminalFailed": "アカウントは切り替わりましたが、ターミナルを開けませんでした。{{error}}",
-    "quickSwitchSetting": "Antigravity IDE のクイック切り替えに適用します。アカウントのダイアログでは毎回、起動するか選べます。"
+    "quickSwitchSetting": "Antigravity IDE のクイック切り替えに適用します。アカウントのダイアログでは毎回、起動するか選べます。",
+    "syncT3Code": "T3 Code の Antigravity アカウントも同時に置き換える",
+    "syncT3CodeHint": "ローカルの T3 Code の Antigravity プロバイダー認証情報を更新します（Team / 統合認証に対応）。",
+    "t3CodeSyncFailed": "アカウントは切り替えましたが、T3 Code への同期に失敗しました。{{error}}",
+    "t3CodeSyncedLive": "T3 Code を同期しました（即時反映）",
+    "t3CodeSyncedSaved": "T3 Code を同期しました（次回起動または再読み込みで反映）",
+    "t3CodeNotFound": "T3 Code のインストールまたはデータディレクトリが見つかりません。"
   },
   "pelican": {
     "caseKinds": {
@@ -2553,7 +2559,9 @@
           "verifyFailed": "取得した agy の起動検証に失敗したため、既存ファイルを維持しました。",
           "generic": "agy の導入に失敗しました: {{error}}"
         }
-      }
+      },
+      "unsupported": "この Team / Enterprise アカウントではクオータ表示に対応していません",
+      "unsupportedShort": "クオータ非対応"
     },
     "recycleBinDescription": "削除したアカウントはローカルに保存され、復元やエクスポートができます。復元しても、アカウントの切り替えやクライアントの起動は自動で行われません。",
     "autoSwitch": {
@@ -2575,7 +2583,9 @@
     "confirmDelete": "アカウント {{email}} を削除してもよろしいですか？",
     "badge": {
       "gcpTos": "GCP ToS アカウント",
-      "gcpTosTitle": "GCP ToS アカウント"
+      "gcpTosTitle": "GCP ToS アカウント",
+      "unifiedAuth": "統合認証",
+      "unifiedAuthTitle": "agy 統合 OAuth でサインイン済み（Team / Enterprise 対応）"
     },
     "columns": {
       "email": "メールアドレス",

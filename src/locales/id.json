@@ -121,7 +121,13 @@
     "cliMissing": "agy tidak ditemukan. Instal Antigravity CLI resmi lalu coba lagi.",
     "terminalFailed": "Terminal tidak dapat disiapkan. {{error}}",
     "switchedTerminalFailed": "Akun sudah diganti, tetapi terminal tidak dapat dibuka. {{error}}",
-    "quickSwitchSetting": "Berlaku untuk penggantian cepat di Antigravity IDE. Di dialog akun, Anda dapat memilih untuk menjalankan klien setiap kali mengganti akun."
+    "quickSwitchSetting": "Berlaku untuk penggantian cepat di Antigravity IDE. Di dialog akun, Anda dapat memilih untuk menjalankan klien setiap kali mengganti akun.",
+    "syncT3Code": "Ganti juga akun Antigravity di T3 Code",
+    "syncT3CodeHint": "Memperbarui kredensial penyedia Antigravity lokal di T3 Code agar sesuai akun ini (mendukung token Team / terpadu).",
+    "t3CodeSyncFailed": "Akun berhasil diganti, tetapi sinkronisasi ke T3 Code gagal. {{error}}",
+    "t3CodeSyncedLive": "T3 Code tersinkron (langsung diterapkan)",
+    "t3CodeSyncedSaved": "T3 Code tersinkron (diterapkan saat dijalankan atau dimuat ulang berikutnya)",
+    "t3CodeNotFound": "Instalasi atau direktori data T3 Code tidak ditemukan."
   },
   "pelican": {
     "caseKinds": {
@@ -2600,7 +2606,9 @@
           "verifyFailed": "Biner agy yang diunduh gagal dijalankan di sistem ini. Berkas lama tetap dipertahankan.",
           "generic": "Gagal memasang agy: {{error}}"
         }
-      }
+      },
+      "unsupported": "Tampilan kuota tidak didukung untuk akun Team / Enterprise ini",
+      "unsupportedShort": "Kuota tdk ada"
     },
     "recycleBinDescription": "Akun yang dihapus disimpan secara lokal dan dapat dipulihkan atau diekspor. Pemulihan tidak otomatis mengganti akun aktif atau menjalankan klien.",
     "autoSwitch": {
@@ -2622,7 +2630,9 @@
     "confirmDelete": "Yakin ingin menghapus akun {{email}}?",
     "badge": {
       "gcpTos": "Akun GCP ToS",
-      "gcpTosTitle": "Akun GCP ToS"
+      "gcpTosTitle": "Akun GCP ToS",
+      "unifiedAuth": "Terpadu",
+      "unifiedAuthTitle": "Masuk melalui OAuth terpadu agy (kompatibel Team / Enterprise)"
     },
     "columns": {
       "email": "Email​",

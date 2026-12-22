@@ -23,6 +23,10 @@ test('desktop switch errors use localized keys while path recovery remains intac
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED: disk full'), 'localized:messages.antigravitySwitchStateSaveFailed:disk full');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_CLI_NOT_FOUND'), 'localized:antigravityLaunch.cliMissing');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_CLI_SWITCHED_TERMINAL_FAILED: permission denied'), 'localized:antigravityLaunch.switchedTerminalFailed:permission denied');
+  assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_T3CODE_NOT_FOUND'), 'localized:antigravityLaunch.t3CodeNotFound');
+  assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_UNIFIED_CLI_REQUIRED'), 'localized:accounts.oauth.unifiedCliRequired');
+  assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_UNIFIED_CLI_OUTDATED'), 'localized:accounts.oauth.unifiedCliOutdated');
+  assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_OAUTH_GOOGLE_ERROR:admin_policy_enforced'), 'localized:accounts.oauth.googleCallbackError:admin_policy_enforced');
   const restartNotice = 'Account switched. Close and reopen the Antigravity desktop app to apply the change.';
   assert.equal(formatAntigravitySwitchError(t, new AntigravityPostSwitchLaunchError(restartNotice)), restartNotice);
 });

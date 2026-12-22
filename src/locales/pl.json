@@ -121,7 +121,13 @@
     "cliMissing": "Nie znaleziono agy. Zainstaluj oficjalny Antigravity CLI i spróbuj ponownie.",
     "terminalFailed": "Nie można przygotować terminala. {{error}}",
     "switchedTerminalFailed": "Konto zostało przełączone, ale nie udało się otworzyć terminala. {{error}}",
-    "quickSwitchSetting": "Dotyczy szybkiego przełączania w Antigravity IDE. W oknie konta można za każdym razem wybrać, czy uruchomić klienta."
+    "quickSwitchSetting": "Dotyczy szybkiego przełączania w Antigravity IDE. W oknie konta można za każdym razem wybrać, czy uruchomić klienta.",
+    "syncT3Code": "Zastąp także konto Antigravity w T3 Code",
+    "syncT3CodeHint": "Aktualizuje lokalne dane logowania dostawcy Antigravity w T3 Code (obsługuje tokeny Team / zunifikowane).",
+    "t3CodeSyncFailed": "Przełączono konto, ale synchronizacja z T3 Code nie powiodła się. {{error}}",
+    "t3CodeSyncedLive": "Zsynchronizowano T3 Code (zastosowano od razu)",
+    "t3CodeSyncedSaved": "Zsynchronizowano T3 Code (zostanie zastosowane przy następnym uruchomieniu lub przeładowaniu)",
+    "t3CodeNotFound": "Nie znaleziono instalacji ani katalogu danych T3 Code."
   },
   "pelican": {
     "caseKinds": {
@@ -2553,7 +2559,9 @@
           "verifyFailed": "Pobrany plik agy nie uruchomił się poprawnie. Zachowano dotychczasowe pliki.",
           "generic": "Błąd instalacji agy: {{error}}"
         }
-      }
+      },
+      "unsupported": "Wyświetlanie limitu nie jest obsługiwane dla tego konta Team / Enterprise",
+      "unsupportedShort": "Brak limitu"
     },
     "recycleBinDescription": "Usunięte konta są przechowywane lokalnie i można je przywrócić lub wyeksportować. Przywrócenie nie przełącza aktywnego konta ani nie uruchamia klienta automatycznie.",
     "autoSwitch": {
@@ -2575,7 +2583,9 @@
     "confirmDelete": "Czy na pewno chcesz usunąć konto {{email}}?",
     "badge": {
       "gcpTos": "Konto GCP ToS",
-      "gcpTosTitle": "Konto GCP ToS"
+      "gcpTosTitle": "Konto GCP ToS",
+      "unifiedAuth": "Zunifikowane",
+      "unifiedAuthTitle": "Zalogowano przez zunifikowane agy OAuth (zgodne z Team / Enterprise)"
     },
     "columns": {
       "email": "E-mail",

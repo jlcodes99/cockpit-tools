@@ -50,6 +50,8 @@ import { Account } from '../types/account'
 import { Page } from '../types/navigation'
 import {
   getAntigravityQuotaRefreshError,
+  isAntigravityQuotaUnsupported,
+  isAntigravityUnifiedOAuth,
   getAntigravityTierBadge,
 } from '../utils/account'
 import { formatGoogleValidationUrl } from '../utils/googleValidationUrl'
@@ -2621,6 +2623,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       modelItems={isList ? getAntigravityModelQuotaDisplayItems(account, countdownNowMs) : undefined}
       isList={isList}
       isNeedsReauth={antigravityAuthAction(account, verificationStatusMap) === 'verify'}
+      quotaUnsupported={isAntigravityQuotaUnsupported(account)}
       nowMs={countdownNowMs}
       t={t}
     />
@@ -2812,6 +2815,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <span className={`tier-badge ${tierBadge.className}`} title={tierBadge.rawTier || tierBadge.label}>
               {tierBadge.label}
             </span>
+            {tierBadge.tier === 'UNKNOWN' && isAntigravityUnifiedOAuth(account) && (
+              <span className="tier-badge enterprise" title={t('accounts.badge.unifiedAuthTitle')}>
+                {t('accounts.badge.unifiedAuth')}
+              </span>
+            )}
             <AntigravityGcpTosBadge account={account} />
             {isPendingAntigravityAccount(account) && (
               <span className="status-pill warning">{t('codex.pendingAuth.badge', '待授权')}</span>
@@ -3074,6 +3082,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <AntigravityCompactQuotas
               groups={visibleGroups}
               items={compactQuotas.byAccount.get(account.id)}
+              quotaUnsupported={isAntigravityQuotaUnsupported(account)}
               t={t}
             />
             <button
@@ -3322,6 +3331,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 <span className={`tier-badge ${tierBadge.className}`} title={tierBadge.rawTier || tierBadge.label}>
                   {tierBadge.label}
                 </span>
+                {tierBadge.tier === 'UNKNOWN' && isAntigravityUnifiedOAuth(account) && (
+                  <span className="tier-badge enterprise" title={t('accounts.badge.unifiedAuthTitle')}>
+                    {t('accounts.badge.unifiedAuth')}
+                  </span>
+                )}
                 <AntigravityGcpTosBadge account={account} />
                 {(() => {
                   const vBadge = getVerificationBadge(account)
@@ -3758,6 +3772,18 @@ export function AccountsPage(props: AccountsPageProps) {
           tone: current?.tone,
         }))
       } : undefined}
+      onSyncT3Code={async () => {
+        const result = await accountService.syncAntigravityT3CodeAccount(launchAccount.id)
+        controller.setMessage((current) => ({
+          text: [
+            current?.text ?? controller.t('messages.switched', { email: controller.maskAccountText(launchAccount.email) }),
+            result.appliedLive
+              ? controller.t('antigravityLaunch.t3CodeSyncedLive')
+              : controller.t('antigravityLaunch.t3CodeSyncedSaved'),
+          ].join(' · '),
+          tone: current?.tone,
+        }))
+      }}
       onPrepareCopy={() => confirmLaunchSwitch('cli', false)} />}
   </>;
 }

@@ -121,7 +121,13 @@
     "cliMissing": "Không tìm thấy agy. Hãy cài Antigravity CLI chính thức và thử lại.",
     "terminalFailed": "Không chuẩn bị được cửa sổ dòng lệnh. {{error}}",
     "switchedTerminalFailed": "Đã đổi tài khoản nhưng không mở được cửa sổ dòng lệnh. {{error}}",
-    "quickSwitchSetting": "Áp dụng khi đổi nhanh tài khoản Antigravity IDE. Trong hộp thoại tài khoản, bạn có thể chọn có mở ứng dụng ở mỗi lần đổi."
+    "quickSwitchSetting": "Áp dụng khi đổi nhanh tài khoản Antigravity IDE. Trong hộp thoại tài khoản, bạn có thể chọn có mở ứng dụng ở mỗi lần đổi.",
+    "syncT3Code": "Thay thế luôn tài khoản Antigravity trong T3 Code",
+    "syncT3CodeHint": "Cập nhật thông tin xác thực nhà cung cấp Antigravity cục bộ của T3 Code theo tài khoản này (hỗ trợ token Team / hợp nhất).",
+    "t3CodeSyncFailed": "Đã chuyển tài khoản nhưng đồng bộ sang T3 Code thất bại. {{error}}",
+    "t3CodeSyncedLive": "Đã đồng bộ T3 Code (áp dụng ngay)",
+    "t3CodeSyncedSaved": "Đã đồng bộ T3 Code (áp dụng khi mở hoặc tải lại lần sau)",
+    "t3CodeNotFound": "Không tìm thấy bản cài đặt hoặc thư mục dữ liệu T3 Code."
   },
   "pelican": {
     "caseKinds": {
@@ -2553,7 +2559,9 @@
           "verifyFailed": "Tệp agy tải về không thể khởi chạy trên máy này. Đã giữ nguyên tệp cũ.",
           "generic": "Cài đặt agy thất bại: {{error}}"
         }
-      }
+      },
+      "unsupported": "Tài khoản Team / Enterprise này chưa hỗ trợ hiển thị hạn mức",
+      "unsupportedShort": "Không hỗ trợ"
     },
     "recycleBinDescription": "Các tài khoản đã xóa được lưu cục bộ và có thể khôi phục hoặc xuất. Khi khôi phục, ứng dụng không tự chuyển tài khoản đang dùng hoặc khởi chạy trình khách.",
     "autoSwitch": {
@@ -2575,7 +2583,9 @@
     "confirmDelete": "Bạn có chắc chắn muốn xóa tài khoản {{email}} không?",
     "badge": {
       "gcpTos": "Tài khoản GCP ToS",
-      "gcpTosTitle": "Tài khoản GCP ToS"
+      "gcpTosTitle": "Tài khoản GCP ToS",
+      "unifiedAuth": "Hợp nhất",
+      "unifiedAuthTitle": "Đăng nhập qua OAuth hợp nhất agy (tương thích Team / Enterprise)"
     },
     "columns": {
       "email": "E-mail",

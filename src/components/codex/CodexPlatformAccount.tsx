@@ -72,7 +72,12 @@ export function usePlatformSummary(source?: AcpSource, savedPlan?: string | null
       : <div className="quota-empty">{t('overview.noQuotaData')}</div>)}
     {ag && <>
       {ag.quota?.is_forbidden ? <div className="quota-forbidden">{t('accounts.status.forbidden_msg')}</div>
-        : <AntigravityQuotaSection items={getAntigravityQuotaDisplayItems(ag, [])} isNeedsReauth={antigravityAuthAction(ag) === 'verify'} t={t} />}
+        : <AntigravityQuotaSection
+            items={getAntigravityQuotaDisplayItems(ag, [])}
+            isNeedsReauth={antigravityAuthAction(ag) === 'verify'}
+            quotaUnsupported={Boolean(ag.quota?.quota_unsupported || ag.agy_quota_check?.error?.reason === 'ANTIGRAVITY_QUOTA_UNSUPPORTED')}
+            t={t}
+          />}
       {agCreditsText && <div className="quota-credits-field">
         <span className="quota-credits-label" title={agCreditsText}>{agCreditsText}</span>
       </div>}

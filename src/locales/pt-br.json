@@ -121,7 +121,13 @@
     "cliMissing": "O agy não foi encontrado. Instale a Antigravity CLI oficial e tente novamente.",
     "terminalFailed": "Não foi possível preparar o terminal. {{error}}",
     "switchedTerminalFailed": "A conta foi trocada, mas o terminal não pôde ser aberto. {{error}}",
-    "quickSwitchSetting": "Aplica-se à troca rápida do Antigravity IDE. No diálogo da conta, você pode escolher se deseja iniciar a cada troca."
+    "quickSwitchSetting": "Aplica-se à troca rápida do Antigravity IDE. No diálogo da conta, você pode escolher se deseja iniciar a cada troca.",
+    "syncT3Code": "Substituir também a conta Antigravity no T3 Code",
+    "syncT3CodeHint": "Atualiza as credenciais locais do provedor Antigravity no T3 Code para esta conta (compatível com tokens Team / unificados).",
+    "t3CodeSyncFailed": "Conta alternada, mas a sincronização com o T3 Code falhou. {{error}}",
+    "t3CodeSyncedLive": "T3 Code sincronizado (aplicado em tempo real)",
+    "t3CodeSyncedSaved": "T3 Code sincronizado (aplicado na próxima inicialização ou recarregamento)",
+    "t3CodeNotFound": "Instalação ou diretório de dados do T3 Code não encontrado."
   },
   "pelican": {
     "caseKinds": {
@@ -2553,7 +2559,9 @@
           "verifyFailed": "O agy baixado não iniciou neste sistema. Os arquivos existentes foram mantidos.",
           "generic": "Falha ao instalar o agy: {{error}}"
         }
-      }
+      },
+      "unsupported": "A exibição de cota não é suportada para esta conta Team / Enterprise",
+      "unsupportedShort": "Cota indisp."
     },
     "recycleBinDescription": "As contas excluídas são mantidas localmente e podem ser restauradas ou exportadas. A restauração não troca a conta ativa nem inicia o cliente automaticamente.",
     "autoSwitch": {
@@ -2575,7 +2583,9 @@
     "confirmDelete": "Tem certeza que deseja excluir a conta {{email}}?",
     "badge": {
       "gcpTos": "Conta GCP ToS",
-      "gcpTosTitle": "Conta GCP ToS"
+      "gcpTosTitle": "Conta GCP ToS",
+      "unifiedAuth": "Unificado",
+      "unifiedAuthTitle": "Conectado via OAuth unificado agy (compatível com Team / Enterprise)"
     },
     "columns": {
       "email": "E-mail",

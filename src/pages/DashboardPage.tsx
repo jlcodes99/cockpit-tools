@@ -3741,6 +3741,9 @@ export function DashboardPage({
           void useAccountStore.getState().fetchAccounts();
         }}
         onPrepareCopy={async () => { await antigravityLaunchService.switchAntigravityCli(launchAgAccount.id, false); }}
+        onSyncT3Code={async () => {
+          await antigravityLaunchService.syncAntigravityT3CodeAccount(launchAgAccount.id);
+        }}
       />}
 
       {tagModalState && (

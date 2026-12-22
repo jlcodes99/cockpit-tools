@@ -121,7 +121,13 @@
     "cliMissing": "agy non trovato. Installa la versione ufficiale di Antigravity CLI e riprova.",
     "terminalFailed": "Impossibile preparare il terminale. {{error}}",
     "switchedTerminalFailed": "Account cambiato, ma non è stato possibile aprire il terminale. {{error}}",
-    "quickSwitchSetting": "Si applica al cambio rapido in Antigravity IDE. Nella finestra dell’account puoi scegliere ogni volta se avviare."
+    "quickSwitchSetting": "Si applica al cambio rapido in Antigravity IDE. Nella finestra dell’account puoi scegliere ogni volta se avviare.",
+    "syncT3Code": "Sostituisci anche l’account Antigravity in T3 Code",
+    "syncT3CodeHint": "Aggiorna le credenziali locali del provider Antigravity in T3 Code per questo account (supporta token Team / unificati).",
+    "t3CodeSyncFailed": "Account cambiato, ma la sincronizzazione con T3 Code non è riuscita. {{error}}",
+    "t3CodeSyncedLive": "T3 Code sincronizzato (applicato subito)",
+    "t3CodeSyncedSaved": "T3 Code sincronizzato (applicato al prossimo avvio o ricaricamento)",
+    "t3CodeNotFound": "Installazione o directory dati di T3 Code non trovata."
   },
   "pelican": {
     "caseKinds": {
@@ -2553,7 +2559,9 @@
           "verifyFailed": "L'eseguibile agy scaricato non si avvia su questo sistema. I file esistenti sono stati mantenuti.",
           "generic": "Installazione di agy non riuscita: {{error}}"
         }
-      }
+      },
+      "unsupported": "La visualizzazione della quota non è supportata per questo account Team / Enterprise",
+      "unsupportedShort": "Quota n/d"
     },
     "recycleBinDescription": "Gli account eliminati sono conservati in locale e possono essere ripristinati o esportati. Il ripristino non cambia automaticamente l’account attivo né avvia il client.",
     "autoSwitch": {
@@ -2575,7 +2583,9 @@
     "confirmDelete": "Sei sicuro di voler eliminare l'account {{email}}?",
     "badge": {
       "gcpTos": "Account GCP ToS",
-      "gcpTosTitle": "Account GCP ToS"
+      "gcpTosTitle": "Account GCP ToS",
+      "unifiedAuth": "Unificato",
+      "unifiedAuthTitle": "Accesso tramite OAuth unificato agy (compatibile Team / Enterprise)"
     },
     "columns": {
       "email": "E-mail",

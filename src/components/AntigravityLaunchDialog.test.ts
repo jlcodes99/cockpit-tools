@@ -104,6 +104,7 @@ test('desktop sign-in guidance requires a known missing permission and the deskt
   assert.equal(hasDesktopSignInNotice(render(null)), false);
   assert.equal(hasDesktopSignInNotice(render('  ')), false);
   assert.equal(hasDesktopSignInNotice(render('openid\tHTTPS://WWW.GOOGLEAPIS.COM/AUTH/AICODE')), false);
+  assert.equal(hasDesktopSignInNotice(render('https://www.googleapis.com/auth/flexible-api')), false);
 
   assert.equal(hasDesktopSignInNotice(render('https://www.googleapis.com/auth/aicode.extra')), true);
   assert.equal(hasDesktopSignInNotice(render('https://www.googleapis.com/auth/flexible-api')), false);
@@ -336,4 +337,48 @@ test('resume only the operation for the selected desktop instance after authoriz
   request.finish(true);
   await settlePromises();
   assert.deepEqual(calls, ['antigravity_ide', 'antigravity_ide', 'closed']);
+});
+
+test('syncT3Code checkbox syncs T3 Code after switch and retries only T3 sync on failure', async (t) => {
+  const calls: string[] = [];
+  let failOnce = true;
+  const fixture = loadLaunchDialog();
+  t.after(fixture.unmount);
+  const node = fixture.render(() => fixture.exports.AntigravityLaunchDialog({
+    initialClient: 'antigravity',
+    account: { label: 'team@example.test', badge: null },
+    onLaunch: async () => { calls.push('launch'); },
+    onSwitchOnly: async (client: string) => { calls.push(`switch:${client}`); },
+    onSyncT3Code: async () => {
+      calls.push('t3');
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('ANTIGRAVITY_T3CODE_NOT_FOUND');
+      }
+    },
+    onClose: () => { calls.push('close'); },
+  }));
+  const [checkbox] = findControls(node, 'input');
+  assert.ok(checkbox);
+  checkbox.onChange?.({ currentTarget: { checked: true } });
+  const switchOnly = actionButton(fixture.flush(), 'antigravityLaunch.switchOnly');
+  assert.ok(switchOnly?.onClick);
+  switchOnly.onClick();
+  await settlePromises();
+  assert.deepEqual(calls, ['switch:antigravity', 't3']);
+
+  actionButton(fixture.flush(), 'antigravityLaunch.switchOnly')?.onClick?.();
+  await settlePromises();
+  assert.deepEqual(calls, ['switch:antigravity', 't3', 't3', 'close']);
+
+  const isolated = fixture.render(() => fixture.exports.AntigravityLaunchDialog({
+    initialClient: 'cli',
+    accountId: 'other',
+    onLaunch: async () => {},
+    onSyncT3Code: async () => { calls.push('t3-isolated'); },
+    onClose: () => {},
+  }));
+  const [isolate] = findControls(isolated, 'input');
+  isolate.onChange?.({ currentTarget: { checked: true } });
+  assert.equal(findControls(fixture.flush(), 'input').length, 1);
 });

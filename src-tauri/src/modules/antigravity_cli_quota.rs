@@ -50,6 +50,7 @@ pub(super) enum QuotaError {
     Io,
     Timeout,
     UserinfoConnectionClosed,
+    QuotaUnsupported,
     UnsupportedResponse,
     Failed,
 }
@@ -69,6 +70,7 @@ impl QuotaError {
             Self::Io => "ANTIGRAVITY_QUOTA_CLI_IO",
             Self::Timeout => "ANTIGRAVITY_QUOTA_CLI_TIMEOUT",
             Self::UserinfoConnectionClosed => "ANTIGRAVITY_QUOTA_CLI_USERINFO_CONNECTION_CLOSED",
+            Self::QuotaUnsupported => "ANTIGRAVITY_QUOTA_UNSUPPORTED",
             Self::UnsupportedResponse => "ANTIGRAVITY_QUOTA_CLI_INVALID_RESPONSE",
             Self::Failed => "ANTIGRAVITY_QUOTA_CLI_FAILED",
         }
@@ -202,6 +204,16 @@ fn command_data<T: DeserializeOwned>(
                     })
                 {
                     QuotaError::UserinfoConnectionClosed
+                } else if (message.contains("not supported")
+                    || message.contains("not available for")
+                    || message.contains("unsupported"))
+                    && (message.contains("usage")
+                        || message.contains("quota")
+                        || message.contains("enterprise")
+                        || message.contains("workspace")
+                        || message.contains("team"))
+                {
+                    QuotaError::QuotaUnsupported
                 } else if success {
                     QuotaError::UnsupportedResponse
                 } else {
@@ -297,7 +309,7 @@ fn normalize_usage(bytes: &[u8], stderr: &[u8], success: bool) -> Result<QuotaDa
         })
         .collect();
     if groups.is_empty() {
-        return Err(QuotaError::UnsupportedResponse);
+        return Err(QuotaError::QuotaUnsupported);
     }
     let summary = json!({"groups": groups});
     super::quota::quota_data_from_composer_snapshot(Some(&summary), None)
@@ -1098,5 +1110,19 @@ echo 1.5.29
             0
         );
         assert!(command_data::<CreditsData>(reply, b"", true, "usage").is_err());
+    }
+
+    #[test]
+    fn empty_usage_groups_or_unsupported_enterprise_message_map_to_quota_unsupported() {
+        let empty = br#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}"#;
+        assert_eq!(
+            normalize_usage(empty, b"", true).unwrap_err(),
+            QuotaError::QuotaUnsupported
+        );
+        let stderr = b"Error: usage quota is not supported for enterprise workspace accounts";
+        assert_eq!(
+            normalize_usage(b"", stderr, false).unwrap_err(),
+            QuotaError::QuotaUnsupported
+        );
     }
 }

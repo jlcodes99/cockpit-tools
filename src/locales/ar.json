@@ -121,7 +121,13 @@
     "cliMissing": "لم يُعثر على agy. ثبّت Antigravity CLI الرسمي وحاول مرة أخرى.",
     "terminalFailed": "تعذّر تجهيز الطرفية. {{error}}",
     "switchedTerminalFailed": "تم تبديل الحساب، لكن تعذّر فتح الطرفية. {{error}}",
-    "quickSwitchSetting": "ينطبق على التبديل السريع في Antigravity IDE. يمكنك اختيار التشغيل في كل مرة من نافذة الحساب."
+    "quickSwitchSetting": "ينطبق على التبديل السريع في Antigravity IDE. يمكنك اختيار التشغيل في كل مرة من نافذة الحساب.",
+    "syncT3Code": "استبدال حساب Antigravity في T3 Code أيضًا",
+    "syncT3CodeHint": "يُحدّث بيانات اعتماد مزوّد Antigravity المحلية في T3 Code لتطابق هذا الحساب (يدعم رموز Team / الموحدة).",
+    "t3CodeSyncFailed": "تم تبديل الحساب، لكن فشلت المزامنة مع T3 Code. {{error}}",
+    "t3CodeSyncedLive": "تمت مزامنة T3 Code (طُبّق فورًا)",
+    "t3CodeSyncedSaved": "تمت مزامنة T3 Code (يُطبّق عند التشغيل أو إعادة التحميل التالي)",
+    "t3CodeNotFound": "لم يتم العثور على تثبيت T3 Code أو دليل بياناته المحلي."
   },
   "pelican": {
     "caseKinds": {
@@ -2600,7 +2606,9 @@
           "verifyFailed": "تعذر تشغيل ملف agy المنزّل على هذا النظام. تم الاحتفاظ بالملفات الحالية.",
           "generic": "فشل تثبيت agy: {{error}}"
         }
-      }
+      },
+      "unsupported": "عرض الحصة غير مدعوم لحساب Team / Enterprise هذا",
+      "unsupportedShort": "الحصة غير مدعومة"
     },
     "recycleBinDescription": "تُحفظ الحسابات المحذوفة محليًا ويمكن استعادتها أو تصديرها. لا يؤدي الاسترداد إلى تبديل الحساب النشط أو تشغيل التطبيق تلقائيًا.",
     "autoSwitch": {
@@ -2622,7 +2630,9 @@
     "confirmDelete": "هل أنت متأكد من حذف الحساب {{email}}؟",
     "badge": {
       "gcpTos": "حساب GCP ToS",
-      "gcpTosTitle": "حساب GCP ToS"
+      "gcpTosTitle": "حساب GCP ToS",
+      "unifiedAuth": "موحد",
+      "unifiedAuthTitle": "تم تسجيل الدخول عبر OAuth الموحد من agy (متوافق مع Team / Enterprise)"
     },
     "columns": {
       "email": "البريد الإلكتروني",

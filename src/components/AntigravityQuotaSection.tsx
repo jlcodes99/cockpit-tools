@@ -11,6 +11,7 @@ interface Props {
   isList?: boolean;
   isNeedsReauth?: boolean;
   nowMs?: number;
+  quotaUnsupported?: boolean;
   t: TFunction;
 }
 
@@ -32,6 +33,7 @@ export function AntigravityQuotaSection({
   isList = false,
   isNeedsReauth = false,
   nowMs,
+  quotaUnsupported = false,
   t,
 }: Props) {
   const modern = useModernAccounts();
@@ -42,8 +44,11 @@ export function AntigravityQuotaSection({
   const effectiveNowMs = nowMs ?? fallbackNowMs;
   if (items.length === 0 && modelItems.length === 0) {
     return (
-      <div className="quota-empty" style={{ gridColumn: '1 / -1', textAlign: 'center' }}>
-        {t('overview.noQuotaData')}
+      <div
+        className={`quota-empty${quotaUnsupported ? ' quota-unsupported' : ''}`}
+        style={{ gridColumn: '1 / -1', textAlign: 'center' }}
+      >
+        {quotaUnsupported ? t('accounts.agyQuota.unsupported') : t('overview.noQuotaData')}
       </div>
     );
   }

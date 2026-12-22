@@ -1852,7 +1852,7 @@ fn evaluate_auto_switch_trigger(
         });
     }
 
-    if quota.quota_data_stale {
+    if quota.quota_unsupported == Some(true) || quota.quota_data_stale {
         return None;
     }
 

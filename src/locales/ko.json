@@ -121,7 +121,13 @@
     "cliMissing": "agy를 찾을 수 없습니다. 공식 Antigravity CLI를 설치한 후 다시 시도하세요.",
     "terminalFailed": "터미널을 준비하지 못했습니다. {{error}}",
     "switchedTerminalFailed": "계정은 전환되었지만 터미널을 열지 못했습니다. {{error}}",
-    "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다."
+    "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다.",
+    "syncT3Code": "T3 Code의 Antigravity 계정도 함께 교체",
+    "syncT3CodeHint": "로컬 T3 Code의 Antigravity 제공자 자격 증명을 함께 업데이트합니다(Team / 통합 인증 지원).",
+    "t3CodeSyncFailed": "계정은 전환되었지만 T3 Code 동기화에 실패했습니다. {{error}}",
+    "t3CodeSyncedLive": "T3 Code 동기화됨(즉시 적용)",
+    "t3CodeSyncedSaved": "T3 Code 동기화됨(다음 실행 또는 다시 로드 시 적용)",
+    "t3CodeNotFound": "T3 Code 설치 또는 데이터 디렉터리를 찾을 수 없습니다."
   },
   "pelican": {
     "caseKinds": {
@@ -2553,7 +2559,9 @@
           "verifyFailed": "다운로드한 agy 실행 검증에 실패하여 기존 파일을 유지했습니다.",
           "generic": "agy 설치 실패: {{error}}"
         }
-      }
+      },
+      "unsupported": "이 Team / Enterprise 계정은 할당량 표시를 지원하지 않습니다",
+      "unsupportedShort": "할당량 미지원"
     },
     "recycleBinDescription": "삭제된 계정은 로컬에 보관되며 복원하거나 내보낼 수 있습니다. 복원 시 활성 계정이 바뀌거나 클라이언트가 자동으로 실행되지 않습니다.",
     "autoSwitch": {
@@ -2575,7 +2583,9 @@
     "confirmDelete": "{{email}} 계정을 삭제하시겠습니까?",
     "badge": {
       "gcpTos": "GCP ToS 계정",
-      "gcpTosTitle": "GCP ToS 계정"
+      "gcpTosTitle": "GCP ToS 계정",
+      "unifiedAuth": "통합 인증",
+      "unifiedAuthTitle": "agy 통합 OAuth로 로그인됨(Team / Enterprise 호환)"
     },
     "columns": {
       "email": "이메일",
