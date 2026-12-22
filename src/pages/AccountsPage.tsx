@@ -43,6 +43,8 @@ import { AntigravityAccountProxyButton } from '../components/antigravity/Antigra
 import { useAntigravityProxyStore } from '../stores/useAntigravityProxyStore'
 import { setAntigravityRuntimeTarget, type AntigravityLaunchClient, type AntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget'
 import { useAccountStore } from '../stores/useAccountStore'
+import { useRemotePlatformContext } from '../hooks/useRemotePlatformContext'
+import { RemoteEnvironmentUsageBadges } from '../components/remote-environment/RemoteEnvironmentUsageBadges'
 import * as accountService from '../services/accountService'
 import { refreshAccountBatch } from '../utils/accountRefreshBatch'
 import { AntigravityPostSwitchLaunchError, formatAntigravitySwitchError } from '../utils/antigravitySwitchError'
@@ -1045,9 +1047,18 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     [accounts, isAbnormalAccount]
   )
 
+  const remoteAntigravityCtx = useRemotePlatformContext('antigravity', currentAccount?.id ?? null)
+  const effectiveCurrentAccountId = remoteAntigravityCtx.isRemote
+    ? remoteAntigravityCtx.remoteActiveAccountId
+    : (currentAccount?.id ?? null)
+
   // 筛选后的账号
   const filteredAccounts = useMemo(() => {
     let result = [...accounts]
+
+    if (remoteAntigravityCtx.isRemote && remoteAntigravityCtx.bindingFilter === 'bound') {
+      result = result.filter((acc) => remoteAntigravityCtx.boundAccountIds.has(acc.id))
+    }
 
     // 分组过滤
     if (grouping.activeGroupId) {
@@ -1086,7 +1097,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       sortBy,
       sortDirection,
       displayGroups,
-      currentAccountId: currentAccount?.id,
+      currentAccountId: effectiveCurrentAccountId,
       customSortOrderIndex,
     }))
     return result
@@ -1098,6 +1109,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     sortBy,
     sortDirection,
     displayGroups,
+    effectiveCurrentAccountId,
+    remoteAntigravityCtx.isRemote,
+    remoteAntigravityCtx.bindingFilter,
+    remoteAntigravityCtx.boundAccountIds,
     currentAccount?.id,
     customSortOrderIndex,
     verificationStatusMap,
@@ -1772,6 +1787,30 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     const targetAccount = accounts.find((account) => account.id === accountId)
     if (targetAccount && isPendingAntigravityAccount(targetAccount)) {
       openPendingOAuthAccount(targetAccount)
+      return
+    }
+    if (remoteAntigravityCtx.isRemote) {
+      setSwitching(accountId)
+      void remoteAntigravityCtx
+        .switchRemoteAccount(accountId)
+        .then(() => {
+          const label = maskAccountText(targetAccount?.email ?? accountId)
+          setMessage({
+            text: t('remoteEnv.switchSuccess', '已将远端 {{env}} 切换为 {{label}}', {
+              env: remoteAntigravityCtx.activeEnvironment?.name ?? 'SSH',
+              label,
+            }),
+          })
+        })
+        .catch((err) => {
+          setMessage({
+            text: t('messages.switchFailed', { error: String(err) }),
+            tone: 'error',
+          })
+        })
+        .finally(() => {
+          setSwitching(null)
+        })
       return
     }
     setLaunchAccountId(accountId)
@@ -2725,7 +2764,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const renderGridCards = (items: Account[], groupKey?: string) =>
     items.map((account) => {
-      const isCurrent = currentAccount?.id === account.id
+      const isCurrent = effectiveCurrentAccountId === account.id
       const tierBadge = getAntigravityTierBadge(account.quota)
       const accountTags = renderAccountTags(account)
       const availableCreditsDisplay = formatAntigravityAvailableCredits(account)
@@ -2831,6 +2870,12 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             {renderAccountMetaActions(account)}
             {renderAuthorizationActions(account)}
           </div>
+          <RemoteEnvironmentUsageBadges
+            badges={remoteAntigravityCtx.getUsageBadges(account.id)}
+            isRemoteMode={remoteAntigravityCtx.isRemote}
+            isBound={remoteAntigravityCtx.isAccountBoundToActiveEnv(account.id)}
+            onToggleBind={() => void remoteAntigravityCtx.toggleAccountBinding(account.id)}
+          />
 
           {account.notes && (
             <div className="card-notes">
@@ -3008,7 +3053,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
     const renderCompactCards = (items: Account[]) =>
       items.map((account) => {
-        const isCurrent = currentAccount?.id === account.id
+        const isCurrent = effectiveCurrentAccountId === account.id
         const tierBadge = getAntigravityTierBadge(account.quota)
         const credits = formatAntigravityAvailableCredits(account)
         const creditsText = credits === '' ? '' : `${t('common.shared.credits.availableAiCredits')}: ${credits}`
@@ -3255,7 +3300,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const renderListRows = (items: Account[], groupKey?: string) =>
     items.map((account) => {
-      const isCurrent = currentAccount?.id === account.id
+      const isCurrent = effectiveCurrentAccountId === account.id
       const tierBadge = getAntigravityTierBadge(account.quota)
       const accountTags = renderAccountTags(account)
       const accountNote = account.notes?.trim()
@@ -3306,6 +3351,12 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <span className="status-pill warning">{t('codex.pendingAuth.badge', '待授权')}</span>
                 )}
               </div>
+              <RemoteEnvironmentUsageBadges
+                badges={remoteAntigravityCtx.getUsageBadges(account.id)}
+                isRemoteMode={remoteAntigravityCtx.isRemote}
+                isBound={remoteAntigravityCtx.isAccountBoundToActiveEnv(account.id)}
+                onToggleBind={() => void remoteAntigravityCtx.toggleAccountBinding(account.id)}
+              />
               <div className="account-sub-line antigravity-account-meta-inline">
                 {renderAccountMetaActions(account)}
                 {renderAuthorizationActions(account)}

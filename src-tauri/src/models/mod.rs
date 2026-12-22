@@ -14,6 +14,7 @@ pub mod minimax_code;
 pub mod orca;
 pub mod qoder;
 pub mod quota;
+pub mod remote_environment;
 pub mod ssh_server;
 pub mod t3code;
 pub mod token;

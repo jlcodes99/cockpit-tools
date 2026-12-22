@@ -36,6 +36,10 @@ import {
 
 
 import { useCodexTopLayoutPreference } from "../hooks/useCodexTopLayoutPreference";
+import {
+  LOCAL_ENVIRONMENT_ID,
+  useRemoteEnvironmentStore,
+} from "../stores/useRemoteEnvironmentStore";
 
 import { codexPageRegistry } from '../components/codex/codexPageRegistry';
 
@@ -215,6 +219,15 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
   const cliLaunchAccount = cliLaunchModal?.target === "account"
     ? accounts.find((entry) => entry.id === cliLaunchModal.accountId)
     : undefined;
+  const activeEnvironmentId = useRemoteEnvironmentStore((s) => s.activeEnvironmentId);
+  const isRemoteEnvironment = activeEnvironmentId !== LOCAL_ENVIRONMENT_ID;
+
+  useEffect(() => {
+    if (isRemoteEnvironment && activeTab !== "overview") {
+      setActiveTab("overview");
+    }
+  }, [isRemoteEnvironment, activeTab, setActiveTab]);
+
   useEffect(() => {
     if (props.active && hasGuideRequest('codex')) setActiveTab('overview');
   }, [props.active, setActiveTab]);
@@ -225,13 +238,15 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
     <div
       className={`codex-accounts-page codex-accounts-page--${overviewLayoutMode}`}
     >
-      <CodexOverviewTabsHeader
-        pageRegistry={pageRegistry}
-        active={activeTab}
-        onTabChange={(tab) => tab === 'proxy' ? openProxyManagement({ section: 'accounts', platform: 'codex' }) : setActiveTab(tab)}
-        tabs={topLayout.order}
-        tabPlacement={topLayout.placement}
-      />
+      {!isRemoteEnvironment && (
+        <CodexOverviewTabsHeader
+          pageRegistry={pageRegistry}
+          active={activeTab}
+          onTabChange={(tab) => tab === 'proxy' ? openProxyManagement({ section: 'accounts', platform: 'codex' }) : setActiveTab(tab)}
+          tabs={topLayout.order}
+          tabPlacement={topLayout.placement}
+        />
+      )}
 
       {activeTab === "overview" && <CodexDeviceRestrictions accounts={accounts} maskAccountText={maskAccountText} />}
 

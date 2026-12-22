@@ -12,6 +12,10 @@ import { useState, useEffect, useMemo, useCallback, useRef, type ReactElement } 
 import { RefreshCw, CircleAlert, Eye, EyeOff, Link2 } from "lucide-react";
 import * as codexService from "../services/codexService";
 import { readCodexAccountForEditing, useCodexAccountStore } from "../stores/useCodexAccountStore";
+import {
+  LOCAL_ENVIRONMENT_ID,
+  useRemoteEnvironmentStore,
+} from "../stores/useRemoteEnvironmentStore";
 import { useAccountFormLoad } from "../hooks/useAccountFormLoad";
 import * as codexInstanceService from "../services/codexInstanceService";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
@@ -691,6 +695,36 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         });
        return;
      }
+      const remoteStore = useRemoteEnvironmentStore.getState();
+      if (remoteStore.activeEnvironmentId !== LOCAL_ENVIRONMENT_ID) {
+        setSwitching(accountId);
+        setMessage(null);
+        try {
+          const result = await remoteStore.switchAgentAccount(
+            remoteStore.activeEnvironmentId,
+            "codex",
+            accountId,
+          );
+          setMessage({
+            text: t(
+              "remoteEnv.switchSuccess",
+              "已将远端 {{env}} 切换为 {{label}}",
+              {
+                env: result.environment_name,
+                label: maskAccountText(result.account_label),
+              },
+            ),
+          });
+        } catch (err) {
+          setMessage({
+            text: t("messages.switchFailed", { error: String(err) }),
+            tone: "error",
+          });
+        } finally {
+          setSwitching(null);
+        }
+        return;
+      }
       if (account) {
         restoreLaunchPreviewInstanceId(account.id);
       } else {

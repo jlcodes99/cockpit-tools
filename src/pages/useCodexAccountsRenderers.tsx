@@ -32,6 +32,9 @@ import { CodexSpeedControl } from "../components/codex/CodexSpeedControl";
 import { CodexAccountProxyCard } from "../components/codex/CodexAccountProxyCard";
 import { canUseCodexAccountProxy } from "../utils/codexAccountProxy";
 import { resolveCodexAccountCardSkin } from "../utils/codexAccountCardSkin";
+import { useCodexAccountStore } from "../stores/useCodexAccountStore";
+import { useRemotePlatformContext } from "../hooks/useRemotePlatformContext";
+import { RemoteEnvironmentUsageBadges } from "../components/remote-environment/RemoteEnvironmentUsageBadges";
 import "../styles/pages/codex-account-card-skins.css";
 import { CodexTeamQuotaHistory } from "../components/codex/CodexTeamQuotaHistory";
 import { isCodexAccountReauthRequired, isCodexApiUsableReauthNotice, isCodexRefreshTokenNoticeOnly, isCodexRefreshTokenReusedAccount, isCodexServerRevokedReauth } from "../utils/codexSwitchAuthFailure";
@@ -338,6 +341,8 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     toggleAccountApiKeyVisible,
     visibleApiKeyAccountIds,
   } = context;
+  const localCodexCurrentAccountId = useCodexAccountStore((s) => s.currentAccount?.id ?? null);
+  const remoteCodexCtx = useRemotePlatformContext("codex", localCodexCurrentAccountId);
   usePlatformAccountData(accounts);
   const [accountRefreshStates, setAccountRefreshStates] = useState(
     () => new Map<string, "pending" | CodexAccountRefreshMessage>(),
@@ -822,6 +827,12 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 {displayPlanLabel}
               </span>
             </div>
+            <RemoteEnvironmentUsageBadges
+              badges={remoteCodexCtx.getUsageBadges(account.id)}
+              isRemoteMode={remoteCodexCtx.isRemote}
+              isBound={remoteCodexCtx.isAccountBoundToActiveEnv(account.id)}
+              onToggleBind={() => void remoteCodexCtx.toggleAccountBinding(account.id)}
+            />
             {(meta.accountContextText ||
               isInLocalAccess ||
               canAddToLocalAccess ||

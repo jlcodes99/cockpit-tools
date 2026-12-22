@@ -24,6 +24,7 @@ import { CODEX_API_SERVICE_BIND_ID } from "../types/instance";
 import { createCodexOverviewAccountComparator, filterAndSortCodexOverviewAccounts, writeCodexCustomSortActive, writeCodexCustomSortOrder } from "../utils/codexAccountOverview";
 import { buildPaginatedGroups, buildPaginationPageSizeStorageKey, isEveryIdSelected, usePagination } from "../hooks/usePagination";
 import { formatCockpitApiInteger, formatCockpitApiTokenCount, getCodexAccountNoteTitle, isPendingOAuthCodexAccount, resolveApiKeyUsageMode, shouldAutoHideBatchDeleteJob } from "./codexAccountsControllerModel";
+import { useRemotePlatformContext } from "../hooks/useRemotePlatformContext";
 import type { useCodexAccountsBaseController } from "./useCodexAccountsBaseController";
 import type { useCodexAccountsOAuthController } from "./useCodexAccountsOAuthController";
 import type { useCodexAccountsAccessController } from "./useCodexAccountsAccessController";
@@ -260,9 +261,13 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
     untaggedKey,
     visibleApiKeyAccountIds,
   } = context;
-  const overviewCurrentAccountId = localAccessLaunchCurrent
+  const localOverviewCurrentAccountId = localAccessLaunchCurrent
       ? null
       : (currentAccount?.id ?? null);
+  const remoteCodexCtx = useRemotePlatformContext("codex", localOverviewCurrentAccountId);
+  const overviewCurrentAccountId = remoteCodexCtx.isRemote
+      ? remoteCodexCtx.remoteActiveAccountId
+      : localOverviewCurrentAccountId;
 
   
     const sessionWindowStats = useCodexAccountWindowStats(
@@ -1056,8 +1061,8 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
     );
   
     const filteredAccounts = useMemo(
-      () =>
-        filterAndSortCodexOverviewAccounts({
+      () => {
+        const sorted = filterAndSortCodexOverviewAccounts({
           accounts: overviewAccounts,
           groups: codexGroups,
           searchQuery,
@@ -1069,7 +1074,14 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
             resolvePresentation(account).displayName,
           compareAccounts: compareAccountsBySort,
           isAbnormalAccount,
-        }),
+        });
+        if (remoteCodexCtx.isRemote && remoteCodexCtx.bindingFilter === "bound") {
+          return sorted.filter((account) =>
+            remoteCodexCtx.boundAccountIds.has(account.id),
+          );
+        }
+        return sorted;
+      },
       [
         activeGroupId,
         codexGroups,
@@ -1078,6 +1090,9 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
         groupFilter,
         isAbnormalAccount,
         overviewAccounts,
+        remoteCodexCtx.bindingFilter,
+        remoteCodexCtx.boundAccountIds,
+        remoteCodexCtx.isRemote,
         resolvePresentation,
         searchQuery,
         tagFilter,

@@ -41,6 +41,13 @@ import { CodexInstanceLaunchProgressModal } from './components/CodexInstanceLaun
 import { CodexPelicanHost } from './components/codex/pelican/CodexPelicanHost';
 import { AnnouncementHost } from './components/AnnouncementCenter';
 import { TopCenterPromoBanner } from './components/TopCenterPromoBanner';
+import { RemoteEnvironmentBanner } from './components/remote-environment/RemoteEnvironmentBanner';
+import { RemoteEnvironmentManageModal } from './components/remote-environment/RemoteEnvironmentManageModal';
+import {
+  isPageSupportedInRemoteEnvironment,
+  LOCAL_ENVIRONMENT_ID,
+  useRemoteEnvironmentStore,
+} from './stores/useRemoteEnvironmentStore';
 import type { QuickSettingsType } from './components/QuickSettingsPopover';
 import type { LogViewerMode } from './components/LogViewerModal';
 import { useMainWindowNavigation } from './hooks/useMainWindowNavigation';
@@ -3486,6 +3493,21 @@ function MainApp() {
     appPathMissing?.app === 'claude' && appPathMissing.retry?.kind === 'instance';
   const shouldRenderUpdateNotification = showUpdateNotification
     || (updateRemindersEnabled && updateAction.state !== 'hidden');
+  const activeEnvironmentId = useRemoteEnvironmentStore((state) => state.activeEnvironmentId);
+  const fetchRemoteEnvironments = useRemoteEnvironmentStore((state) => state.fetchEnvironments);
+
+  useEffect(() => {
+    void fetchRemoteEnvironments();
+  }, [fetchRemoteEnvironments]);
+
+  useEffect(() => {
+    if (
+      activeEnvironmentId !== LOCAL_ENVIRONMENT_ID &&
+      !isPageSupportedInRemoteEnvironment(page)
+    ) {
+      setPage('codex');
+    }
+  }, [activeEnvironmentId, page, setPage]);
 
   return (
     <div
@@ -3800,6 +3822,7 @@ function MainApp() {
         />
         <LogViewerModal mode={logViewerMode} onModeChange={setLogViewerMode} />
       </Suspense>
+      <RemoteEnvironmentManageModal />
 
       <div
         className={`main-wrapper${mainWrapperGlide ? ` is-${mainWrapperGlide}` : ''}`}
@@ -3816,6 +3839,18 @@ function MainApp() {
         {topRightAdVisible && visibleTopCenterPromoAds.length > 0 ? (
           <TopCenterPromoBanner ads={visibleTopCenterPromoAds} />
         ) : null}
+        <RemoteEnvironmentBanner
+          page={page}
+          onImportedAccount={(agent) => {
+            if (agent === 'codex') {
+              void useCodexAccountStore.getState().fetchAccounts();
+            } else if (agent === 'claude') {
+              void useClaudeAccountStore.getState().fetchAccounts();
+            } else if (agent === 'antigravity') {
+              void useAccountStore.getState().fetchAccounts();
+            }
+          }}
+        />
         {/* overview 现在是合并后的账号总览页面 */}
         <Suspense fallback={suspenseFallback}>
           <VisibleBootPage when={page === 'dashboard'}>
