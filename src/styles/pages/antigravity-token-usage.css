@@ -1442,3 +1442,383 @@ button.ag-heatmap-cell:focus-visible {
 .ag-cal-row-muted td {
   opacity: 0.55;
 }
+
+/* Smart Quota Capacity View (Pro / Ultra Hero Cards & Carpool Breakdown) */
+.ag-cal-smart-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.ag-cal-smart-header__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.ag-cal-range-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.ag-cal-custom-range {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.ag-cal-range-sep {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ag-token-usage__custom-range-field {
+  min-width: auto;
+}
+
+.ag-cal-smart-header__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ag-cal-smart-header__note svg {
+  flex-shrink: 0;
+  color: var(--primary);
+}
+
+.ag-cal-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ag-cal-tier-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 860px) {
+  .ag-cal-tier-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ag-cal-tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.ag-cal-tier-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+
+.ag-cal-tier-card.is-selected {
+  border-color: color-mix(in srgb, var(--primary) 65%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+.ag-cal-tier-card.is-ultra {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #7c3aed 6%, var(--bg-card)),
+    var(--bg-card) 60%
+  );
+}
+
+.ag-cal-tier-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ag-cal-tier-card__title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ag-cal-tier-card__title {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ag-cal-tier-card__count {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.ag-cal-tier-card__badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ag-cal-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.ag-cal-tier-pill.is-pro {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  color: var(--primary);
+}
+
+.ag-cal-tier-pill.is-ultra {
+  background: color-mix(in srgb, #7c3aed 16%, transparent);
+  color: #7c3aed;
+}
+
+.ag-cal-tier-pill.is-free {
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+  color: var(--text-secondary);
+}
+
+.ag-cal-carpool-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, #7c3aed 14%, transparent);
+  color: #7c3aed;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ag-cal-carpool-badge.is-inline {
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.ag-cal-tier-card__metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .ag-cal-tier-card__metrics {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ag-cal-tier-card__metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
+}
+
+.ag-cal-tier-card__metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ag-cal-tier-card__metric-value {
+  color: var(--text-primary);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-cal-tier-card__metric-sub {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-cal-tier-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-top: 2px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.ag-cal-tier-card__foot > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ag-cal-tier-card__rem {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-cal-section-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ag-cal-carpool-section .usage-editorial-section__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ag-cal-carpool-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ag-cal-carpool-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, #7c3aed 26%, var(--border));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, #7c3aed 4%, var(--bg-card));
+}
+
+.ag-cal-carpool-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ag-cal-carpool-card__identity {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.ag-cal-carpool-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 720px) {
+  .ag-cal-carpool-bars {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ag-cal-carpool-bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ag-cal-carpool-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.ag-cal-carpool-bar-label {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.ag-cal-carpool-bar-nums {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-cal-carpool-bar-muted {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.ag-cal-carpool-track {
+  position: relative;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.ag-cal-carpool-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: var(--radius-full);
+}
+
+.ag-cal-carpool-fill.is-total {
+  background: color-mix(in srgb, #7c3aed 28%, transparent);
+}
+
+.ag-cal-carpool-fill.is-local {
+  background: #7c3aed;
+}
+
+.ag-cal-carpool-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-cal-acc-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ag-cal-inspect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}

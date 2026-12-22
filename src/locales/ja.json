@@ -10414,7 +10414,11 @@
       "7d": "過去 7 日間",
       "30d": "過去 30 日間",
       "month": "今月",
-      "all": "全期間"
+      "all": "全期間",
+      "custom": "カスタム期間",
+      "customInterval": "期間指定",
+      "customFrom": "開始日",
+      "customTo": "終了日"
     },
     "granularity": {
       "label": "集計単位",
@@ -10434,7 +10438,9 @@
       "workspaceLabel": "ワークスペース",
       "allModels": "すべてのモデル",
       "allWorkspaces": "すべてのワークスペース",
-      "searchPlaceholder": "タイトル、セッション ID、ワークスペース、モデルを検索…"
+      "searchPlaceholder": "タイトル、セッション ID、ワークスペース、モデルを検索…",
+      "accountLabel": "アカウント",
+      "allAccounts": "すべてのアカウント"
     },
     "dataDir": {
       "label": "データフォルダ：",
@@ -10619,6 +10625,45 @@
         "weeklyRemaining": "週間残量",
         "resetAt": "週間リセット",
         "windowDrop": "期間内減少"
+      },
+      "smart": {
+        "subtitle": "直近のクォータ消費とローカル利用量から Pro / Ultra の週間 API 換算額と Gemini 4 Neon トークン数を自動推定します。",
+        "tierCardTitle": "{{tier}} 週間クォータ換算",
+        "accountCountShort": "{{count}} 件",
+        "carpoolBadge": "共有プール",
+        "carpoolTag": "ファミリー / 共有",
+        "carpoolShort": "共有",
+        "carpoolTooltip": "共有利用を検出しました（約 {{pct}}% の減少がローカル未稼働時に発生）。単独高負荷時間帯から 100% 容量を自動補正しています。",
+        "weeklyApiValue": "100% 週間枠 API 換算額",
+        "h5PoolInline": "5h 枠 {{usd}} · 5h/週 {{ratio}}×",
+        "pendingSample": "クォータ履歴を収集中…",
+        "neonWeeklyTokens": "Gemini 4 Neon 換算トークン（100% 週）",
+        "neonH5Inline": "5h {{h5}} · 加重 {{rate}}/1M",
+        "neonRateOnly": "加重単価 {{rate}}/1M",
+        "cacheBasis": "キャッシュ率 {{pct}}% · 直近 {{days}} 日で自動校正",
+        "remainingNeon": "推定残量：{{tokens}} Neon",
+        "carpoolSectionTitle": "Ultra 共有プール · この端末の使用量",
+        "carpoolSectionHint": "共有メンバー全体の消費と、この端末分の週間・5時間枠使用量を分離表示します",
+        "viewAccountUsage": "使用量を見る",
+        "localWeeklyUsed": "この端末（週間枠）",
+        "localH5Used": "この端末（5時間枠）",
+        "poolTotalUsed": "共有計 {{pct}}",
+        "weeklyResetLabel": "週リセット：{{time}}",
+        "h5ResetLabel": "5h リセット：{{time}}",
+        "local7dSummary": "この端末 7日間：{{usd}}（{{tokens}}）",
+        "modelTableTitle": "{{tier}} モデル別換算トークン容量",
+        "showNeonOnly": "Neon のみ",
+        "showAllModels": "全モデル表示",
+        "accountsTitle": "アカウント別クォータと端末使用量",
+        "accountsHint": "全 {{total}} 件 · 右側ボタンで該当アカウントのセッション使用量を表示",
+        "colLocalQuota": "端末消費（週 / 5h）",
+        "colLocal7d": "端末 7日間",
+        "colLocalWindow": "端末 選択期間",
+        "range14d": "直近 14 日",
+        "customStart": "開始日時",
+        "customEnd": "終了日時",
+        "local7dTitle": "{{turns}} ターン · {{tokens}}",
+        "inspectBtn": "使用量"
       }
     },
     "forecast": {

@@ -10414,7 +10414,11 @@
       "7d": "За 7 дней",
       "30d": "За 30 дней",
       "month": "Этот месяц",
-      "all": "За всё время"
+      "all": "За всё время",
+      "custom": "Произвольный период",
+      "customInterval": "Диапазон дат",
+      "customFrom": "Дата начала",
+      "customTo": "Дата окончания"
     },
     "granularity": {
       "label": "Детализация",
@@ -10434,7 +10438,9 @@
       "workspaceLabel": "Рабочая папка",
       "allModels": "Все модели",
       "allWorkspaces": "Все папки",
-      "searchPlaceholder": "Поиск по названию, ID сессии, папке, модели…"
+      "searchPlaceholder": "Поиск по названию, ID сессии, папке, модели…",
+      "accountLabel": "Аккаунт",
+      "allAccounts": "Все аккаунты"
     },
     "dataDir": {
       "label": "Папка данных:",
@@ -10619,6 +10625,45 @@
         "weeklyRemaining": "Остаток нед.",
         "resetAt": "Недельный сброс",
         "windowDrop": "Спад за период"
+      },
+      "smart": {
+        "subtitle": "Автоматически рассчитывает недельный эквивалент API и токены Gemini 4 Neon для Pro / Ultra по недавним списаниям без ручного выбора циклов.",
+        "tierCardTitle": "Недельный эквивалент {{tier}}",
+        "accountCountShort": "{{count}} акк.",
+        "carpoolBadge": "Общий пул",
+        "carpoolTag": "Семейный / общий",
+        "carpoolShort": "Общий",
+        "carpoolTooltip": "Обнаружен общий пул (~{{pct}}% списаний без локальной активности). Ёмкость откалибрована по пиковым локальным часам.",
+        "weeklyApiValue": "Недельная стоимость API (100%)",
+        "h5PoolInline": "Пул 5ч {{usd}} · 5ч/нед {{ratio}}×",
+        "pendingSample": "Сбор данных квоты…",
+        "neonWeeklyTokens": "Эквивалент Gemini 4 Neon (100% нед.)",
+        "neonH5Inline": "5ч {{h5}} · {{rate}}/1M",
+        "neonRateOnly": "Средняя цена {{rate}}/1M",
+        "cacheBasis": "Кэш {{pct}}% · Калибровка за {{days}} дн.",
+        "remainingNeon": "Оценка остатка: {{tokens}} Neon",
+        "carpoolSectionTitle": "Общий пул Ultra · Расход этого ПК",
+        "carpoolSectionHint": "Отделяет локальный расход этого устройства от общего расхода семейной группы",
+        "viewAccountUsage": "Показать расход",
+        "localWeeklyUsed": "Это устройство (неделя)",
+        "localH5Used": "Это устройство (окно 5ч)",
+        "poolTotalUsed": "Всего в пуле {{pct}}",
+        "weeklyResetLabel": "Сброс нед.: {{time}}",
+        "h5ResetLabel": "Сброс 5ч: {{time}}",
+        "local7dSummary": "Это устройство за 7д: {{usd}} ({{tokens}})",
+        "modelTableTitle": "Эквивалент токенов по моделям ({{tier}})",
+        "showNeonOnly": "Только Neon",
+        "showAllModels": "Все модели",
+        "accountsTitle": "Квота и локальный расход по аккаунтам",
+        "accountsHint": "Всего {{total}} акк. · Нажмите, чтобы открыть расход сессий аккаунта",
+        "colLocalQuota": "Этот ПК (Нед. / 5ч)",
+        "colLocal7d": "Этот ПК (7д)",
+        "colLocalWindow": "Этот ПК (Период)",
+        "range14d": "За 14 дней",
+        "customStart": "Начало",
+        "customEnd": "Конец",
+        "local7dTitle": "{{turns}} шагов · {{tokens}}",
+        "inspectBtn": "Расход"
       }
     },
     "forecast": {

@@ -10720,7 +10720,11 @@
       "7d": "Last 7 Days",
       "30d": "Last 30 Days",
       "month": "This Month",
-      "all": "All Time"
+      "all": "All Time",
+      "custom": "Custom Range",
+      "customInterval": "Date Range",
+      "customFrom": "From Date",
+      "customTo": "To Date"
     },
     "granularity": {
       "label": "Granularity",
@@ -10740,7 +10744,9 @@
       "workspaceLabel": "Workspace",
       "allModels": "All Models",
       "allWorkspaces": "All Workspaces",
-      "searchPlaceholder": "Search title, session ID, workspace, model…"
+      "searchPlaceholder": "Search title, session ID, workspace, model…",
+      "accountLabel": "Account",
+      "allAccounts": "All Accounts"
     },
     "dataDir": {
       "label": "Data Dir:",
@@ -10925,6 +10931,45 @@
         "weeklyRemaining": "Weekly Remaining",
         "resetAt": "Weekly Reset",
         "windowDrop": "Window Drop"
+      },
+      "smart": {
+        "subtitle": "Auto-estimates Pro / Ultra 100% weekly API-equivalent value and Gemini 4 Neon tokens from recent quota drops and local sessions — no manual cycle selection required.",
+        "tierCardTitle": "{{tier}} Weekly Quota Equivalent",
+        "accountCountShort": "{{count}} accts",
+        "carpoolBadge": "Shared Pool",
+        "carpoolTag": "Family / Shared Pool",
+        "carpoolShort": "Shared",
+        "carpoolTooltip": "Shared/family pool detected (~{{pct}}% of quota drops occurred with zero local activity). Capacity is auto-calibrated from solo high-spend hours.",
+        "weeklyApiValue": "100% Weekly Equiv. API Value",
+        "h5PoolInline": "5h pool {{usd}} · 5h/wk {{ratio}}×",
+        "pendingSample": "Collecting quota samples…",
+        "neonWeeklyTokens": "Gemini 4 Neon Equiv. Tokens (100% Weekly)",
+        "neonH5Inline": "5h {{h5}} · {{rate}}/1M",
+        "neonRateOnly": "Blended {{rate}}/1M",
+        "cacheBasis": "Cache hit {{pct}}% · Auto-calibrated over {{days}}d",
+        "remainingNeon": "Est. Remaining: {{tokens}} Neon",
+        "carpoolSectionTitle": "Ultra Shared Pool · This Device Usage",
+        "carpoolSectionHint": "Separates this machine's attributed consumption from family / shared-pool total usage",
+        "viewAccountUsage": "View Usage",
+        "localWeeklyUsed": "This Device (Weekly)",
+        "localH5Used": "This Device (5h Window)",
+        "poolTotalUsed": "Pool used {{pct}}",
+        "weeklyResetLabel": "Weekly reset: {{time}}",
+        "h5ResetLabel": "5h reset: {{time}}",
+        "local7dSummary": "This device 7d: {{usd}} ({{tokens}})",
+        "modelTableTitle": "{{tier}} Equivalent Model Token Capacity",
+        "showNeonOnly": "Focus Neon",
+        "showAllModels": "All Models",
+        "accountsTitle": "Per-Account Quota & This-Device Usage",
+        "accountsHint": "{{total}} accounts · Click an account to view its Session Usage",
+        "colLocalQuota": "This Device (Wk / 5h)",
+        "colLocal7d": "This Device (7d)",
+        "colLocalWindow": "This Device (Range)",
+        "range14d": "Last 14 Days",
+        "customStart": "Start Time",
+        "customEnd": "End Time",
+        "local7dTitle": "{{turns}} turns · {{tokens}}",
+        "inspectBtn": "Usage"
       }
     },
     "forecast": {

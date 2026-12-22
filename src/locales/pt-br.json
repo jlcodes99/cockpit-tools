@@ -10414,7 +10414,11 @@
       "7d": "Últimos 7 dias",
       "30d": "Últimos 30 dias",
       "month": "Este mês",
-      "all": "Todo o período"
+      "all": "Todo o período",
+      "custom": "Período personalizado",
+      "customInterval": "Intervalo de datas",
+      "customFrom": "Data inicial",
+      "customTo": "Data final"
     },
     "granularity": {
       "label": "Granularidade",
@@ -10434,7 +10438,9 @@
       "workspaceLabel": "Workspace local",
       "allModels": "Todos os modelos",
       "allWorkspaces": "Todos os workspaces",
-      "searchPlaceholder": "Buscar título, ID da sessão, pasta, modelo…"
+      "searchPlaceholder": "Buscar título, ID da sessão, pasta, modelo…",
+      "accountLabel": "Conta",
+      "allAccounts": "Todas as contas"
     },
     "dataDir": {
       "label": "Pasta de dados:",
@@ -10619,6 +10625,45 @@
         "weeklyRemaining": "Restante semanal",
         "resetAt": "Reinício semanal",
         "windowDrop": "Queda na janela"
+      },
+      "smart": {
+        "subtitle": "Estima automaticamente o valor equivalente de API semanal e os tokens Gemini 4 Neon para Pro / Ultra sem selecionar ciclos manualmente.",
+        "tierCardTitle": "Equivalente semanal {{tier}}",
+        "accountCountShort": "{{count}} contas",
+        "carpoolBadge": "Pool compartilhado",
+        "carpoolTag": "Família / Compartilhado",
+        "carpoolShort": "Compartilhado",
+        "carpoolTooltip": "Pool compartilhado detectado (~{{pct}}% das quedas sem atividade local). Capacidade calibrada com horas locais intensas.",
+        "weeklyApiValue": "Valor API semanal (100%)",
+        "h5PoolInline": "Pool 5h {{usd}} · 5h/sem {{ratio}}×",
+        "pendingSample": "Coletando amostras de cota…",
+        "neonWeeklyTokens": "Tokens Gemini 4 Neon (100% sem.)",
+        "neonH5Inline": "5h {{h5}} · média {{rate}}/1M",
+        "neonRateOnly": "Preço médio {{rate}}/1M",
+        "cacheBasis": "Cache {{pct}}% · Calibrado em {{days}}d",
+        "remainingNeon": "Restante est.: {{tokens}} Neon",
+        "carpoolSectionTitle": "Ultra compartilhado · Uso deste dispositivo",
+        "carpoolSectionHint": "Separa o consumo atribuído a esta máquina do total usado pelo grupo familiar",
+        "viewAccountUsage": "Ver uso",
+        "localWeeklyUsed": "Este dispositivo (Semanal)",
+        "localH5Used": "Este dispositivo (Janela 5h)",
+        "poolTotalUsed": "Total do pool {{pct}}",
+        "weeklyResetLabel": "Reset semanal: {{time}}",
+        "h5ResetLabel": "Reset 5h: {{time}}",
+        "local7dSummary": "Este dispositivo 7d: {{usd}} ({{tokens}})",
+        "modelTableTitle": "Capacidade equivalente por modelo ({{tier}})",
+        "showNeonOnly": "Focar Neon",
+        "showAllModels": "Todos os modelos",
+        "accountsTitle": "Cota e uso local por conta",
+        "accountsHint": "{{total}} contas · Clique para filtrar o uso de sessões da conta",
+        "colLocalQuota": "Este dispositivo (Sem. / 5h)",
+        "colLocal7d": "Este dispositivo (7d)",
+        "colLocalWindow": "Este dispositivo (Período)",
+        "range14d": "Últimos 14 dias",
+        "customStart": "Início",
+        "customEnd": "Fim",
+        "local7dTitle": "{{turns}} turnos · {{tokens}}",
+        "inspectBtn": "Uso"
       }
     },
     "forecast": {

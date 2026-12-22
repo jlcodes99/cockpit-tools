@@ -10414,7 +10414,11 @@
       "7d": "7 Hari Terakhir",
       "30d": "30 Hari Terakhir",
       "month": "Bulan Ini",
-      "all": "Semua Waktu"
+      "all": "Semua Waktu",
+      "custom": "Rentang Kustom",
+      "customInterval": "Rentang Tanggal",
+      "customFrom": "Tanggal Mulai",
+      "customTo": "Tanggal Akhir"
     },
     "granularity": {
       "label": "Granularitas",
@@ -10434,7 +10438,9 @@
       "workspaceLabel": "Ruang Kerja",
       "allModels": "Semua Model",
       "allWorkspaces": "Semua Ruang Kerja",
-      "searchPlaceholder": "Cari judul, ID sesi, ruang kerja, model…"
+      "searchPlaceholder": "Cari judul, ID sesi, ruang kerja, model…",
+      "accountLabel": "Akun",
+      "allAccounts": "Semua Akun"
     },
     "dataDir": {
       "label": "Folder Data:",
@@ -10619,6 +10625,45 @@
         "weeklyRemaining": "Sisa Mingguan",
         "resetAt": "Reset Mingguan",
         "windowDrop": "Turun di Jendela"
+      },
+      "smart": {
+        "subtitle": "Memperkirakan nilai API mingguan 100% dan token Gemini 4 Neon untuk Pro / Ultra secara otomatis tanpa memilih siklus manual.",
+        "tierCardTitle": "Setara Kuota Mingguan {{tier}}",
+        "accountCountShort": "{{count}} akun",
+        "carpoolBadge": "Kuota Bersama",
+        "carpoolTag": "Grup Keluarga / Bersama",
+        "carpoolShort": "Bersama",
+        "carpoolTooltip": "Kuota bersama terdeteksi (~{{pct}}% penurunan terjadi tanpa aktivitas lokal). Kapasitas dikalibrasi dari jam beban lokal tinggi.",
+        "weeklyApiValue": "Nilai API Mingguan 100%",
+        "h5PoolInline": "Pool 5j {{usd}} · 5j/mg {{ratio}}×",
+        "pendingSample": "Mengumpulkan sampel kuota…",
+        "neonWeeklyTokens": "Token Gemini 4 Neon (100% Mingguan)",
+        "neonH5Inline": "5j {{h5}} · {{rate}}/1M",
+        "neonRateOnly": "Tarif rata {{rate}}/1M",
+        "cacheBasis": "Cache {{pct}}% · Kalibrasi otomatis {{days}}h",
+        "remainingNeon": "Sisa perkiraan: {{tokens}} Neon",
+        "carpoolSectionTitle": "Pool Bersama Ultra · Pemakaian Perangkat Ini",
+        "carpoolSectionHint": "Memisahkan pemakaian perangkat ini dari total konsumsi grup keluarga pada jendela saat ini",
+        "viewAccountUsage": "Lihat Pemakaian",
+        "localWeeklyUsed": "Perangkat Ini (Mingguan)",
+        "localH5Used": "Perangkat Ini (Jendela 5j)",
+        "poolTotalUsed": "Total pool {{pct}}",
+        "weeklyResetLabel": "Reset mingguan: {{time}}",
+        "h5ResetLabel": "Reset 5j: {{time}}",
+        "local7dSummary": "Perangkat ini 7h: {{usd}} ({{tokens}})",
+        "modelTableTitle": "Kapasitas Token Setara Model ({{tier}})",
+        "showNeonOnly": "Fokus Neon",
+        "showAllModels": "Semua Model",
+        "accountsTitle": "Kuota & Pemakaian Lokal per Akun",
+        "accountsHint": "{{total}} akun · Klik untuk memfilter pemakaian sesi akun",
+        "colLocalQuota": "Perangkat Ini (Mg / 5j)",
+        "colLocal7d": "Perangkat Ini (7h)",
+        "colLocalWindow": "Perangkat Ini (Rentang)",
+        "range14d": "14 Hari Terakhir",
+        "customStart": "Waktu Mulai",
+        "customEnd": "Waktu Akhir",
+        "local7dTitle": "{{turns}} putaran · {{tokens}}",
+        "inspectBtn": "Pakai"
       }
     },
     "forecast": {

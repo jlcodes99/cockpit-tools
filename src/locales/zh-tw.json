@@ -10414,7 +10414,11 @@
       "7d": "近 7 天",
       "30d": "近 30 天",
       "month": "本月",
-      "all": "全部"
+      "all": "全部",
+      "custom": "自訂區間",
+      "customInterval": "起迄日期",
+      "customFrom": "開始日期",
+      "customTo": "結束日期"
     },
     "granularity": {
       "label": "時間粒度",
@@ -10434,7 +10438,9 @@
       "workspaceLabel": "工作區",
       "allModels": "全部模型",
       "allWorkspaces": "全部工作區",
-      "searchPlaceholder": "搜尋標題、工作階段 ID、工作區、模型…"
+      "searchPlaceholder": "搜尋標題、工作階段 ID、工作區、模型…",
+      "accountLabel": "帳號",
+      "allAccounts": "全部帳號"
     },
     "dataDir": {
       "label": "資料目錄：",
@@ -10619,6 +10625,45 @@
         "weeklyRemaining": "週剩餘",
         "resetAt": "週重設時間",
         "windowDrop": "視窗內扣減"
+      },
+      "smart": {
+        "subtitle": "自動結合近期配額扣減與本機消耗，直接推算 Pro / Ultra 單號 100% 週額度等價 API 價格與 Gemini 4 Neon 等效 Token，無須手動切換週期。",
+        "tierCardTitle": "{{tier}} 週額度等效估算",
+        "accountCountShort": "{{count}} 個帳號",
+        "carpoolBadge": "共享 / 家庭組",
+        "carpoolTag": "家庭組 / 共享池",
+        "carpoolShort": "共享",
+        "carpoolTooltip": "偵測到共享池特徵（約 {{pct}}% 的配額扣減發生於本機零呼叫時段），系統已依高負載獨佔時段自動反推 100% 真實容量。",
+        "weeklyApiValue": "100% 週額度等價 API 價格",
+        "h5PoolInline": "5h 池 {{usd}} · 5h/週 {{ratio}}×",
+        "pendingSample": "正在累積配額扣減樣本…",
+        "neonWeeklyTokens": "Gemini 4 Neon 等效 Token（100% 週）",
+        "neonH5Inline": "5h {{h5}} · 加權 {{rate}}/1M",
+        "neonRateOnly": "加權單價 {{rate}}/1M",
+        "cacheBasis": "實測快取命中 {{pct}}% · 依近 {{days}} 天自動校準",
+        "remainingNeon": "目前方案預估剩餘：{{tokens}} Neon",
+        "carpoolSectionTitle": "Ultra 共享池 · 本機已用額度",
+        "carpoolSectionHint": "依本機實際歸屬消費拆分，清楚區分本機用量與共享池總消耗",
+        "viewAccountUsage": "查看此號用量",
+        "localWeeklyUsed": "本機已用（本週額度）",
+        "localH5Used": "本機已用（目前 5h 額度）",
+        "poolTotalUsed": "共享池共耗 {{pct}}",
+        "weeklyResetLabel": "週重設：{{time}}",
+        "h5ResetLabel": "5h 重設：{{time}}",
+        "local7dSummary": "本機近 7 天：{{usd}}（{{tokens}}）",
+        "modelTableTitle": "{{tier}} 各模型等效 Token 容量",
+        "showNeonOnly": "僅看 Neon",
+        "showAllModels": "展開全部模型",
+        "accountsTitle": "各帳號配額與本機消耗明細",
+        "accountsHint": "共 {{total}} 個帳號 · 點擊右側按鈕可篩選該帳號工作階段用量",
+        "colLocalQuota": "本機本週期已用（週 / 5h）",
+        "colLocal7d": "本機近 7 天",
+        "colLocalWindow": "本機所選區間",
+        "range14d": "近 14 天",
+        "customStart": "開始時間",
+        "customEnd": "結束時間",
+        "local7dTitle": "{{turns}} 輪 · {{tokens}}",
+        "inspectBtn": "看用量"
       }
     },
     "forecast": {

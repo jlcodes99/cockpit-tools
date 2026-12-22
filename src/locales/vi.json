@@ -10414,7 +10414,11 @@
       "7d": "7 ngày qua",
       "30d": "30 ngày qua",
       "month": "Tháng này",
-      "all": "Tất cả"
+      "all": "Tất cả",
+      "custom": "Khoảng tùy chỉnh",
+      "customInterval": "Khoảng ngày",
+      "customFrom": "Từ ngày",
+      "customTo": "Đến ngày"
     },
     "granularity": {
       "label": "Độ chi tiết",
@@ -10434,7 +10438,9 @@
       "workspaceLabel": "Thư mục làm việc",
       "allModels": "Tất cả mô hình",
       "allWorkspaces": "Tất cả thư mục",
-      "searchPlaceholder": "Tìm tiêu đề, ID phiên, thư mục, mô hình…"
+      "searchPlaceholder": "Tìm tiêu đề, ID phiên, thư mục, mô hình…",
+      "accountLabel": "Tài khoản",
+      "allAccounts": "Tất cả tài khoản"
     },
     "dataDir": {
       "label": "Thư mục dữ liệu:",
@@ -10619,6 +10625,45 @@
         "weeklyRemaining": "Còn lại tuần",
         "resetAt": "Đặt lại tuần",
         "windowDrop": "Giảm trong cửa sổ"
+      },
+      "smart": {
+        "subtitle": "Tự động ước tính giá trị API hàng tuần và token Gemini 4 Neon cho Pro / Ultra từ lịch sử hạn mức mà không cần chọn chu kỳ thủ công.",
+        "tierCardTitle": "Quy đổi hạn mức tuần {{tier}}",
+        "accountCountShort": "{{count}} tài khoản",
+        "carpoolBadge": "Dùng chung",
+        "carpoolTag": "Nhóm gia đình / Chung",
+        "carpoolShort": "Chung",
+        "carpoolTooltip": "Phát hiện nhóm dùng chung (~{{pct}}% mức giảm xảy ra khi máy này không chạy). Dung lượng được hiệu chuẩn từ giờ cao tải nội bộ.",
+        "weeklyApiValue": "Giá trị API tuần 100%",
+        "h5PoolInline": "Quỹ 5g {{usd}} · 5g/tuần {{ratio}}×",
+        "pendingSample": "Đang thu thập mẫu hạn mức…",
+        "neonWeeklyTokens": "Token Gemini 4 Neon (100% tuần)",
+        "neonH5Inline": "5g {{h5}} · {{rate}}/1M",
+        "neonRateOnly": "Đơn giá {{rate}}/1M",
+        "cacheBasis": "Cache {{pct}}% · Tự hiệu chuẩn {{days}} ngày",
+        "remainingNeon": "Ước tính còn lại: {{tokens}} Neon",
+        "carpoolSectionTitle": "Nhóm Ultra dùng chung · Mức dùng máy này",
+        "carpoolSectionHint": "Tách riêng lượng tiêu thụ của máy này so với tổng mức dùng của cả nhóm gia đình",
+        "viewAccountUsage": "Xem mức dùng",
+        "localWeeklyUsed": "Máy này (Hạn mức tuần)",
+        "localH5Used": "Máy này (Cửa sổ 5g)",
+        "poolTotalUsed": "Cả nhóm {{pct}}",
+        "weeklyResetLabel": "Đặt lại tuần: {{time}}",
+        "h5ResetLabel": "Đặt lại 5g: {{time}}",
+        "local7dSummary": "Máy này 7 ngày: {{usd}} ({{tokens}})",
+        "modelTableTitle": "Dung lượng token quy đổi theo mô hình ({{tier}})",
+        "showNeonOnly": "Chỉ xem Neon",
+        "showAllModels": "Tất cả mô hình",
+        "accountsTitle": "Hạn mức & mức dùng máy này theo tài khoản",
+        "accountsHint": "{{total}} tài khoản · Nhấn để lọc lịch sử phiên của tài khoản đó",
+        "colLocalQuota": "Máy này (Tuần / 5g)",
+        "colLocal7d": "Máy này (7 ngày)",
+        "colLocalWindow": "Máy này (Khoảng chọn)",
+        "range14d": "14 ngày qua",
+        "customStart": "Bắt đầu",
+        "customEnd": "Kết thúc",
+        "local7dTitle": "{{turns}} lượt · {{tokens}}",
+        "inspectBtn": "Chi tiết"
       }
     },
     "forecast": {

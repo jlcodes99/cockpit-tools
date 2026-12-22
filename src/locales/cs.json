@@ -10414,7 +10414,11 @@
       "7d": "Posledních 7 dní",
       "30d": "Posledních 30 dní",
       "month": "Tento měsíc",
-      "all": "Celá historie"
+      "all": "Celá historie",
+      "custom": "Vlastní rozsah",
+      "customInterval": "Rozsah dat",
+      "customFrom": "Od data",
+      "customTo": "Do data"
     },
     "granularity": {
       "label": "Podrobnost",
@@ -10434,7 +10438,9 @@
       "workspaceLabel": "Pracovní prostor",
       "allModels": "Všechny modely",
       "allWorkspaces": "Všechny prostory",
-      "searchPlaceholder": "Hledat název, ID relace, složku, model…"
+      "searchPlaceholder": "Hledat název, ID relace, složku, model…",
+      "accountLabel": "Účet",
+      "allAccounts": "Všechny účty"
     },
     "dataDir": {
       "label": "Složka dat:",
@@ -10619,6 +10625,45 @@
         "weeklyRemaining": "Zbývá týden",
         "resetAt": "Týdenní reset",
         "windowDrop": "Pokles v okně"
+      },
+      "smart": {
+        "subtitle": "Automaticky odhaduje týdenní hodnotu API a tokeny Gemini 4 Neon pro Pro / Ultra bez ručního výběru cyklů.",
+        "tierCardTitle": "Týdenní ekvivalent {{tier}}",
+        "accountCountShort": "{{count}} účtů",
+        "carpoolBadge": "Sdílený pool",
+        "carpoolTag": "Rodinný / sdílený pool",
+        "carpoolShort": "Sdílený",
+        "carpoolTooltip": "Detekován sdílený pool (~{{pct}} % poklesu bez lokální aktivity). Kapacita je kalibrována z místních špičkových hodin.",
+        "weeklyApiValue": "Týdenní API hodnota (100 %)",
+        "h5PoolInline": "5h pool {{usd}} · 5h/týd {{ratio}}×",
+        "pendingSample": "Sbírání vzorků kvót…",
+        "neonWeeklyTokens": "Tokeny Gemini 4 Neon (100 % týdně)",
+        "neonH5Inline": "5 hod. {{h5}} · {{rate}}/1M",
+        "neonRateOnly": "Vážená cena {{rate}}/1M",
+        "cacheBasis": "Cache {{pct}} % · Kalibrováno za {{days}} dní",
+        "remainingNeon": "Odhadovaný zbytek: {{tokens}} Neon",
+        "carpoolSectionTitle": "Sdílený Ultra pool · Spotřeba tohoto zařízení",
+        "carpoolSectionHint": "Odděluje lokální spotřebu tohoto počítače od celkové spotřeby rodinné skupiny",
+        "viewAccountUsage": "Zobrazit využití",
+        "localWeeklyUsed": "Toto zařízení (Týden)",
+        "localH5Used": "Toto zařízení (5h okno)",
+        "poolTotalUsed": "Celkem pool {{pct}}",
+        "weeklyResetLabel": "Týdenní reset: {{time}}",
+        "h5ResetLabel": "5h reset: {{time}}",
+        "local7dSummary": "Toto zařízení 7d: {{usd}} ({{tokens}})",
+        "modelTableTitle": "Ekvivalentní kapacita modelů ({{tier}})",
+        "showNeonOnly": "Pouze Neon",
+        "showAllModels": "Všechny modely",
+        "accountsTitle": "Kvóty a lokální spotřeba podle účtu",
+        "accountsHint": "Celkem {{total}} účtů · Kliknutím zobrazíte využití relací účtu",
+        "colLocalQuota": "Toto zařízení (Týd. / 5h)",
+        "colLocal7d": "Toto zařízení (7d)",
+        "colLocalWindow": "Toto zařízení (Rozsah)",
+        "range14d": "Posledních 14 dní",
+        "customStart": "Začátek",
+        "customEnd": "Konec",
+        "local7dTitle": "{{turns}} tahů · {{tokens}}",
+        "inspectBtn": "Využití"
       }
     },
     "forecast": {
