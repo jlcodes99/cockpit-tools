@@ -79,6 +79,7 @@ import {
   writeClaudeApiKeyUsageCache,
   type ClaudeApiKeyUsageState,
 } from './claudeApiKeyUsage';
+import { getClaudeSubscription } from '../utils/claudeSubscription';
 import { compareCurrentAccountFirst } from '../utils/currentAccountSort';
 import { isPrivacyModeEnabledByDefault, maskSensitiveValue, persistPrivacyModeEnabled } from '../utils/privacy';
 import * as claudeService from '../services/claudeService';
@@ -2271,6 +2272,43 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     );
   };
 
+  const renderSubscription = (account: ClaudeAccount) => {
+    const subscription = getClaudeSubscription(account);
+    if (!subscription) return null;
+    const { state, status } = subscription;
+    const date = subscription.date?.toLocaleDateString();
+    const text = {
+      active: t('claude.subscription.active', '有效'),
+      ending: t('claude.subscription.ending', '{{date}} 到期', { date }),
+      ended: t('claude.subscription.ended', '已结束'),
+      paused: t('claude.subscription.paused', '已暂停'),
+      payment_failed: t('claude.subscription.paymentFailed', '付款失败'),
+      other: status,
+    }[state];
+    const detail = date && {
+      active: t('claude.subscription.renews', '{{date}} 续费', { date }),
+      ending: '',
+      ended: date,
+      paused: t('claude.subscription.until', '至 {{date}}', { date }),
+      payment_failed: t('claude.subscription.accessUntil', '可用至 {{date}}', { date }),
+      other: t('claude.subscription.renews', '{{date}} 续费', { date }),
+    }[state];
+    const line = `${t('claude.subscription.label', '订阅')}: ${[text, detail].filter(Boolean).join(' · ')}`;
+    const color = {
+      active: undefined,
+      other: undefined,
+      ending: 'var(--warning)',
+      paused: 'var(--warning)',
+      ended: 'var(--danger)',
+      payment_failed: 'var(--danger)',
+    }[state];
+    return (
+      <div className="account-sub-line">
+        <span className="codex-login-subline" style={{ color }} title={line}>{line}</span>
+      </div>
+    );
+  };
+
   const renderPlanControl = (account: ClaudeAccount) => {
     if (isClaudeDesktopGatewayAccount(account)) return null;
     const { label, className } = getClaudePlanPresentation(account, t);
@@ -2776,6 +2814,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                               {renderAccountNoteButton(account)}
                               <ProviderAccountProxyButton platform="claude_manager" accountId={account.id} />
                             </div>
+                            {renderSubscription(account)}
                             {account.account_uuid && (
                               <div className="account-sub-line">
                                 <span className="codex-login-subline" title={`${t('claude.account.userId', '用户 ID')}: ${account.account_uuid}`}>
@@ -2893,7 +2932,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                                 )}
                               </div>
                             </td>
-                            <td>{isProviderAccount ? null : renderPlanControl(account)}</td>
+                            <td>{isProviderAccount ? null : <>{renderPlanControl(account)}{renderSubscription(account)}</>}</td>
                             <td>{isProviderAccount ? renderApiKeyStatsPanel(account) : renderQuotaSummary(account, 'table')}</td>
                             <td><AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} /></td>
                             <td className="sticky-action-cell table-action-cell">

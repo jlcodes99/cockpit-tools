@@ -9943,6 +9943,17 @@
       "executeInTerminal": "Jalankan di terminal",
       "startSuccess": "Claude dimulai"
     },
+    "subscription": {
+      "label": "Langganan",
+      "active": "Aktif",
+      "ending": "Berakhir {{date}}",
+      "ended": "Berakhir",
+      "paused": "Dijeda",
+      "paymentFailed": "Pembayaran gagal",
+      "renews": "Diperpanjang {{date}}",
+      "until": "Hingga {{date}}",
+      "accessUntil": "Akses hingga {{date}}"
+    },
     "quota": {
       "title": "Kuota",
       "fiveHour": "Sesi saat ini",

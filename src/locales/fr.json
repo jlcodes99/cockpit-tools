@@ -9943,6 +9943,17 @@
       "executeInTerminal": "Exécuter dans le terminal",
       "startSuccess": "Claude a démarré"
     },
+    "subscription": {
+      "label": "Abonnement",
+      "active": "Actif",
+      "ending": "Se termine le {{date}}",
+      "ended": "Terminé",
+      "paused": "En pause",
+      "paymentFailed": "Échec du paiement",
+      "renews": "Renouvellement le {{date}}",
+      "until": "Jusqu’au {{date}}",
+      "accessUntil": "Accès jusqu’au {{date}}"
+    },
     "quota": {
       "title": "Crédit",
       "fiveHour": "Session actuelle",

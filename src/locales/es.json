@@ -9943,6 +9943,17 @@
       "executeInTerminal": "Ejecutar en terminal",
       "startSuccess": "Claude iniciado"
     },
+    "subscription": {
+      "label": "Suscripción",
+      "active": "Activa",
+      "ending": "Finaliza el {{date}}",
+      "ended": "Finalizada",
+      "paused": "En pausa",
+      "paymentFailed": "Pago fallido",
+      "renews": "Se renueva el {{date}}",
+      "until": "Hasta el {{date}}",
+      "accessUntil": "Acceso hasta el {{date}}"
+    },
     "quota": {
       "title": "Cuota",
       "fiveHour": "Sesión actual",
