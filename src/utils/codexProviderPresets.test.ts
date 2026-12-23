@@ -116,6 +116,7 @@ test("AIGROW preset uses its native Responses endpoint directly", () => {
   const preset = findCodexApiProviderPresetByBaseUrl("https://aigrow.gg/v1/");
   assert.equal(preset?.id, "aigrow");
   assert.equal(preset.modelCatalog?.[0], "gpt-6.2-sol");
+  assert.ok(preset.modelCatalog?.includes("gpt-6.3-astra"));
   const profile = resolveCodexProviderCapabilityProfile({ baseUrl: preset.baseUrls[0] });
   assert.equal(profile.wireApi, "responses");
   assert.equal(profile.supportsDirect, true);
