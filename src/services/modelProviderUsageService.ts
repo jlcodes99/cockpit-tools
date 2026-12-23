@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
+import i18n from 'i18next';
 import { codexRemoteBinding } from '../utils/codexRemoteBinding';
+import { formatSessionUsageTokensShort, resolveMyriadUnits } from '../utils/codexSessionUsageFormat';
 import type { CustomProviderUsage } from '../utils/codexCustomProviderUsage';
 
 export type ModelProviderUsageIntegrationType = 'sub2api' | 'new_api';
@@ -280,18 +282,22 @@ export function formatModelProviderUsageInteger(value?: number | null): string {
   );
 }
 
+/** Token 数量跟随界面语言：中日文用 万/亿，其他语言用 K/M/B。 */
 export function formatModelProviderUsageTokenCount(value?: number | null): string {
   const normalized =
     typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
+  const language = i18n.language || 'zh-CN';
+  const units = resolveMyriadUnits(language);
+  if (!units) return formatSessionUsageTokensShort(normalized, language);
   if (normalized >= 100_000_000) {
     return `${(normalized / 100_000_000)
       .toFixed(normalized >= 1_000_000_000 ? 1 : 2)
-      .replace(/\.?0+$/, '')}亿`;
+      .replace(/\.?0+$/, '')}${units.hundredMillion}`;
   }
   if (normalized >= 10_000) {
     return `${(normalized / 10_000)
       .toFixed(normalized >= 100_000 ? 1 : 2)
-      .replace(/\.?0+$/, '')}万`;
+      .replace(/\.?0+$/, '')}${units.tenThousand}`;
   }
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(
     normalized,

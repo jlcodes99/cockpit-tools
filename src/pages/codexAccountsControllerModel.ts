@@ -6,6 +6,7 @@ import { CODEX_OVERVIEW_FILTER_FIELDS, CODEX_OVERVIEW_FILTER_SCOPE } from "../ut
 import { CODEX_API_PROVIDER_CUSTOM_ID, findCodexApiProviderPresetById } from "../utils/codexProviderPresets";
 import { normalizeApiKeyFunOfficialUrl, resolveApiKeyFunWireApi } from "../utils/apikeyFunLinks";
 import { type CodexModelProvider, type CodexModelProviderUsageSummary } from "../services/codexModelProviderService";
+import { formatModelProviderUsageTokenCount } from "../services/modelProviderUsageService";
 import type { Sponsor } from "../types/sponsor";
 import { type MfaRecord } from "../utils/mfaVault";
 import { type MailVerificationCodePreview } from "../utils/mailVerificationCode";
@@ -353,16 +354,7 @@ export function formatCockpitApiInteger(value: number): string {
 }
 
 export function formatCockpitApiTokenCount(value: number): string {
-  const normalized = Math.max(0, value);
-  if (normalized >= 100_000_000) {
-    return `${(normalized / 100_000_000).toFixed(normalized >= 1_000_000_000 ? 1 : 2).replace(/\.?0+$/, "")}亿`;
-  }
-  if (normalized >= 10_000) {
-    return `${(normalized / 10_000).toFixed(normalized >= 100_000 ? 1 : 2).replace(/\.?0+$/, "")}万`;
-  }
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(
-    normalized,
-  );
+  return formatModelProviderUsageTokenCount(value);
 }
 
 export function getCockpitApiUsageRecord(
