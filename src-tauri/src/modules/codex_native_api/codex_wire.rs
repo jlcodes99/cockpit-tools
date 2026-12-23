@@ -261,7 +261,10 @@ fn normalize_inner(
                 }
             }
         }
-        normalize_builtin_tools(body);
+        let lite_filters_web_search =
+            (headers.contains_key(LITE_HEADER) || lite::metadata_enabled(body))
+                && !lite::uses_image(body);
+        normalize_builtin_tools(body, !lite_filters_web_search);
     }
     calls::normalize(body);
     super::responses_tool_history::strip_legacy_codex_item_ids(body);
@@ -313,7 +316,7 @@ fn normalize_inner(
     Ok(())
 }
 
-fn normalize_builtin_tools(body: &mut Value) {
+fn normalize_builtin_tools(body: &mut Value, replace_standalone_web_run: bool) {
     fn normalize_preview_type(tool: &mut Value) {
         if matches!(
             tool["type"].as_str(),
@@ -330,9 +333,9 @@ fn normalize_builtin_tools(body: &mut Value) {
         let namespace = tool["namespace"].as_str().map(str::trim);
         name == Some("web.run") || (namespace == Some("web") && name == Some("run"))
     }
-    fn normalize_choice_entry(entry: &mut Value) {
+    fn normalize_choice_entry(entry: &mut Value, replace_standalone_web_run: bool) {
         normalize_preview_type(entry);
-        if is_standalone_web_run_choice(entry) {
+        if replace_standalone_web_run && is_standalone_web_run_choice(entry) {
             *entry = json!({"type": "web_search"});
         }
     }
@@ -340,48 +343,54 @@ fn normalize_builtin_tools(body: &mut Value) {
         for entry in tools.iter_mut() {
             normalize_preview_type(entry);
         }
-        let mut has_web_search = tools.iter().any(|entry| entry["type"] == "web_search");
-        let mut normalized = Vec::with_capacity(tools.len());
-        let mut add_web_search = false;
-        for mut entry in std::mem::take(tools) {
-            if entry["type"] == "function" && entry["name"].as_str().map(str::trim) == Some("web.run") {
-                if !has_web_search {
-                    normalized.push(json!({"type": "web_search"}));
-                    has_web_search = true;
+        if replace_standalone_web_run {
+            let mut has_web_search = tools.iter().any(|entry| entry["type"] == "web_search");
+            let mut normalized = Vec::with_capacity(tools.len());
+            let mut add_web_search = false;
+            for mut entry in std::mem::take(tools) {
+                if entry["type"] == "function"
+                    && entry["name"].as_str().map(str::trim) == Some("web.run")
+                {
+                    if !has_web_search {
+                        normalized.push(json!({"type": "web_search"}));
+                        has_web_search = true;
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if entry["type"] == "namespace" && entry["name"].as_str().map(str::trim) == Some("web") {
-                if let Some(children) = entry.get_mut("tools").and_then(Value::as_array_mut) {
-                    let before = children.len();
-                    children.retain(|child| {
-                        !(child["type"] == "function"
-                            && child["name"].as_str().map(str::trim) == Some("run"))
-                    });
-                    if children.len() != before {
-                        if children.is_empty() {
-                            if !has_web_search {
-                                normalized.push(json!({"type": "web_search"}));
-                                has_web_search = true;
+                if entry["type"] == "namespace"
+                    && entry["name"].as_str().map(str::trim) == Some("web")
+                {
+                    if let Some(children) = entry.get_mut("tools").and_then(Value::as_array_mut) {
+                        let before = children.len();
+                        children.retain(|child| {
+                            !(child["type"] == "function"
+                                && child["name"].as_str().map(str::trim) == Some("run"))
+                        });
+                        if children.len() != before {
+                            if children.is_empty() {
+                                if !has_web_search {
+                                    normalized.push(json!({"type": "web_search"}));
+                                    has_web_search = true;
+                                }
+                                continue;
                             }
-                            continue;
+                            add_web_search = !has_web_search;
                         }
-                        add_web_search = !has_web_search;
                     }
                 }
+                normalized.push(entry);
             }
-            normalized.push(entry);
+            if add_web_search && !has_web_search {
+                normalized.push(json!({"type": "web_search"}));
+            }
+            *tools = normalized;
         }
-        if add_web_search && !has_web_search {
-            normalized.push(json!({"type": "web_search"}));
-        }
-        *tools = normalized;
     }
     if let Some(choice) = body.get_mut("tool_choice") {
-        normalize_choice_entry(choice);
+        normalize_choice_entry(choice, replace_standalone_web_run);
         if let Some(tools) = choice.get_mut("tools").and_then(Value::as_array_mut) {
             for entry in tools {
-                normalize_choice_entry(entry);
+                normalize_choice_entry(entry, replace_standalone_web_run);
             }
         }
     }
@@ -578,7 +587,7 @@ mod compact_history_tests {
                 "tools": [{"type": "function", "name": "web.run"}]
             }
         });
-        normalize_builtin_tools(&mut dedup_body);
+        normalize_builtin_tools(&mut dedup_body, true);
         assert_eq!(dedup_body["tools"], json!([{"type": "web_search"}]));
         assert_eq!(
             dedup_body["tool_choice"]["tools"],
@@ -597,7 +606,7 @@ mod compact_history_tests {
                 }
             ]
         });
-        normalize_builtin_tools(&mut sibling_body);
+        normalize_builtin_tools(&mut sibling_body, true);
         assert_eq!(
             sibling_body["tools"],
             json!([
@@ -610,6 +619,34 @@ mod compact_history_tests {
                 },
                 {"type": "web_search"}
             ])
+        );
+    }
+
+    #[test]
+    fn chatgpt_responses_lite_preserves_standalone_web_run() {
+        let mut headers = HeaderMap::new();
+        headers.insert(LITE_HEADER, axum::http::HeaderValue::from_static("true"));
+        let mut lite_body = json!({
+            "model": "gpt-6.3-astra",
+            "input": [{"type": "message", "role": "user", "content": "hi"}],
+            "tools": [
+                {
+                    "type": "namespace",
+                    "name": "web",
+                    "tools": [
+                        {"type": "function", "name": "run", "parameters": {"type": "object"}}
+                    ]
+                }
+            ],
+            "tool_choice": {"type": "function", "namespace": "web", "name": "run"}
+        });
+        normalize(&mut headers, &mut lite_body, true, false).unwrap();
+        assert_eq!(lite_body["tools"][0]["type"], "namespace");
+        assert_eq!(lite_body["tools"][0]["name"], "web");
+        assert_eq!(lite_body["tools"][0]["tools"][0]["name"], "run");
+        assert_eq!(
+            lite_body["tool_choice"],
+            json!({"type": "function", "namespace": "web", "name": "run"})
         );
     }
 }
