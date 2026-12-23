@@ -608,7 +608,10 @@ async fn prepare_excluding_inner(
     )
     .await?;
     if !compact
-        && prepared.route.wire_api == super::contract::WireApi::Responses
+        && (prepared.route.wire_api == super::contract::WireApi::Responses
+            || rebuild_plan
+                .as_ref()
+                .is_some_and(|plan| !super::capabilities::encrypted(&plan.body)))
         && prepared.rebuild_plan.is_none()
     {
         prepared.rebuild_plan = rebuild_plan;
@@ -1185,7 +1188,8 @@ pub(super) fn local_quota_prepared_replay_is_safe(prepared: &Prepared) -> bool {
         .as_ref()
         .filter(|_| prepared.raw_chat.is_none() && prepared.image_route_request.is_none())
     {
-        return prepared.route.wire_api == super::contract::WireApi::Responses
+        return (prepared.route.wire_api == super::contract::WireApi::Responses
+            || !super::capabilities::encrypted(&plan.body))
             && local_quota_references_are_clean(&plan.headers, &plan.body, true);
     }
     prepared.request.preferred_account_id.is_none()
@@ -1272,7 +1276,9 @@ fn prepare_rebuilt<'a>(
             && request.capability_fallback_from.is_none()
             && local_quota_references_are_clean(&plan.headers, &plan.body, true);
         let selected = route_skipping_local_rejections(state, caller, &mut request, allow_local_reselect, false).await?;
-        if selected.wire_api != super::contract::WireApi::Responses {
+        if selected.wire_api != super::contract::WireApi::Responses
+            && (compact || super::capabilities::encrypted(&plan.body))
+        {
             return Err(ServiceError::new(
                 503,
                 "rebuild_protocol_unavailable",
