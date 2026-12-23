@@ -511,6 +511,9 @@ cockpit-cli api-service members --json
 cockpit-cli api-service add "Codex账号ID" --json
 cockpit-cli api-service remove "服务成员账号ID" --json
 cockpit-cli pelican start "Codex账号ID1" "Codex账号ID2" --prompt "统一测试题" --model "gpt-6.3-astra" --effort low --json
+cockpit-cli pelican providers --json
+cockpit-cli pelican start "Codex账号ID" --mode fingerprint --model "gpt-6.3-astra" --fingerprint-tokenizer --json
+cockpit-cli pelican start --mode fingerprint --provider-target "供应商ID:API密钥ID:模型ID" --fingerprint-image --json
 cockpit-cli pelican active --json
 cockpit-cli pelican get "批次ID" --json
 cockpit-cli pelican history --json
@@ -530,7 +533,7 @@ cockpit-cli account group move --from "降智" --to "正常" "Codex账号ID" --j
 - 两种查询的 `rateLimit` 来自 Cockpit 已有的模型探测结果和关联的本地 WorkBuddy 日志。每条记录包括模型（已知时）、预计恢复时间 `resetAtMs` 和确认恢复时间 `recoveredAtMs`。`reset_elapsed` 表示已到预计恢复时间，仍待确认。`not_observed` 表示没有近期记录，`unavailable` 表示暂时无法读取。查询不会发起模型探测。
 - `account switch codebuddy_cn_cli` 需要本机已安装 CodeBuddy Code CLI，且运行支持该目标的新版 Cockpit 桌面端。命令使用列表中的账号 ID，在 Cockpit 配置的终端里启动国内站 CLI。账号选择只对这次启动生效。返回 `cli_launch_dispatched` 表示启动命令已交给终端。
 - `api-service members` 列出全局 API 服务成员，包含成员账号 ID、来源账号 ID、接入方式和暂停状态。`add` 通过现有本地接入规则加入已保存的 Codex 账号，返回新增 ID 和跳过原因。`remove` 使用成员列表中的 `accountId`，返回实际移出的成员 ID，保留原账号。
-- `pelican start <账号 ID>... --prompt <题面> --model <模型> --effort <推理档位> [--concurrency N] --json` 在桌面端发起一轮 Codex 账号测智并立即返回批次 ID；测试会消耗所选账号额度。`pelican active`、`pelican get <批次 ID>`、`pelican history` 查看进度与结果，`pelican cancel <批次 ID>` 停止测试。该接口需要支持 `pelican_tests_v1` 的桌面端。
+- `pelican start <账号 ID>... --prompt <题面> --model <模型> --effort <推理档位> [--concurrency N] --json` 在桌面端发起一轮 Codex 账号测智并立即返回批次 ID；测试会消耗所选账号额度。`--mode fingerprint` 可改为模型指纹检测：支持 `--fingerprint-image` 图片题面、`--fingerprint-tokenizer` 差分分词器探测，以及通过可重复的 `--provider-target "供应商ID:API密钥ID:模型ID"` 选择已保存的模型供应商目标（可只测供应商，此时不需要账号 ID，`--model` 可省略）。指纹测试不发送 `--prompt`，`--effort` 可省略。`pelican providers --json` 列出可用于指纹测试的供应商、API 密钥和模型清单，不会返回密钥内容。`pelican active`、`pelican get <批次 ID>`、`pelican history` 查看进度与结果，`pelican cancel <批次 ID>` 停止测试。测智需要支持 `pelican_tests_v1` 的桌面端；指纹测试和供应商清单需要支持 `pelican_fingerprint_v1` 的桌面端。
 - `account tags <账号 ID>... --add <标签> --remove <标签> --json` 修改一个或多个 Codex 账号的标签，至少提供一个 `--add` 或 `--remove`。标签会去除首尾空白并转为小写，最长 20 个字符，其他已有标签会保留。`account groups --json` 列出 Codex 分组和成员账号 ID；`account group add/remove/move` 通过分组 ID 或唯一分组名修改成员关系。增加和移除保留其他分组成员关系；移动只转移当前在来源分组中的所选账号，并保留无关分组。`move` 使用 `--from` 和 `--to`。这些操作需要支持 `codex_account_organization_v1` 的桌面端。
 - 新命令在标准输出返回 JSON，`--json` 时使用单行格式。失败通过非零退出码和标准错误返回。旧的顶层 `list` 和 `switch` 仍可用于其原有平台的无桌面操作。
 

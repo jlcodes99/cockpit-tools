@@ -231,7 +231,7 @@ async fn main() -> anyhow::Result<()> {
             automation::run_api_service(command, cli.json).await?
         }
         Some(Commands::Pelican { command }) => {
-            automation::run_operation(command.into(), cli.json).await?
+            automation::run_pelican(command, cli.json).await?
         }
         Some(Commands::Mcp) => mcp::serve().await?,
         Some(Commands::Skill) if cli.json => println!("{}", serde_json::to_string(SKILL)?),

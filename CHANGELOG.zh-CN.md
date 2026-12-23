@@ -11,6 +11,7 @@
 ## [Unreleased]
 
 - Codex 账号标签与分组可通过 `cockpit-cli` 及其 MCP 服务管理。新增的 `account tags` 与 `account group add|remove|move` 命令通过现有自动化协议提供标签更新、分组列表和成员变更，能力标识为 `codex_account_organization_v1`。
+- Codex 模型指纹测试支持通过 `cockpit-cli` 及其 MCP 服务发起。`pelican start --mode fingerprint` 支持图片题面、差分分词器探测和已保存的模型供应商目标；`pelican providers` 列出可用供应商目标及模型清单，不返回密钥。指纹相关操作需要新版桌面端声明 `pelican_fingerprint_v1` 能力。 [#3939](https://github.com/jlcodes99/cockpit-tools/pull/3939)
 
 ## [1.6.6] - 2026-12-22
 

@@ -168,6 +168,14 @@ impl Failure {
                 "pelican.error.providerUnavailable",
             ),
             "providerChanged" => ("pelican_provider_changed", "pelican.error.providerChanged"),
+            "fingerprintImageRequired" => (
+                "pelican_fingerprint_image_required",
+                "pelican.error.fingerprintImageRequired",
+            ),
+            "fingerprintImageFailed" => (
+                "pelican_fingerprint_image_failed",
+                "pelican.error.fingerprintImageFailed",
+            ),
             _ => {
                 logger::log_warn(&format!("[Automation] Unknown Pelican error: {code}"));
                 ("operation_failed", "common.automation.operationFailed")
@@ -583,6 +591,47 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
                 .await
                 .map_err(Failure::pelican)?;
             Ok(json!(batch))
+        }
+        Operation::CodexPelicanFingerprintStart {
+            account_ids,
+            provider_targets,
+            model,
+            effort,
+            concurrency,
+            image,
+            tokenizer,
+        } => {
+            let request = codex_pelican::StartRequest {
+                mode: codex_pelican::TestMode::Fingerprint,
+                fingerprint: Some(codex_pelican::FingerprintOptions {
+                    image,
+                    tokenizer,
+                    prepared_challenges: None,
+                }),
+                account_ids,
+                provider_targets: provider_targets
+                    .into_iter()
+                    .map(|target| codex_pelican::ProviderTarget {
+                        provider_id: target.provider_id,
+                        api_key_id: target.api_key_id,
+                        model: target.model,
+                    })
+                    .collect(),
+                prompt: String::new(),
+                model,
+                effort,
+                concurrency,
+            };
+            let batch = codex_pelican::start(app()?, request)
+                .await
+                .map_err(Failure::pelican)?;
+            Ok(json!(batch))
+        }
+        Operation::CodexPelicanProviderTargets => {
+            let targets = codex_pelican::provider_targets()
+                .await
+                .map_err(Failure::pelican)?;
+            Ok(json!(targets))
         }
         Operation::CodexPelicanActive => {
             Ok(json!(codex_pelican::active().map_err(Failure::pelican)?))
@@ -1058,6 +1107,13 @@ mod tests {
         assert_eq!(
             mapped("pelican.error.storage: C:\\private\\pelican\\history.sqlite3"),
             ("pelican_storage".to_owned(), "pelican.error.storage")
+        );
+        assert_eq!(
+            mapped("pelican.error.fingerprintImageFailed"),
+            (
+                "pelican_fingerprint_image_failed".to_owned(),
+                "pelican.error.fingerprintImageFailed"
+            )
         );
         assert_eq!(
             mapped("unexpected failure"),

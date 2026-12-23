@@ -11,7 +11,9 @@ use tokio::sync::{watch, Notify, Semaphore};
 mod store;
 #[path = "codex_pelican_provider.rs"]
 mod provider;
-pub use provider::{ProviderSource, ProviderTarget};
+pub use provider::{
+    list_targets as provider_targets, ProviderSource, ProviderTarget, ProviderTargetInfo,
+};
 
 #[path = "codex_pelican_fingerprint_types.rs"]
 mod fingerprint_types;

@@ -10,8 +10,8 @@ use tokio::time::timeout;
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 use cockpit_core::modules::automation_protocol::{
-    CLIENT_ACTIONS_FEATURE, CODEX_ACCOUNT_ORGANIZATION_FEATURE, PELICAN_TESTS_FEATURE,
-    REQUEST_TYPE, RESPONSE_TYPE, VERSION,
+    CLIENT_ACTIONS_FEATURE, CODEX_ACCOUNT_ORGANIZATION_FEATURE, PELICAN_FINGERPRINT_FEATURE,
+    PELICAN_TESTS_FEATURE, REQUEST_TYPE, RESPONSE_TYPE, VERSION,
 };
 
 const CLI: &str = env!("CARGO_BIN_EXE_cockpit-cli");
@@ -281,6 +281,7 @@ async fn serves_all_tools_and_routes_read_write_and_refresh_to_the_desktop() {
             "list_accounts",
             "list_api_service_members",
             "list_codex_account_groups",
+            "list_pelican_provider_targets",
             "list_pelican_tests",
             "list_platforms",
             "list_t3code_instances",
@@ -569,6 +570,127 @@ async fn cli_pelican_commands_send_the_expected_operations() {
 }
 
 #[tokio::test]
+async fn cli_pelican_fingerprint_commands_send_the_expected_operations() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [PELICAN_FINGERPRINT_FEATURE],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let desktop = tokio::spawn(async move {
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_pelican_fingerprint_start",
+                "accountIds": ["account-1"],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1",
+                }],
+                "model": "gpt-6.3-astra",
+                "effort": "medium",
+                "concurrency": 4,
+                "image": true,
+                "tokenizer": true,
+            }),
+            json!({ "id": "batch-fp-1", "mode": "fingerprint", "status": "running", "items": [] }),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_pelican_fingerprint_start",
+                "accountIds": [],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1",
+                }],
+                "model": "",
+                "effort": "",
+                "concurrency": 3,
+                "image": false,
+                "tokenizer": false,
+            }),
+            json!({ "id": "batch-fp-provider", "mode": "fingerprint", "status": "running", "items": [] }),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({ "operation": "codex_pelican_provider_targets" }),
+            json!([{
+                "providerId": "provider-1",
+                "providerName": "Relay",
+                "apiKeyId": "key-1",
+                "apiKeyName": "Key 1",
+                "models": ["model-1"],
+            }]),
+        )
+        .await;
+    });
+
+    let run = |args: &'static [&'static str]| {
+        let data_path = data.path().to_owned();
+        async move {
+            let output = Command::new(CLI)
+                .args(args)
+                .env("COCKPIT_TOOLS_DATA_DIR", data_path)
+                .output()
+                .await
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        }
+    };
+    let started = run(&[
+        "pelican",
+        "start",
+        "account-1",
+        "--mode",
+        "fingerprint",
+        "--provider-target",
+        "provider-1:key-1:model-1",
+        "--model",
+        "gpt-6.3-astra",
+        "--effort",
+        "medium",
+        "--concurrency",
+        "4",
+        "--fingerprint-image",
+        "--fingerprint-tokenizer",
+        "--json",
+    ])
+    .await;
+    assert_eq!(started["id"], "batch-fp-1");
+    let provider_only = run(&[
+        "pelican",
+        "start",
+        "--mode",
+        "fingerprint",
+        "--provider-target",
+        "provider-1:key-1:model-1",
+        "--json",
+    ])
+    .await;
+    assert_eq!(provider_only["id"], "batch-fp-provider");
+    let providers = run(&["pelican", "providers", "--json"]).await;
+    assert_eq!(providers[0]["apiKeyName"], "Key 1");
+    desktop.await.unwrap();
+}
+
+#[tokio::test]
 async fn old_desktop_rejects_pelican_commands_before_sending_any_request() {
     let data = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -593,6 +715,117 @@ async fn old_desktop_rejects_pelican_commands_before_sending_any_request() {
     assert!(timeout(Duration::from_millis(50), listener.accept())
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn old_desktop_rejects_pelican_fingerprint_before_sending_any_request() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [PELICAN_TESTS_FEATURE],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let output = Command::new(CLI)
+        .args([
+            "pelican",
+            "start",
+            "account-1",
+            "--mode",
+            "fingerprint",
+            "--model",
+            "gpt-6.3-astra",
+            "--json",
+        ])
+        .env("COCKPIT_TOOLS_DATA_DIR", data.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported_host_feature"));
+    assert!(timeout(Duration::from_millis(50), listener.accept())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn mcp_pelican_fingerprint_and_providers_route_to_the_desktop() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [PELICAN_TESTS_FEATURE, PELICAN_FINGERPRINT_FEATURE],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let desktop = tokio::spawn(async move {
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_pelican_fingerprint_start",
+                "accountIds": ["account-1"],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1",
+                }],
+                "model": "gpt-6.3-astra",
+                "effort": "medium",
+                "concurrency": 2,
+                "image": true,
+                "tokenizer": true,
+            }),
+            json!({ "id": "batch-fp-2", "mode": "fingerprint", "status": "running", "items": [] }),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({ "operation": "codex_pelican_provider_targets" }),
+            json!([{ "providerId": "provider-1", "apiKeyId": "key-1", "model": "model-1" }]),
+        )
+        .await;
+    });
+
+    let mut mcp = Session::start(data.path()).await;
+    let started = mcp
+        .call(
+            "start_pelican_test",
+            json!({
+                "mode": "fingerprint",
+                "accountIds": ["account-1"],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1",
+                }],
+                "model": "gpt-6.3-astra",
+                "effort": "medium",
+                "concurrency": 2,
+                "fingerprintImage": true,
+                "fingerprintTokenizer": true,
+            }),
+        )
+        .await;
+    assert_eq!(started["isError"], false, "{started}");
+    assert_eq!(started["structuredContent"]["id"], "batch-fp-2");
+    let providers = mcp.call("list_pelican_provider_targets", json!({})).await;
+    assert_eq!(
+        providers["structuredContent"]["targets"][0]["apiKeyId"],
+        "key-1"
+    );
+    desktop.await.unwrap();
+    mcp.close().await;
 }
 
 #[tokio::test]

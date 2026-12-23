@@ -8,8 +8,12 @@ use crate::modules::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
+#[path = "codex_pelican_fingerprint_image.rs"]
+mod prompt_image;
+
 static HTTP: Semaphore = Semaphore::const_new(12);
 const IMAGE_REQUIRED: &str = "pelican.error.fingerprintImageRequired";
+const IMAGE_FAILED: &str = "pelican.error.fingerprintImageFailed";
 const INVALID: &str = "pelican.error.invalidRequest";
 
 pub fn prepare_challenges(target_count: usize) -> Result<Vec<Vec<PreparedChallenge>>, String> {
@@ -67,7 +71,18 @@ fn groups(
     };
     let groups = match prepared {
         Some(groups) => groups,
-        None if config.image => return Err(IMAGE_REQUIRED.into()),
+        None if config.image => {
+            let mut groups = prepare_challenges(count)?;
+            for group in &mut groups {
+                for challenge in group {
+                    challenge.image = Some(
+                        prompt_image::render_prompt_image(&challenge.prompt)
+                            .map_err(|_| IMAGE_FAILED.to_string())?,
+                    );
+                }
+            }
+            groups
+        }
         None => return prepare_challenges(count),
     };
     if groups.len() != count {
@@ -862,7 +877,12 @@ mod tests {
             image: true,
             tokenizer: false,
         };
-        assert_eq!(groups(&config, 2, None).unwrap_err(), IMAGE_REQUIRED);
+        let generated = groups(&config, 2, None).unwrap();
+        assert_eq!(generated.len(), 2);
+        assert!(generated
+            .iter()
+            .flatten()
+            .all(|challenge| challenge.image.as_ref().is_some_and(valid_png)));
         assert_eq!(
             groups(&config, 2, Some(data.clone())).unwrap_err(),
             IMAGE_REQUIRED

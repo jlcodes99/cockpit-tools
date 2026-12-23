@@ -40,6 +40,8 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-deep-link = "2"
 serde = { version = "1", features = ["derive"] }
+fontdue = "0.9.5"
+png = "0.18"
 serde_yaml = "0.9"
 serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
 toml_edit = "0.20"
