@@ -40,6 +40,8 @@ test('a pinned custom question survives presets and fresh drafts until explicitl
     '../../ModalErrorMessage': { useModalErrorState: () => error, ModalErrorMessage: () => null },
     '../../SingleSelectDropdown': { SingleSelectDropdown: () => null },
     './PelicanProviderSetup': { PelicanProviderSetup: () => null },
+  }, {
+    requestAnimationFrame: (cb: () => void) => { cb(); return 0; },
   });
   t.after(h.unmount);
   h.render(() => h.exports.PelicanSetup({ mask: (value: string) => value }));
@@ -99,4 +101,102 @@ test('a pinned custom question survives presets and fresh drafts until explicitl
   assert.equal(prompt().value, PELICAN_BENCHMARKS.candy);
   await click('pelican.unpinPrompt');
   assert.equal(saved, '');
+});
+
+test('benchmark and fingerprint modes each render a single effort selector, accurate field columns, and recover hidden provider validation', async (t) => {
+  const store = useCodexPelicanStore;
+  const reset = () => store.setState(store.getInitialState(), true);
+  reset();
+  t.after(reset);
+
+  const accounts = [{ id: 'acc-1', email: 'a@example.com' }];
+  const translate = (key: string) => key;
+  const error = { clear() {}, set() {} };
+
+  const h = loadHookModule(new URL('./PelicanSetup.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: translate }) },
+    '../../../stores/useCodexPelicanStore': {
+      useCodexPelicanStore: (select: (state: ReturnType<typeof store.getState>) => unknown) => select(store.getState()),
+    },
+    '../../../stores/useCodexAccountStore': { useCodexAccountStore: () => accounts },
+    '../../../services/codexWakeupService': { getCodexWakeupState: async () => ({ model_presets: [] }) },
+    '../../../services/codexPelicanService': {
+      fingerprintDataStatusPelican: async () => ({ ready: true, modelCount: 84, builtAt: '2026-12-18T00:00:00Z' }),
+      fingerprintDataRefreshPelican: async () => ({ ready: true, modelCount: 84, builtAt: '2026-12-18T00:00:00Z' }),
+      fingerprintPrepareChallengesPelican: async () => [],
+    },
+    '../../../hooks/useDurableUiSetting': { useDurableUiSetting: () => '' },
+    '../../../utils/durableUiSettings': {
+      CODEX_PELICAN_PINNED_PROMPT_KEY: 'pinned-prompt',
+      async saveDurableUiSetting() {},
+    },
+    '../../ModalErrorMessage': { useModalErrorState: () => error, ModalErrorMessage: () => null },
+    '../../SingleSelectDropdown': { SingleSelectDropdown: () => null },
+    './PelicanProviderSetup': { PelicanProviderSetup: () => null },
+  }, {
+    requestAnimationFrame: (cb: () => void) => { cb(); return 0; },
+  });
+  t.after(h.unmount);
+
+  const rerender = () => {
+    h.render(() => h.exports.PelicanSetup({ mask: (value: string) => value }));
+    return elements(h.flush());
+  };
+
+  // 1. Benchmark mode (accounts): exactly 1 effort dropdown (low..ultra), 3-column fields grid
+  let nodes = rerender();
+  let effortDropdowns = nodes.filter((node) => node.props.ariaLabel === 'pelican.effort');
+  assert.equal(effortDropdowns.length, 1);
+  assert.equal(effortDropdowns[0].props.value, 'medium');
+  assert.deepEqual(
+    Array.from(effortDropdowns[0].props.options, (opt: { value: string }) => opt.value),
+    ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  );
+  let fieldsDiv = nodes.find((node) => typeof node.props.className === 'string' && node.props.className.includes('pelican-fields'));
+  assert.ok(fieldsDiv);
+  assert.equal(fieldsDiv.props.className.includes('pelican-fields-two-col'), false);
+
+  // 2. Benchmark mode (providers): model input hidden -> 2-column fields grid, still 1 effort dropdown
+  store.getState().setSourceMode('providers');
+  nodes = rerender();
+  effortDropdowns = nodes.filter((node) => node.props.ariaLabel === 'pelican.effort');
+  assert.equal(effortDropdowns.length, 1);
+  fieldsDiv = nodes.find((node) => typeof node.props.className === 'string' && node.props.className.includes('pelican-fields'));
+  assert.ok(fieldsDiv);
+  assert.equal(fieldsDiv.props.className.includes('pelican-fields-two-col'), true);
+
+  // 3. Fingerprint mode (providers only): 1 effort dropdown (default/none/minimal/low..ultra), 2-column grid
+  store.getState().setTestMode('fingerprint');
+  nodes = rerender();
+  effortDropdowns = nodes.filter((node) => node.props.ariaLabel === 'pelican.effort');
+  assert.equal(effortDropdowns.length, 1);
+  assert.equal(effortDropdowns[0].props.value, '');
+  assert.deepEqual(
+    Array.from(effortDropdowns[0].props.options, (opt: { value: string }) => opt.value),
+    ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  );
+  fieldsDiv = nodes.find((node) => typeof node.props.className === 'string' && node.props.className.includes('pelican-fp-fields'));
+  assert.ok(fieldsDiv);
+  assert.equal(fieldsDiv.props.className.includes('pelican-fields-two-col'), true);
+
+  // 4. Fingerprint mixed mode (accounts selected while viewing providers): 3-column grid
+  store.getState().setSelectedAccountIds(['acc-1']);
+  store.getState().setProviderTargets([{ providerId: 'p1', apiKeyId: 'k1', model: '' }]);
+  nodes = rerender();
+  fieldsDiv = nodes.find((node) => typeof node.props.className === 'string' && node.props.className.includes('pelican-fp-fields'));
+  assert.ok(fieldsDiv);
+  assert.equal(fieldsDiv.props.className.includes('pelican-fields-two-col'), false);
+
+  // 5. Hidden invalid provider target switches back to 'providers' tab instead of silently failing
+  const providerSetup = nodes.find((node) => typeof node.props.onValidChange === 'function');
+  assert.ok(providerSetup);
+  providerSetup.props.onValidChange(false);
+  store.getState().setSourceMode('accounts');
+  nodes = rerender();
+  assert.equal(store.getState().sourceMode, 'accounts');
+  const form = nodes.find((node) => node.type === 'form');
+  assert.ok(form);
+  form.props.onSubmit({ preventDefault() {} });
+  await settlePromises();
+  assert.equal(store.getState().sourceMode, 'providers');
 });

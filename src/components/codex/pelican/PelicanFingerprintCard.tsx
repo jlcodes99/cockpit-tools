@@ -397,7 +397,7 @@ export function PelicanFingerprintCard({
             {t('pelican.fingerprint.stopProbe')}
           </button>
         )}
-        {terminal && (
+        {terminal && (item.startedAt != null || Boolean(fp?.samples?.length) || Boolean(fp?.candidates?.length) || Boolean(fp?.tokenizer)) && (
           <button
             ref={triggerRef}
             type="button"
