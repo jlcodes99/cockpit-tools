@@ -41,7 +41,7 @@
   min-width: 0;
 }
 .cx-path {
-  font-family: var(--font-mono);
+  font-family: inherit;
   font-size: 12px;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
@@ -127,20 +127,6 @@
 :is(.cx-page, .cx-dialog) .cx-text {
   color: var(--primary);
   font-size: 12px;
-}
-:is(.cx-page, .cx-dialog) .btn {
-  min-height: 34px;
-  font-size: 13px;
-  padding: 7px 13px;
-  border-radius: var(--radius-sm);
-}
-:is(.cx-page, .cx-dialog) .btn-primary {
-  background: var(--primary);
-  color: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-}
-:is(.cx-page, .cx-dialog) .btn-primary:hover:enabled {
-  background: var(--primary-hover);
 }
 :is(.cx-page, .cx-dialog) :is(.cx-icon, .cx-filter)[aria-pressed='true'] {
   background: var(--primary-light);
@@ -502,7 +488,9 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
-.cx-overview code,
+.cx-overview code {
+  font-family: inherit;
+}
 .cx-code {
   font-family: var(--font-mono);
 }
