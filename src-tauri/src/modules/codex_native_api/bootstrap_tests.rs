@@ -687,6 +687,34 @@ async fn chat_context_rebuild_allows_plain_history_and_rejects_encrypted() {
                 let (account_id, wire_api) = match request.model.as_str() {
                     "responses-first" => ("0", WireApi::Responses),
                     "chat-only" => ("1", WireApi::Chat),
+                    "chat-failover" => {
+                        let candidate = ["1", "2"]
+                            .into_iter()
+                            .find(|id| {
+                                request
+                                    .preferred_account_id
+                                    .as_deref()
+                                    .is_none_or(|preferred| preferred == *id)
+                                    && !request.excluded_account_ids.iter().any(|ex| ex == id)
+                            });
+                        match candidate {
+                            Some(id) => (id, WireApi::Chat),
+                            None if request.preferred_account_id.is_some() => {
+                                return Err(ServiceError::new(
+                                    409,
+                                    "account_binding_unavailable",
+                                    "Bound account does not serve the requested model",
+                                ));
+                            }
+                            None => {
+                                return Err(ServiceError::new(
+                                    503,
+                                    "no_available_account",
+                                    "Pool exhausted",
+                                ));
+                            }
+                        }
+                    }
                     _ => return Err(ServiceError::new(404, "model_not_found", "Unknown model")),
                 };
                 if request
@@ -790,14 +818,45 @@ async fn chat_context_rebuild_allows_plain_history_and_rejects_encrypted() {
         .route(
             "/1/chat/completions",
             post(|State(host): State<Arc<RebuildChatHost>>, axum::Json(body): axum::Json<Value>| async move {
-                host.chat_requests.lock().unwrap().push(body);
+                host.chat_requests.lock().unwrap().push(body.clone());
+                if body["model"] == "chat-failover" {
+                    return Response::builder()
+                        .status(429)
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            json!({"error":{"type":"insufficient_quota","code":"insufficient_quota","message":"quota exhausted"}}).to_string(),
+                        ))
+                        .unwrap();
+                }
+                let seq = host.chat_requests.lock().unwrap().len();
                 let reply = json!({
-                    "id": "chatcmpl_rebuilt_1",
+                    "id": format!("chatcmpl_rebuilt_{seq}"),
                     "object": "chat.completion",
-                    "model": "chat-only",
+                    "model": body["model"],
                     "choices": [{
                         "index": 0,
-                        "message": {"role": "assistant", "content": "rebuilt ok"},
+                        "message": {"role": "assistant", "content": format!("rebuilt ok {seq}")},
+                        "finish_reason": "stop"
+                    }],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
+                });
+                Response::builder()
+                    .header("content-type", "application/json")
+                    .body(Body::from(reply.to_string()))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/2/chat/completions",
+            post(|State(host): State<Arc<RebuildChatHost>>, axum::Json(body): axum::Json<Value>| async move {
+                host.chat_requests.lock().unwrap().push(body.clone());
+                let reply = json!({
+                    "id": "chatcmpl_backup_2",
+                    "object": "chat.completion",
+                    "model": body["model"],
+                    "choices": [{
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "backup chat ok"},
                         "finish_reason": "stop"
                     }],
                     "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
@@ -860,7 +919,9 @@ async fn chat_context_rebuild_allows_plain_history_and_rejects_encrypted() {
     let status2 = turn2.status();
     let text2 = turn2.text().await.unwrap();
     assert_eq!(status2, 200, "{text2}");
-    assert!(text2.contains("rebuilt ok"), "{text2}");
+    assert!(text2.contains("rebuilt ok 1"), "{text2}");
+    let turn2_body: Value = serde_json::from_str(&text2).unwrap();
+    let turn2_id = turn2_body["id"].as_str().unwrap().to_owned();
     {
         let sent = host.chat_requests.lock().unwrap();
         assert_eq!(sent.len(), 1);
@@ -868,6 +929,54 @@ async fn chat_context_rebuild_allows_plain_history_and_rejects_encrypted() {
         assert!(serialized.contains("list files"), "{serialized}");
         assert!(serialized.contains("README.md"), "{serialized}");
     }
+
+    // 1b. A third HTTP turn referencing turn 2's Chat response_id expands and succeeds.
+    let turn3 = client
+        .post(&url)
+        .bearer_auth("fixture")
+        .header("session-id", "sess-plain")
+        .json(&json!({
+            "model": "chat-only",
+            "store": false,
+            "previous_response_id": turn2_id,
+            "tools": tools,
+            "input": [{"type": "message", "role": "user", "content": "summarize output"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status3 = turn3.status();
+    let text3 = turn3.text().await.unwrap();
+    assert_eq!(status3, 200, "{text3}");
+    assert!(text3.contains("rebuilt ok 2"), "{text3}");
+    {
+        let sent = host.chat_requests.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        let serialized = sent[1].to_string();
+        assert!(serialized.contains("README.md"), "{serialized}");
+        assert!(serialized.contains("rebuilt ok 1"), "{serialized}");
+        assert!(serialized.contains("summarize output"), "{serialized}");
+    }
+
+    // 1c. Hard quota 429 on rebuilt Chat account fails over to backup Chat account.
+    let failover = client
+        .post(&url)
+        .bearer_auth("fixture")
+        .header("session-id", "sess-plain")
+        .json(&json!({
+            "model": "chat-failover",
+            "store": false,
+            "previous_response_id": prev_id,
+            "tools": tools,
+            "input": [{"type": "function_call_output", "call_id": "call_ls_1", "output": "README.md"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let failover_status = failover.status();
+    let failover_text = failover.text().await.unwrap();
+    assert_eq!(failover_status, 200, "{failover_text}");
+    assert!(failover_text.contains("backup chat ok"), "{failover_text}");
 
     // 2. Encrypted reasoning history still requires a Responses account.
     let enc1 = client

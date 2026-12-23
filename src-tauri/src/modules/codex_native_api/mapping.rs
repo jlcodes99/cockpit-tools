@@ -529,20 +529,23 @@ async fn prepare_excluding_inner(
         .as_str()
         .is_some_and(|id| !id.trim().is_empty())
         && crate::modules::codex_account::is_official_deepseek_base_url(&selected.base_url);
+    let chat_http_continuation = !websocket
+        && selected.wire_api == super::contract::WireApi::Chat
+        && body["previous_response_id"]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty());
     if !compact
-        // SIWC sockets are bridged to stateless HTTP. A reconnect has no local
-        // socket checkpoint, so expand a validated durable response here too.
-        // Partial connection-local anchors were already resolved by WS history.
-        && (!websocket || selected.chatgpt_plan)
-        && ((selected.chatgpt && !selected.headers.contains_key("x-xai-token-auth"))
-            || selected.chatgpt_plan
-            || super::grok_errors::applies(&selected)
-            || official_deepseek_continuation)
-        && selected.wire_api == super::contract::WireApi::Responses
-        && (body
-            .get("previous_response_id")
-            .is_some_and(Value::is_string)
-            || body.get("input").is_some_and(Value::is_string))
+        && (chat_http_continuation
+            || ((!websocket || selected.chatgpt_plan)
+                && ((selected.chatgpt && !selected.headers.contains_key("x-xai-token-auth"))
+                    || selected.chatgpt_plan
+                    || super::grok_errors::applies(&selected)
+                    || official_deepseek_continuation)
+                && selected.wire_api == super::contract::WireApi::Responses
+                && (body
+                    .get("previous_response_id")
+                    .is_some_and(Value::is_string)
+                    || body.get("input").is_some_and(Value::is_string))))
     {
         let identity = state.identity.clone();
         let original_body = body;
@@ -881,10 +884,6 @@ async fn finalize(
         // They do not create a generated-history checkpoint, but validated
         // portable blobs must survive identity rewriting unchanged.
         context.disable_checkpoints();
-    } else if selected.wire_api == super::contract::WireApi::Chat {
-        // The direct Anthropic adapter preserves canonical tool and opaque
-        // state, so it participates in authenticated Responses checkpoints.
-        context.disable_rebuild();
     }
     body["model"] = Value::String(selected.model.clone());
     apply_grok_thinking(&selected, &source_body, &mut body, false)?;
