@@ -24,6 +24,7 @@ import {
   runTraeAutoCheckinCycleIfNeeded,
   TRAE_AUTO_CHECKIN_LOGS_CHANGED_EVENT,
 } from '../../services/traeAutoCheckinService';
+import { Switch } from '../ui/Switch';
 
 interface TraeAutoCheckinConfigModalProps {
   config: TraeAutoCheckinConfig;
@@ -182,14 +183,7 @@ export function TraeAutoCheckinConfigModal({
                     )}
                   </span>
                 </div>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                  />
-                  <span className="slider round"></span>
-                </label>
+                <Switch checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
               </div>
 
               <div className={`config-form-section ${!enabled ? 'disabled' : ''}`}>

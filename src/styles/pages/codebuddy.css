@@ -850,53 +850,6 @@ button.quota-category-header:focus-visible {
   line-height: 1.4;
 }
 
-/* Switch CSS */
-.toggle-switch {
-  position: relative;
-  display: inline-block;
-  width: 44px;
-  height: 24px;
-  flex-shrink: 0;
-}
-
-.toggle-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.toggle-switch .slider {
-  position: absolute;
-  cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: var(--border, #cbd5e1);
-  transition: 0.3s;
-  border-radius: 24px;
-}
-
-.toggle-switch .slider:before {
-  position: absolute;
-  content: "";
-  height: 18px;
-  width: 18px;
-  left: 3px;
-  bottom: 3px;
-  background-color: white;
-  transition: 0.3s;
-  border-radius: 50%;
-}
-
-.toggle-switch input:checked + .slider {
-  background-color: var(--primary, #3b82f6);
-}
-
-.toggle-switch input:checked + .slider:before {
-  transform: translateX(20px);
-}
-
 .config-form-section {
   display: flex;
   flex-direction: column;
