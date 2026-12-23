@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "Wysyłanie dużego żądania ({{size}}) do {{target}} przekroczyło limit czasu przed uzyskaniem odpowiedzi. Duża historia lub obrazy mogły przekroczyć limit wysyłania lub upstream; skompresuj rozmowę albo rozpocznij nową i spróbuj ponownie."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "Dodaj model do katalogu dostawcy i zapisz. Test używa trasy tymczasowej.",
       "averageRemaining": "Średnio pozostało",
       "choiceNext": "Kolejne żądania",
       "choiceAuto": "Automatycznie",
@@ -2530,6 +2531,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "Sprawdzanie limitu",
+      "timeout": "Upłynął czas sprawdzania limitu",
+      "official": "Oficjalny CLI (zalecany)",
+      "officialHint": "Domyślnie limit sprawdza oficjalny interfejs CLI agy. W razie błędu metoda nie zmienia się automatycznie.",
+      "directRisk": "Bezpośrednio przez token (ryzyko)",
+      "quotaDenied": "Brak dostępu do limitu",
+      "subscriptionRequired": "Wymagana subskrypcja",
+      "identityMismatch": "Niezgodne konto CLI",
+      "directWarning": "Punkt 6 warunków Google zabrania aplikacjom innych firm bezpośredniego korzystania z danych OAuth Antigravity poza oficjalnym środowiskiem uruchomieniowym. Naruszenie może skutkować zawieszeniem dostępu do Antigravity.",
+      "selected": "Bieżąca metoda: {{method}}",
+      "enableDirect": "Włącz bezpośrednio dla tego konta",
+      "restoreCli": "Wróć do CLI",
+      "directScope": "Tylko dla tego konta Cockpit będzie wysyłać token dostępu bezpośrednio do Google podczas ręcznych i automatycznych kontroli limitu. W każdej chwili możesz wrócić do CLI.",
+      "switchedFailed": "Metoda zmieniona, ale nie udało się pobrać limitu. Spróbuj ponownie lub wróć do poprzedniej metody.",
+      "terms": "Warunki Google",
+      "faq": "Oficjalne FAQ",
       "userinfoConnectionClosed": "Połączenie z Google przerwane",
       "queryFailed": "Zapytanie agy nie powiodło się",
       "cliDiagnostic": "Środowisko CLI",
@@ -2552,7 +2569,7 @@
       "install": {
         "bannerMissingTitle": "Zainstaluj agy CLI",
         "bannerOutdatedTitle": "Wersja agy v{{current}} jest nieaktualna (wymagana v{{minimum}}+)",
-        "bannerDesc": "Jednolite logowanie i odnowienie sesji wymagają agy w wersji v{{version}} lub nowszej.",
+        "bannerDesc": "Logowanie i odnowienie sesji wymagają agy w wersji v{{version}} lub nowszej.",
         "installAction": "Zainstaluj agy",
         "upgradeAction": "Zaktualizuj agy",
         "configureAction": "Ustaw ścieżkę",
@@ -2563,7 +2580,7 @@
         "statusReady": "Gotowe (v{{version}})",
         "statusOutdated": "Nieaktualne (v{{version}})",
         "minimumVersionLabel": "Minimalna wersja",
-        "versionRequirements": "Limit v{{quota}}+ · Jednolite logowanie v{{login}}+",
+        "versionRequirements": "Limit v{{quota}}+ · Logowanie v{{login}}+",
         "currentPathLabel": "Aktywna ścieżka",
         "defaultPathLabel": "Domyślna ścieżka instalacji",
         "autoSectionTitle": "Zainstaluj z oficjalnego źródła",
@@ -2590,7 +2607,7 @@
           "generic": "Błąd instalacji agy: {{error}}"
         }
       },
-      "unsupported": "Wyświetlanie limitu nie jest obsługiwane dla tego konta Team / Enterprise",
+      "unsupported": "Obecnie nie można wyświetlić limitu tego konta.",
       "unsupportedShort": "Brak limitu"
     },
     "recycleBinDescription": "Usunięte konta są przechowywane lokalnie i można je przywrócić lub wyeksportować. Przywrócenie nie przełącza aktywnego konta ani nie uruchamia klienta automatycznie.",
@@ -2789,6 +2806,8 @@
       "success": "OAuth autoryzowane",
       "failed": "Autoryzacja OAuth nie powiodła się: {{error}}",
       "hint": "Zalecamy ukończenie Google OAuth w przeglądarce.",
+      "pendingHint": "Zapisz adres e-mail i notatki. Później możesz się zalogować z karty konta.",
+      "targetHint": "Zaloguj się na powyższe konto Google i wklej kod autoryzacji.",
       "pendingEmailPlaceholder": "Wpisz e-mail konta Google",
       "start": "Rozpocznij autoryzację OAuth",
       "continue": "Zautoryzowano, kontynuuj",
@@ -2799,13 +2818,18 @@
       "modeUnified": "Przez Google",
       "openGoogle": "Zaloguj przez Google",
       "authorizeNow": "Autoryzuj teraz",
+      "method": "Metoda logowania",
+      "unifiedRecommended": "Ujednolicona (zalecana)",
+      "legacyCompatibility": "Starsza (tryb zgodności)",
+      "tryLegacy": "Wypróbuj starsze logowanie",
+      "legacyWarning": "Starsza metoda zapisuje konto przed sprawdzeniem limitu. Google może nadal wymagać weryfikacji. Metoda może być niezgodna lub przestać działać.",
       "unifiedHint": "Zaloguj się w Google w przeglądarce i skopiuj wyświetlony kod.",
       "unifiedCallbackPlaceholder": "Wklej kod od Google",
-      "unifiedCliRequired": "Zunifikowane / Team OAuth wymaga oficjalnego agy CLI (v1.5.28+). Najpierw zainstaluj lub skonfiguruj agy.",
+      "unifiedCliRequired": "OAuth wymaga oficjalnego agy CLI (v1.5.28+). Najpierw zainstaluj lub skonfiguruj agy.",
       "cliProbeTimeout": "Upłynął limit czasu sprawdzania wersji agy. Spróbuj ponownie.",
       "cliProbeFailed": "Nie udało się uruchomić agy w celu sprawdzenia wersji. Sprawdź ścieżkę CLI i spróbuj ponownie.",
       "cliProbeInvalidVersion": "Nie rozpoznano wersji agy. Sprawdź wynik polecenia agy --version.",
-      "unifiedCliOutdated": "Zainstalowana wersja agy CLI jest zbyt stara dla zunifikowanego / Team OAuth. Zaktualizuj do v1.5.28+.",
+      "unifiedCliOutdated": "Zainstalowana wersja agy CLI jest zbyt stara dla OAuth. Zaktualizuj do v1.5.28+.",
       "googleCallbackError": "Google zwrócił błąd OAuth ({{error}}). W przypadku kont Workspace / Team / Enterprise przełącz na tryb „Jednolite (agy)” i spróbuj ponownie."
     },
     "token": {
@@ -3462,6 +3486,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "Prognoza dla stałych cykli bez zużycia i odnowień",
+      "pool": "Przegląd puli",
+      "reserve": "Rezerwa tygodniowa",
+      "expiresFirst": "Wygasa przed odnowieniem",
+      "poolHint": "24 godz. co 15 min. Równa waga kont. Luki oznaczają brak danych. Przyrosty są szacowane.",
       "storage": {
         "title": "Przechowywanie historii",
         "recordCount": "Wpisy",
@@ -3558,7 +3587,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex nie mógł zweryfikować naprawy budżetu Guardian. Sprawdź ustawienia Guardian dla tej instancji ({{path}}) i spróbuj ponownie.",
-      "sessionRestoreFailed": "Naprawa sesji nie powiodła się, a przywracanie kopii jest niepełne. Uruchamianie zatrzymane; przed ponowną próbą sprawdź dzienniki i kopie zapasowe.",
+      "sessionRestoreFailed": "Naprawa sesji nie powiodła się, a przywracanie kopii jest niepełne. Przed ponowną próbą sprawdź dzienniki i kopie zapasowe.",
       "bindingFailed": "Nie można potwierdzić powiązania konta. Uruchamianie zatrzymano. Spróbuj ponownie przełączyć konto.",
       "processScanFailed": "Nie można sprawdzić poprzednich procesów w tle. Uruchamianie zatrzymano. Spróbuj ponownie.",
       "proxyEntryFailed": "Nie można uruchomić skonfigurowanego proxy. Nie użyto innej trasy. Spróbuj ponownie.",
@@ -3691,6 +3720,7 @@
         "weekly": "Tygodniowo"
       },
       "sessionResume": {
+        "quotaResume": "Wznów po odnowieniu puli w ciągu 24 h (pozostaw aplikację otwartą)",
         "waitSeconds": "Maksymalny czas oczekiwania na gotowość każdej sesji (sekundy)",
         "allRunning": "Wszystkie sesje aktywne przed zatrzymaniem",
         "allRunningHint": "Tylko dla aplikacji komputerowej. Po odczekaniu na wznowienie przez Codex poniższe polecenie zostanie wysłane raz do każdej sesji nadal przerwanej przez to zatrzymanie.",
@@ -4831,6 +4861,7 @@
         "confirm": "Kopiuj sesje"
       },
       "repairModal": {
+        "restorePins": "Przywróć przypięcia z kopii",
         "historyDuplicateOrdinals": "Poniższe historie mają powtórzone numery sekwencji. Naprawa indeksu je pomija, a pełna naprawa nie może być kontynuowana. Wybierz „Napraw indeks rozmów” dla pozostałych sesji.\n{{details}}",
         "projectsDeferredAction": "Zamknij instancję i wybierz Projekty lokalne w oknie naprawy sesji.",
         "projectsStopHint": "Zamknij wybrane instancje przed odzyskaniem. Podgląd zmian jest już dostępny.",
@@ -5507,7 +5538,7 @@
         "modelCustom": "Własny model…",
         "modelLabel": "Model testowy",
         "modelCustomPlaceholder": "ID modelu, np. gpt-6.1-sol",
-        "modelHint": "Opcjonalnie: wspólny model. Puste = auto z katalogu."
+        "modelHint": "Opcjonalnie: wspólny model. Puste = auto z katalogu. Test nie zmienia zapisanego katalogu modeli używanego przez pulę kont."
       },
       "enableAndStart": "Start​",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "Wszystkie konta"
     },
     "dataDir": {
+      "keepDeleted": "Zachowaj zużycie",
+      "clearDeleted": "Zatrzymać zapis i usunąć statystyki usuniętych rozmów?",
       "label": "Folder danych:",
       "customBadge": "Własny",
       "choose": "Zmień folder",

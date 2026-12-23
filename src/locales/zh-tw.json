@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "向 {{target}} 傳送較大請求（{{size}}）逾時，可能因歷史對話或圖片體積過大導致上傳或上游處理逾時，建議先壓縮會話或開啟新對話後重試。"
     },
     "codexUsage": {
+      "choiceCatalogMissing": "指定帳號的模型目錄缺少目前模型。供應商測試使用臨時路由，請將模型加入供應商目錄並儲存後重試。",
       "averageRemaining": "平均剩餘",
       "choiceNext": "後續請求",
       "choiceAuto": "自動選擇",
@@ -2530,6 +2531,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "額度查詢方式",
+      "timeout": "額度查詢逾時",
+      "official": "官方 CLI（建議）",
+      "officialHint": "預設透過官方 agy 查詢額度，失敗時不會自動切換。",
+      "directRisk": "Token 直查（風險）",
+      "quotaDenied": "無權查詢額度",
+      "subscriptionRequired": "需要有效訂閱",
+      "identityMismatch": "CLI 帳號不符",
+      "directWarning": "Google 服務條款第 6 條禁止第三方軟體在官方執行環境外直接使用 Antigravity OAuth 憑證。違規可能導致 Antigravity 存取權遭停用。",
+      "selected": "目前方式：{{method}}",
+      "enableDirect": "僅此帳號啟用直查",
+      "restoreCli": "切回官方 CLI",
+      "directScope": "開啟後，Cockpit 會在此帳號手動與自動重新整理時直接使用存取權杖向 Google 查詢額度。可隨時切回官方 CLI。",
+      "switchedFailed": "已切換查詢方式，但未取得額度。可重試或切回原方式。",
+      "terms": "官方服務條款",
+      "faq": "官方常見問題",
       "userinfoConnectionClosed": "連線至 Google 時中斷",
       "queryFailed": "agy 查詢失敗",
       "cliDiagnostic": "CLI 執行資訊",
@@ -2552,7 +2569,7 @@
       "install": {
         "bannerMissingTitle": "安裝 agy CLI",
         "bannerOutdatedTitle": "偵測到 agy v{{current}} 版本過舊（需 v{{minimum}}+）",
-        "bannerDesc": "統一授權與登入續期需要 agy v{{version}} 以上版本。",
+        "bannerDesc": "Google 授權與登入續期需要 agy v{{version}} 以上版本。",
         "installAction": "一鍵安裝",
         "upgradeAction": "一鍵升級",
         "configureAction": "設定路徑",
@@ -2563,7 +2580,7 @@
         "statusReady": "已就緒 (v{{version}})",
         "statusOutdated": "版本過舊 (v{{version}})",
         "minimumVersionLabel": "最低版本需求",
-        "versionRequirements": "額度查詢 v{{quota}}+ · 統一授權 v{{login}}+",
+        "versionRequirements": "額度查詢 v{{quota}}+ · Google 授權 v{{login}}+",
         "currentPathLabel": "目前生效路徑",
         "defaultPathLabel": "預設安裝位置",
         "autoSectionTitle": "從官方來源一鍵安裝",
@@ -2590,7 +2607,7 @@
           "generic": "安裝 agy 失敗：{{error}}"
         }
       },
-      "unsupported": "目前 Team / 企業帳號暫不支援額度顯示",
+      "unsupported": "目前帳號暫不支援額度顯示",
       "unsupportedShort": "暫不支援額度"
     },
     "recycleBinDescription": "刪除的帳號保留在本機，可還原或匯出。還原帳號時不會自動切換帳號或啟動用戶端。",
@@ -2789,6 +2806,8 @@
       "success": "OAuth 授權成功",
       "failed": "OAuth 授權失敗: {{error}}",
       "hint": "建議使用瀏覽器完成 Google 授權",
+      "pendingHint": "先儲存電子郵件和備註，稍後在帳號卡片點選「立即授權」。",
+      "targetHint": "請使用上方的 Google 帳號登入，再貼上授權碼。",
       "pendingEmailPlaceholder": "輸入 Google 帳號信箱",
       "start": "開始 OAuth 授權",
       "continue": "我已授權，繼續",
@@ -2799,13 +2818,18 @@
       "modeUnified": "Google 授權",
       "openGoogle": "開啟瀏覽器授權",
       "authorizeNow": "立即授權",
+      "method": "授權方式",
+      "unifiedRecommended": "統一授權（建議）",
+      "legacyCompatibility": "舊版授權（相容模式）",
+      "tryLegacy": "嘗試舊版授權",
+      "legacyWarning": "舊版登入成功後會先儲存帳號，再查詢額度。仍須完成 Google 要求的驗證，舊版可能不相容或停止支援。",
       "unifiedHint": "在瀏覽器登入 Google，複製頁面顯示的授權碼。",
       "unifiedCallbackPlaceholder": "貼上 Google 授權碼",
-      "unifiedCliRequired": "統一授權 登入需要安裝官方 agy CLI（v1.5.28+），請先安裝或設定路徑。",
+      "unifiedCliRequired": "Google 授權需要安裝官方 agy CLI（v1.5.28+），請先安裝或設定路徑。",
       "cliProbeTimeout": "偵測 agy 版本逾時，請重試。",
       "cliProbeFailed": "無法執行 agy 偵測版本，請檢查 CLI 路徑後重試。",
       "cliProbeInvalidVersion": "無法辨識 agy 版本，請檢查 agy --version 的輸出。",
-      "unifiedCliOutdated": "目前 agy CLI 版本過舊，不支援統一授權 登入，請升級至 v1.5.28+。",
+      "unifiedCliOutdated": "目前 agy CLI 版本過舊，不支援 Google 授權，請升級至 v1.5.28+。",
       "googleCallbackError": "Google 授權失敗（{{error}}），請確認授權方式後重試。"
     },
     "token": {
@@ -3462,6 +3486,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "按週期不變、無新增消耗、到期不續訂估算",
+      "pool": "帳號池總覽",
+      "reserve": "建議每週保留量",
+      "expiresFirst": "重設前到期",
+      "poolHint": "最近 24 小時 · 每 15 分鐘取樣 · 帳號等權，資料不足處留白，重設增量為估算。",
       "storage": {
         "title": "歷史儲存",
         "recordCount": "記錄數",
@@ -3558,7 +3587,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex 無法驗證 Guardian 預算修復。請檢查此執行個體實際使用的 Guardian 設定（{{path}}），然後再試一次。",
-      "sessionRestoreFailed": "工作階段修復失敗，備份還原尚未完成，已停止啟動。請先檢查日誌與備份，再重試。",
+      "sessionRestoreFailed": "工作階段修復失敗，備份還原尚未完成。請先檢查日誌與備份，再重試。",
       "bindingFailed": "無法確認帳號綁定，已停止啟動，請重試切換帳號。",
       "processScanFailed": "無法檢查舊背景程序，已停止啟動，請重試。",
       "proxyEntryFailed": "設定的代理入口無法啟動，未改用其他出口，請重試。",
@@ -3691,6 +3720,7 @@
         "weekly": "週"
       },
       "sessionResume": {
+        "quotaResume": "帳號池額度恢復後續跑（24 小時內，保持桌面端執行）",
         "waitSeconds": "等待每個工作階段就緒的最長時間（秒）",
         "allRunning": "停止前所有正在執行的工作階段",
         "allRunningHint": "僅適用於桌面執行個體。先等待 Codex 自行復原，再對仍因本次停止而中斷的工作階段各傳送一次下方提示詞。",
@@ -4963,6 +4993,7 @@
         "confirm": "複製工作階段"
       },
       "repairModal": {
+        "restorePins": "從備份還原釘選",
         "historyDuplicateOrdinals": "以下歷史記錄有重複序號。修復歷史索引會略過這些記錄，完整修復無法繼續。可選擇「修復會話索引」處理其他工作階段。\n{{details}}",
         "projectsDeferredAction": "請關閉執行個體，再於「修復歷史對話」選擇「本機專案」繼續。",
         "projectsStopHint": "復原前請完全關閉所選執行個體。現在可以預覽變更。",
@@ -5507,7 +5538,7 @@
         "modelCustom": "自訂模型…",
         "modelLabel": "測試模型",
         "modelCustomPlaceholder": "輸入模型 ID，例如 gpt-6.1-sol",
-        "modelHint": "可選統一模型。留空則依各供應商目錄或探測結果自動選擇。"
+        "modelHint": "可選統一模型。留空則依各供應商目錄或探測結果自動選擇。 測試不會修改帳號池使用的模型目錄。要在池內指定該模型，請先將它加入供應商目錄並儲存。"
       },
       "enableAndStart": "啟動",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "全部帳號"
     },
     "dataDir": {
+      "keepDeleted": "保留已刪對話用量",
+      "clearDeleted": "停止保留並清除已刪除對話的用量統計？",
       "label": "資料目錄：",
       "customBadge": "自訂",
       "choose": "切換目錄",

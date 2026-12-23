@@ -6,6 +6,7 @@ import { useModalFocusTrap } from "../../hooks/useModalFocusTrap";
 import type { InstanceProfile } from "../../types/instance";
 import {
   getCodexSessionResumeSettings,
+  quotaResumeQueue,
   saveCodexSessionResumeSettings,
   type CodexSessionResumeSettings,
   type CodexSessionResumeTarget,
@@ -27,6 +28,23 @@ function ResumeForm({ instanceId, cli, onSaving }: {
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const field = useId();
+  const [queue, setQueue] = useState<Awaited<ReturnType<typeof quotaResumeQueue>>>([]);
+  useEffect(() => {
+    if (cli || !settings?.onQuotaReset) return;
+    let disposed = false;
+    let timer: number;
+    const read = async () => {
+      try {
+        const items = await quotaResumeQueue(instanceId);
+        if (!disposed) setQueue(items);
+      } catch (reason) {
+        if (!disposed) setError(String(reason));
+      }
+      if (!disposed) timer = window.setTimeout(read, 5000);
+    };
+    void read();
+    return () => { disposed = true; window.clearTimeout(timer); };
+  }, [cli, instanceId, settings?.onQuotaReset]);
 
   useEffect(() => {
     let active = true;
@@ -53,7 +71,7 @@ function ResumeForm({ instanceId, cli, onSaving }: {
       setError(t("codex.instances.sessionResume.invalidId"));
       return;
     }
-    if (settings.enabled && !settings.prompt.trim()) {
+    if ((settings.enabled || settings.onQuotaReset) && !settings.prompt.trim()) {
       setError(t("codex.instances.sessionResume.promptRequired"));
       return;
     }
@@ -129,13 +147,32 @@ function ResumeForm({ instanceId, cli, onSaving }: {
                   />
                 </div>
               )}
-              <div className="form-group">
-                <label htmlFor={`${field}-prompt`}>{t("codex.instances.sessionResume.prompt")}</label>
-                <textarea id={`${field}-prompt`} className="form-input" rows={3} disabled={saving}
-                  value={settings.prompt}
-                  onChange={(event) => edit({ ...settings, prompt: event.target.value })} />
-              </div>
             </>
+          )}
+          {!cli && <div className="form-group">
+            <button type="button" aria-pressed={!!settings.onQuotaReset} disabled={saving}
+              className={settings.onQuotaReset ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
+              onClick={() => edit({...settings, onQuotaReset: !settings.onQuotaReset})}>
+              {t("codex.instances.sessionResume.quotaResume")}
+            </button>
+            {settings.onQuotaReset && queue.map(item => (
+              <div key={item.turn} className="codex-quota-resume-item">
+                <span title={item.thread}>{item.thread}</span>
+                <time>{item.reset ? new Date(item.reset * 1000).toLocaleString() : "—"}</time>
+                <button type="button" className="btn btn-secondary btn-sm"
+                  onClick={() => void quotaResumeQueue(instanceId, item.turn).then(setQueue, e => setError(String(e)))}>
+                  {t("common.cancel")}
+                </button>
+              </div>
+            ))}
+          </div>}
+          {(settings.enabled || (!cli && settings.onQuotaReset)) && (
+            <div className="form-group">
+              <label htmlFor={`${field}-prompt`}>{t("codex.instances.sessionResume.prompt")}</label>
+              <textarea id={`${field}-prompt`} className="form-input" rows={3} disabled={saving}
+                value={settings.prompt}
+                onChange={(event) => edit({ ...settings, prompt: event.target.value })} />
+            </div>
           )}
           <div className="form-group">
             <button type="submit" className="btn btn-primary" disabled={saving}>

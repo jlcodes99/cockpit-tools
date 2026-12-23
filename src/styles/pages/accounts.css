@@ -213,24 +213,81 @@
   flex-wrap: wrap;
 }
 
-.accounts-page .antigravity-agy-notice {
-  min-width: 0;
-  max-width: 100%;
+.antigravity-query-risk .diagnostic-dialog-status {
+  --diagnostic-status-color: var(--danger);
 }
 
-.accounts-page button.antigravity-agy-notice {
+.antigravity-query-risk .diagnostic-dialog-status h3 {
+  color: var(--danger);
+}
+
+.antigravity-query-notice .antigravity-direct-notice {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-dialog .antigravity-quota-change {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-query-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.antigravity-query-notice > .btn {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  padding-inline: 6px;
+  white-space: normal;
+}
+
+.antigravity-query-notice .antigravity-agy-notice {
   color: var(--warning);
 }
 
-.accounts-page .antigravity-agy-notice svg {
+.antigravity-agy-notice svg {
   flex: none;
 }
 
-.accounts-page .antigravity-agy-notice > span {
+.antigravity-query-notice .antigravity-agy-notice span,
+.antigravity-query-time {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-query-time {
+  flex: 1 0 100%;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.antigravity-overview [data-historical="true"] .ag-quota-grid {
+  opacity: 0.75;
+}
+
+.antigravity-query-footer.modal-footer {
+  flex-wrap: wrap;
+}
+
+.antigravity-query-footer .btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.antigravity-query-footer .btn:first-child {
+  margin-inline-end: auto;
 }
 
 /* Antigravity Error Detail & Verification Modals */
@@ -619,20 +676,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.antigravity-pending-oauth-draft {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 14px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-secondary) 82%, transparent);
-}
-
-.antigravity-pending-oauth-draft .oauth-link {
-  margin: 0;
 }
 
 /* #1287 denser Codex account cards — hit real Codex DOM classes */

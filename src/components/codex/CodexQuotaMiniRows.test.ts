@@ -47,6 +47,14 @@ test("Skydive uses the source percentage regardless of plan or old rollout flags
   }
 });
 
+test("Skydive never rounds a partially used quota back to full after refresh", () => {
+  assert.match(renderSkydive({ remaining_percent: 100 }), />100%<\/span>/);
+  assert.match(renderSkydive({ remaining_percent: 99.98 }), />99[.,]98%<\/span>/);
+  assert.match(renderSkydive({ remaining_percent: 99.999 }), />&lt;100%<\/span>/);
+  const trial = renderSkydive({ remaining_percent: 99.98, is_trial: true });
+  assert.doesNotMatch(trial, />100%<|≈60 \/ 60/);
+});
+
 test("Free shows a 30-day Skydive window without inferring a trial or shared access", (t) => {
   t.mock.method(Date, "now", () => new Date(2026, 11, 22, 18, 4, 56).getTime());
   const markup = renderSkydive({

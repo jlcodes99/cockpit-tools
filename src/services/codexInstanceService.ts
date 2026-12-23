@@ -612,6 +612,7 @@ export type CodexSessionResumeTarget =
   | "recentActivity" | "lastCreated" | "previousDesktopSession" | "specific" | "allRunning";
 
 export interface CodexSessionResumeSettings {
+  onQuotaReset?: boolean;
   enabled: boolean;
   target: CodexSessionResumeTarget;
   waitSeconds: 25 | 60 | 120;
@@ -636,4 +637,10 @@ export async function openSessionRollout(
     instanceId: instanceId ?? null,
     sessionId,
   });
+}
+
+export function quotaResumeQueue(instanceId: string, cancel?: string) {
+  return invoke<{ thread: string; turn: string; time: number; reset: number | null }[]>(
+    "codex_quota_resume_queue", { instanceId, cancel },
+  );
 }

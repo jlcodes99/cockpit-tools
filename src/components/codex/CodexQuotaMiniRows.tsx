@@ -120,10 +120,15 @@ function SkydiveQuotaRow({ usage, t }: {
   t: Translate;
 }) {
   const { percent, trial, resetAt, checkedAt } = usage;
+  const precision = { maximumFractionDigits: 2 };
+  const rounded = percent.toLocaleString(undefined, precision);
+  const remaining = percent < 100 && rounded === (100).toLocaleString()
+    ? `<${rounded}`
+    : rounded;
   const badge = trial ? t("codex.skydive.trial", "Trial") : undefined;
   const estimate = trial ? t("codex.skydive.trialRemaining", {
     defaultValue: "≈{{minutes}} / 60 min left",
-    minutes: (60 * percent / 100).toLocaleString(undefined, { maximumFractionDigits: 1 }),
+    minutes: (60 * percent / 100).toLocaleString(undefined, precision),
   }) : undefined;
   const reset = formatCodexResetTime(resetAt, t);
   const checked = checkedAt ? new Date(checkedAt * 1000).toLocaleString() : undefined;
@@ -140,7 +145,7 @@ function SkydiveQuotaRow({ usage, t }: {
           <div className={`codex-quota-mini-bar ${quotaClass}`} style={{ width: `${percent}%` }} />
         </div>
         <span className={`codex-quota-mini-pct ${quotaClass}`}>
-          {percent.toLocaleString(undefined, { maximumFractionDigits: 1 })}%
+          {remaining}%
         </span>
       </div>
       {estimate && <div className="codex-quota-mini-reset">{estimate}</div>}

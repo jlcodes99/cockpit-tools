@@ -117,6 +117,8 @@ Older IDE versions with separate SQLite sign-ins can run multiple instances unde
 
 **Windows plugin sign-in**  Windows may open the default instance for a browser callback to `codex://`. If the initiating instance stays disconnected and the default instance logs `pending_state_missing`, start and finish the connection with the intended account in the default instance. For GitHub access in a separate instance, configure and authorize GitHub MCP Server (STDIO) there. This leaves the desktop GitHub plugin disconnected. Keep callback URLs private.
 
+**Codex loses connectivity when Cockpit exits**  For direct sign-in with an official account, select **Use client settings** in the account proxy settings and restart the Codex instance. **Force direct** also works on networks that allow direct access. Instances bound to the local API service still need Cockpit running to handle requests.
+
 Codex also supports parallel multi-instance usage. For example, open two Codex instances, bind different accounts, and handle different projects independently.
 
 - **Isolated Accounts**: Each instance binds a different account and runs independently
@@ -566,6 +568,33 @@ Select **Export skill** to save `SKILL.md`, or run `cockpit-cli skill` to get th
 If you find this project useful, consider supporting it here: [☕ Donate](docs/DONATE.en.md)
 
 Every bit of support helps sustain open-source development. Thank you!
+
+---
+
+## 👥 Core Contributors
+
+Thank you to the developers who have helped shape Cockpit Tools.
+
+<table>
+  <tr>
+    <td align="center" width="16%"><a href="https://github.com/puzi12138"><img src="https://github.com/puzi12138.png?size=120" width="60" alt="" /><br /><sub>puzi12138</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/fx-an"><img src="https://github.com/fx-an.png?size=120" width="60" alt="" /><br /><sub>fx-an</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/Jonesxq"><img src="https://github.com/Jonesxq.png?size=120" width="60" alt="" /><br /><sub>Jonesxq</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/lcpdeb"><img src="https://github.com/lcpdeb.png?size=120" width="60" alt="" /><br /><sub>lcpdeb</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/xhrxgr"><img src="https://github.com/xhrxgr.png?size=120" width="60" alt="" /><br /><sub>xhrxgr</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/kin001"><img src="https://github.com/kin001.png?size=120" width="60" alt="" /><br /><sub>kin001</sub></a></td>
+  </tr>
+  <tr>
+    <td align="center" width="16%"><a href="https://github.com/xdd666t"><img src="https://github.com/xdd666t.png?size=120" width="60" alt="" /><br /><sub>xdd666t</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/CLBF5201314"><img src="https://github.com/CLBF5201314.png?size=120" width="60" alt="" /><br /><sub>CLBF5201314</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/Ac-spider"><img src="https://github.com/Ac-spider.png?size=120" width="60" alt="" /><br /><sub>Ac-spider</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/mikessslx"><img src="https://github.com/mikessslx.png?size=120" width="60" alt="" /><br /><sub>mikessslx</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/whisperLiang"><img src="https://github.com/whisperLiang.png?size=120" width="60" alt="" /><br /><sub>whisperLiang</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/SkyblueeeLabs"><img src="https://github.com/SkyblueeeLabs.png?size=120" width="60" alt="" /><br /><sub>SkyblueeeLabs</sub></a></td>
+  </tr>
+</table>
+
+[View all contributors →](https://github.com/jlcodes99/cockpit-tools/graphs/contributors)
 
 ---
 

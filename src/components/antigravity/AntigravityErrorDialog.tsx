@@ -57,26 +57,48 @@ export function AntigravityErrorActions({ message, accountId, validationUrl, app
   );
 }
 
-export function AntigravityErrorMessage({ message, accountId }: { message: string; accountId?: string | null }) {
+interface ErrorMessageProps {
+  message: string;
+  accountId?: string | null;
+  onTryLegacy?: () => void;
+}
+
+export function AntigravityErrorMessage({ message, accountId, onTryLegacy }: ErrorMessageProps) {
+  const { t } = useTranslation();
   const detail = parseAntigravityFailure(message);
+  const summary = detail.validationUrl ? t('accounts.status.needsReauthTooltip')
+    : /not currently available in your location/i.test(detail.message) ? t('accounts.agyQuota.regionIneligible')
+    : null;
   return <>
-    <div className="diagnostic-dialog-message" role="alert">{detail.message}</div>
+    <div className="diagnostic-dialog-message" role="alert">{summary || detail.message}</div>
+    {summary && detail.message && detail.message !== summary && (
+      <div className="diagnostic-dialog-message antigravity-auth-original">{detail.message}</div>
+    )}
     <AntigravityErrorActions accountId={accountId} {...detail} />
+    {onTryLegacy && (
+      <div className="antigravity-auth-alternative">
+        <span>{t('accounts.oauth.legacyWarning')}</span>
+        <button type="button" className="btn btn-secondary" onClick={onTryLegacy}>
+          {t('accounts.oauth.tryLegacy')}
+        </button>
+      </div>
+    )}
   </>;
 }
 
-export function AntigravityErrorDialog({ message, accountId, title, onClose, primaryAction }: {
+export function AntigravityErrorDialog({ message, accountId, title, onClose, primaryAction, onTryLegacy }: {
   message?: string | null;
   accountId?: string | null;
   title?: string;
   onClose: () => void;
   primaryAction?: ReactNode;
+  onTryLegacy?: () => void;
 }) {
   const { t } = useTranslation();
   if (!message) return null;
   return (
     <DiagnosticDialog title={title ?? t('common.operationFailedTitle')} onClose={onClose} primaryAction={primaryAction}>
-      <AntigravityErrorMessage message={message} accountId={accountId} />
+      <AntigravityErrorMessage message={message} accountId={accountId} onTryLegacy={onTryLegacy} />
     </DiagnosticDialog>
   );
 }

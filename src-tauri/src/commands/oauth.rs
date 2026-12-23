@@ -10,9 +10,9 @@ fn verify_target(expected_email: Option<&str>, email: &str) -> Result<(), String
     Ok(())
 }
 
-async fn save_unified_oauth_account(
+async fn save_oauth_account(
     app: &AppHandle,
-    result: modules::antigravity_unified_oauth::UnifiedOAuthResult,
+    result: modules::antigravity_unified_oauth::OAuthResult,
     expected_email: Option<String>,
     note_update: modules::account::AccountNoteUpdate,
 ) -> Result<models::Account, String> {
@@ -28,11 +28,11 @@ async fn save_unified_oauth_account(
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| {
-        modules::logger::log_error(&format!("保存统一授权账号失败: {}", e));
+        modules::logger::log_error(&format!("保存 Google 授权账号失败: {}", e));
         e
     })?;
 
-    modules::logger::log_info(&format!("统一授权账号添加成功: {}", account.email));
+    modules::logger::log_info(&format!("Google 授权账号添加成功: {}", account.email));
     modules::websocket::broadcast_data_changed("oauth_login");
     antigravity_background_quota_refresh::schedule(app, [account.id.clone()], Trigger::OAuth);
     Ok(account)
@@ -52,7 +52,7 @@ pub async fn start_oauth_login(
     aux_email: Option<String>,
 ) -> Result<models::Account, String> {
     let result = modules::oauth_server::authorize(&app_handle, &flow_id, Some(browser_id)).await?;
-    save_unified_oauth_account(
+    save_oauth_account(
         &app_handle,
         result,
         expected_email,
@@ -81,7 +81,7 @@ pub async fn complete_oauth_login(
     aux_email: Option<String>,
 ) -> Result<models::Account, String> {
     let result = modules::oauth_server::authorize(&app_handle, &flow_id, None).await?;
-    save_unified_oauth_account(
+    save_oauth_account(
         &app_handle,
         result,
         expected_email,
@@ -98,8 +98,12 @@ pub async fn complete_oauth_login(
 }
 
 #[tauri::command]
-pub async fn prepare_oauth_url(flow_id: String, account_id: Option<String>) -> Result<String, String> {
-    modules::oauth_server::prepare_oauth_url(flow_id, account_id).await
+pub async fn prepare_oauth_url(
+    flow_id: String,
+    account_id: Option<String>,
+    mode: modules::antigravity_unified_oauth::LoginMode,
+) -> Result<String, String> {
+    modules::oauth_server::prepare_oauth_url(flow_id, account_id, mode).await
 }
 
 #[tauri::command]
@@ -108,7 +112,8 @@ pub async fn submit_oauth_callback_url(
     flow_id: String,
     callback_url: String,
 ) -> Result<(), String> {
-    modules::oauth_server::submit_oauth_callback_url(app_handle, &flow_id, callback_url.as_str()).await
+    modules::oauth_server::submit_oauth_callback_url(app_handle, &flow_id, callback_url.as_str())
+        .await
 }
 
 #[tauri::command]

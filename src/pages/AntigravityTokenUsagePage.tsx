@@ -390,7 +390,11 @@ export function AntigravityTokenUsagePage({
   }, [runSync, t]);
 
   const changeDataDir = useCallback(
-    async (customDir: string | null) => {
+    async (customDir: string | null, retainDeleted?: boolean) => {
+      if (retainDeleted === false && !(await confirmDialog(
+        t('antigravityTokenUsage.dataDir.clearDeleted'),
+        { kind: 'warning' },
+      ))) return;
       const query = latestQueryRef.current ?? queryPayload;
       const sVer = ++syncVersionRef.current;
       setSyncing(true);
@@ -400,7 +404,7 @@ export function AntigravityTokenUsagePage({
           ...query,
           page: 1,
           usagePage: 1,
-        });
+        }, retainDeleted);
         if (sVer !== syncVersionRef.current) return;
         const currentQuery = latestQueryRef.current ?? queryPayload;
         // A read started during the scan may still use the previous folder.
@@ -800,6 +804,15 @@ export function AntigravityTokenUsagePage({
               disabled={syncing}
             >
               {t('antigravityTokenUsage.dataDir.choose', 'Change Folder')}
+            </button>
+            <button
+              type="button"
+              className={settings.retainDeleted ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+              aria-pressed={!!settings.retainDeleted}
+              disabled={syncing}
+              onClick={() => void changeDataDir(settings.customDataDir, !settings.retainDeleted)}
+            >
+              {t('antigravityTokenUsage.dataDir.keepDeleted')}
             </button>
             {settings.isCustomDataDir ? (
               <button

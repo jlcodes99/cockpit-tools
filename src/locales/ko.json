@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "{{target}}로 큰 요청({{size}})을 보내는 중 응답 전에 시간 초과되었습니다. 대화 기록이나 이미지 용량이 너무 클 수 있으니 대화를 압축하거나 새 대화를 시작한 뒤 다시 시도하세요."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "공급자 목록에 모델을 추가하고 저장하세요. 테스트 경로는 임시입니다.",
       "averageRemaining": "평균 잔여량",
       "choiceNext": "다음 요청",
       "choiceAuto": "자동 선택",
@@ -2530,6 +2531,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "할당량 조회 방식",
+      "timeout": "할당량 조회 시간 초과",
+      "official": "공식 CLI(권장)",
+      "officialHint": "기본적으로 공식 agy CLI로 할당량을 조회합니다. 실패해도 자동 전환되지 않습니다.",
+      "directRisk": "토큰 직접 조회(위험)",
+      "quotaDenied": "할당량 조회 권한 없음",
+      "subscriptionRequired": "구독 필요",
+      "identityMismatch": "CLI 계정 불일치",
+      "directWarning": "Google 약관 제6조는 외부 앱이 공식 실행 환경 밖에서 Antigravity OAuth 인증 정보를 직접 사용하는 것을 금지합니다. 위반하면 Antigravity 이용이 정지될 수 있습니다.",
+      "selected": "현재 방식: {{method}}",
+      "enableDirect": "이 계정만 직접 조회",
+      "restoreCli": "공식 CLI로 복귀",
+      "directScope": "이 계정에 한해 수동 및 자동 할당량 조회 시 Cockpit이 액세스 토큰을 Google에 직접 보냅니다. 언제든지 공식 CLI로 돌아갈 수 있습니다.",
+      "switchedFailed": "방식이 변경되었지만 조회에 실패했습니다. 다시 시도하거나 이전 방식으로 돌아가세요.",
+      "terms": "공식 약관",
+      "faq": "공식 FAQ",
       "userinfoConnectionClosed": "Google 연결이 끊겼습니다",
       "queryFailed": "agy 조회 실패",
       "cliDiagnostic": "CLI 실행 정보",
@@ -2552,7 +2569,7 @@
       "install": {
         "bannerMissingTitle": "agy CLI 설치",
         "bannerOutdatedTitle": "agy v{{current}} 버전이 오래되었습니다 (v{{minimum}}+ 필요)",
-        "bannerDesc": "통합 로그인 및 갱신에는 agy v{{version}} 이상이 필요합니다.",
+        "bannerDesc": "로그인 및 갱신에는 agy v{{version}} 이상이 필요합니다.",
         "installAction": "원클릭 설치",
         "upgradeAction": "원클릭 업데이트",
         "configureAction": "경로 설정",
@@ -2563,7 +2580,7 @@
         "statusReady": "준비됨 (v{{version}})",
         "statusOutdated": "업데이트 필요 (v{{version}})",
         "minimumVersionLabel": "최소 요구 버전",
-        "versionRequirements": "할당량 조회 v{{quota}} 이상 · 통합 인증 v{{login}} 이상",
+        "versionRequirements": "할당량 조회 v{{quota}} 이상 · Google 인증 v{{login}} 이상",
         "currentPathLabel": "적용 중인 경로",
         "defaultPathLabel": "기본 설치 위치",
         "autoSectionTitle": "공식 소스에서 자동 설치",
@@ -2590,7 +2607,7 @@
           "generic": "agy 설치 실패: {{error}}"
         }
       },
-      "unsupported": "이 Team / Enterprise 계정은 할당량 표시를 지원하지 않습니다",
+      "unsupported": "현재 이 계정의 할당량을 표시할 수 없습니다.",
       "unsupportedShort": "할당량 미지원"
     },
     "recycleBinDescription": "삭제된 계정은 로컬에 보관되며 복원하거나 내보낼 수 있습니다. 복원 시 활성 계정이 바뀌거나 클라이언트가 자동으로 실행되지 않습니다.",
@@ -2789,6 +2806,8 @@
       "success": "OAuth 인증 완료",
       "failed": "OAuth 인증 실패: {{error}}",
       "hint": "브라우저에서 Google OAuth를 완료하는 것을 권장합니다.",
+      "pendingHint": "이메일과 메모를 저장한 뒤 나중에 계정 카드에서 인증할 수 있습니다.",
+      "targetHint": "위의 Google 계정으로 로그인한 후 인증 코드를 붙여넣으세요.",
       "pendingEmailPlaceholder": "Google 계정 이메일 입력",
       "start": "OAuth 인증 시작",
       "continue": "인증 완료, 계속",
@@ -2799,9 +2818,14 @@
       "modeUnified": "Google 인증",
       "openGoogle": "Google로 로그인",
       "authorizeNow": "지금 인증",
+      "method": "인증 방식",
+      "unifiedRecommended": "통합 인증(권장)",
+      "legacyCompatibility": "기존 인증(호환 모드)",
+      "tryLegacy": "기존 인증 시도",
+      "legacyWarning": "기존 방식은 로그인 후 계정을 먼저 저장한 다음 할당량을 확인합니다. Google 인증이 필요할 수 있으며 호환성 문제로 지원이 중단될 수 있습니다.",
       "unifiedHint": "브라우저에서 Google에 로그인하고 표시된 코드를 복사하세요.",
       "unifiedCallbackPlaceholder": "Google 인증 코드 붙여넣기",
-      "unifiedCliRequired": "통합 인증 / Team OAuth에는 공식 agy CLI(v1.5.28+)가 필요합니다. 먼저 설치하거나 경로를 지정하세요.",
+      "unifiedCliRequired": "Google 인증에는 공식 agy CLI(v1.5.28+)가 필요합니다. 먼저 설치하거나 경로를 지정하세요.",
       "cliProbeTimeout": "agy 버전 확인 시간이 초과되었습니다. 다시 시도하세요.",
       "cliProbeFailed": "버전을 확인하기 위해 agy를 실행할 수 없습니다. CLI 경로를 확인하고 다시 시도하세요.",
       "cliProbeInvalidVersion": "agy 버전을 확인할 수 없습니다. agy --version 출력을 확인하세요.",
@@ -3462,6 +3486,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "주기 유지 및 추가 사용과 구독 갱신이 없는 경우의 예상치",
+      "pool": "계정 풀 개요",
+      "reserve": "주간 권장 예비량",
+      "expiresFirst": "초기화 전 만료",
+      "poolHint": "최근 24시간 · 15분 간격 · 계정별 동일 가중치. 공백은 데이터 부족이며 회복량은 추정치입니다.",
       "storage": {
         "title": "기록 저장소",
         "recordCount": "기록 수",
@@ -3558,7 +3587,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex에서 Guardian 예산 복구를 확인하지 못했습니다. 이 인스턴스의 Guardian 설정({{path}})을 확인한 후 다시 시도하세요.",
-      "sessionRestoreFailed": "세션 복구에 실패했고 백업 복원이 완료되지 않아 실행을 중단했습니다. 다시 시도하기 전에 로그와 백업을 확인하세요.",
+      "sessionRestoreFailed": "세션 복구에 실패했고 백업 복원이 완료되지 않았습니다. 다시 시도하기 전에 로그와 백업을 확인하세요.",
       "bindingFailed": "계정 연결을 확인할 수 없어 시작을 중단했습니다. 계정 전환을 다시 시도하세요.",
       "processScanFailed": "기존 백그라운드 프로세스를 확인할 수 없어 시작을 중단했습니다. 다시 시도하세요.",
       "proxyEntryFailed": "설정된 프록시를 시작할 수 없습니다. 다른 경로를 사용하지 않았습니다. 다시 시도하세요.",
@@ -3691,6 +3720,7 @@
         "weekly": "주간"
       },
       "sessionResume": {
+        "quotaResume": "24시간 내 풀 할당량 복구 시 재개 (데스크톱 앱 유지)",
         "waitSeconds": "각 세션이 준비될 때까지 최대 대기 시간(초)",
         "allRunning": "종료 직전 실행 중이던 모든 세션",
         "allRunningHint": "데스크톱 인스턴스 전용입니다. Codex의 자동 재개를 기다린 뒤 이번 종료로 중단된 채 남아 있는 세션에만 아래 프롬프트를 한 번씩 보냅니다.",
@@ -4831,6 +4861,7 @@
         "confirm": "세션 복사"
       },
       "repairModal": {
+        "restorePins": "백업에서 고정 복원",
         "historyDuplicateOrdinals": "다음 기록에 중복된 순번이 있습니다. 기록 인덱스 복구에서 해당 기록을 건너뛰며 전체 복구는 진행할 수 없습니다. 다른 세션은 ‘대화 인덱스 복구’를 선택하세요.\n{{details}}",
         "projectsDeferredAction": "인스턴스를 종료한 뒤 세션 복구에서 로컬 프로젝트를 선택하세요.",
         "projectsStopHint": "복구 전에 선택한 인스턴스를 종료하세요. 변경 사항은 지금 미리 볼 수 있습니다.",
@@ -5507,7 +5538,7 @@
         "modelCustom": "사용자 지정 모델…",
         "modelLabel": "테스트 모델",
         "modelCustomPlaceholder": "모델 ID (예: gpt-6.1-sol)",
-        "modelHint": "선택: 공통 테스트 모델. 비우면 공급자 목록에서 자동 선택합니다."
+        "modelHint": "선택: 공통 테스트 모델. 비우면 공급자 목록에서 자동 선택합니다. 테스트는 계정 풀에서 사용하는 저장된 모델 목록을 변경하지 않습니다."
       },
       "enableAndStart": "시작",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "전체 계정"
     },
     "dataDir": {
+      "keepDeleted": "삭제 후 사용량 유지",
+      "clearDeleted": "저장을 중지하고 삭제된 대화의 사용량을 지울까요?",
       "label": "데이터 폴더:",
       "customBadge": "사용자 지정",
       "choose": "폴더 변경",

@@ -1,4 +1,5 @@
-import { AntigravityRecoveryCancelled, withAntigravityRecovery } from '../services/antigravityRecovery';
+import { brieflyShowQuotaMessage, classifyQuotaFailure, quotaRefreshFeedback } from '../utils/antigravityQuotaIssue';
+import { AntigravityRecoveryCancelled, withQuotaRecovery } from '../services/antigravityRecovery';
 import { refreshAccountBatch, refreshCodexCardAccounts } from '../utils/accountRefreshBatch';
 import { AntigravityLaunchDialog } from '../components/AntigravityLaunchDialog';
 import { AntigravityQuotaForecast } from '../components/antigravity/AntigravityQuotaForecast';
@@ -705,7 +706,7 @@ export function DashboardPage({
   const [switching, setSwitching] = React.useState<Set<string>>(new Set());
   const [dashboardActionMessage, setDashboardActionMessage] = React.useState<{
     text: string;
-    tone: 'error';
+    tone?: 'error';
   } | null>(null);
   const [codexApiUsageMap, setCodexApiUsageMap] =
     React.useState<Record<string, CodexApiKeyUsageState>>(() => readCodexApiKeyUsageCache());
@@ -754,9 +755,13 @@ export function DashboardPage({
     if (refreshing.has(accountId)) return;
     setRefreshing(prev => new Set(prev).add(accountId));
     try {
-      await withAntigravityRecovery(accountId, () => useAccountStore.getState().refreshQuota(accountId, antigravityRuntimeTarget));
+      await withQuotaRecovery(accountId, () => useAccountStore.getState().refreshQuota(accountId, antigravityRuntimeTarget));
     } catch (error) {
       if (error instanceof AntigravityRecoveryCancelled) return;
+      const issue = classifyQuotaFailure(error);
+      const current = useAccountStore.getState().accounts.find(a => a.id === accountId);
+      brieflyShowQuotaMessage(setDashboardActionMessage,
+        t(issue.kind === 'temporary' ? quotaRefreshFeedback(current) : issue.key));
       console.error('Refresh failed:', error);
     } finally {
       setRefreshing(prev => {
@@ -978,7 +983,10 @@ export function DashboardPage({
     setCardRefreshing((prev) => ({ ...prev, [key]: true }));
     try {
       const result = await refresh([...new Set(targets)]);
-      if (result.failed) {
+      if (result.failed && key === 'ag') {
+        brieflyShowQuotaMessage(setDashboardActionMessage,
+          t(result.succeeded ? 'common.codexUsage.refreshPartial' : 'common.codexUsage.accountRefreshFailed'));
+      } else if (result.failed) {
         setDashboardActionMessage({
           text: result.succeeded
             ? t('common.codexUsage.refreshPartial')
@@ -996,7 +1004,7 @@ export function DashboardPage({
     return refreshCardTargets('ag', idsToRefresh, (ids) =>
       refreshAccountBatch(ids, async (id) => {
         try {
-          await withAntigravityRecovery(id, () => useAccountStore.getState().refreshQuota(id, antigravityRuntimeTarget));
+          await withQuotaRecovery(id, () => useAccountStore.getState().refreshQuota(id, antigravityRuntimeTarget));
         } catch (error) {
           if (error instanceof AntigravityRecoveryCancelled) return 'skipped';
           throw error;
@@ -3563,7 +3571,7 @@ export function DashboardPage({
       </div>
 
       {dashboardActionMessage && (
-        <div className={`action-message ${dashboardActionMessage.tone}`} role="alert">
+        <div className={`action-message ${dashboardActionMessage.tone ?? ''}`} role={dashboardActionMessage.tone ? 'alert' : 'status'}>
           <span className="action-message-text">{dashboardActionMessage.text}</span>
           <button
             type="button"

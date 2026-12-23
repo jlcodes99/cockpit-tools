@@ -135,6 +135,66 @@ impl Host for FixtureHost {
         })
     }
 }
+#[tokio::test]
+async fn realtime_v3_and_v2_use_separate_websocket_paths() {
+    use tokio_tungstenite::{connect_async, tungstenite::client::IntoClientRequest};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = Arc::new(FixtureHost {
+        base: format!("http://{}", listener.local_addr().unwrap()),
+        policy: ExecutionPolicy::default(),
+        failing: 0,
+        before_error: vec![],
+        recover_on_same: false,
+        delayed_opening: 0,
+        release_error: tokio::sync::Notify::new(),
+        calls: Default::default(),
+        requests: Mutex::new(vec![]),
+        failures: Mutex::new(vec![]),
+        reports: Mutex::new(vec![]),
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let mut handle = start(
+        "127.0.0.1:0".parse().unwrap(),
+        host,
+        temp.path().join("identity.sqlite"),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+    for path in [
+        "live?model=gpt-live-1.1-codex",
+        "realtime?model=gpt-realtime",
+    ] {
+        let mut request = format!("ws://{}/v1/{path}", handle.addr)
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("authorization", "Bearer fixture".parse().unwrap());
+        let upstream = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            tokio_tungstenite::accept_hdr_async(
+                stream,
+                |req: &tokio_tungstenite::tungstenite::handshake::server::Request, response| {
+                    assert_eq!(req.uri().to_string(), format!("/0/{path}"));
+                    Ok(response)
+                },
+            )
+            .await
+            .unwrap()
+        };
+        let client = async { connect_async(request).await.unwrap() };
+        let (_upstream, (_, response)) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(upstream, client)
+        })
+        .await
+        .unwrap();
+        assert_eq!(response.status(), 101);
+    }
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+}
+
 async fn upstream(
     State(host): State<Arc<FixtureHost>>,
     Path(index): Path<usize>,

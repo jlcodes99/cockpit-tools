@@ -551,9 +551,36 @@
 }
 
 .antigravity-oauth-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  min-width: 0;
   gap: 8px;
+}
+
+.antigravity-oauth-actions > .authorization-browser-container {
+  flex: 3 1 250px;
+}
+
+.antigravity-oauth-actions > .antigravity-copy-auth-link {
+  flex: 1 1 150px;
+  min-width: 0;
+  min-height: 38px;
+}
+
+.antigravity-copy-auth-link > svg {
+  flex: none;
+}
+
+.antigravity-copy-auth-link > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.antigravity-oauth-actions > [role="alert"] {
+  flex-basis: 100%;
 }
 
 .antigravity-add-modal.modal {
@@ -582,23 +609,94 @@
   min-width: 0;
 }
 
-.antigravity-add-modal .antigravity-pending-oauth-draft .icon-only {
-  min-width: 38px;
+.antigravity-add-modal .add-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.oauth-link.antigravity-auth-code {
+.antigravity-add-modal .add-tab {
+  appearance: none;
+  min-width: 0;
+  font-family: inherit;
+  line-height: 1.3;
+}
+
+.antigravity-add-modal .add-tab svg,
+.antigravity-auth-target > :not(strong) {
+  flex: none;
+}
+
+.antigravity-add-modal .add-tab span,
+.antigravity-auth-target strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.antigravity-add-modal .add-tab:not(.active):hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+@media (max-width: 680px) {
+  .antigravity-add-modal .add-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.antigravity-auth-target {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.antigravity-auth-target strong {
+  flex: 1 1 150px;
+}
+
+.antigravity-auth-pending {
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.antigravity-pending-oauth-draft > .btn-sm {
+  align-self: flex-start;
+}
+
+.antigravity-pending-oauth-draft .oauth-link {
+  margin: 0;
+}
+
+.antigravity-pending-oauth-draft input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.antigravity-pending-oauth-draft input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.oauth-link.antigravity-auth-code,
+.antigravity-pending-oauth-draft .oauth-link {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
-.oauth-link.antigravity-auth-code label {
+.oauth-link.antigravity-auth-code label,
+.antigravity-pending-oauth-draft .oauth-link label {
   color: var(--text-primary);
   font-weight: 600;
   margin: 0;
 }
 
-.antigravity-auth-code > input {
+.antigravity-auth-code > input,
+.antigravity-pending-oauth-draft .oauth-link > input {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -611,21 +709,17 @@
   text-overflow: ellipsis;
 }
 
-.antigravity-auth-code > input:focus {
+.antigravity-auth-code > input:focus,
+.antigravity-pending-oauth-draft .oauth-link > input:focus {
   border-color: var(--primary);
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
 
-.antigravity-auth-code > .btn {
+.antigravity-auth-code > .btn,
+.antigravity-pending-oauth-draft > .btn-full {
   min-height: 38px;
   white-space: normal;
-}
-
-.antigravity-oauth-panel .oauth-link-row input {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .oauth-link label {
@@ -1365,4 +1459,45 @@
 /* Table container scroll */
 .account-table-container {
   overflow-x: auto;
+}
+
+.antigravity-login-mode {
+  min-width: 0;
+  flex: none;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.antigravity-login-mode-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.antigravity-login-mode-row > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.antigravity-login-mode-row > .single-select-dropdown {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.antigravity-login-mode-warning {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-login-mode-warning > svg {
+  flex: none;
+  margin-top: 2px;
 }

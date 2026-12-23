@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "Gửi yêu cầu lớn ({{size}}) tới {{target}} đã hết thời gian chờ trước khi nhận phản hồi. Lịch sử hoặc hình ảnh quá lớn có thể vượt quá thời gian tải lên hoặc xử lý upstream; hãy nén hội thoại hoặc tạo hội thoại mới rồi thử lại."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "Thêm mô hình vào danh mục nhà cung cấp và lưu. Thử nghiệm dùng tuyến tạm thời.",
       "averageRemaining": "Còn lại TB",
       "choiceNext": "Yêu cầu sau",
       "choiceAuto": "Tự động",
@@ -2530,6 +2531,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "Cách tra hạn mức",
+      "timeout": "Tra hạn mức quá thời gian",
+      "official": "CLI chính thức (khuyên dùng)",
+      "officialHint": "Mặc định dùng CLI agy chính thức để kiểm tra hạn mức. Không tự động đổi cách khi gặp lỗi.",
+      "directRisk": "Tra trực tiếp bằng token (rủi ro)",
+      "quotaDenied": "Không có quyền xem hạn mức",
+      "subscriptionRequired": "Cần gói đăng ký",
+      "identityMismatch": "Tài khoản CLI không khớp",
+      "directWarning": "Mục 6 trong điều khoản của Google cấm ứng dụng bên thứ ba sử dụng trực tiếp thông tin xác thực OAuth của Antigravity bên ngoài môi trường chạy chính thức. Vi phạm có thể khiến quyền truy cập Antigravity bị tạm ngưng.",
+      "selected": "Hiện tại: {{method}}",
+      "enableDirect": "Tra trực tiếp cho tài khoản này",
+      "restoreCli": "Quay lại CLI",
+      "directScope": "Chỉ với tài khoản này, Cockpit sẽ gửi mã truy cập trực tiếp đến Google khi tra hạn mức thủ công và tự động. Bạn có thể quay lại CLI bất cứ lúc nào.",
+      "switchedFailed": "Đã đổi cách tra nhưng chưa lấy được hạn mức. Hãy thử lại hoặc đổi về cách cũ.",
+      "terms": "Điều khoản Google",
+      "faq": "Câu hỏi thường gặp",
       "userinfoConnectionClosed": "Đã ngắt kết nối với Google",
       "queryFailed": "Truy vấn agy thất bại",
       "cliDiagnostic": "Môi trường CLI",
@@ -2552,7 +2569,7 @@
       "install": {
         "bannerMissingTitle": "Cài agy CLI",
         "bannerOutdatedTitle": "agy v{{current}} đã cũ (cần v{{minimum}}+)",
-        "bannerDesc": "Đăng nhập hợp nhất và gia hạn phiên cần agy v{{version}} trở lên.",
+        "bannerDesc": "Đăng nhập và gia hạn phiên cần agy v{{version}} trở lên.",
         "installAction": "Cài nhanh agy",
         "upgradeAction": "Cập nhật agy",
         "configureAction": "Đặt đường dẫn",
@@ -2563,7 +2580,7 @@
         "statusReady": "Sẵn sàng (v{{version}})",
         "statusOutdated": "Phiên bản cũ (v{{version}})",
         "minimumVersionLabel": "Phiên bản tối thiểu",
-        "versionRequirements": "Hạn mức v{{quota}}+ · Đăng nhập hợp nhất v{{login}}+",
+        "versionRequirements": "Hạn mức v{{quota}}+ · Đăng nhập v{{login}}+",
         "currentPathLabel": "Đường dẫn đang dùng",
         "defaultPathLabel": "Vị trí cài mặc định",
         "autoSectionTitle": "Cài tự động từ nguồn chính thức",
@@ -2590,7 +2607,7 @@
           "generic": "Cài đặt agy thất bại: {{error}}"
         }
       },
-      "unsupported": "Tài khoản Team / Enterprise này chưa hỗ trợ hiển thị hạn mức",
+      "unsupported": "Hiện chưa thể hiển thị hạn mức của tài khoản này.",
       "unsupportedShort": "Không hỗ trợ"
     },
     "recycleBinDescription": "Các tài khoản đã xóa được lưu cục bộ và có thể khôi phục hoặc xuất. Khi khôi phục, ứng dụng không tự chuyển tài khoản đang dùng hoặc khởi chạy trình khách.",
@@ -2789,6 +2806,8 @@
       "success": "Xác thực OAuth thành công",
       "failed": "Xác thực OAuth thất bại: {{error}}",
       "hint": "Chúng tôi khuyên bạn nên hoàn tất kết nối Google OAuth trong trình duyệt của mình.",
+      "pendingHint": "Lưu email và ghi chú ngay. Bạn có thể đăng nhập sau từ thẻ tài khoản.",
+      "targetHint": "Đăng nhập bằng tài khoản Google ở trên rồi dán mã ủy quyền.",
       "pendingEmailPlaceholder": "Nhập email tài khoản Google",
       "start": "Bắt đầu xác thực OAuth",
       "continue": "Tôi đã xác thực, tiếp tục",
@@ -2799,13 +2818,18 @@
       "modeUnified": "Qua Google",
       "openGoogle": "Đăng nhập bằng Google",
       "authorizeNow": "Cấp quyền ngay",
+      "method": "Cách đăng nhập",
+      "unifiedRecommended": "Hợp nhất (khuyên dùng)",
+      "legacyCompatibility": "Cũ (chế độ tương thích)",
+      "tryLegacy": "Thử cách đăng nhập cũ",
+      "legacyWarning": "Cách cũ lưu tài khoản trước khi kiểm tra hạn mức. Google vẫn có thể yêu cầu xác minh. Cách này có thể không tương thích hoặc ngừng hoạt động.",
       "unifiedHint": "Đăng nhập Google trong trình duyệt rồi sao chép mã hiển thị trên trang.",
       "unifiedCallbackPlaceholder": "Dán mã từ Google",
-      "unifiedCliRequired": "OAuth Hợp nhất / Team cần agy CLI chính thức (v1.5.28+). Vui lòng cài đặt hoặc cấu hình trước.",
+      "unifiedCliRequired": "OAuth cần agy CLI chính thức (v1.5.28+). Vui lòng cài đặt hoặc cấu hình trước.",
       "cliProbeTimeout": "Hết thời gian kiểm tra phiên bản agy. Hãy thử lại.",
       "cliProbeFailed": "Không thể chạy agy để kiểm tra phiên bản. Hãy kiểm tra đường dẫn CLI rồi thử lại.",
       "cliProbeInvalidVersion": "Không nhận dạng được phiên bản agy. Hãy kiểm tra kết quả của agy --version.",
-      "unifiedCliOutdated": "Phiên bản agy CLI hiện tại quá cũ cho OAuth Hợp nhất / Team. Vui lòng nâng cấp lên v1.5.28+.",
+      "unifiedCliOutdated": "Phiên bản agy CLI hiện tại quá cũ cho OAuth. Vui lòng nâng cấp lên v1.5.28+.",
       "googleCallbackError": "Google trả về lỗi OAuth ({{error}}). Với tài khoản Workspace / Team / Enterprise, hãy chuyển sang chế độ \"Hợp nhất (agy)\" và thử lại."
     },
     "token": {
@@ -3462,6 +3486,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "Ước tính khi chu kỳ không đổi, không dùng thêm hay gia hạn",
+      "pool": "Tổng quan nhóm",
+      "reserve": "Dự phòng tuần",
+      "expiresFirst": "Hết hạn trước khi đặt lại",
+      "poolHint": "24 giờ, mỗi 15 phút. Tài khoản có trọng số bằng nhau. Khoảng trống là thiếu dữ liệu. Mức tăng là ước tính.",
       "storage": {
         "title": "Lưu trữ lịch sử",
         "recordCount": "Số bản ghi",
@@ -3558,7 +3587,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex không thể xác minh việc sửa ngân sách Guardian. Hãy kiểm tra cài đặt Guardian của phiên bản này ({{path}}) rồi thử lại.",
-      "sessionRestoreFailed": "Sửa phiên thất bại và khôi phục bản sao lưu chưa hoàn tất. Đã dừng khởi chạy; hãy kiểm tra nhật ký và bản sao lưu trước khi thử lại.",
+      "sessionRestoreFailed": "Sửa phiên thất bại và khôi phục bản sao lưu chưa hoàn tất. Hãy kiểm tra nhật ký và bản sao lưu trước khi thử lại.",
       "bindingFailed": "Không thể xác nhận tài khoản liên kết. Đã dừng khởi động; hãy thử chuyển tài khoản lại.",
       "processScanFailed": "Không thể kiểm tra các tiến trình nền cũ. Đã dừng khởi động; hãy thử lại.",
       "proxyEntryFailed": "Không thể khởi động proxy đã cấu hình. Không sử dụng tuyến thay thế; hãy thử lại.",
@@ -3691,6 +3720,7 @@
         "weekly": "Tuần"
       },
       "sessionResume": {
+        "quotaResume": "Tiếp tục khi hạn mức phục hồi trong 24 giờ (giữ ứng dụng mở)",
         "waitSeconds": "Thời gian chờ tối đa để mỗi phiên sẵn sàng (giây)",
         "allRunning": "Tất cả phiên đang chạy trước khi dừng",
         "allRunningHint": "Chỉ dành cho phiên bản máy tính. Sau khi đợi Codex tự khôi phục, gửi lời nhắc bên dưới một lần đến mỗi phiên vẫn bị gián đoạn do lần dừng này.",
@@ -4831,6 +4861,7 @@
         "confirm": "Sao chép phiên"
       },
       "repairModal": {
+        "restorePins": "Khôi phục ghim từ bản sao lưu",
         "historyDuplicateOrdinals": "Các lịch sử sau có số thứ tự bị trùng. Sửa chỉ mục lịch sử sẽ bỏ qua chúng và sửa toàn bộ không thể tiếp tục. Chọn “Sửa chỉ mục trò chuyện” cho các phiên khác.\n{{details}}",
         "projectsDeferredAction": "Thoát phiên bản rồi chọn Dự án cục bộ trong hộp thoại sửa phiên.",
         "projectsStopHint": "Thoát các phiên bản đã chọn trước khi khôi phục. Bạn có thể xem trước thay đổi ngay.",
@@ -5507,7 +5538,7 @@
         "modelCustom": "Mô hình tùy chỉnh…",
         "modelLabel": "Mô hình kiểm tra",
         "modelCustomPlaceholder": "ID mô hình, vd. gpt-6.1-sol",
-        "modelHint": "Tùy chọn: mô hình chung. Để trống sẽ tự chọn từ danh mục."
+        "modelHint": "Tùy chọn: mô hình chung. Để trống sẽ tự chọn từ danh mục. Kiểm thử không thay đổi danh mục mô hình đã lưu mà nhóm tài khoản sử dụng."
       },
       "enableAndStart": "Chạy",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "Tất cả tài khoản"
     },
     "dataDir": {
+      "keepDeleted": "Giữ mức sử dụng",
+      "clearDeleted": "Dừng lưu và xóa thống kê của các cuộc trò chuyện đã xóa?",
       "label": "Thư mục dữ liệu:",
       "customBadge": "Tùy chỉnh",
       "choose": "Đổi thư mục",

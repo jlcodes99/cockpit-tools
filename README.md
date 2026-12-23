@@ -118,6 +118,8 @@
 
 **Windows 插件授权**　部分插件通过浏览器回到 `codex://`，Windows 可能启动默认实例。若发起连接的实例仍显示未连接，且默认实例日志出现 `pending_state_missing`，请在默认实例使用目标账号发起并完成连接。需要在独立实例访问 GitHub 时，可在该实例单独配置 GitHub MCP Server（STDIO）并完成其自身授权。这不会连接桌面版 GitHub 插件。请勿复制或转发授权回调链接。
 
+**退出 Cockpit 后 Codex 断网**　使用官方账号直登时，在账号代理中选择「使用客户端原设置」，然后重启对应的 Codex 实例。网络允许直接访问时也可选择「强制直连」。如果实例绑定的是本地 API 服务，实际请求仍需经过 Cockpit，请保持服务运行。
+
 Codex 同样支持多账号多实例并行运行。比如同时打开两个 Codex，分别绑定不同账号，分别处理不同项目，互不影响。
 
 - **独立账号**：每个实例绑定不同账号并独立运行
@@ -574,6 +576,33 @@ codex mcp add cockpit-tools -- "/绝对路径/cockpit-cli" mcp
 如果不介意，请 [☕ 赞赏支持一下](docs/DONATE.md)
 
 您的每一份支持都是对开源项目最大的鼓励！无论金额大小，都代表着您对这个项目的认可。
+
+---
+
+## 👥 核心贡献者
+
+感谢以下开发者为 Cockpit Tools 的持续发展作出的重要贡献。
+
+<table>
+  <tr>
+    <td align="center" width="16%"><a href="https://github.com/puzi12138"><img src="https://github.com/puzi12138.png?size=120" width="60" alt="" /><br /><sub>puzi12138</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/fx-an"><img src="https://github.com/fx-an.png?size=120" width="60" alt="" /><br /><sub>fx-an</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/Jonesxq"><img src="https://github.com/Jonesxq.png?size=120" width="60" alt="" /><br /><sub>Jonesxq</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/lcpdeb"><img src="https://github.com/lcpdeb.png?size=120" width="60" alt="" /><br /><sub>lcpdeb</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/xhrxgr"><img src="https://github.com/xhrxgr.png?size=120" width="60" alt="" /><br /><sub>xhrxgr</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/kin001"><img src="https://github.com/kin001.png?size=120" width="60" alt="" /><br /><sub>kin001</sub></a></td>
+  </tr>
+  <tr>
+    <td align="center" width="16%"><a href="https://github.com/xdd666t"><img src="https://github.com/xdd666t.png?size=120" width="60" alt="" /><br /><sub>xdd666t</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/CLBF5201314"><img src="https://github.com/CLBF5201314.png?size=120" width="60" alt="" /><br /><sub>CLBF5201314</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/Ac-spider"><img src="https://github.com/Ac-spider.png?size=120" width="60" alt="" /><br /><sub>Ac-spider</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/mikessslx"><img src="https://github.com/mikessslx.png?size=120" width="60" alt="" /><br /><sub>mikessslx</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/whisperLiang"><img src="https://github.com/whisperLiang.png?size=120" width="60" alt="" /><br /><sub>whisperLiang</sub></a></td>
+    <td align="center" width="16%"><a href="https://github.com/SkyblueeeLabs"><img src="https://github.com/SkyblueeeLabs.png?size=120" width="60" alt="" /><br /><sub>SkyblueeeLabs</sub></a></td>
+  </tr>
+</table>
+
+[查看全部贡献者 →](https://github.com/jlcodes99/cockpit-tools/graphs/contributors)
 
 ---
 

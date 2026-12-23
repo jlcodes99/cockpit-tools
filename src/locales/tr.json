@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "{{target}} hedefine bu büyük isteği ({{size}}) gönderirken yanıt alınmadan zaman aşımı oluştu. Büyük geçmiş veya görseller yükleme ya da upstream süresini aşmış olabilir; sohbeti sıkıştırın veya yeni bir sohbet başlatıp tekrar deneyin."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "Modeli sağlayıcı kataloğuna ekleyip kaydedin. Test geçici bir yol kullanır.",
       "averageRemaining": "Ort. kalan",
       "choiceNext": "Sonraki istekler",
       "choiceAuto": "Otomatik",
@@ -2530,6 +2531,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "Kota sorgulama",
+      "timeout": "Kota sorgusu zaman aşımına uğradı",
+      "official": "Resmî CLI (önerilen)",
+      "officialHint": "Varsayılan olarak kota resmî agy CLI ile sorgulanır. Hata durumunda yöntem otomatik olarak değişmez.",
+      "directRisk": "Belirteçle doğrudan sorgu (risk)",
+      "quotaDenied": "Kota erişimi reddedildi",
+      "subscriptionRequired": "Abonelik gerekli",
+      "identityMismatch": "CLI hesabı eşleşmiyor",
+      "directWarning": "Google şartlarının 6. maddesi üçüncü taraf uygulamaların Antigravity OAuth kimlik bilgilerini resmî çalışma ortamı dışında doğrudan kullanmasını yasaklar. İhlal durumunda Antigravity erişimi askıya alınabilir.",
+      "selected": "Geçerli yöntem: {{method}}",
+      "enableDirect": "Bu hesap için doğrudan sorgula",
+      "restoreCli": "CLI'ye dön",
+      "directScope": "Cockpit yalnızca bu hesabın elle ve otomatik kota sorgularında erişim belirtecini doğrudan Google'a gönderir. İstediğiniz zaman CLI'ye dönebilirsiniz.",
+      "switchedFailed": "Yöntem değişti ancak kota sorgusu başarısız oldu. Tekrar deneyin veya eski yönteme dönün.",
+      "terms": "Google şartları",
+      "faq": "Resmî SSS",
       "userinfoConnectionClosed": "Google bağlantısı kesildi",
       "queryFailed": "agy sorgusu başarısız",
       "cliDiagnostic": "CLI çalışma ortamı",
@@ -2552,7 +2569,7 @@
       "install": {
         "bannerMissingTitle": "agy CLI yükle",
         "bannerOutdatedTitle": "agy v{{current}} sürümü eski (v{{minimum}}+ gerekli)",
-        "bannerDesc": "Birleşik oturum açma ve yenileme için agy v{{version}} veya üzeri gerekir.",
+        "bannerDesc": "Oturum açma ve yenileme için agy v{{version}} veya üzeri gerekir.",
         "installAction": "agy Kur",
         "upgradeAction": "agy Güncelle",
         "configureAction": "Yolu Ayarla",
@@ -2563,7 +2580,7 @@
         "statusReady": "Hazır (v{{version}})",
         "statusOutdated": "Eski sürüm (v{{version}})",
         "minimumVersionLabel": "En düşük sürüm",
-        "versionRequirements": "Kota v{{quota}}+ · Birleşik giriş v{{login}}+",
+        "versionRequirements": "Kota v{{quota}}+ · Giriş v{{login}}+",
         "currentPathLabel": "Etkin yol",
         "defaultPathLabel": "Varsayılan kurulum yolu",
         "autoSectionTitle": "Resmi kaynaktan tek tıkla kur",
@@ -2590,7 +2607,7 @@
           "generic": "agy kurulumu başarısız: {{error}}"
         }
       },
-      "unsupported": "Bu Team / Enterprise hesabı için kota gösterimi desteklenmiyor",
+      "unsupported": "Bu hesabın kotası şu anda görüntülenemiyor.",
       "unsupportedShort": "Kota yok"
     },
     "recycleBinDescription": "Silinen hesaplar yerel olarak saklanır ve geri yüklenebilir veya dışa aktarılabilir. Geri yükleme, etkin hesabı değiştirmez veya istemciyi otomatik olarak başlatmaz.",
@@ -2789,6 +2806,8 @@
       "success": "OAuth yetkilendirildi",
       "failed": "OAuth yetkilendirmesi başarısız: {{error}}",
       "hint": "Google OAuth işlemini tarayıcınızda tamamlamanızı öneririz.",
+      "pendingHint": "E-posta adresini ve notları kaydedin. Daha sonra hesap kartından giriş yapabilirsiniz.",
+      "targetHint": "Yukarıdaki Google hesabıyla giriş yapın ve yetkilendirme kodunu yapıştırın.",
       "pendingEmailPlaceholder": "Google hesap e-postasını girin",
       "start": "OAuth yetkilendirmesini başlat",
       "continue": "Yetkilendirdim, devam et",
@@ -2799,13 +2818,18 @@
       "modeUnified": "Google girişi",
       "openGoogle": "Google ile giriş yap",
       "authorizeNow": "Şimdi yetkilendir",
+      "method": "Oturum açma yöntemi",
+      "unifiedRecommended": "Birleşik (önerilen)",
+      "legacyCompatibility": "Eski (uyumluluk modu)",
+      "tryLegacy": "Eski girişi dene",
+      "legacyWarning": "Eski yöntem kota kontrolünden önce hesabı kaydeder. Google yine doğrulama isteyebilir. Bu yöntem uyumsuz olabilir veya ileride çalışmayabilir.",
       "unifiedHint": "Tarayıcıda Google’a giriş yapıp ekrandaki kodu kopyalayın.",
       "unifiedCallbackPlaceholder": "Google kodunu yapıştırın",
-      "unifiedCliRequired": "Birleşik / Team OAuth için resmi agy CLI (v1.5.28+) gereklidir. Önce agy’yi kurun veya yapılandırın.",
+      "unifiedCliRequired": "OAuth için resmi agy CLI (v1.5.28+) gereklidir. Önce agy’yi kurun veya yapılandırın.",
       "cliProbeTimeout": "agy sürüm denetimi zaman aşımına uğradı. Tekrar deneyin.",
       "cliProbeFailed": "Sürümü denetlemek için agy çalıştırılamadı. CLI yolunu kontrol edip tekrar deneyin.",
       "cliProbeInvalidVersion": "agy sürümü tanınmadı. agy --version çıktısını kontrol edin.",
-      "unifiedCliOutdated": "Kurulu agy CLI sürümü Birleşik / Team OAuth için eski. Lütfen v1.5.28+ sürümüne yükseltin.",
+      "unifiedCliOutdated": "Kurulu agy CLI sürümü OAuth için eski. Lütfen v1.5.28+ sürümüne yükseltin.",
       "googleCallbackError": "Google bir OAuth hatası döndürdü ({{error}}). Workspace / Team / Enterprise hesapları için \"Birleşik (agy)\" moduna geçip tekrar deneyin."
     },
     "token": {
@@ -3462,6 +3486,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "Sabit döngüde ek kullanım veya yenileme olmadan tahmin",
+      "pool": "Havuz özeti",
+      "reserve": "Haftalık rezerv",
+      "expiresFirst": "Sıfırlamadan önce sona erer",
+      "poolHint": "24 saat, 15 dk aralıklar. Hesap ağırlıkları eşit. Boşluklar eksik veridir. Artışlar tahminidir.",
       "storage": {
         "title": "Geçmiş depolama",
         "recordCount": "Kayıtlar",
@@ -3558,7 +3587,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex, Guardian bütçe onarımını doğrulayamadı. Bu örneğin Guardian ayarlarını ({{path}}) kontrol edip yeniden deneyin.",
-      "sessionRestoreFailed": "Oturum onarımı başarısız oldu ve yedek geri yükleme tamamlanmadı. Başlatma durduruldu; yeniden denemeden önce günlükleri ve yedekleri inceleyin.",
+      "sessionRestoreFailed": "Oturum onarımı başarısız oldu ve yedek geri yükleme tamamlanmadı. Yeniden denemeden önce günlükleri ve yedekleri inceleyin.",
       "bindingFailed": "Hesap bağlantısı doğrulanamadı. Başlatma durduruldu; hesap değiştirmeyi yeniden deneyin.",
       "processScanFailed": "Önceki arka plan işlemleri denetlenemedi. Başlatma durduruldu; yeniden deneyin.",
       "proxyEntryFailed": "Yapılandırılan vekil sunucu başlatılamadı. Başka bir rota kullanılmadı; yeniden deneyin.",
@@ -3691,6 +3720,7 @@
         "weekly": "Haftalık"
       },
       "sessionResume": {
+        "quotaResume": "Kota 24 saat içinde yenilenirse sürdür (uygulamayı açık tutun)",
         "waitSeconds": "Her oturumun hazır olması için en uzun bekleme süresi (saniye)",
         "allRunning": "Durdurmadan önce çalışan tüm oturumlar",
         "allRunningHint": "Yalnızca masaüstü örnekleri için. Codex’in görevleri sürdürmesi beklenir, ardından bu durdurma nedeniyle hâlâ kesintide olan her oturuma aşağıdaki istem bir kez gönderilir.",
@@ -4831,6 +4861,7 @@
         "confirm": "Oturumları kopyala"
       },
       "repairModal": {
+        "restorePins": "Yedekten sabitlemeleri geri yükle",
         "historyDuplicateOrdinals": "Aşağıdaki geçmişlerde yinelenen sıra numaraları var. Geçmiş dizini onarımı bunları atlar ve tam onarım devam edemez. Diğer oturumlar için “Sohbet dizinini onar” seçeneğini kullanın.\n{{details}}",
         "projectsDeferredAction": "Örneği kapatıp oturum onarımı penceresinde Yerel projeler’i seçin.",
         "projectsStopHint": "Kurtarmadan önce seçili örnekleri kapatın. Değişiklikleri şimdi önizleyebilirsiniz.",
@@ -5507,7 +5538,7 @@
         "modelCustom": "Özel model…",
         "modelLabel": "Test modeli",
         "modelCustomPlaceholder": "Model kimliği, örn. gpt-6.1-sol",
-        "modelHint": "İsteğe bağlı ortak model. Boş = katalogdan otomatik."
+        "modelHint": "İsteğe bağlı ortak model. Boş = katalogdan otomatik. Test, hesap havuzunun kullandığı kayıtlı model listesini değiştirmez."
       },
       "enableAndStart": "Başlat",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "Tüm Hesaplar"
     },
     "dataDir": {
+      "keepDeleted": "Kullanımı sakla",
+      "clearDeleted": "Kaydı durdurup silinen sohbetlerin kullanım verilerini temizlemek istiyor musunuz?",
       "label": "Veri Klasörü:",
       "customBadge": "Özel",
       "choose": "Klasör Değiştir",

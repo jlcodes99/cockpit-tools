@@ -10,8 +10,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-- Codex account tags and group membership can be managed from `cockpit-cli` and its MCP server. The new `account tags` and `account group add|remove|move` commands expose tag updates, group listing, and membership changes through the existing automation protocol under `codex_account_organization_v1`.
+## [1.6.7] - 2026-12-23
+
+### Added
+
+- Switch to an SSH host from the sidebar to manage remote Codex, Claude Code and Antigravity accounts. Remote switches validate all files before applying changes and attempt to restore originals if a write fails. [#3928](https://github.com/jlcodes99/cockpit-tools/pull/3928)
+- Added GPT-6.3 Astra to the AIGROW preset for Codex. The default model stays the same. [#3917](https://github.com/jlcodes99/cockpit-tools/pull/3917)
+- Antigravity usage tracking can keep previously collected statistics for deleted conversations. This option is off by default. [#3904](https://github.com/jlcodes99/cockpit-tools/issues/3904)
+- Preview local Codex pins from a backup and restore selected conversations after closing the instance. [#3763](https://github.com/jlcodes99/cockpit-tools/issues/3763)
+- Codex desktop instances can send one continuation prompt after a local subscription pool recovers from quota exhaustion. This opt-in feature requires the instance to stay open. [#3857](https://github.com/jlcodes99/cockpit-tools/issues/3857)
+- Codex quota history now shows 24-hour pool totals for short and weekly windows, a suggested weekly reserve, upcoming resets and projected cycles and expirations for up to eight weeks. [#3919](https://github.com/jlcodes99/cockpit-tools/issues/3919)
+- The Codex desktop status bar shows first-response time when recorded by the local gateway for the latest successful request. [#3632](https://github.com/jlcodes99/cockpit-tools/issues/3632)
+- Claude Desktop account cards and lists show subscription status, including renewal dates, expiration dates and payment failures when available. [#3925](https://github.com/jlcodes99/cockpit-tools/pull/3925)
+- Proxy, two-factor authentication, MCP and skill management pages now use the same entrance animation as Settings. [#3926](https://github.com/jlcodes99/cockpit-tools/pull/3926)
+- Codex account tags and group membership can be managed from `cockpit-cli` and its MCP server. The new `account tags` and `account group add|remove|move` commands expose tag updates, group listing, and membership changes through the existing automation protocol under `codex_account_organization_v1`. [#3927](https://github.com/jlcodes99/cockpit-tools/pull/3927)
 - Codex model fingerprint tests can be started from `cockpit-cli` and its MCP server. `pelican start --mode fingerprint` supports rendered prompt images, differential tokenizer probes, and saved model-provider targets; `pelican providers` lists provider targets and model catalogs without secrets. Fingerprint operations require the new `pelican_fingerprint_v1` desktop capability. [#3939](https://github.com/jlcodes99/cockpit-tools/pull/3939)
+- When adding or reauthorizing an Antigravity account, you can choose “Legacy (compatibility mode)” or keep the default “Unified (recommended)”. Legacy sign-in saves the account before checking quota in the background and flags any required verification on the account. [#3870](https://github.com/jlcodes99/cockpit-tools/issues/3870)
+- If unified sign-in fails, you can try legacy sign-in. Account cards and lists omit the legacy badge. When agy cannot retrieve quota, you can review the risks and enable direct token lookup for that account, then switch back to the CLI at any time. Direct lookup violates Section 6 of the Antigravity terms and may lead to suspension of Antigravity access.
+- Antigravity moves email and notes to a separate **Pending account** tab, leaving only the authorization code field on the Google sign-in tab. When signing in to a saved account, you can copy its read-only email address.
+- Antigravity now lets you copy the sign-in link for both unified and legacy sign-in, so you can use your preferred browser and paste the code back into Cockpit.
+- Antigravity keeps the last quota and its timestamp after temporary failures. Manual refresh shows a brief notice and background refresh stays quiet. Quota details retain diagnostics. Account restrictions, verification requests, and CLI setup issues remain visible.
+- Sign-in dialogs now show the original CLI error without an extra click. Copy and verification actions remain available. Direct quota checks are labeled “Direct token lookup (risk)”.
+
+### Fixed
+
+- Removed the duplicate reasoning effort selector in Codex benchmarks. Starting a new test from an account or provider no longer carries over targets from the other entry point. [#3936](https://github.com/jlcodes99/cockpit-tools/pull/3936)
+- Unified button styles and typography on the proxy, MCP and skills pages and made keyboard focus easier to see. [#3941](https://github.com/jlcodes99/cockpit-tools/pull/3941)
+- Fixed an issue where some WorkBuddy AI requests could bypass the proxy bound to the account at launch. [#3934](https://github.com/jlcodes99/cockpit-tools/issues/3934)
+- Antigravity wakeups can recover from a browser-unavailable sign-in error by refreshing quota and retrying once before sending the prompt. Submitted prompts are never replayed. [#3937](https://github.com/jlcodes99/cockpit-tools/issues/3937)
+- The local API service now accepts Realtime V3 WebSocket connections from newer Codex voice clients alongside existing voice transports. [#3933](https://github.com/jlcodes99/cockpit-tools/issues/3933)
+- Fixed a rounding issue that could show 100% remaining after a small amount of Skydive usage. [#3940](https://github.com/jlcodes99/cockpit-tools/issues/3940)
+- On Windows, background account checks no longer launch PowerShell every few seconds to look for an uninstalled Antigravity desktop app. Version checks and window activation also use hidden PowerShell windows. [#3938](https://github.com/jlcodes99/cockpit-tools/issues/3938)
+- Codex now shows a warning and continues launching if automatic session repair fails. When a previous local project recovery is unfinished, automatic repair skips writes and preserves the recovery record and backups.
+- Fixed missing GPT-6.3 Astra audio input in the Codex API model catalog for mixed account pools. [#3914](https://github.com/jlcodes99/cockpit-tools/issues/3914)
+- Manual provider selection now identifies models missing from the saved account catalog. [#3916](https://github.com/jlcodes99/cockpit-tools/issues/3916)
+- Fixed a WorkBuddy timeout when a child process kept the output pipe open after the key had been returned. [#3813](https://github.com/jlcodes99/cockpit-tools/issues/3813)
+- Fixed missing native Tab predictions when the Codex editor loads late or a desktop update changes module identifiers while using an OAuth-linked API service. [#3915](https://github.com/jlcodes99/cockpit-tools/pull/3915) [#3943](https://github.com/jlcodes99/cockpit-tools/pull/3943)
+- Codex retries quota requests once after refreshing credentials for a recoverable 401 error. Account cards clear stale errors after recovery. [#3913](https://github.com/jlcodes99/cockpit-tools/pull/3913)
+- Claude Desktop accounts with a rejected login are marked as expired and excluded from switch recommendations. [#3924](https://github.com/jlcodes99/cockpit-tools/pull/3924)
+- Restored the white rocket on a blue-green gradient in the sidebar. The About page now shows the app icon. [#3923](https://github.com/jlcodes99/cockpit-tools/pull/3923)
+- Antigravity now recognizes more Google verification link formats during sign-in and quota checks, so you can open or copy the link directly.
 
 ## [1.6.6] - 2026-12-22
 

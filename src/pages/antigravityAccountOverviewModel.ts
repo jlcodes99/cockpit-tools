@@ -150,14 +150,6 @@ export function buildAntigravityAccountNoteUpdate(form: AntigravityAccountNoteFo
   };
 }
 
-export function oauthNoteChanges(form: AntigravityAccountNoteFormState, target?: Account | null) {
-  const original = buildAntigravityAccountNoteUpdate(buildAntigravityAccountNoteForm(target));
-  const changes = buildAntigravityAccountNoteUpdate(form);
-  // A cached row may not include sensitive fields. Never clear them on reauthorization.
-  return Object.fromEntries(Object.entries(changes).filter(([key, value]) =>
-    value !== original[key as keyof typeof original]));
-}
-
 export function isPendingAntigravityAccount(account?: Account | null): boolean {
   return Boolean(account?.pending_oauth);
 }

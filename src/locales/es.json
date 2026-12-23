@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "El envío de esta solicitud grande ({{size}}) a {{target}} agotó el tiempo de espera antes de recibir respuesta. Un historial o imágenes muy grandes pueden superar el límite de carga o del servidor; compacta la conversación o inicia una nueva y vuelve a intentarlo."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "Añade el modelo al catálogo y guarda. La prueba usa una ruta temporal.",
       "averageRemaining": "Saldo medio",
       "choiceNext": "Próximas solicitudes",
       "choiceAuto": "Automático",
@@ -2530,6 +2531,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "Consulta de cuota",
+      "timeout": "Tiempo de consulta agotado",
+      "official": "CLI oficial (recomendada)",
+      "officialHint": "Por defecto se consulta la cuota con la CLI oficial agy. Si falla, el método no cambia automáticamente.",
+      "directRisk": "Consulta directa con token (riesgo)",
+      "quotaDenied": "Acceso a la cuota denegado",
+      "subscriptionRequired": "Se requiere suscripción",
+      "identityMismatch": "La cuenta de la CLI no coincide",
+      "directWarning": "La sección 6 de las condiciones de Google prohíbe a las aplicaciones de terceros usar directamente las credenciales OAuth de Antigravity fuera del entorno oficial. El incumplimiento puede suspender el acceso a Antigravity.",
+      "selected": "Método actual: {{method}}",
+      "enableDirect": "Activar consulta directa para esta cuenta",
+      "restoreCli": "Volver a la CLI",
+      "directScope": "Solo para esta cuenta, Cockpit enviará el token de acceso directamente a Google al consultar la cuota de forma manual o automática. Puedes volver a la CLI en cualquier momento.",
+      "switchedFailed": "Se cambió el método, pero falló la consulta. Reintenta o vuelve al método anterior.",
+      "terms": "Condiciones de Google",
+      "faq": "Preguntas frecuentes",
       "userinfoConnectionClosed": "Conexión con Google interrumpida",
       "queryFailed": "Error en la consulta de agy",
       "cliDiagnostic": "Entorno de CLI",
@@ -2552,7 +2569,7 @@
       "install": {
         "bannerMissingTitle": "Instalar agy CLI",
         "bannerOutdatedTitle": "agy v{{current}} está desactualizado (requiere v{{minimum}}+)",
-        "bannerDesc": "El inicio de sesión unificado y su renovación requieren agy v{{version}} o posterior.",
+        "bannerDesc": "El inicio de sesión y su renovación requieren agy v{{version}} o posterior.",
         "installAction": "Instalar agy",
         "upgradeAction": "Actualizar agy",
         "configureAction": "Configurar ruta",
@@ -2563,7 +2580,7 @@
         "statusReady": "Listo (v{{version}})",
         "statusOutdated": "Desactualizado (v{{version}})",
         "minimumVersionLabel": "Versión mínima",
-        "versionRequirements": "Cuota v{{quota}}+ · Acceso unificado v{{login}}+",
+        "versionRequirements": "Cuota v{{quota}}+ · Acceso v{{login}}+",
         "currentPathLabel": "Ruta activa",
         "defaultPathLabel": "Ruta predeterminada",
         "autoSectionTitle": "Instalar desde la fuente oficial",
@@ -2590,7 +2607,7 @@
           "generic": "Error al instalar agy: {{error}}"
         }
       },
-      "unsupported": "La visualización de cuota no es compatible con esta cuenta Team / Enterprise",
+      "unsupported": "No se puede mostrar la cuota de esta cuenta en este momento.",
       "unsupportedShort": "Sin cuota"
     },
     "recycleBinDescription": "Las cuentas eliminadas se guardan localmente y se pueden restaurar o exportar. La restauración no cambia la cuenta activa ni inicia el cliente automáticamente.",
@@ -2789,6 +2806,8 @@
       "success": "OAuth autorizado",
       "failed": "OAuth falló: {{error}}",
       "hint": "Recomendamos completar Google OAuth en el navegador.",
+      "pendingHint": "Guarda el correo y las notas. Podrás iniciar sesión más tarde desde la tarjeta de la cuenta.",
+      "targetHint": "Inicia sesión con la cuenta de Google indicada arriba y pega el código de autorización.",
       "pendingEmailPlaceholder": "Introduce el correo de la cuenta Google",
       "start": "Iniciar autorización OAuth",
       "continue": "Ya autoricé, continuar",
@@ -2799,13 +2818,18 @@
       "modeUnified": "Acceso Google",
       "openGoogle": "Acceder con Google",
       "authorizeNow": "Autorizar ahora",
+      "method": "Método de acceso",
+      "unifiedRecommended": "Unificado (recomendado)",
+      "legacyCompatibility": "Anterior (compatibilidad)",
+      "tryLegacy": "Probar acceso anterior",
+      "legacyWarning": "El acceso anterior guarda la cuenta antes de consultar la cuota. Google puede seguir exigiendo verificación. Este método podría ser incompatible o dejar de funcionar.",
       "unifiedHint": "Accede a Google en el navegador y copia el código de la página.",
       "unifiedCallbackPlaceholder": "Pega el código de Google",
-      "unifiedCliRequired": "OAuth unificado / Team requiere la CLI oficial agy (v1.5.28+). Instálela o configúrela primero.",
+      "unifiedCliRequired": "OAuth requiere la CLI oficial agy (v1.5.28+). Instálela o configúrela primero.",
       "cliProbeTimeout": "Se agotó el tiempo al comprobar la versión de agy. Inténtalo de nuevo.",
       "cliProbeFailed": "No se pudo ejecutar agy para comprobar su versión. Revisa la ruta de la CLI e inténtalo de nuevo.",
       "cliProbeInvalidVersion": "No se reconoce la versión de agy. Revisa la salida de agy --version.",
-      "unifiedCliOutdated": "La CLI agy instalada es demasiado antigua para OAuth unificado / Team. Actualice a v1.5.28+.",
+      "unifiedCliOutdated": "La CLI agy instalada es demasiado antigua para OAuth. Actualice a v1.5.28+.",
       "googleCallbackError": "Google devolvió un error de OAuth ({{error}}). Para cuentas Workspace / Team / Enterprise, cambie al modo \"Unificada (agy)\" y vuelva a intentarlo."
     },
     "token": {
@@ -3462,6 +3486,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "Estimación con ciclos iguales, sin consumo adicional ni renovaciones",
+      "pool": "Resumen del grupo",
+      "reserve": "Reserva semanal",
+      "expiresFirst": "Caduca antes del reinicio",
+      "poolHint": "24 h cada 15 min. Cuentas con igual peso. Los huecos indican datos incompletos. Aumentos estimados.",
       "storage": {
         "title": "Almacenamiento del historial",
         "recordCount": "Registros",
@@ -3558,7 +3587,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex no pudo verificar la reparación del presupuesto de Guardian. Revisa la configuración de Guardian de esta instancia ({{path}}) y vuelve a intentarlo.",
-      "sessionRestoreFailed": "Falló la reparación de sesiones y la restauración está incompleta. Inicio detenido; revisa los registros y las copias de seguridad antes de reintentar.",
+      "sessionRestoreFailed": "Falló la reparación de sesiones y la restauración está incompleta. Revisa los registros y las copias de seguridad antes de reintentar.",
       "bindingFailed": "No se pudo confirmar la cuenta vinculada. Se detuvo el inicio; vuelve a cambiar de cuenta.",
       "processScanFailed": "No se pudieron comprobar los procesos anteriores en segundo plano. Se detuvo el inicio; vuelve a intentarlo.",
       "proxyEntryFailed": "No se pudo iniciar el proxy configurado. No se utilizó otra ruta; vuelve a intentarlo.",
@@ -3691,6 +3720,7 @@
         "weekly": "Semanal"
       },
       "sessionResume": {
+        "quotaResume": "Continuar al volver la cuota en 24 h (mantén la app abierta)",
         "waitSeconds": "Espera máxima para que cada sesión esté lista (segundos)",
         "allRunning": "Todas las sesiones en curso antes de detener la aplicación",
         "allRunningHint": "Solo para instancias de escritorio. Tras esperar la reanudación automática de Codex, se envía una vez la instrucción siguiente a cada sesión que siga interrumpida por esta parada.",
@@ -4831,6 +4861,7 @@
         "confirm": "Copiar sesiones"
       },
       "repairModal": {
+        "restorePins": "Restaurar fijados de la copia",
         "historyDuplicateOrdinals": "Los siguientes historiales tienen números de secuencia duplicados. La reparación del índice los omite y la reparación completa no puede continuar. Elige «Reparar índice de chats» para las demás sesiones.\n{{details}}",
         "projectsDeferredAction": "Cierra la instancia y elige Proyectos locales en el diálogo de reparación de sesiones.",
         "projectsStopHint": "Cierra las instancias seleccionadas antes de recuperar. Puedes ver los cambios ahora.",
@@ -5507,7 +5538,7 @@
         "modelCustom": "Modelo personalizado…",
         "modelLabel": "Modelo de prueba",
         "modelCustomPlaceholder": "ID de modelo, p. ej. gpt-6.1-sol",
-        "modelHint": "Opcional: modelo común. Vacío = auto del catálogo."
+        "modelHint": "Opcional: modelo común. Vacío = auto del catálogo. La prueba no modifica el catálogo guardado que usa el grupo de cuentas."
       },
       "enableAndStart": "Iniciar",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "Todas las cuentas"
     },
     "dataDir": {
+      "keepDeleted": "Conservar consumo",
+      "clearDeleted": "¿Dejar de guardar y borrar el consumo de los chats eliminados?",
       "label": "Carpeta de datos:",
       "customBadge": "Personalizado",
       "choose": "Cambiar carpeta",

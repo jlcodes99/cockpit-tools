@@ -470,7 +470,6 @@ pub async fn start(
     for path in [
         "/v1/alpha/search",
         "/backend-api/codex/alpha/search",
-        "/v1/live",
         "/v1/realtime/calls",
         "/v1/realtime/client_secrets",
         "/v1/realtime/sessions",
@@ -505,6 +504,11 @@ pub async fn start(
         );
     }
     router = router
+        // V3 opens a direct WebSocket here. WebRTC still creates a call by POST.
+        .route(
+            "/v1/live",
+            post(super::auxiliary::http).get(super::auxiliary::websocket),
+        )
         .route(
             "/v1/realtime",
             post(super::auxiliary::http).get(super::auxiliary::websocket),

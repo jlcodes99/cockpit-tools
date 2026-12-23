@@ -1096,43 +1096,58 @@ fn log_launch_credential_change(
     ));
 }
 
+// Only automatic history maintenance is advisory. Keep launch checks and user
+// cancellation outside this boundary, and never retry a failed write here.
 async fn repair_session_visibility_for_selected_instance(
     instance_id: &str,
     instance_name: &str,
     data_dir: &Path,
     launch_mode: &InstanceLaunchMode,
-) -> Result<(bool, Option<String>), String> {
-    let instance_id = instance_id.to_string();
-    let instance_name = instance_name.to_string();
+) -> Option<String> {
+    let id = instance_id.to_owned();
+    let instance_name = instance_name.to_owned();
     let data_dir = data_dir.to_path_buf();
     let launch_desktop = launch_mode_uses_desktop_runtime(launch_mode);
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         modules::codex_session_visibility::repair_session_visibility_for_instance(
-            &instance_id,
+            &id,
             &instance_name,
             &data_dir,
             launch_desktop,
             modules::config::get_user_config().codex_automatic_session_repair,
         )
-        .map(|summary| (
-            !summary.local_project_recovery_deferred,
-            summary.local_project_recovery_deferred_message,
-        ))
-        .or_else(|error| {
-            if modules::codex_session_visibility::can_defer_launch_snapshot_error(&error) {
-                modules::logger::log_warn(&format!("[Codex Start] session maintenance deferred before writes: instance_id={instance_id}, error={error}"));
-                return Ok((false, None));
-            }
-            Err(format!(
-                "同步修复当前 Codex 实例的历史会话可见性失败 ({} / {}): {}",
-                instance_name,
-                data_dir.display(),
-                error
-            ))
-        })
     })
     .await
-    .map_err(|error| format!("等待 Codex 会话可见性修复任务失败: {}", error))?
+    .unwrap_or_else(|error| Err(error.to_string()));
+
+    let key = match result {
+        Ok(summary) if !summary.local_project_recovery_deferred => return None,
+        Ok(summary) => {
+            if let Some(message) = summary.local_project_recovery_deferred_message {
+                return Some(message);
+            }
+            "codex.launchConfirmation.maintenanceDeferred"
+        }
+        Err(error) => {
+            modules::logger::log_warn(&format!(
+                "[Codex Start] continuing after session maintenance failed: instance_id={instance_id}, error={error}"
+            ));
+            if error.contains("CODEX_PROJECT_PENDING_RECOVERY") {
+                "codex.sessionManager.repairModal.projectsPending"
+            } else if error.contains("CODEX_SESSION_VISIBILITY_ROLLBACK_FAILED")
+                || error.contains("CODEX_PROJECT_ROLLBACK_FAILED")
+            {
+                "codex.launchErrors.sessionRestoreFailed"
+            } else {
+                "codex.apiSwitchNotice.repairFailed"
+            }
+        }
+    };
+    Some(modules::i18n::translate(
+        &modules::config::get_user_config().language,
+        key,
+        &[],
+    ))
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -2774,15 +2789,14 @@ async fn codex_start_instance_internal(
         if should_skip_launch_step(skip_failed_step, "writeProfile") {
             modules::logger::log_warn("[Codex Start] 用户选择跳过会话可见性修复步骤");
         } else {
-            let (repaired, detail) = repair_session_visibility_for_selected_instance(
+            if let Some(detail) = repair_session_visibility_for_selected_instance(
                 DEFAULT_INSTANCE_ID,
                 "默认实例",
                 &default_dir,
                 &default_settings.launch_mode,
             )
             .await
-            .map_err(|error| format!("Codex 启动已取消: {}", error))?;
-            if !repaired {
+            {
                 emit_codex_instance_launch_step(&app, emit_launch_progress, &launch_target,
                     "writeProfile", "warning", 80, serde_json::json!({
                         "sessionMaintenanceDeferred": true, "projectRecoveryDeferredMessage": detail
@@ -3138,12 +3152,14 @@ async fn codex_start_instance_internal(
     if should_skip_launch_step(skip_failed_step, "writeProfile") {
         modules::logger::log_warn("[Codex Start] 用户选择跳过会话可见性修复步骤");
     } else {
-        let (repaired, detail) = repair_session_visibility_for_selected_instance(
-            &instance.id, &instance.name, instance_dir, &instance.launch_mode,
+        if let Some(detail) = repair_session_visibility_for_selected_instance(
+            &instance.id,
+            &instance.name,
+            instance_dir,
+            &instance.launch_mode,
         )
-            .await
-            .map_err(|error| format!("Codex 启动已取消: {}", error))?;
-        if !repaired {
+        .await
+        {
             emit_codex_instance_launch_step(&app, emit_launch_progress, &launch_target,
                 "writeProfile", "warning", 80, serde_json::json!({
                     "sessionMaintenanceDeferred": true, "projectRecoveryDeferredMessage": detail

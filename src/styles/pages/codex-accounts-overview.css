@@ -2793,3 +2793,33 @@
 @media (max-width: 540px) {
   .codex-local-access-stats-row.codex-acp-quota-details { grid-template-columns: minmax(0, 1fr); }
 }
+
+.codex-backup-pins {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-height: 22vh;
+  overflow-y: auto;
+}
+
+.codex-backup-pins .btn { justify-content: flex-start; min-width: 0; }
+.codex-backup-pins span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-quota-resume-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.codex-quota-resume-item span {
+  flex: 1 1 9rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

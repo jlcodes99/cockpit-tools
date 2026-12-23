@@ -354,9 +354,20 @@ pub(crate) async fn launch<T>(
 
 pub(crate) async fn launch_url(platform: &str, id: Option<&str>) -> Result<Option<String>, String> {
     match id {
-        Some(id) => url(platform, id).await,
+        Some(id) => Ok(url(platform, id).await?.map(|entry| client_entry_url(platform, entry))),
         None => Ok(None),
     }
+}
+
+fn client_entry_url(platform: &str, entry: String) -> String {
+    // WorkBuddy AI's Node agent accepts only HTTP(S). The same local listener
+    // supports HTTP CONNECT and SOCKS5, independent of the bound upstream.
+    if platform == "workbuddy_ai" {
+        if let Some(port) = entry.strip_prefix("socks5h://127.0.0.1:") {
+            return format!("http://127.0.0.1:{port}");
+        }
+    }
+    entry
 }
 
 pub(crate) fn with_launch_proxy<T>(url: Option<String>, start: impl FnOnce() -> T) -> T {
@@ -470,6 +481,27 @@ pub(crate) async fn dependencies(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workbuddy_ai_launch_uses_http_on_the_same_account_entry() {
+        let entry = "socks5h://127.0.0.1:51588";
+        for platform in ["workbuddy", "codebuddy", "cursor"] {
+            assert_eq!(client_entry_url(platform, entry.into()), entry);
+        }
+        let url = client_entry_url("workbuddy_ai", entry.into());
+        let env = with_launch_proxy(Some(url), launch_environment);
+        for name in [
+            "http_proxy",
+            "HTTP_PROXY",
+            "https_proxy",
+            "HTTPS_PROXY",
+            "all_proxy",
+            "ALL_PROXY",
+        ] {
+            assert!(env.contains(&(name, "http://127.0.0.1:51588".to_string())));
+        }
+        assert!(with_launch_proxy(None, launch_environment).is_empty());
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

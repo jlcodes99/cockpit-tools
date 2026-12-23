@@ -38,7 +38,7 @@ try {
   const b = Buffer.from(p.atRestSecretKey, 'base64');
   if (b.length !== 32 || b.toString('base64') !== p.atRestSecretKey || b.every(x => x === 0)) process.exit(2);
   const key = c.createHash('sha256').update(p.atRestSecretKey, 'utf8').digest();
-  process.stdout.write(key.toString('base64'));
+  process.stdout.write(key.toString('base64') + '\n', () => process.exit(0));
   key.fill(0); b.fill(0);
 } catch (_) { process.exit(2); }
 "#;
@@ -270,7 +270,7 @@ fn run_key_command(
     timeout: Duration,
     locale: &str,
 ) -> Result<OfficialKey, String> {
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
     // The timeout covers both child exit and pipe reads (including inherited
     // stdout handles), and dropping a timed-out child kills the helper.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -293,7 +293,10 @@ fn run_key_command(
         tokio::time::timeout(timeout, async {
             let read = async {
                 let mut output = Vec::new();
-                stdout.take(65).read_to_end(&mut output).await?;
+                // A descendant may inherit stdout after the helper exits. Read
+                // the bounded frame, not EOF, and still require a successful exit.
+                BufReader::new(stdout.take(65)).read_until(b'\n', &mut output).await?;
+                if output.last() == Some(&b'\n') { output.pop(); }
                 Ok::<_, std::io::Error>(output)
             };
             let (status, output) = tokio::try_join!(child.wait(), read).map_err(|_| INVALID)?;
@@ -668,6 +671,21 @@ mod tests {
             .unwrap();
         assert!(generic.contains("Verify the client path"));
         assert!(!generic.contains("5.12.0"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn helper_frame_does_not_wait_for_an_inherited_pipe() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 3 & printf '%s\\n' AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE="])
+            .stdout(Stdio::piped());
+        assert!(run_key_command(cmd, Duration::from_secs(1), "en-US").is_ok());
+        let mut short = Command::new("/bin/sh");
+        short.args(["-c", "echo truncated"]).stdout(Stdio::piped());
+        assert!(run_key_command(short, KEY_TIMEOUT, "en-US").is_err());
+        let mut stuck = Command::new("/bin/sh");
+        stuck.args(["-c", "echo truncated; exec sleep 2"]).stdout(Stdio::piped());
+        assert!(run_key_command(stuck, Duration::from_millis(150), "en-US").is_err());
     }
 
     #[test]

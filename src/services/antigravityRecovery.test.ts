@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AntigravityPostSwitchLaunchError, formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
-import { AntigravityRecoveryCancelled, recoveryKind, useAntigravityRecovery, withAntigravityRecovery } from './antigravityRecovery';
+import { AntigravityRecoveryCancelled, recoveryKind, useAntigravityRecovery, withAntigravityRecovery, withQuotaRecovery } from './antigravityRecovery';
 
 test('only actionable login errors offer Google authorization', () => {
   for (const error of ['ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED', 'ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE',
@@ -78,4 +78,18 @@ test('agy probe failures offer retry and never claim the CLI is outdated', () =>
     assert.equal(formatAntigravitySwitchError(t, error), `accounts.oauth.${key}`);
   }
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_UNIFIED_CLI_OUTDATED'), 'accounts.oauth.unifiedCliOutdated');
+});
+
+
+test('quota-only recovery skips transient retry prompts and retains CLI setup actions', async () => {
+  for (const reason of ['ANTIGRAVITY_QUOTA_CLI_USERINFO_CONNECTION_CLOSED', 'ANTIGRAVITY_QUOTA_CLI_TIMEOUT']) {
+    await assert.rejects(withQuotaRecovery('a', async () => { throw Error(reason); }), new RegExp(reason));
+    assert.equal(useAntigravityRecovery.getState().length, 0);
+  }
+  const prompt = withQuotaRecovery('a', async () => { throw Error('ANTIGRAVITY_QUOTA_CLI_REQUIRED'); });
+  await Promise.resolve();
+  const request = useAntigravityRecovery.getState()[0];
+  assert.equal(request.kind, 'install');
+  request.finish(false);
+  await assert.rejects(prompt, AntigravityRecoveryCancelled);
 });

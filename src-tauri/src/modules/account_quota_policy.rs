@@ -3,6 +3,35 @@ use crate::error::{AppError, AppResult};
 use crate::models::account::AgyQuotaError;
 use crate::modules::antigravity_cli_quota::QuotaSnapshot;
 
+// An unsupported response is a status, not a new quota observation. Keep the
+// last successful timestamp and source and never record a duplicate sample.
+pub(super) fn retain_unsupported_snapshot(
+    previous: Option<&mut QuotaData>,
+    next: &QuotaData,
+) -> bool {
+    let Some(previous) = previous else {
+        return false;
+    };
+    if next.quota_unsupported != Some(true)
+        || previous.is_forbidden
+        || next.is_forbidden
+        || previous.project_id != next.project_id
+        || previous.subscription_tier != next.subscription_tier
+        || (previous.models.is_empty()
+            && !previous
+                .quota_summary_groups
+                .iter()
+                .flatten()
+                .any(|group| !group.windows.is_empty()))
+    {
+        return false;
+    }
+    previous.quota_unsupported = Some(true);
+    previous.quota_data_stale = true;
+    previous.quota_summary_stale = true;
+    true
+}
+
 pub(super) async fn finish(
     account: &mut Account,
     started_at: i64,
@@ -13,8 +42,8 @@ pub(super) async fn finish(
         Ok(snapshot) => snapshot,
         Err(error) => {
             modules::logger::log_warn(&format!(
-                "Antigravity CLI quota refresh failed: account_id={}, reason={}",
-                account.id, error.reason
+                "Antigravity quota refresh failed: account_id={}, direct={}, reason={}",
+                account.id, account.direct_quota, error.reason
             ));
             if error.reason == "ANTIGRAVITY_QUOTA_UNSUPPORTED" {
                 account.quota_error = None;
@@ -56,11 +85,12 @@ pub(super) async fn finish(
     if let Some(token) = snapshot.renewed_token {
         account.token = token;
     }
-    if account.is_invalid_grant_disabled()
-        || matches!(
-            account.disabled_reason.as_deref(),
-            Some("verification_required" | "subscription_required")
-        )
+    if !account.direct_quota
+        && (account.is_invalid_grant_disabled()
+            || matches!(
+                account.disabled_reason.as_deref(),
+                Some("verification_required" | "subscription_required")
+            ))
     {
         account.clear_disabled();
     }
@@ -74,7 +104,9 @@ pub(super) async fn finish(
     let mut quota = snapshot.quota;
     let credits = std::mem::take(&mut quota.credits);
     merge_preserved_quota_metadata(&mut quota, account.quota.as_ref());
-    quota.credits = credits;
+    if !account.direct_quota {
+        quota.credits = credits;
+    }
     quota.project_id = account.token.project_id.clone().or(quota.project_id);
     quota.is_gcp_tos = account.token.is_gcp_tos.or(quota.is_gcp_tos);
     Ok(quota)
@@ -104,6 +136,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn direct_result_does_not_clear_service_restrictions_or_fabricate_a_plan() {
+        let mut account = account();
+        account.direct_quota = true;
+        account.disabled = true;
+        account.disabled_reason = Some("verification_required".into());
+        let mut fresh = snapshot();
+        fresh.quota.queried_with_agy = Some(false);
+        let result = finish(&mut account, 10, Ok(fresh), async |_, _, _| Ok(())).await.unwrap();
+        assert_eq!(result.queried_with_agy, Some(false));
+        assert!(result.subscription_tier.is_none());
+        assert!(account.disabled);
+        assert_eq!(account.disabled_reason.as_deref(), Some("verification_required"));
+    }
+
+    #[tokio::test]
     async fn agy_only_failure_does_not_call_legacy_or_tier() {
         let mut account = account();
         let persist_calls = Arc::new(AtomicUsize::new(0));
@@ -123,6 +170,43 @@ mod tests {
         .await;
         assert!(result.is_err());
         assert_eq!(persist_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn verification_after_legacy_login_keeps_the_saved_grant_and_action() {
+        let mut account = account();
+        let url = "https://accounts.google.com/check?flow=fixture";
+        let error = AgyQuotaError {
+            reason: "VALIDATION_REQUIRED".into(),
+            detail: Some("Verify your account".into()),
+            validation_url: Some(url.into()),
+            appeal_url: None,
+            exit_code: Some(1),
+            cli: None,
+        };
+        let mut stored = None;
+        let result = finish(
+            &mut account,
+            8,
+            Err(error),
+            async |saved, expected, check| {
+                assert_eq!(expected.refresh_token, "refresh");
+                assert_eq!(saved.token.refresh_token, expected.refresh_token);
+                assert!(!saved.token.is_unified_oauth());
+                stored = check;
+                Ok(())
+            },
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(
+            stored.unwrap().error.unwrap().validation_url.as_deref(),
+            Some(url)
+        );
+        assert_eq!(
+            account.quota_error.unwrap().reason.as_deref(),
+            Some("VALIDATION_REQUIRED")
+        );
     }
 
     #[tokio::test]
@@ -193,17 +277,33 @@ mod tests {
             exit_code: None,
             cli: None,
         };
-        let result = finish(
-            &mut account,
-            10,
-            Err(error),
-            async |_, _, _| Ok(()),
-        )
-        .await
-        .unwrap();
+        let result = finish(&mut account, 10, Err(error), async |_, _, _| Ok(()))
+            .await
+            .unwrap();
         assert_eq!(result.quota_unsupported, Some(true));
         assert_eq!(result.queried_with_agy, Some(true));
         assert_eq!(result.subscription_tier.as_deref(), Some("TEAM"));
         assert!(account.quota_error.is_none());
+    }
+
+    #[test]
+    fn unsupported_does_not_redate_last_success_or_carry_data_across_projects() {
+        let mut old = QuotaData::new();
+        old.last_updated = 123;
+        old.queried_with_agy = Some(false);
+        old.add_model("gemini".into(), None, 0, String::new());
+        let mut next = QuotaData::new();
+        assert!(!retain_unsupported_snapshot(Some(&mut old), &next));
+        next.quota_unsupported = Some(true);
+        next.project_id = Some("other".into());
+        assert!(!retain_unsupported_snapshot(Some(&mut old), &next));
+        assert!(!old.quota_data_stale);
+        next.project_id = None;
+        assert!(retain_unsupported_snapshot(Some(&mut old), &next));
+        assert!(old.quota_data_stale && old.quota_summary_stale);
+        assert_eq!(old.last_updated, 123);
+        assert_eq!(old.queried_with_agy, Some(false));
+        assert_eq!(old.models[0].percentage, 0);
+        assert_eq!(old.quota_unsupported, Some(true));
     }
 }

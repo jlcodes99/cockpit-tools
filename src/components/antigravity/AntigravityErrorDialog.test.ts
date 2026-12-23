@@ -61,3 +61,33 @@ test('copying the reason, verification link and appeal link writes only the sele
   await settlePromises();
   assert.equal(controls(fixture.flush())[1].message, 'common.shared.export.copyFailed');
 });
+
+test('verification retains the original reason, action URL and a manual legacy option', () => {
+  const fixture = loadHookModule(new URL('./AntigravityErrorDialog.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t }) },
+    '../DiagnosticDialog': { DiagnosticDialog: 'dialog' },
+    '../ModalErrorMessage': { ModalErrorMessage: 'copy-error' },
+    '../authorization/ExternalAuthorizationAction': { ExternalAuthorizationAction: 'browser' },
+  });
+  let switched = 0;
+  const tree = fixture.render(() => fixture.exports.AntigravityErrorMessage({
+    message: message + '\nVerify account: ' + verify, onTryLegacy: () => switched++,
+  }));
+  const [summary, original, actions, alternative] = tree.props.children;
+  assert.equal(summary.props.children, 'accounts.status.needsReauthTooltip');
+  assert.equal(actions.props.validationUrl, verify);
+  assert.equal(actions.props.message, message);
+  assert.equal(original.type, 'div');
+  assert.equal(original.props.children, message);
+  const region = 'Your current account is not eligible for Antigravity, because it is not currently available in your location.';
+  const output = fixture.render(() => fixture.exports.AntigravityErrorMessage({ message: region }));
+  assert.equal(output.props.children[0].props.children, 'accounts.agyQuota.regionIneligible');
+  assert.equal(output.props.children[1].type, 'div');
+  assert.equal(output.props.children[1].props.children, region);
+  const plain = fixture.render(() => fixture.exports.AntigravityErrorMessage({ message: 'Network error' }));
+  assert.equal(plain.props.children[0].props.children, 'Network error');
+  assert.ok(!plain.props.children[1]);
+  assert.equal(switched, 0);
+  alternative.props.children[1].props.onClick();
+  assert.equal(switched, 1);
+});

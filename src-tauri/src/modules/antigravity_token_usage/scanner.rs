@@ -2137,6 +2137,7 @@ pub struct AntigravityScanner {
     data_dir: PathBuf,
     cache_dir: PathBuf,
     persist_cache: bool,
+    pub(super) retain_deleted: bool,
     cache_loaded_from_disk: bool,
     cache_needs_full_write: bool,
     cache_pending_removals: HashSet<String>,
@@ -2154,6 +2155,7 @@ impl AntigravityScanner {
             data_dir: resolved,
             cache_dir,
             persist_cache,
+            retain_deleted: false,
             cache_loaded_from_disk: false,
             cache_needs_full_write: false,
             cache_pending_removals: HashSet::new(),
@@ -2670,6 +2672,21 @@ impl AntigravityScanner {
             warnings.push(error.clone());
             all_ids = self.telemetry_cache.keys().cloned().collect();
         }
+        // Reuse the existing per-root usage checkpoint, never a second copy of
+        // the session. A restored DB replaces the checkpoint under the same ID.
+        let mut retained = HashSet::new();
+        if self.retain_deleted && discovery.error.is_none() {
+            for (id, entry) in &self.telemetry_cache {
+                if !db_files.contains_key(id)
+                    && entry.data_source == DataSourceKind::SqliteDb
+                    && (!entry.groups.is_empty() || !entry.exact_turns.is_empty())
+                    && !foreign_ids.as_ref().is_some_and(|ids| ids.contains(id))
+                {
+                    all_ids.insert(id.clone());
+                    retained.insert(id.as_str());
+                }
+            }
+        }
         let mut sorted_ids: Vec<String> = all_ids.into_iter().collect();
         sorted_ids.sort_unstable();
 
@@ -2683,6 +2700,7 @@ impl AntigravityScanner {
             if discovery.error.is_some() {
                 break;
             }
+            if retained.contains(id.as_str()) { continue; }
             let db_entry = db_files.get(id);
             let rpc_entry = rpc_sessions.get(id);
             let tr_entry = transcript_only_files.get(id);

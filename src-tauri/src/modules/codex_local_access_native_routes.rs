@@ -301,6 +301,17 @@ fn native_resolve_plan_account_model(
     }
 }
 
+// A temporary provider test adds the tested model to its own catalog.
+// It cannot grant the same model in the saved account's routing policy.
+fn native_selected_catalog_missing(plan: &NativeModelRoutePlan, account: &CodexAccount) -> bool {
+    account.is_api_key_auth()
+        && !native_is_chatgpt_plan_account(account)
+        && native_eligible(account)
+        && plan.account_ids.contains(&account.id)
+        && !automatic_api_service_account_model_slots(account).is_empty()
+        && native_plan_account_model(plan, account).is_none()
+}
+
 fn native_plan_requires_account_mapping(plan: &NativeModelRoutePlan, accounts: &[CodexAccount]) -> bool {
     plan.oauth_only && !plan.codex_catalog.allows_codex_account(&plan.model)
         && accounts.iter().any(|account| {
@@ -877,35 +888,40 @@ fn native_catalog(
                     }
                 }
                 native_apply_catalog_account_metadata(model, account, &plan.model, upstream);
-                native_restore_pool_vision(model, collection, key, plan, accounts);
+                native_restore_pool_inputs(model, collection, key, plan, accounts, &remote_templates);
             }
         }
         models.sort_by_key(|model| model["priority"].as_i64().unwrap_or(i64::MAX));
     }
     // The public and Codex client views must advertise the same image input
     // support after the selected route's aliases and metadata have been applied.
-    let client_vision: HashMap<_, _> = value["models"]
+    let client_inputs: HashMap<_, _> = value["models"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|model| {
             let slug = model["slug"].as_str()?;
             let modalities = model["input_modalities"].as_array()?;
-            Some((slug, modalities.iter().any(|value| value == "image")))
+            Some((slug, modalities))
         })
         .collect();
     let public_models = selected
         .iter()
         .map(|(id, upstream, account, plan)| {
-            let vision = client_vision.get(id.as_str()).copied()
+            let inputs = client_inputs.get(id.as_str());
+            let vision = inputs.map(|modes| modes.iter().any(|value| value == "image"))
                 .unwrap_or_else(|| native_catalog_vision(collection, plan, account, upstream));
-            native_public_model_entry(
+            let mut entry = native_public_model_entry(
                 account,
                 id,
                 upstream,
                 remote_templates.get(&(account.id.clone(), upstream.clone())),
                 vision,
-            )
+            );
+            if let Some(modes) = inputs {
+                entry["model_info"]["input_modalities"] = json!(modes);
+            }
+            entry
         })
         .collect::<Vec<_>>();
     value["object"] = json!("list");
@@ -1241,6 +1257,20 @@ async fn native_select_route_once<'a>(
                 .as_deref()
                 .expect("auxiliary operation checked"),
         ));
+    }
+    if native_api::execution::has_thread_choice() && plan.automatic && !plan.provider
+        && request.auxiliary.as_deref().is_none_or(|op| op == "responses.websocket")
+        && accounts.iter().any(|account| {
+            request.preferred_account_id.as_deref() == Some(account.id.as_str())
+                && native_selected_catalog_missing(&plan, account)
+        })
+    {
+        let message = crate::modules::i18n::translate(
+            &crate::modules::config::get_user_config().language,
+            "common.codexUsage.choiceCatalogMissing", &[],
+        );
+        return Err(native_error(409, "thread_account_unavailable", &message)
+            .with_upstream_not_sent(true));
     }
     let requires_mapping = native_plan_requires_account_mapping(&plan, &accounts);
     accounts.retain(|account| {

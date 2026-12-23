@@ -756,22 +756,11 @@ fn read_powershell_json_for_antigravity_exe(
     exe_path: &Path,
     script: &str,
 ) -> Option<serde_json::Value> {
-    let mut command = std::process::Command::new("powershell");
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    command
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-        ])
-        .env("COCKPIT_ANTIGRAVITY_EXE_PATH", exe_path.as_os_str());
+    let mut command = modules::process_timeout::build_powershell_command(
+        "powershell",
+        &["-ExecutionPolicy", "Bypass", "-Command", script],
+    );
+    command.env("COCKPIT_ANTIGRAVITY_EXE_PATH", exe_path.as_os_str());
     let output = modules::process_timeout::output_with_timeout(
         &mut command,
         std::time::Duration::from_secs(5),

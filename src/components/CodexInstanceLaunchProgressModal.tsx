@@ -788,7 +788,7 @@ export function CodexInstanceLaunchProgressModal() {
     )
     ? undefined
     : state.steps.find((step) =>
-        step.status === "error" || step.status === "warning",
+        step.status === "error" || (step.status === "warning" && !step.details.sessionMaintenanceDeferred),
       )?.id;
 
   const cancelLaunch = async () => {

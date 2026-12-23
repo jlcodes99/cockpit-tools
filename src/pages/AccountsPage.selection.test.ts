@@ -27,13 +27,17 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
   let receiveCallback: (event: { payload: string }) => void = () => {};
   let onRefresh: (event: { payload: string }) => Promise<void>;
   const noop = () => {};
-  const window = new EventTarget();
+  const timers: Array<() => void> = [];
+  const window = Object.assign(new EventTarget(), { setTimeout: (callback: () => void) => timers.push(callback) });
   const pagination = {};
   const reloadGroups = async () => {};
   const history = { records: [], refresh: noop };
   const filterAccountsByGroup = (items: Account[]) => items.filter((account) => account.id !== '21');
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
     '../styles/CompactView.module.css': { default: {} },
+    '../utils/antigravityQuotaIssue': loadHookModule(
+      new URL('../utils/antigravityQuotaIssue.ts', import.meta.url), {}, { window },
+    ).exports,
     '../components/platform/AccountAppearance': { useModernAccounts: () => true, AccountCard: 'div' },
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
@@ -72,6 +76,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
         [key, values?.failList || values?.error].filter(Boolean).join(' '),
       i18n: { language: 'en' },
     }) },
+    '../stores/useAntigravityProxyStore': { useAntigravityProxyStore: { getState: () => ({ reload: noop }) } },
     '../stores/useAccountStore': {
       useAccountStore: () => ({
         accounts,
@@ -120,9 +125,11 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
     '../components/ModalErrorMessage': { useModalErrorState: () => ({ set: noop }) },
     '../hooks/useMfaCountdown': { useMfaCountdown: noop },
     '../hooks/useStaticCountdownNow': { useStaticCountdownNow: () => Date.now() },
-    '../hooks/useAccountNoteMailPreview': { useAccountNoteMailPreview: () => ({}) },
+    '../hooks/useAccountNoteMailPreview': { useAccountNoteMailPreview: () => ({ resetAccountNoteMailPreview: noop }) },
+    '../hooks/useRemotePlatformContext': { useRemotePlatformContext: () => ({ isRemote: false, getUsageBadges: () => [], isAccountBoundToActiveEnv: () => false }) },
+    '../services/mfaRecoveryService': { loadSavedMfaRecords: () => [], subscribeMfaVault: () => noop },
     '../hooks/useRememberMfaQuery': { useRememberMfaQuery: () => noop },
-    '../hooks/useAccountFormLoad': { useAccountFormLoad: () => ({}) },
+    '../hooks/useAccountFormLoad': { useAccountFormLoad: () => ({ status: 'ready', reset: noop }) },
     '../hooks/useEscClose': { useEscClose: noop },
     '../hooks/useEnterConfirm': { useEnterConfirm: noop },
   }, { window, console: { ...console, info: noop, error: (e: unknown) => errors.push(e) }, setTimeout: noop });
@@ -133,6 +140,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
   const overview: ReturnType<typeof useAccountsPageController> = controllerModule.render(() => render({}));
   return {
     overview,
+    timers,
     flush: (): typeof overview => controllerModule.flush(),
     exportedIds,
     wakeups,
@@ -404,10 +412,10 @@ test('group quota refresh limits concurrency and reports total failure, partial 
   assert.equal(queried.length, 21);
   assert.ok(!queried.includes('21'));
   assert.equal(peak, 3);
-  assert.equal(fixture.flush().message?.text, 'common.shared.refreshFailed HTTP 503');
+  assert.equal(fixture.flush().message?.text, 'common.codexUsage.accountRefreshFailed');
   failed = 1;
   await fixture.flush().handleRefreshAll();
-  assert.equal(fixture.flush().message?.text, 'common.codexUsage.refreshPartial HTTP 503');
+  assert.equal(fixture.flush().message?.text, 'common.codexUsage.refreshPartial');
   failed = 0;
   await fixture.flush().handleRefreshAll();
   assert.equal(fixture.flush().message, null);
@@ -503,14 +511,14 @@ test('external credential and auto-local sync refresh active account quietly wit
 });
 
 
-test('the only OAuth flow uses agy and retries missing CLI setup', async (t) => {
+test('the default unified OAuth flow uses agy and retries missing CLI setup', async (t) => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
   t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
   let attempts = 0;
   mockIPC((name, args) => {
     if (name === 'cancel_oauth_login') return;
     assert.equal(name, 'prepare_oauth_url');
-    assert.equal((args as { mode?: string })?.mode, undefined);
+    assert.equal((args as { mode?: string })?.mode, 'unified');
     if (++attempts === 1) throw new Error('ANTIGRAVITY_UNIFIED_CLI_REQUIRED');
     return 'unified-link';
   });
@@ -553,11 +561,241 @@ test('saved standard accounts can switch and manual reauthorization preserves no
   fixture.flush().openPendingOAuthAccount(accounts[0]);
   const dialog = fixture.flush();
   assert.equal(dialog.pendingOAuthAccount?.email, original.email);
-  assert.equal(dialog.oauthAccountNoteForm.note, 'keep');
+  assert.equal(dialog.pendingOAuthAccount?.notes, 'keep');
   await settlePromises();
   await fixture.flush().handleOAuthStart(null);
   assert.equal(loginArgs?.expectedEmail, original.email);
   assert.equal(loginArgs?.note, undefined);
   assert.equal(loginArgs?.accountPassword, undefined);
   assert.deepEqual(fixture.assigned, []);
+});
+
+test('changing auth mode replaces the flow and code, ignores late results and resets on reopen', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const first = deferred<string>();
+  const modes: string[] = [];
+  const flows: string[] = [];
+  const cancelled: string[] = [];
+  const submitted: string[] = [];
+  mockIPC((name, args) => {
+    const { flowId, mode, accountId, callbackUrl } = args as Record<string, string>;
+    if (name === 'prepare_oauth_url') {
+      assert.equal(accountId, accounts[0].id);
+      flows.push(flowId);
+      modes.push(mode);
+      return flows.length === 1 ? first.promise : mode + '-' + flows.length;
+    }
+    if (name === 'cancel_oauth_login') { cancelled.push(flowId); return; }
+    if (name === 'submit_oauth_callback_url') { submitted.push(callbackUrl); return; }
+    assert.fail(name);
+  });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  fixture.overview.openPendingOAuthAccount(accounts[0]);
+  fixture.flush();
+  await settlePromises();
+  fixture.flush().changeOAuthMode('legacy');
+  fixture.flush();
+  await settlePromises();
+  first.resolve('stale-unified');
+  await settlePromises();
+  fixture.callbackReceived(flows[0]);
+  assert.equal(fixture.flush().oauthUrl, 'legacy-2');
+  fixture.flush().setOauthCallbackInput('unused');
+  fixture.flush().changeOAuthMode('unified');
+  fixture.flush();
+  await settlePromises();
+  const unified = fixture.flush();
+  assert.equal(unified.oauthUrl, 'unified-3');
+  assert.equal(unified.oauthCallbackInput, '');
+  await unified.handleSubmitOauthCallbackUrl();
+  assert.deepEqual(submitted, []);
+  assert.ok(cancelled.includes(flows[0]) && cancelled.includes(flows[1]));
+  unified.changeOAuthMode('legacy');
+  fixture.flush();
+  await settlePromises();
+  fixture.flush().closeAddModal();
+  fixture.flush();
+  fixture.flush().openPendingOAuthAccount(accounts[0]);
+  fixture.flush();
+  await settlePromises();
+  assert.equal(fixture.flush().oauthMode, 'unified');
+  assert.deepEqual(modes, ['unified', 'legacy', 'unified', 'legacy', 'unified']);
+  assert.equal(new Set(flows).size, flows.length);
+});
+
+test('pending tab saves a grouped draft without starting Google login or closing another tab', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const commands: string[] = [];
+  mockIPC((name, args) => {
+    commands.push(name);
+    if (name === 'prepare_oauth_url') return 'new-link';
+    if (name === 'cancel_oauth_login') return;
+    assert.equal(name, 'create_pending_oauth_account');
+    assert.equal((args as { email: string }).email, 'draft@example.test');
+    assert.equal((args as { note: string }).note, 'draft note');
+    return { ...accounts[0], id: 'draft', pending_oauth: true };
+  });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  fixture.overview.openAddModal('pending');
+  fixture.flush().setPendingOAuthEmailInput('invalid');
+  await fixture.flush().handleSavePendingOAuthAccount();
+  assert.ok(fixture.flush().pendingOAuthEmailError);
+  assert.deepEqual(commands, []);
+  fixture.flush().setPendingOAuthEmailInput(' draft@example.test ');
+  fixture.flush().openOAuthAccountNoteModal();
+  fixture.flush().updateEditingAccountNoteForm({ note: 'draft note' });
+  await fixture.flush().handleSaveAccountNote();
+  const save = fixture.flush().handleSavePendingOAuthAccount;
+  await Promise.all([save(), save()]);
+  assert.equal(fixture.flush().addStatus, 'success');
+  assert.deepEqual(commands, ['create_pending_oauth_account']);
+  assert.deepEqual(fixture.assigned, [['folder', 'draft']]);
+  fixture.flush().changeAddTab('oauth');
+  fixture.flush();
+  await settlePromises();
+  for (const callback of fixture.timers) callback();
+  assert.equal(fixture.flush().showAddModal, true);
+  assert.equal(fixture.flush().pendingOAuthAccount, null);
+  assert.equal(fixture.flush().oauthUrl, 'new-link');
+});
+
+test('switching tabs cancels the old flow and keeps pending details out of Google login', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const flows: string[] = [];
+  const cancelled: string[] = [];
+  const logins: Record<string, unknown>[] = [];
+  mockIPC((name, args) => {
+    const data = args as Record<string, string>;
+    if (name === 'prepare_oauth_url') { flows.push(data.flowId); return data.flowId; }
+    if (name === 'cancel_oauth_login') { cancelled.push(data.flowId); return; }
+    if (name === 'complete_oauth_login') { logins.push(data); return accounts[0]; }
+    if (name !== 'submit_oauth_callback_url' && name !== 'plugin:event|emit') assert.fail(name);
+  });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  fixture.overview.openAddModal('oauth');
+  fixture.flush();
+  await settlePromises();
+  fixture.flush().setOauthCallbackInput('old-code');
+  fixture.flush().changeAddTab('pending');
+  fixture.flush();
+  await settlePromises();
+  fixture.callbackReceived(flows[0]);
+  assert.deepEqual(cancelled, [flows[0]]);
+  assert.equal(fixture.flush().oauthUrl, '');
+  assert.equal(fixture.flush().oauthCallbackInput, '');
+  assert.equal(logins.length, 0);
+  fixture.flush().setPendingOAuthEmailInput('unrelated@example.test');
+  fixture.flush().openOAuthAccountNoteModal();
+  fixture.flush().updateEditingAccountNoteForm({ note: 'private', accountPassword: 'fixture' });
+  await fixture.flush().handleSaveAccountNote();
+  fixture.flush().changeAddTab('oauth');
+  fixture.flush();
+  await settlePromises();
+  assert.notEqual(flows[1], flows[0]);
+  fixture.flush().setOauthCallbackInput('new-code');
+  await fixture.flush().handleSubmitOauthCallbackUrl();
+  await settlePromises();
+  assert.equal(logins.length, 1);
+  assert.equal(logins[0].flowId, flows[1]);
+  assert.equal(logins[0].expectedEmail, undefined);
+  assert.equal(logins[0].note, undefined);
+  assert.equal(logins[0].accountPassword, undefined);
+});
+
+test('failed unified login can switch the same account to legacy once without auto-fallback', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const modes: string[] = [];
+  const submitted: string[] = [];
+  mockIPC((name, args) => {
+    const data = args as Record<string, string>;
+    if (name === 'prepare_oauth_url') {
+      assert.equal(data.accountId, accounts[0].id);
+      modes.push(data.mode);
+      return data.mode + '-' + modes.length;
+    }
+    if (name === 'submit_oauth_callback_url') {
+      submitted.push(data.callbackUrl);
+      throw new Error('Verification required.\nVerify account: https://accounts.google.com/check');
+    }
+    if (name !== 'cancel_oauth_login') assert.fail(name);
+  });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  fixture.overview.openPendingOAuthAccount(accounts[0]);
+  fixture.flush();
+  await settlePromises();
+  fixture.flush().setOauthCallbackInput('first');
+  await fixture.flush().handleSubmitOauthCallbackUrl();
+  const failure = fixture.flush();
+  assert.match(failure.addMessage, /Verify account/);
+  assert.ok(modes.every(mode => mode === 'unified'));
+  assert.ok(failure.tryLegacyLogin);
+  failure.tryLegacyLogin();
+  fixture.flush();
+  await settlePromises();
+  const retry = fixture.flush();
+  assert.equal(retry.oauthMode, 'legacy');
+  assert.match(retry.oauthUrl, /^legacy-/);
+  assert.equal(retry.pendingOAuthAccount?.id, accounts[0].id);
+  assert.equal(retry.oauthCallbackInput, '');
+  assert.equal(retry.addMessage, '');
+  assert.deepEqual(submitted, ['first']);
+  retry.setOauthCallbackInput('second');
+  await fixture.flush().handleSubmitOauthCallbackUrl();
+  assert.equal(fixture.flush().tryLegacyLogin, undefined);
+  assert.deepEqual(submitted, ['first', 'second']);
+});
+
+
+test('temporary manual quota errors expire without clearing a newer message or prompting for login', async t => {
+  const fixture = renderOverview(async () => { throw Error('Account error: ANTIGRAVITY_QUOTA_CLI_TIMEOUT'); });
+  t.after(fixture.unmount);
+  await fixture.overview.handleRefresh('0');
+  assert.equal(fixture.flush().message?.text, 'common.codexUsage.accountRefreshFailed');
+  const clear = fixture.timers[fixture.timers.length - 1];
+  fixture.flush().setMessage({ text: 'new message' });
+  clear();
+  assert.equal(fixture.flush().message?.text, 'new message');
+  await fixture.flush().handleRefresh('0');
+  fixture.timers[fixture.timers.length - 1]();
+  assert.equal(fixture.flush().message, null);
+  await fixture.flush().handleRefresh('0', 'antigravity', false);
+  assert.equal(fixture.flush().message, null);
+});
+
+test('valid accounts retain temporary failures and CLI setup cases but exclude explicit ineligibility', t => {
+  const reasons = ['ANTIGRAVITY_QUOTA_CLI_FAILED', 'ANTIGRAVITY_QUOTA_CLI_REQUIRED',
+    'ANTIGRAVITY_QUOTA_CLI_REGION_INELIGIBLE', 'invalid_grant'];
+  const original = accounts.slice(0, reasons.length);
+  t.after(() => { accounts.splice(0, reasons.length, ...original); });
+  reasons.forEach((reason, i) => {
+    accounts[i] = { ...original[i],
+      agy_quota_check: { started_at: 200_000_000, error: { reason }, fallback_succeeded: false },
+      quota_error: { message: reason, reason, timestamp: 200 },
+      quota: i === 0 ? { last_updated: 100, models: [{ name: 'gemini', percentage: 49, reset_time: '' }] } : undefined,
+    };
+  });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  fixture.overview.toggleFilterTypeValue('__valid_accounts__');
+  const view = fixture.flush();
+  const ids = new Set(view.filteredAccounts.map(a => a.id));
+  assert.ok(ids.has('0') && ids.has('1'));
+  assert.ok(!ids.has('2') && !ids.has('3'));
+  for (const render of [view.renderGridView, view.renderListView, view.renderCompactView]) {
+    const nodes: ReactNode[] = [render()];
+    for (const node of nodes) {
+      if (!isValidElement<{ children?: ReactNode; title?: string; 'data-historical'?: boolean }>(node)) continue;
+      assert.notEqual(node.props['data-historical'], true);
+      assert.notEqual(node.props.title, 'accounts.actions.viewError');
+      nodes.push(...Children.toArray(node.props.children));
+    }
+  }
 });

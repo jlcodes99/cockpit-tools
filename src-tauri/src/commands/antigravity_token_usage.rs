@@ -69,11 +69,12 @@ pub async fn antigravity_get_token_usage_settings() -> Result<AntigravityTokenUs
 
 #[tauri::command]
 pub async fn antigravity_set_token_usage_data_dir(
+    retain_deleted: Option<bool>,
     custom_dir: Option<String>,
     query: Option<DashboardQueryRequest>,
 ) -> Result<DashboardBundleResponse, String> {
     tokio::task::spawn_blocking(move || {
-        antigravity_token_usage::set_custom_data_dir(custom_dir, query)
+        antigravity_token_usage::set_custom_data_dir(retain_deleted, custom_dir, query)
     })
     .await
     .map_err(|e| format!("Antigravity set token usage data dir task failed: {e}"))?

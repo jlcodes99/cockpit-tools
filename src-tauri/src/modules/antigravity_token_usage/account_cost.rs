@@ -15,6 +15,9 @@ pub(crate) fn observe_desktop_usage() -> Vec<(String, String, u32)> {
     use crate::commands::antigravity_legacy_instance::active_accounts;
     use crate::modules::antigravity_desktop_isolation::instance_gemini_dir;
 
+    if !crate::modules::tray_layout::is_platform_enabled(PLATFORM) {
+        return Vec::new();
+    }
     active_accounts()
         .unwrap_or_default()
         .into_iter()

@@ -406,6 +406,10 @@
     if (rate !== null) fields.push(metricField('speed', '', speedValue, usageLabels.speedHint
       + (speedStale ? ' ' + usageLabels.recent : '') + (sampleTime ? ' · ' + sampleTime : ''),
       { usage: true, stale: speedStale, unit: 'tok/s', unknown: rate === null }));
+    if (Number.isSafeInteger(measured?.firstResponseMs) && measured.firstResponseMs >= 0) {
+      fields.push(metricField('first-response', usageLabels.firstResponse, String(measured.firstResponseMs),
+        usageLabels.firstResponse, { usage: true, unit: 'ms' }));
+    }
     if (cacheMeasurement !== null) fields.push(metricField('cache', usageLabels.cacheShort, cacheShort, usageLabels.cacheHint,
       { usage: true, stale:speedStale, unknown: cacheMeasurement === null }));
     const progress = root.hostAvailable && root.threadId && usageState.__acpProgress?.[root.threadId];

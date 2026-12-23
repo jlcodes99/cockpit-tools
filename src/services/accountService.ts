@@ -96,6 +96,10 @@ export async function reconcileAntigravityActiveAccount(): Promise<string | null
     return await invoke('reconcile_antigravity_active_account');
 }
 
+export function setAntigravityDirectQuota(accountId: string, enabled: boolean): Promise<void> {
+    return invoke('set_antigravity_direct_quota', { accountId, enabled });
+}
+
 export async function fetchAccountQuota(accountId: string): Promise<Account> {
     return await invoke('fetch_account_quota', { accountId });
 }
@@ -115,8 +119,14 @@ export async function startOAuthLogin(
     return await invoke('start_oauth_login', { flowId, ...(update ?? {}), browserId, expectedEmail });
 }
 
-export async function prepareOAuthUrl(flowId: string, accountId?: string): Promise<string> {
-    return await invoke('prepare_oauth_url', { flowId, accountId });
+export type AntigravityLoginMode = 'unified' | 'legacy';
+
+export async function prepareOAuthUrl(
+    flowId: string,
+    accountId: string | undefined,
+    mode: AntigravityLoginMode,
+): Promise<string> {
+    return await invoke('prepare_oauth_url', { flowId, accountId, mode });
 }
 
 export async function completeOAuthLogin(

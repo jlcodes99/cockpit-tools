@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "{{target}} へ大きなリクエスト（{{size}}）を送信中に応答待ちでタイムアウトしました。会話履歴や画像サイズが大きすぎる可能性があります。会話を圧縮するか新しい会話を開いて再試行してください。"
     },
     "codexUsage": {
+      "choiceCatalogMissing": "プロバイダーのモデル一覧に追加して保存してください。テストは一時経路のみで有効です。",
       "averageRemaining": "平均残量",
       "choiceNext": "次回以降",
       "choiceAuto": "自動選択",
@@ -2530,6 +2531,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "使用枠の確認方法",
+      "timeout": "使用枠の確認がタイムアウトしました",
+      "official": "公式 CLI（推奨）",
+      "officialHint": "既定では公式 agy CLI で使用枠を確認します。失敗しても自動では切り替わりません。",
+      "directRisk": "トークンで直接照会（リスク）",
+      "quotaDenied": "使用枠の確認権限がありません",
+      "subscriptionRequired": "サブスクリプションが必要です",
+      "identityMismatch": "CLI アカウントが一致しません",
+      "directWarning": "Google 利用規約第 6 条では、外部アプリが公式実行環境の外で Antigravity の OAuth 認証情報を直接使うことを禁止しています。違反すると Antigravity の利用が停止される場合があります。",
+      "selected": "現在の方法：{{method}}",
+      "enableDirect": "このアカウントのみ直接照会",
+      "restoreCli": "公式 CLI に戻す",
+      "directScope": "このアカウントの手動・自動更新時に、Cockpit がアクセストークンを Google に直接送信して使用枠を照会します。いつでも公式 CLI に戻せます。",
+      "switchedFailed": "方法を変更しましたが、使用枠を取得できませんでした。再試行するか、元の方法に戻してください。",
+      "terms": "公式利用規約",
+      "faq": "公式 FAQ",
       "userinfoConnectionClosed": "Google への接続が中断されました",
       "queryFailed": "agy の照会に失敗しました",
       "cliDiagnostic": "CLI の実行情報",
@@ -2552,7 +2569,7 @@
       "install": {
         "bannerMissingTitle": "agy CLI をインストール",
         "bannerOutdatedTitle": "agy v{{current}} は古いバージョンです（v{{minimum}}+ が必要）",
-        "bannerDesc": "統合認証とその更新には agy v{{version}} 以降が必要です。",
+        "bannerDesc": "Google 認証とその更新には agy v{{version}} 以降が必要です。",
         "installAction": "agy を導入",
         "upgradeAction": "agy を更新",
         "configureAction": "パス設定",
@@ -2563,7 +2580,7 @@
         "statusReady": "利用可能 (v{{version}})",
         "statusOutdated": "要更新 (v{{version}})",
         "minimumVersionLabel": "最低必要バージョン",
-        "versionRequirements": "使用枠の確認 v{{quota}} 以降 · 統合認証 v{{login}} 以降",
+        "versionRequirements": "使用枠の確認 v{{quota}} 以降 · Google 認証 v{{login}} 以降",
         "currentPathLabel": "有効なパス",
         "defaultPathLabel": "既定の保存先",
         "autoSectionTitle": "公式ソースから自動インストール",
@@ -2590,7 +2607,7 @@
           "generic": "agy の導入に失敗しました: {{error}}"
         }
       },
-      "unsupported": "この Team / Enterprise アカウントではクオータ表示に対応していません",
+      "unsupported": "このアカウントの使用枠は現在表示できません。",
       "unsupportedShort": "クオータ非対応"
     },
     "recycleBinDescription": "削除したアカウントはローカルに保存され、復元やエクスポートができます。復元しても、アカウントの切り替えやクライアントの起動は自動で行われません。",
@@ -2789,6 +2806,8 @@
       "success": "OAuth 認証成功",
       "failed": "OAuth 認証失敗: {{error}}",
       "hint": "ブラウザで Google OAuth を完了することを推奨します。",
+      "pendingHint": "メールアドレスとメモを保存しておき、後でアカウントカードから認証できます。",
+      "targetHint": "上記の Google アカウントでログインし、認証コードを貼り付けてください。",
       "pendingEmailPlaceholder": "Google アカウントのメールアドレスを入力",
       "start": "OAuth 認証を開始",
       "continue": "認証済み、続行",
@@ -2799,9 +2818,14 @@
       "modeUnified": "Google 認証",
       "openGoogle": "Google でログイン",
       "authorizeNow": "今すぐ認証",
+      "method": "認証方法",
+      "unifiedRecommended": "統合認証（推奨）",
+      "legacyCompatibility": "旧方式（互換モード）",
+      "tryLegacy": "旧方式で認証",
+      "legacyWarning": "旧方式ではログイン後にアカウントを保存してから使用枠を確認します。Google の確認が必要な場合があります。互換性の問題で使えなくなる可能性があります。",
       "unifiedHint": "ブラウザで Google にログインし、表示されたコードをコピーしてください。",
       "unifiedCallbackPlaceholder": "Google の認証コードを貼り付け",
-      "unifiedCliRequired": "統合認証 / Team OAuth には公式 agy CLI（v1.5.28+）が必要です。先にインストールまたは設定してください。",
+      "unifiedCliRequired": "Google 認証 には公式 agy CLI（v1.5.28+）が必要です。先にインストールまたは設定してください。",
       "cliProbeTimeout": "agy のバージョン確認がタイムアウトしました。再試行してください。",
       "cliProbeFailed": "バージョン確認のために agy を実行できません。CLI のパスを確認して再試行してください。",
       "cliProbeInvalidVersion": "agy のバージョンを判別できません。agy --version の出力を確認してください。",
@@ -3462,6 +3486,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "周期が変わらず、追加利用・契約更新がない場合の予測",
+      "pool": "プール概要",
+      "reserve": "週間の推奨予備量",
+      "expiresFirst": "リセット前に期限切れ",
+      "poolHint": "過去24時間・15分間隔。各アカウントは同じ重み。空白はデータ不足。回復量は推定値です。",
       "storage": {
         "title": "履歴の保存",
         "recordCount": "記録数",
@@ -3558,7 +3587,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex は Guardian の予算修正を確認できませんでした。このインスタンスの Guardian 設定（{{path}}）を確認して、再試行してください。",
-      "sessionRestoreFailed": "セッションの修復に失敗し、バックアップの復元が完了していません。起動を停止しました。再試行する前にログとバックアップを確認してください。",
+      "sessionRestoreFailed": "セッションの修復に失敗し、バックアップの復元が完了していません。再試行する前にログとバックアップを確認してください。",
       "bindingFailed": "アカウントの関連付けを確認できません。起動を中止しました。切り替えを再試行してください。",
       "processScanFailed": "既存のバックグラウンドプロセスを確認できません。起動を中止しました。再試行してください。",
       "proxyEntryFailed": "設定されたプロキシを起動できません。別の経路は使用していません。再試行してください。",
@@ -3691,6 +3720,7 @@
         "weekly": "週間"
       },
       "sessionResume": {
+        "quotaResume": "24時間以内にプールの枠が回復したら再開（デスクトップを開いたままにする）",
         "waitSeconds": "各セッションの準備が整うまでの最大待機時間（秒）",
         "allRunning": "停止前に実行中だったすべてのセッション",
         "allRunningHint": "デスクトップ専用です。Codex の自動再開を待ち、今回の停止で中断したままのセッションにのみ、以下のプロンプトを 1 回ずつ送信します。",
@@ -4831,6 +4861,7 @@
         "confirm": "セッションをコピー"
       },
       "repairModal": {
+        "restorePins": "バックアップからピン留めを復元",
         "historyDuplicateOrdinals": "以下の履歴には重複した連番があります。履歴インデックスの修復ではスキップされ、完全修復は続行できません。他のセッションでは「会話インデックス修復」を選択してください。\n{{details}}",
         "projectsDeferredAction": "インスタンスを終了し、セッション修復で「ローカルプロジェクト」を選択してください。",
         "projectsStopHint": "復元前に選択したインスタンスを終了してください。変更内容は今すぐプレビューできます。",
@@ -5507,7 +5538,7 @@
         "modelCustom": "カスタムモデル…",
         "modelLabel": "テストモデル",
         "modelCustomPlaceholder": "モデル ID（例: gpt-6.1-sol）",
-        "modelHint": "任意：共通テストモデル。空欄時は各プロバイダーの一覧から自動選択します。"
+        "modelHint": "任意：共通テストモデル。空欄時は各プロバイダーの一覧から自動選択します。 テストではアカウントプール用の保存済みモデル一覧は更新されません。"
       },
       "enableAndStart": "起動",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "すべてのアカウント"
     },
     "dataDir": {
+      "keepDeleted": "削除後も使用量を保持",
+      "clearDeleted": "保持を停止し、削除した会話の使用量を消去しますか？",
       "label": "データフォルダ：",
       "customBadge": "カスタム",
       "choose": "フォルダ変更",

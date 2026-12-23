@@ -354,6 +354,7 @@ export interface AntigravityRehydrateStatus {
 }
 
 export interface AntigravityTokenUsageSettings {
+  retainDeleted?: boolean;
   customDataDir: string | null;
   effectiveDataDir: string;
   defaultDataDir: string;

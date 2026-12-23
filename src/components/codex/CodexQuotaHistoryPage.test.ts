@@ -26,6 +26,7 @@ function renderHistory(t: TestContext, now = localMidnight(7) - 2_000) {
     },
     "react-i18next": { useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) },
     "../SingleSelectDropdown": {},
+    "./CodexPoolForecastPanel": {},
     "./CodexQuotaHistoryDetails": {},
     "./CodexQuotaHistorySettings": {},
     "./CodexAccountPlanBadge": {},

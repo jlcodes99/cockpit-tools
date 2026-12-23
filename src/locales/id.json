@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "Mengirim permintaan besar ({{size}}) ke {{target}} kehabisan waktu sebelum menerima respons. Riwayat atau gambar yang terlalu besar mungkin melebihi batas unggah atau upstream; padatkan percakapan atau mulai yang baru lalu coba lagi."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "Tambahkan model ke katalog dan simpan. Pengujian memakai rute sementara.",
       "averageRemaining": "Rata-rata sisa",
       "choiceNext": "Permintaan berikut",
       "choiceAuto": "Otomatis",
@@ -2577,6 +2578,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "Cara cek kuota",
+      "timeout": "Waktu cek kuota habis",
+      "official": "CLI resmi (disarankan)",
+      "officialHint": "Secara default, kuota diperiksa melalui CLI resmi agy. Metode tidak berubah otomatis saat gagal.",
+      "directRisk": "Cek langsung dengan token (risiko)",
+      "quotaDenied": "Akses kuota ditolak",
+      "subscriptionRequired": "Perlu langganan",
+      "identityMismatch": "Akun CLI tidak cocok",
+      "directWarning": "Pasal 6 persyaratan Google melarang aplikasi pihak ketiga menggunakan kredensial OAuth Antigravity secara langsung di luar lingkungan resmi. Pelanggaran dapat menyebabkan akses Antigravity ditangguhkan.",
+      "selected": "Metode saat ini: {{method}}",
+      "enableDirect": "Aktifkan cek langsung untuk akun ini",
+      "restoreCli": "Kembali ke CLI",
+      "directScope": "Hanya untuk akun ini, Cockpit akan mengirim token akses langsung ke Google saat memeriksa kuota secara manual maupun otomatis. Anda dapat kembali ke CLI kapan saja.",
+      "switchedFailed": "Metode berubah, tetapi pemeriksaan kuota gagal. Coba lagi atau kembali ke metode sebelumnya.",
+      "terms": "Persyaratan Google",
+      "faq": "FAQ resmi",
       "userinfoConnectionClosed": "Koneksi ke Google terputus",
       "queryFailed": "Kueri agy gagal",
       "cliDiagnostic": "Lingkungan CLI",
@@ -2599,7 +2616,7 @@
       "install": {
         "bannerMissingTitle": "Pasang agy CLI",
         "bannerOutdatedTitle": "agy v{{current}} sudah kedaluwarsa (perlu v{{minimum}}+)",
-        "bannerDesc": "Login terpadu dan perpanjangan sesi memerlukan agy v{{version}} atau lebih baru.",
+        "bannerDesc": "Login dan perpanjangan sesi memerlukan agy v{{version}} atau lebih baru.",
         "installAction": "Pasang agy",
         "upgradeAction": "Perbarui agy",
         "configureAction": "Atur jalur",
@@ -2610,7 +2627,7 @@
         "statusReady": "Siap (v{{version}})",
         "statusOutdated": "Kedaluwarsa (v{{version}})",
         "minimumVersionLabel": "Versi minimum",
-        "versionRequirements": "Kuota v{{quota}}+ · Login terpadu v{{login}}+",
+        "versionRequirements": "Kuota v{{quota}}+ · Login v{{login}}+",
         "currentPathLabel": "Jalur aktif",
         "defaultPathLabel": "Lokasi pasang bawaan",
         "autoSectionTitle": "Pasang otomatis dari sumber resmi",
@@ -2637,7 +2654,7 @@
           "generic": "Gagal memasang agy: {{error}}"
         }
       },
-      "unsupported": "Tampilan kuota tidak didukung untuk akun Team / Enterprise ini",
+      "unsupported": "Kuota akun ini belum dapat ditampilkan.",
       "unsupportedShort": "Kuota tdk ada"
     },
     "recycleBinDescription": "Akun yang dihapus disimpan secara lokal dan dapat dipulihkan atau diekspor. Pemulihan tidak otomatis mengganti akun aktif atau menjalankan klien.",
@@ -2872,6 +2889,8 @@
       "success": "OAuth berhasil diotorisasi",
       "failed": "Otorisasi OAuth gagal: {{error}}",
       "hint": "Kami merekomendasikan untuk menyelesaikan otorisasi Google OAuth di peramban Anda.",
+      "pendingHint": "Simpan email dan catatan sekarang. Anda dapat masuk nanti dari kartu akun.",
+      "targetHint": "Masuk dengan akun Google di atas, lalu tempel kode otorisasi.",
       "pendingEmailPlaceholder": "Masukkan email akun Google",
       "start": "Mulai otorisasi OAuth",
       "continue": "Saya sudah mengotorisasi, lanjutkan",
@@ -2882,13 +2901,18 @@
       "modeUnified": "Masuk Google",
       "openGoogle": "Masuk dengan Google",
       "authorizeNow": "Izinkan sekarang",
+      "method": "Metode masuk",
+      "unifiedRecommended": "Terpadu (disarankan)",
+      "legacyCompatibility": "Lama (mode kompatibilitas)",
+      "tryLegacy": "Coba cara lama",
+      "legacyWarning": "Cara lama menyimpan akun sebelum memeriksa kuota. Google mungkin tetap meminta verifikasi. Metode ini bisa tidak kompatibel atau berhenti berfungsi.",
       "unifiedHint": "Masuk ke Google di peramban dan salin kode yang muncul.",
       "unifiedCallbackPlaceholder": "Tempel kode dari Google",
-      "unifiedCliRequired": "OAuth Terpadu / Team memerlukan CLI resmi agy (v1.5.28+). Instal atau atur jalurnya terlebih dahulu.",
+      "unifiedCliRequired": "OAuth memerlukan CLI resmi agy (v1.5.28+). Instal atau atur jalurnya terlebih dahulu.",
       "cliProbeTimeout": "Waktu pemeriksaan versi agy habis. Coba lagi.",
       "cliProbeFailed": "Tidak dapat menjalankan agy untuk memeriksa versinya. Periksa jalur CLI dan coba lagi.",
       "cliProbeInvalidVersion": "Versi agy tidak dikenali. Periksa keluaran agy --version.",
-      "unifiedCliOutdated": "Versi agy CLI yang terpasang terlalu lama untuk OAuth Terpadu / Team. Harap tingkatkan ke v1.5.28+.",
+      "unifiedCliOutdated": "Versi agy CLI yang terpasang terlalu lama untuk OAuth. Harap tingkatkan ke v1.5.28+.",
       "googleCallbackError": "Google mengembalikan kesalahan OAuth ({{error}}). Untuk akun Workspace / Team / Enterprise, beralihlah ke mode \"Terpadu (agy)\" dan coba lagi."
     },
     "token": {
@@ -3509,6 +3533,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "Perkiraan siklus tetap tanpa pemakaian atau perpanjangan",
+      "pool": "Ringkasan akun",
+      "reserve": "Cadangan mingguan",
+      "expiresFirst": "Kedaluwarsa sebelum reset",
+      "poolHint": "24 jam per 15 menit. Bobot akun sama. Bagian kosong berarti data tidak lengkap. Kenaikan berupa estimasi.",
       "storage": {
         "title": "Penyimpanan riwayat",
         "recordCount": "Jumlah catatan",
@@ -3605,7 +3634,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex tidak dapat memverifikasi perbaikan anggaran Guardian. Periksa pengaturan Guardian pada instans ini ({{path}}), lalu coba lagi.",
-      "sessionRestoreFailed": "Perbaikan sesi gagal dan pemulihan cadangan belum selesai. Peluncuran dihentikan; periksa log dan cadangan sebelum mencoba lagi.",
+      "sessionRestoreFailed": "Perbaikan sesi gagal dan pemulihan cadangan belum selesai. Periksa log dan cadangan sebelum mencoba lagi.",
       "bindingFailed": "Tidak dapat memastikan akun yang terhubung. Proses mulai dihentikan; coba beralih akun lagi.",
       "processScanFailed": "Tidak dapat memeriksa proses latar belakang sebelumnya. Proses mulai dihentikan; coba lagi.",
       "proxyEntryFailed": "Proxy yang dikonfigurasi tidak dapat dimulai. Rute lain tidak digunakan; coba lagi.",
@@ -3738,6 +3767,7 @@
         "weekly": "Weekly​"
       },
       "sessionResume": {
+        "quotaResume": "Lanjutkan saat kuota kembali dalam 24 jam (biarkan aplikasi terbuka)",
         "waitSeconds": "Waktu tunggu maksimum hingga setiap sesi siap (detik)",
         "allRunning": "Semua sesi yang berjalan sebelum dihentikan",
         "allRunningHint": "Khusus instans desktop. Setelah menunggu Codex melanjutkan tugas secara otomatis, kirim perintah di bawah sekali ke setiap sesi yang masih terputus akibat penghentian ini.",
@@ -5010,6 +5040,7 @@
         "confirm": "Salin sesi"
       },
       "repairModal": {
+        "restorePins": "Pulihkan sematan dari cadangan",
         "historyDuplicateOrdinals": "Riwayat berikut memiliki nomor urut ganda. Perbaikan indeks melewatinya dan perbaikan penuh tidak dapat dilanjutkan. Pilih “Perbaiki indeks chat” untuk sesi lain.\n{{details}}",
         "projectsDeferredAction": "Tutup instans lalu pilih Proyek lokal di dialog perbaikan sesi.",
         "projectsStopHint": "Tutup instans terpilih sebelum memulihkan. Anda dapat melihat pratinjau sekarang.",
@@ -5554,7 +5585,7 @@
         "modelCustom": "Model kustom…",
         "modelLabel": "Model uji",
         "modelCustomPlaceholder": "ID model, mis. gpt-6.1-sol",
-        "modelHint": "Opsional: model bersama. Kosong = otomatis dari katalog."
+        "modelHint": "Opsional: model bersama. Kosong = otomatis dari katalog. Pengujian tidak mengubah katalog model tersimpan yang digunakan kumpulan akun."
       },
       "enableAndStart": "Mulai",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "Semua Akun"
     },
     "dataDir": {
+      "keepDeleted": "Simpan penggunaan",
+      "clearDeleted": "Berhenti menyimpan dan hapus statistik percakapan yang dihapus?",
       "label": "Folder Data:",
       "customBadge": "Kustom",
       "choose": "Ubah Folder",

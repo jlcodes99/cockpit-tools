@@ -52,6 +52,8 @@ mod diagnostics;
 
 #[path = "codex_app_injection_resume.rs"]
 mod resume;
+#[path = "codex_quota_resume.rs"]
+pub(crate) mod quota_resume;
 pub(crate) use resume::{
     capture_desktop_resume_anchor, clear_desktop_resume_retry, retry_desktop_resume,
     observe_desktop_recovery, run_active_desktop_recovery, run_desktop_resume, schedule_desktop_resume,
@@ -941,6 +943,8 @@ struct InjectionGrokQuotaLine {
 #[derive(Debug, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 struct QuotaResponse {
+    resume_ready: Option<bool>,
+    resume_reset_at: Option<i64>,
     #[serde(default)]
     remote: Option<Value>,
     weekly_remaining_percent: Option<i64>,
@@ -962,6 +966,8 @@ struct QuotaResponse {
 impl QuotaResponse {
     fn empty_pool() -> Self {
         Self {
+            resume_ready: None,
+            resume_reset_at: None,
             remote: None,
             weekly_remaining_percent: None,
             five_hour_remaining_percent: None,
@@ -2738,6 +2744,7 @@ async fn run_injection_loop(
     let mut balance_fetch_tasks = JoinSet::new();
     let mut quota_fetch_due = true;
     let mut quota_read = QuotaReadState::default();
+    let mut monitor = quota_resume::Monitor::new(&instance_id);
     let mut balance_fetch_due = true;
     let mut balance_snapshot_pending = false;
     let mut snapshot_wait_started: Option<Instant> = None;
@@ -2769,6 +2776,7 @@ async fn run_injection_loop(
             voice_failure_logged = failed;
         }
         let mut refreshed_empty_pool = false;
+        let mut received_snapshot = false;
         let mut usage_state = usage_poller.collect();
         if let Some(state) = usage_state.as_object_mut() {
             state.insert("__dialog".into(), live_dialog.collect());
@@ -2778,6 +2786,7 @@ async fn run_injection_loop(
             // A manual refresh supersedes the old in-flight snapshot, including its errors.
             if !quota_fetch_due {
                 let result = result.unwrap_or_else(|_| Err("快照任务异常结束".into()));
+                received_snapshot = result.is_ok();
                 quota_read.finish(result, &mut quota);
             }
         }
@@ -3092,6 +3101,11 @@ async fn run_injection_loop(
         );
         let targets = transport.targets(&client, port, &mut polled_targets).await;
         live_dialog.reconcile(targets, port);
+        if received_snapshot && supports_bind_account(bind_account_id.as_deref())
+            && quota.remote.is_none() && quota.acp_pools.is_empty() && quota.provider_quotas.is_empty()
+        {
+            monitor.poll(targets, quota.resume_ready, quota.resume_reset_at);
+        }
         let mut refresh_request_token = None;
         let mut visible_model = None;
         let mut model_reported = false;

@@ -65,6 +65,8 @@ const RECENT_SCAN_REUSE_WINDOW: Duration = Duration::from_millis(2_500);
 #[serde(rename_all = "camelCase")]
 struct PersistedTokenUsageSettings {
     #[serde(default)]
+    retain_deleted: bool,
+    #[serde(default)]
     custom_data_dir: Option<String>,
 }
 
@@ -117,6 +119,7 @@ fn scan_with_companions(state: &mut ScannerState, rebuild: bool) -> ScanResult {
     #[cfg(target_os = "windows")]
     scan_windows_instance_roots(state, &mut primary, rebuild);
     if let Some(ref mut cli_sc) = state.cli_scanner {
+        cli_sc.retain_deleted = state.scanner.retain_deleted;
         let cli_res = cli_sc.scan_for_merge(rebuild, false);
         merge_companion_scan(&mut primary, cli_res, ClientSourceKind::Cli);
     }
@@ -188,6 +191,7 @@ fn scan_isolated_roots(
             .or_insert_with(|| {
                 AntigravityScanner::new(Some(root), state.storage_dir.join(cache), true)
             });
+        scanner.retain_deleted = state.scanner.retain_deleted;
         merge_companion_scan(
             primary,
             scanner.scan_for_merge(rebuild, false),
@@ -255,6 +259,7 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
                 true,
             )
         });
+        scanner.retain_deleted = state.scanner.retain_deleted;
         merge_companion_scan(
             primary,
             scanner.scan_for_merge(rebuild, false),
@@ -295,11 +300,16 @@ fn resolve_storage_dir() -> Result<PathBuf, String> {
 }
 
 fn read_persisted_settings(storage_dir: &Path) -> PersistedTokenUsageSettings {
-    let path = storage_dir.join(SETTINGS_FILE_NAME);
-    fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<PersistedTokenUsageSettings>(&raw).ok())
-        .unwrap_or_default()
+    load_scan_settings(storage_dir).unwrap_or_default()
+}
+
+// A transient settings error must not turn a retention-enabled scan into a purge.
+fn load_scan_settings(storage_dir: &Path) -> Result<PersistedTokenUsageSettings, String> {
+    match fs::read_to_string(storage_dir.join(SETTINGS_FILE_NAME)) {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn write_persisted_settings(
@@ -345,6 +355,7 @@ fn build_settings_snapshot(custom_data_dir: Option<&str>) -> AntigravityTokenUsa
         None => (default_dir.clone(), false),
     };
     AntigravityTokenUsageSettings {
+        retain_deleted: resolve_storage_dir().is_ok_and(|dir| read_persisted_settings(&dir).retain_deleted),
         custom_data_dir: clean_custom,
         effective_data_dir,
         default_data_dir: default_dir,
@@ -408,8 +419,8 @@ fn run_coordinated_scan(
         }
     }
 
+    let persisted = load_scan_settings(&storage_dir)?;
     let state = coord_guard.get_or_insert_with(|| {
-        let persisted = read_persisted_settings(&storage_dir);
         let custom = sanitize_custom_dir(persisted.custom_data_dir.as_deref());
         let cli_scanner = create_cli_scanner(custom.as_deref(), &storage_dir);
         ScannerState {
@@ -424,7 +435,6 @@ fn run_coordinated_scan(
     });
 
     if state.storage_dir != storage_dir {
-        let persisted = read_persisted_settings(&storage_dir);
         let custom = sanitize_custom_dir(persisted.custom_data_dir.as_deref());
         state.storage_dir = storage_dir.clone();
         state.custom_data_dir = custom.clone();
@@ -436,6 +446,7 @@ fn run_coordinated_scan(
         state.instance_scanners.clear();
     }
 
+    state.scanner.retain_deleted = persisted.retain_deleted;
     let scan = Arc::new(scan_with_companions(state, rebuild));
     if let Some(error) = &scan.scan.discovery_error {
         // Keep the existing complete snapshot, including its workspace labels
@@ -540,22 +551,23 @@ pub fn get_token_usage_settings() -> Result<AntigravityTokenUsageSettings, Strin
 }
 
 pub fn set_custom_data_dir(
+    retain_deleted: Option<bool>,
     custom_dir: Option<String>,
     query: Option<DashboardQueryRequest>,
 ) -> Result<DashboardBundleResponse, String> {
     let storage_dir = resolve_storage_dir()?;
     let next_custom = sanitize_custom_dir(custom_dir.as_deref());
-    write_persisted_settings(
-        &storage_dir,
-        &PersistedTokenUsageSettings {
-            custom_data_dir: next_custom.clone(),
-        },
-    )?;
 
     let mut coord_guard = coordinator_lock()
         .lock()
         .map_err(|_| "Antigravity token usage scan lock poisoned".to_string())?;
 
+    let mut settings = load_scan_settings(&storage_dir)?;
+    if let Some(keep) = retain_deleted {
+        settings.retain_deleted = keep;
+    }
+    settings.custom_data_dir = next_custom.clone();
+    write_persisted_settings(&storage_dir, &settings)?;
     let scanner = AntigravityScanner::new(
         next_custom.clone().map(PathBuf::from),
         storage_dir.clone(),
@@ -571,6 +583,7 @@ pub fn set_custom_data_dir(
         #[cfg(target_os = "windows")]
         instance_scanners: HashMap::new(),
     };
+    next_state.scanner.retain_deleted = settings.retain_deleted;
     let scan = Arc::new(scan_with_companions(&mut next_state, false));
     *coord_guard = Some(next_state);
 

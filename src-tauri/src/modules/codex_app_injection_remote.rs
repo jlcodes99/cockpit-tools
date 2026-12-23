@@ -294,6 +294,7 @@ pub(super) fn speed(
             tokens_per_second: rate,
             samples: metrics["samples"].as_u64().unwrap_or(0) as u32,
             observed_at_ms: metrics["observedAt"].as_i64().unwrap_or(0),
+            first_response_ms: None,
             latest_tokens_per_second: selected["tokensPerSecond"].as_f64(),
             latest_input_tokens: selected["inputTokens"].as_i64(),
             latest_cached_tokens: selected["cachedTokens"].as_i64(),

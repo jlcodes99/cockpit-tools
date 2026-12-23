@@ -291,12 +291,14 @@ export async function getAntigravityTokenUsageSettings(): Promise<AntigravityTok
 export async function setAntigravityTokenUsageDataDir(
   customDir: string | null,
   query: DashboardQueryRequest = {},
+  retainDeleted?: boolean,
 ): Promise<DashboardBundleResponse> {
   const calendarKey = queryCalendarKey(query);
   const res = await invoke<DashboardBundleResponse>(
     'antigravity_set_token_usage_data_dir',
     {
       customDir,
+      retainDeleted,
       query,
     },
   );

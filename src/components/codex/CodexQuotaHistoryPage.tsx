@@ -15,6 +15,7 @@ import {
   quotaHistoryDateRange, quotaHistorySeries, quotaHistoryTicks,
   type QuotaHistory, type QuotaHistoryPoint, type QuotaHistoryPreset,
 } from "./codexQuotaHistoryChart";
+import { CodexPoolForecast } from "./CodexPoolForecastPanel";
 import "./CodexQuotaHistoryPage.css";
 
 const PERIODS: QuotaHistoryPreset[] = ["today", "thisWeek", "thisMonth"];
@@ -24,7 +25,8 @@ const SERIES = [
   { key: "weeklyRemaining", label: "codex.thresholds.weekly", css: "weekly" },
 ] as const;
 
-export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
+export function CodexQuotaHistoryPage({ accounts, resolveDisplayName, poolIds }: {
+  poolIds?: string[];
   accounts: CodexAccount[];
   resolveDisplayName: (account: CodexAccount) => string;
 }) {
@@ -48,6 +50,8 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<{ accountId: string; message: string }>();
   const [result, setResult] = useState<{ key: string; history?: QuotaHistory }>();
+  const [showPool, setShowPool] = useState(false);
+  const pool = new Set(poolIds);
   const eligible = accounts.filter((account) => !isCodexApiKeyAccount(account));
   const selectedAccount = eligible.find((account) => account.id === preferredAccountId)
     ?? eligible.find((account) => account.id === defaultAccountId)
@@ -158,9 +162,15 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
                 onClick={() => setView("details")}>{t("codex.quotaHistory.details")}</button>
             </div>
           </>}
+          {pool.size > 0 && <button type="button" className="codex-quota-history__control"
+            aria-pressed={showPool} onClick={() => setShowPool(!showPool)}>
+            {t("codex.quotaHistory.pool")}
+          </button>}
           <CodexQuotaHistorySettings />
         </div>
       </header>
+      {showPool && pool.size > 0 && <CodexPoolForecast accounts={eligible.filter(a => pool.has(a.id))}
+        resolveDisplayName={resolveDisplayName} />}
       {!accountId ? <p className="codex-quota-history__message">{t("codex.quotaHistory.noAccount")}</p> : <>
         <div className="codex-quota-history__filters">
           <div className="codex-quota-history__date-controls">

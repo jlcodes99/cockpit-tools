@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "向 {{target}} 发送较大请求（{{size}}）超时，可能因历史对话或图片体积过大导致上传或上游处理超时，建议先压缩会话或新开对话后重试。"
     },
     "codexUsage": {
+      "choiceCatalogMissing": "指定账号的模型目录缺少当前模型。供应商测试使用临时路由，请将模型加入供应商目录并保存，再重试。",
       "averageRemaining": "平均剩余",
       "choiceNext": "后续请求",
       "choiceAuto": "自动选择",
@@ -2782,6 +2783,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "额度查询方式",
+      "timeout": "额度查询超时",
+      "official": "官方 CLI（推荐）",
+      "officialHint": "默认通过官方 agy 查询额度。查询失败时不会自动切换。",
+      "directRisk": "Token 直查（风险）",
+      "quotaDenied": "无权查询额度",
+      "subscriptionRequired": "需要有效订阅",
+      "identityMismatch": "CLI 账号不一致",
+      "directWarning": "Google 服务条款第 6 条禁止第三方软件在官方运行环境之外直接使用 Antigravity OAuth 凭据。违规可能导致 Antigravity 访问权限被暂停。",
+      "selected": "当前方式：{{method}}",
+      "enableDirect": "仅此账号启用直查",
+      "restoreCli": "切回官方 CLI",
+      "directScope": "开启后，Cockpit 会在此账号手动和自动刷新时直接使用访问令牌向 Google 查询额度。可随时切回官方 CLI。",
+      "switchedFailed": "已切换查询方式，但本次未能获取额度。可重试或切回原方式。",
+      "terms": "官方服务条款",
+      "faq": "官方常见问题",
       "userinfoConnectionClosed": "连接 Google 时中断",
       "queryFailed": "agy 查询失败",
       "cliDiagnostic": "CLI 运行信息",
@@ -2804,7 +2821,7 @@
       "install": {
         "bannerMissingTitle": "安装 agy CLI",
         "bannerOutdatedTitle": "检测到 agy v{{current}} 版本过旧（需 v{{minimum}}+）",
-        "bannerDesc": "统一授权和登录续期需要 agy v{{version}} 或更高版本。",
+        "bannerDesc": "Google 授权和登录续期需要 agy v{{version}} 或更高版本。",
         "installAction": "一键安装",
         "upgradeAction": "一键升级",
         "configureAction": "配置路径",
@@ -2815,7 +2832,7 @@
         "statusReady": "已就绪 (v{{version}})",
         "statusOutdated": "版本过旧 (v{{version}})",
         "minimumVersionLabel": "最低版本要求",
-        "versionRequirements": "额度查询 v{{quota}}+ · 统一授权 v{{login}}+",
+        "versionRequirements": "额度查询 v{{quota}}+ · Google 授权 v{{login}}+",
         "currentPathLabel": "当前生效路径",
         "defaultPathLabel": "默认安装位置",
         "autoSectionTitle": "从官方源一键安装",
@@ -2842,7 +2859,7 @@
           "generic": "安装 agy 失败：{{error}}"
         }
       },
-      "unsupported": "当前 Team / 企业账号暂不支持额度显示",
+      "unsupported": "当前账号暂不支持额度显示",
       "unsupportedShort": "暂不支持额度"
     },
     "desktopInstanceUsage": {
@@ -3087,6 +3104,8 @@
       "success": "OAuth 授权成功",
       "failed": "OAuth 授权失败: {{error}}",
       "hint": "推荐使用浏览器完成 Google 授权",
+      "pendingHint": "先保存邮箱和备注，稍后从账号卡片点击「立即授权」。",
+      "targetHint": "请用上方的 Google 账号登录，再粘贴授权码。",
       "pendingEmailPlaceholder": "输入 Google 账号邮箱",
       "start": "开始 OAuth 授权",
       "continue": "我已授权，继续",
@@ -3097,13 +3116,18 @@
       "modeUnified": "Google 授权",
       "openGoogle": "打开浏览器授权",
       "authorizeNow": "立即授权",
+      "method": "授权方式",
+      "unifiedRecommended": "统一授权（推荐）",
+      "legacyCompatibility": "旧版授权（兼容模式）",
+      "tryLegacy": "尝试旧版授权",
+      "legacyWarning": "旧版登录成功后先保存账号，再查询额度。仍需满足 Google 的验证要求，旧版可能不兼容或停止支持。",
       "unifiedHint": "在浏览器中登录 Google，复制页面显示的授权码。",
       "unifiedCallbackPlaceholder": "粘贴 Google 授权码",
-      "unifiedCliRequired": "统一授权登录需要安装官方 agy CLI（v1.5.28+），请先安装或配置路径。",
+      "unifiedCliRequired": "Google 授权需要安装官方 agy CLI（v1.5.28+），请先安装或配置路径。",
       "cliProbeTimeout": "检测 agy 版本超时，请重试。",
       "cliProbeFailed": "无法运行 agy 检测版本，请检查 CLI 路径后重试。",
       "cliProbeInvalidVersion": "无法识别 agy 版本，请检查 agy --version 的输出。",
-      "unifiedCliOutdated": "当前 agy CLI 版本过旧，不支持统一授权登录，请升级至 v1.5.28+。",
+      "unifiedCliOutdated": "当前 agy CLI 版本过旧，不支持 Google 授权，请升级至 v1.5.28+。",
       "googleCallbackError": "Google 授权失败（{{error}}），请检查所选授权方式后重试。"
     },
     "token": {
@@ -3714,6 +3738,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "按周期不变、无新增消耗、到期不续订估算",
+      "pool": "账号池总览",
+      "reserve": "建议周保留量",
+      "expiresFirst": "重置前到期",
+      "poolHint": "近 24 小时 · 每 15 分钟采样 · 账号等权，数据不足处留空，重置增量为估算。",
       "storage": {
         "title": "历史存储",
         "recordCount": "记录数",
@@ -3810,7 +3839,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex 未能验证 Guardian 预算修复。请检查该实例实际使用的 Guardian 配置（{{path}}），然后重试。",
-      "sessionRestoreFailed": "会话修复失败，备份恢复未完成，已停止启动。请先检查日志和备份，再重试。",
+      "sessionRestoreFailed": "会话修复失败，备份恢复未完成。请先检查日志和备份，再重试。",
       "bindingFailed": "无法确认账号绑定，已停止启动，请重试切号。",
       "processScanFailed": "无法检查旧后台进程，已停止启动，请重试。",
       "proxyEntryFailed": "配置的代理入口无法启动，未改用其他出口，请重试。",
@@ -3943,6 +3972,7 @@
         "weekly": "周"
       },
       "sessionResume": {
+        "quotaResume": "账号池额度恢复后续跑（24 小时内，保持桌面端运行）",
         "waitSeconds": "等待每个会话就绪的最长时间（秒）",
         "allRunning": "停止前所有正在执行的会话",
         "allRunningHint": "仅用于桌面实例。先等待 Codex 自行恢复，再向仍因本次停止而中断的会话各发送一次下方提示。",
@@ -5136,7 +5166,7 @@
         "modelCustom": "自定义模型…",
         "modelLabel": "测试模型",
         "modelCustomPlaceholder": "输入模型 ID，例如 gpt-6.1-sol",
-        "modelHint": "可选统一模型。留空则按各供应商目录或探测结果自动选择。"
+        "modelHint": "可选统一模型。留空则按各供应商目录或探测结果自动选择。 测试不会修改账号池使用的模型目录。要在池内指定该模型，请先将它加入供应商目录并保存。"
       },
       "enableAndStart": "启动",
       "instance": {
@@ -5809,6 +5839,7 @@
         "confirm": "导入选中会话"
       },
       "repairModal": {
+        "restorePins": "从备份恢复置顶",
         "historyDuplicateOrdinals": "以下历史记录存在重复序号。修复历史索引会跳过这些记录，完整修复无法继续。可选择「修复会话索引」处理其他会话。\n{{details}}",
         "projectsDeferredAction": "请退出实例，然后在「修复历史会话」中选择「本地项目」继续。",
         "projectsStopHint": "恢复前请完全退出所选实例。现在可以预览变更。",
@@ -10925,6 +10956,8 @@
       "searchPlaceholder": "搜索标题、会话 ID、工作区、模型…"
     },
     "dataDir": {
+      "keepDeleted": "保留已删会话用量",
+      "clearDeleted": "关闭保留并清除已删除会话的用量统计？",
       "instanceDirs": "已纳入 {{count}} 个副实例数据目录",
       "label": "数据目录：",
       "customBadge": "自定义",

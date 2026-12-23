@@ -394,3 +394,30 @@ fn keeps_cli_usage_and_its_turn_details_when_the_desktop_has_only_a_summary() {
     assert_eq!(shared.summary.client_source, ClientSourceKind::Desktop);
     assert_eq!(shared.summary.exact.total_tokens, expected);
 }
+
+#[test]
+fn deleted_usage_survives_rebuild_restart_and_restoration_without_double_counting() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("antigravity");
+    let cache = tmp.path().join("cache");
+    let dir = root.join("conversations");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("example.db");
+    let rows = [(0, 1_731_628_800, "sample", 1000, 100, 200, 4000)];
+    let scan = |keep, rebuild| {
+        let mut scanner = AntigravityScanner::new(Some(root.clone()), cache.clone(), true);
+        scanner.retain_deleted = keep;
+        scanner.scan(rebuild, true).conversations.iter()
+            .map(|row| row.summary.exact.total_tokens).sum::<u64>()
+    };
+    write_test_usage_db(&file, &rows);
+    assert_eq!(scan(true, false), 5300);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(scan(true, true), 5300);
+    assert_eq!(scan(true, false), 5300);
+    write_test_usage_db(&file, &rows);
+    assert_eq!(scan(true, false), 5300);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(scan(false, false), 0);
+    assert_eq!(scan(true, false), 0);
+}

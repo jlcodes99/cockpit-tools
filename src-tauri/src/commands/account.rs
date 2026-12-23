@@ -324,6 +324,20 @@ pub async fn set_current_account(
 }
 
 #[tauri::command]
+pub async fn set_antigravity_direct_quota(account_id: String, enabled: bool) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        modules::account::update_account_fields(&account_id, |account| {
+            account.direct_quota = enabled;
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())??;
+    modules::websocket::broadcast_data_changed("quota_method");
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn fetch_account_quota(account_id: String) -> AppResult<models::Account> {
     let mut account = modules::load_account(&account_id).map_err(AppError::Account)?;
     let quota = modules::fetch_quota_with_fresh_token(&mut account, true).await?;

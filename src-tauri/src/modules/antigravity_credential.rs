@@ -1153,18 +1153,22 @@ pub(crate) fn read_live_antigravity_credential_source_silent(
         if credential.is_some() || route.unified || route.file_only {
             return Ok(credential.map(system_source));
         }
-        if crate::modules::antigravity_legacy_instance::resolve_auth_mode()
-            == crate::modules::antigravity_legacy_instance::AntigravityDesktopAuthMode::LegacyStateDb
-        {
-            if let Ok(db_path) = crate::modules::antigravity_paths::legacy_state_db_path() {
-                if let Some(refresh_token) = read_state_db_refresh_token_from_path_silent(&db_path)
-                {
-                    let fingerprint = observation_fingerprint(&refresh_token, None);
-                    return Ok(Some(LiveAntigravityCredentialSource::StateDb {
-                        refresh_token,
-                        fingerprint,
-                    }));
-                }
+        if let Ok(db_path) = crate::modules::antigravity_paths::legacy_state_db_path() {
+            if let Some(refresh_token) = read_legacy_token_if_present(
+                &db_path,
+                &LAST_DESKTOP_MISS,
+                || {
+                    let path = crate::modules::config::get_user_config().antigravity_legacy_app_path;
+                    let (version, _) = crate::commands::system::cached_antigravity_switch_versions();
+                    format!("{path}|{}", version.unwrap_or_default())
+                },
+                crate::modules::antigravity_legacy_instance::detected_auth_mode,
+            ) {
+                let fingerprint = observation_fingerprint(&refresh_token, None);
+                return Ok(Some(LiveAntigravityCredentialSource::StateDb {
+                    refresh_token,
+                    fingerprint,
+                }));
             }
         }
         return Ok(None);
@@ -1363,6 +1367,56 @@ fn windows_credential_stamp(user: &str) -> String {
     }
 }
 
+// A stamp only signals a potential change. Never discover the installation here.
+// The actual credential read below still verifies the version before using a legacy DB.
+#[cfg(any(windows, test))]
+fn legacy_db_stamp(db: &std::path::Path) -> Option<String> {
+    db.is_file().then(|| {
+        format!(
+            "ldb={}|lwal={}",
+            path_stamp(db),
+            path_stamp(&db.with_extension("vscdb-wal"))
+        )
+    })
+}
+
+// Uninstalling Desktop can leave a profile behind. Back off only silent reads,
+// never launch, switch or explicit path discovery. No credential is cached.
+#[cfg(any(windows, test))]
+type DesktopMiss = std::sync::Mutex<Option<(String, std::time::Instant)>>;
+#[cfg(windows)]
+static LAST_DESKTOP_MISS: DesktopMiss = std::sync::Mutex::new(None);
+
+#[cfg(any(windows, test))]
+fn read_legacy_token_if_present(
+    db: &std::path::Path,
+    last_miss: &DesktopMiss,
+    installation_key: impl FnOnce() -> String,
+    resolve_mode: impl FnOnce()
+        -> Option<super::antigravity_legacy_instance::AntigravityDesktopAuthMode>,
+) -> Option<String> {
+    use super::antigravity_legacy_instance::AntigravityDesktopAuthMode;
+    use std::time::{Duration, Instant};
+
+    let stamp = legacy_db_stamp(db)?;
+    let key = format!("{}|{stamp}", installation_key());
+    let recent_miss = last_miss
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|(previous, at)| previous == &key && at.elapsed() < Duration::from_secs(300));
+    if recent_miss {
+        return None;
+    }
+    let mode = resolve_mode();
+    *last_miss.lock().unwrap_or_else(|e| e.into_inner()) =
+        mode.is_none().then(|| (key, Instant::now()));
+    if mode != Some(AntigravityDesktopAuthMode::LegacyStateDb) {
+        return None;
+    }
+    read_state_db_refresh_token_from_path_silent(db)
+}
+
 /// Build a cheap change stamp for 2-second Antigravity external-switch polling
 /// without spawning external Keychain tools or making network calls.
 pub fn read_antigravity_watch_stamp() -> String {
@@ -1405,20 +1459,8 @@ pub fn read_antigravity_watch_stamp() -> String {
     }
 
     #[cfg(target_os = "windows")]
-    {
-        if crate::modules::antigravity_legacy_instance::resolve_auth_mode()
-            == crate::modules::antigravity_legacy_instance::AntigravityDesktopAuthMode::LegacyStateDb
-        {
-            if let Ok(legacy_db) = crate::modules::antigravity_paths::legacy_state_db_path() {
-                if legacy_db.is_file() {
-                    parts.push(format!("ldb={}", path_stamp(&legacy_db)));
-                    parts.push(format!(
-                        "lwal={}",
-                        path_stamp(&legacy_db.with_extension("vscdb-wal"))
-                    ));
-                }
-            }
-        }
+    if let Ok(db) = crate::modules::antigravity_paths::legacy_state_db_path() {
+        parts.extend(legacy_db_stamp(&db));
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -1458,6 +1500,80 @@ pub(super) fn read_antigravity_credential_file(
 
 #[cfg(test)]
 mod instance_credential_tests {
+    #[test]
+    fn absent_windows_profile_never_probes_version_and_new_db_and_wal_change_stamp() {
+        use super::super::antigravity_legacy_instance::AntigravityDesktopAuthMode;
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("state.vscdb");
+        let stamp = || super::legacy_db_stamp(&db);
+        let miss = super::DesktopMiss::default();
+        let check = |resolve: fn() -> Option<AntigravityDesktopAuthMode>| {
+            super::read_legacy_token_if_present(&db, &miss, String::new, resolve)
+        };
+        for _ in 0..8 {
+            assert!(stamp().is_none());
+            assert!(check(|| panic!("version probe")).is_none());
+        }
+        std::fs::write(&db, []).unwrap();
+        assert!(check(|| None).is_none());
+        for _ in 0..8 {
+            assert!(check(|| panic!("repeated discovery")).is_none());
+        }
+        let before = stamp();
+        assert!(before.is_some());
+        std::fs::write(db.with_extension("vscdb-wal"), b"changed").unwrap();
+        assert_ne!(stamp(), before);
+        let mut checked = false;
+        assert!(
+            super::read_legacy_token_if_present(&db, &miss, String::new, || {
+                checked = true;
+                Some(AntigravityDesktopAuthMode::SystemCredential)
+            })
+            .is_none()
+        );
+        assert!(checked);
+    }
+
+    #[test]
+    fn legacy_watch_rechecks_after_install_change_and_reads_only_confirmed_legacy_tokens() {
+        use super::super::antigravity_legacy_instance::AntigravityDesktopAuthMode::*;
+        use crate::utils::protobuf::{create_oauth_info, create_unified_topic_entry};
+        use base64::{engine::general_purpose::STANDARD, Engine};
+
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("state.vscdb");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute("CREATE TABLE ItemTable(key TEXT, value TEXT)", [])
+            .unwrap();
+        let entry = create_unified_topic_entry(
+            "oauthTokenInfoSentinelKey",
+            &create_oauth_info("test", "legacy-refresh", 123),
+        );
+        conn.execute(
+            "INSERT INTO ItemTable VALUES ('antigravityUnifiedStateSync.oauthToken', ?)",
+            [STANDARD.encode(entry)],
+        )
+        .unwrap();
+        drop(conn);
+
+        let miss = super::DesktopMiss::default();
+        let read = |path: &str, mode| {
+            super::read_legacy_token_if_present(&db, &miss, || path.to_owned(), || mode)
+        };
+        assert_eq!(read("old", None), None);
+        assert_eq!(
+            read("new", Some(LegacyStateDb)).as_deref(),
+            Some("legacy-refresh")
+        );
+        assert_eq!(read("new", Some(SystemCredential)), None);
+        assert_eq!(read("new", None), None);
+        miss.lock().unwrap().as_mut().unwrap().1 -= std::time::Duration::from_secs(301);
+        assert_eq!(
+            read("new", Some(LegacyStateDb)).as_deref(),
+            Some("legacy-refresh")
+        );
+    }
+
     #[test]
     fn sync_desktop_profile_state_clears_scope_and_updates_last_login_username() {
         let dir = tempfile::tempdir().unwrap();

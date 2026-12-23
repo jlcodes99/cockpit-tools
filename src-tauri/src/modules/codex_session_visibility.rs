@@ -11,3 +11,6 @@ include!("codex_session_visibility_rollout_scan.rs");
 include!("codex_session_visibility_catalog.rs");
 include!("codex_session_visibility_sqlite_repair.rs");
 include!("codex_session_visibility_backup.rs");
+
+#[path = "codex_pin_restore.rs"]
+pub(crate) mod pin_restore;

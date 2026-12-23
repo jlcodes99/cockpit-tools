@@ -1,3 +1,4 @@
+import { CodexBackupPins } from "./CodexBackupPins";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, RefreshCw, Search, X } from "lucide-react";
@@ -264,7 +265,8 @@ export function CodexSessionVisibilityRepairModal({
     set: setError,
   } = useModalErrorState();
 
-  const running = status === "running" || status === "previewing";
+  const [pinBusy, setPinBusy] = useState(false);
+  const running = pinBusy || status === "running" || status === "previewing";
   const repairing = status === "running";
   const previewing = status === "previewing";
   const uniqueSelectedSessionIds = useMemo(
@@ -970,7 +972,11 @@ export function CodexSessionVisibilityRepairModal({
               </div>
             </div>
           </div>
-          {running && (
+          {!isHistoryRepair && selectedInstanceScope === "target" && selectedInstanceId && (
+            <CodexBackupPins key={selectedInstanceId} instanceId={selectedInstanceId}
+              busy={running} setBusy={setPinBusy} onError={setError} />
+          )}
+          {running && !pinBusy && (
             <CodexSessionVisibilityRepairProgressView progress={progress} />
           )}
           {(isHistoryRepair || repairRequiresStop) && hasRunningRepairTarget && !running && (

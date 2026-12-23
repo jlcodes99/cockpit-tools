@@ -233,26 +233,53 @@ fn native_official_vision(plan: &NativeModelRoutePlan, account: &CodexAccount) -
                 .is_some_and(|modes| modes.iter().any(|mode| mode == "image")))
 }
 
-fn native_restore_pool_vision(
+fn native_restore_pool_inputs(
     model: &mut Value,
     collection: &CodexLocalAccessCollection,
     key: Option<&CodexLocalAccessApiKey>,
     plan: &NativeModelRoutePlan,
     accounts: &[CodexAccount],
+    remote_templates: &HashMap<(String, String), Value>,
 ) {
-    if !plan.automatic || model["input_modalities"].as_array()
-        .is_some_and(|modes| modes.iter().any(|mode| mode == "image")) {
+    if !plan.automatic {
         return;
     }
     let requires_mapping = native_plan_requires_account_mapping(plan, accounts);
-    if accounts.iter().any(|account| {
-        !account.is_api_key_auth()
-            && (!requires_mapping || native_account_mapped_model(account, &plan.model).is_some())
-            && native_model_visible(collection, key, plan, account)
-            && native_official_vision(plan, account)
-    }) {
-        apply_provider_catalog_image_input(model, true);
+    use CodexLocalAccessCapabilitySupport::{Supported, Unsupported};
+    let mut original = model["supports_image_detail_original"] == true;
+    let mut modes = model["input_modalities"].as_array().cloned().unwrap_or_else(|| vec![json!("text")]);
+    let mut audio = false;
+    let mut official_templates = HashMap::new();
+    for account in accounts {
+        if (requires_mapping && native_account_mapped_model(account, &plan.model).is_none())
+            || !native_model_visible(collection, key, plan, account)
+        {
+            continue;
+        }
+        let Some(id) = native_plan_account_model(plan, account) else { continue };
+        let declared = native_capability_support(collection, account, &id, "audio_input");
+        let template = if account.is_api_key_auth() {
+            remote_templates.get(&(account.id.clone(), id.clone()))
+        } else {
+            official_templates.entry(id).or_insert_with_key(|name| codex_protocol::known_codex_model_template(name)).as_ref()
+        };
+        let supports = |mode: &str| template.as_ref().and_then(|t| t["input_modalities"].as_array())
+            .is_some_and(|items| items.iter().any(|v| v == mode));
+        audio |= match declared {
+            Some(Supported) => true,
+            Some(Unsupported) => false,
+            None => supports("audio"),
+        };
+        if !account.is_api_key_auth() && supports("image") {
+            if !modes.iter().any(|mode| mode == "image") { modes.push(json!("image")); }
+            original |= template.as_ref().is_some_and(|t| t["supports_image_detail_original"] == true);
+        }
+        if original && audio { break; }
     }
+    modes.retain(|mode| mode != "audio");
+    if audio { modes.push(json!("audio")); }
+    model["input_modalities"] = Value::Array(modes);
+    model["supports_image_detail_original"] = json!(original);
 }
 
 fn native_apply_catalog_route_metadata(
@@ -267,7 +294,7 @@ fn native_apply_catalog_route_metadata(
         .filter(|account| account.is_api_key_auth()
             || native_account_mapped_model(account, &plan.model).is_some())
     else {
-        native_restore_pool_vision(model, collection, key, plan, accounts);
+        native_restore_pool_inputs(model, collection, key, plan, accounts, remote_templates);
         return;
     };
     let Some(upstream) = native_plan_account_model(plan, account) else {
@@ -293,7 +320,7 @@ fn native_apply_catalog_route_metadata(
         }
     }
     native_apply_catalog_account_metadata(model, account, &plan.model, &upstream);
-    native_restore_pool_vision(model, collection, key, plan, accounts);
+    native_restore_pool_inputs(model, collection, key, plan, accounts, remote_templates);
 }
 
 fn native_apply_profile_catalog_capabilities(
@@ -758,6 +785,13 @@ fn regression_mixed_vision_and_disabled_image_tools() {
     chat.api_base_url = Some("http://127.0.0.1:1/v1".into());
     chat.api_model_catalog = vec![model.into()];
 
+    let plan = native_model_route_plan(&pool, None, model).unwrap();
+    assert!(!native_selected_catalog_missing(&plan, &chat));
+    let mut missing = chat.clone();
+    missing.api_model_catalog = vec!["gpt-6.2-sol".into()];
+    assert!(native_selected_catalog_missing(&plan, &missing));
+    assert_ne!(model_provider_gateway_test_models(model, &missing.api_model_catalog), missing.api_model_catalog);
+    assert!(!native_selected_catalog_missing(&plan, &official));
     chat.api_model_vision_support.insert(model.into(), false);
     pool.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
     pool.image_generation_account_policies.insert(chat.id.clone(), CodexLocalAccessImageGenerationPolicy::Disabled);
@@ -781,6 +815,10 @@ fn regression_mixed_vision_and_disabled_image_tools() {
         for source in [&catalog, &live] {
             let row = source["models"].as_array().unwrap().iter().find(|row| row["slug"] == model).unwrap();
             assert_eq!(row["input_modalities"].as_array().unwrap().iter().any(|v| v == "image"), vision, "excluded={excluded}");
+            assert_eq!(row["input_modalities"].as_array().unwrap().iter().any(|v| v == "audio"), excluded != "oauth", "audio excluded={excluded}");
+            assert_eq!(row["supports_image_detail_original"], json!(excluded != "oauth"));
+            let public = live["data"].as_array().unwrap().iter().find(|r| r["id"] == model).unwrap();
+            assert_eq!(public["model_info"]["input_modalities"], row["input_modalities"]);
         }
     }
 }

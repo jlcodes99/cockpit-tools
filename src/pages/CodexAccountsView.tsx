@@ -265,6 +265,7 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
         onBack={() => setActiveTab("overview")}
       />}
       {activeTab === "quota-history" && <CodexQuotaHistoryPage
+        poolIds={localAccessCollection?.accountIds}
         accounts={accounts}
         resolveDisplayName={(account) =>
           maskAccountText(resolveCodexAccountDisplayName(account, t("common.apiKeyAccount")))

@@ -525,6 +525,7 @@
       "directLargeRequestTimeout": "Odeslání tohoto velkého požadavku ({{size}}) do {{target}} vypršelo před obdržením odpovědi. Příliš velká historie nebo obrázky mohly překročit limit odesílání nebo upstreamu; zkomprimujte konverzaci nebo začněte novou a zkuste to znovu."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "Přidejte model do seznamu poskytovatele a uložte jej. Test je dočasný.",
       "averageRemaining": "Průměrný zůstatek",
       "choiceNext": "Další požadavky",
       "choiceAuto": "Automaticky",
@@ -2530,6 +2531,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "Zjištění kvóty",
+      "timeout": "Čas na kontrolu kvóty vypršel",
+      "official": "Oficiální CLI (doporučeno)",
+      "officialHint": "Ve výchozím nastavení kvótu ověřuje oficiální CLI agy. Při chybě se způsob automaticky nezmění.",
+      "directRisk": "Přímý dotaz s tokenem (riziko)",
+      "quotaDenied": "Přístup ke kvótě odepřen",
+      "subscriptionRequired": "Vyžaduje předplatné",
+      "identityMismatch": "Účet CLI se neshoduje",
+      "directWarning": "Článek 6 podmínek Googlu zakazuje aplikacím třetích stran přímo používat údaje OAuth služby Antigravity mimo oficiální běhové prostředí. Porušení může vést k pozastavení přístupu k Antigravity.",
+      "selected": "Aktuálně: {{method}}",
+      "enableDirect": "Přímý dotaz pro tento účet",
+      "restoreCli": "Zpět na CLI",
+      "directScope": "Pouze u tohoto účtu bude Cockpit při ručních i automatických kontrolách kvóty odesílat přístupový token přímo Googlu. K CLI se můžete kdykoli vrátit.",
+      "switchedFailed": "Způsob se změnil, ale kontrola kvóty selhala. Akci opakujte nebo se vraťte k původnímu způsobu.",
+      "terms": "Podmínky Googlu",
+      "faq": "Časté dotazy",
       "userinfoConnectionClosed": "Připojení ke Googlu přerušeno",
       "queryFailed": "Dotaz agy selhal",
       "cliDiagnostic": "Prostředí CLI",
@@ -2552,7 +2569,7 @@
       "install": {
         "bannerMissingTitle": "Instalovat agy CLI",
         "bannerOutdatedTitle": "agy v{{current}} je zastaralé (vyžadováno v{{minimum}}+)",
-        "bannerDesc": "Jednotné přihlášení a jeho obnovení vyžaduje agy v{{version}} nebo novější.",
+        "bannerDesc": "Přihlášení a jeho obnovení vyžaduje agy v{{version}} nebo novější.",
         "installAction": "Nainstalovat agy",
         "upgradeAction": "Aktualizovat agy",
         "configureAction": "Nastavit cestu",
@@ -2563,7 +2580,7 @@
         "statusReady": "Připraveno (v{{version}})",
         "statusOutdated": "Zastaralé (v{{version}})",
         "minimumVersionLabel": "Minimální verze",
-        "versionRequirements": "Kvóta v{{quota}}+ · Jednotné přihlášení v{{login}}+",
+        "versionRequirements": "Kvóta v{{quota}}+ · Přihlášení v{{login}}+",
         "currentPathLabel": "Aktivní cesta",
         "defaultPathLabel": "Výchozí umístění",
         "autoSectionTitle": "Instalovat z oficiálního zdroje",
@@ -2590,7 +2607,7 @@
           "generic": "Instalace agy selhala: {{error}}"
         }
       },
-      "unsupported": "Zobrazení kvóty není pro tento účet Team / Enterprise podporováno",
+      "unsupported": "Kvótu tohoto účtu teď nelze zobrazit.",
       "unsupportedShort": "Kvóta N/A"
     },
     "recycleBinDescription": "Smazané účty zůstávají uložené místně a lze je obnovit nebo exportovat. Obnovení automaticky nepřepne aktivní účet ani nespustí klienta.",
@@ -2789,6 +2806,8 @@
       "success": "OAuth autorizováno",
       "failed": "OAuth autorizace selhala: {{error}}",
       "hint": "Doporučujeme dokončit Google OAuth v prohlížeči.",
+      "pendingHint": "Uložte e-mail a poznámky. Přihlásit se můžete později z karty účtu.",
+      "targetHint": "Přihlaste se výše uvedeným účtem Google a vložte autorizační kód.",
       "pendingEmailPlaceholder": "Zadejte e-mail účtu Google",
       "start": "Spustit OAuth autorizaci",
       "continue": "Autorizováno, pokračovat",
@@ -2799,13 +2818,18 @@
       "modeUnified": "Přes Google",
       "openGoogle": "Přihlásit přes Google",
       "authorizeNow": "Autorizovat",
+      "method": "Způsob přihlášení",
+      "unifiedRecommended": "Jednotné (doporučeno)",
+      "legacyCompatibility": "Původní (režim kompatibility)",
+      "tryLegacy": "Zkusit původní přihlášení",
+      "legacyWarning": "Původní přihlášení uloží účet před kontrolou kvóty. Google může i nadále vyžadovat ověření. Tato metoda může být nekompatibilní nebo přestat fungovat.",
       "unifiedHint": "Přihlaste se ke Googlu v prohlížeči a zkopírujte kód na stránce.",
       "unifiedCallbackPlaceholder": "Vložte kód od Googlu",
-      "unifiedCliRequired": "Sjednocené / Team OAuth vyžaduje oficiální agy CLI (v1.5.28+). Nejprve jej nainstalujte nebo nastavte cestu.",
+      "unifiedCliRequired": "OAuth vyžaduje oficiální agy CLI (v1.5.28+). Nejprve jej nainstalujte nebo nastavte cestu.",
       "cliProbeTimeout": "Vypršel časový limit kontroly verze agy. Zkuste to znovu.",
       "cliProbeFailed": "Nelze spustit agy pro kontrolu verze. Zkontrolujte cestu k CLI a zkuste to znovu.",
       "cliProbeInvalidVersion": "Verzi agy nelze rozpoznat. Zkontrolujte výstup příkazu agy --version.",
-      "unifiedCliOutdated": "Nainstalovaná verze agy CLI je pro sjednocené / Team OAuth příliš stará. Aktualizujte na v1.5.28+.",
+      "unifiedCliOutdated": "Nainstalovaná verze agy CLI je pro OAuth příliš stará. Aktualizujte na v1.5.28+.",
       "googleCallbackError": "Google vrátil chybu OAuth ({{error}}). U účtů Workspace / Team / Enterprise přepněte na režim „Jednotné (agy)“ a zkuste to znovu."
     },
     "token": {
@@ -3462,6 +3486,11 @@
       }
     },
     "quotaHistory": {
+      "projection": "Odhad bez další spotřeby či obnovení při stejném cyklu",
+      "pool": "Přehled účtů",
+      "reserve": "Týdenní rezerva",
+      "expiresFirst": "Vyprší před obnovou",
+      "poolHint": "24 h po 15 min. Účty mají stejnou váhu. Mezery značí chybějící data. Přírůstky jsou odhady.",
       "storage": {
         "title": "Úložiště historie",
         "recordCount": "Záznamy",
@@ -3558,7 +3587,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex nemohl ověřit opravu rozpočtu Guardian. Zkontrolujte nastavení Guardian pro tuto instanci ({{path}}) a zkuste to znovu.",
-      "sessionRestoreFailed": "Oprava relací selhala a obnova zálohy není dokončena. Spuštění bylo zastaveno; před dalším pokusem zkontrolujte protokoly a zálohy.",
+      "sessionRestoreFailed": "Oprava relací selhala a obnova zálohy není dokončena. Před dalším pokusem zkontrolujte protokoly a zálohy.",
       "bindingFailed": "Nelze potvrdit přiřazení účtu. Spuštění zastaveno. Zkuste účet přepnout znovu.",
       "processScanFailed": "Nelze zkontrolovat předchozí procesy na pozadí. Spuštění zastaveno. Zkuste to znovu.",
       "proxyEntryFailed": "Nakonfigurovaný proxy server nelze spustit. Jiná trasa nebyla použita. Zkuste to znovu.",
@@ -3691,6 +3720,7 @@
         "weekly": "Týdně"
       },
       "sessionResume": {
+        "quotaResume": "Pokračovat po obnově kvóty do 24 h (ponechte aplikaci otevřenou)",
         "waitSeconds": "Maximální doba čekání na připravenost každé relace (sekundy)",
         "allRunning": "Všechny relace běžící před zastavením",
         "allRunningHint": "Pouze pro desktopové instance. Po vyčkání na automatické obnovení v Codexu se následující pokyn odešle jednou do každé relace, která po tomto zastavení zůstala přerušená.",
@@ -4831,6 +4861,7 @@
         "confirm": "Kopírovat relace"
       },
       "repairModal": {
+        "restorePins": "Obnovit připnutí ze zálohy",
         "historyDuplicateOrdinals": "Následující záznamy mají duplicitní pořadová čísla. Oprava rejstříku je vynechá a úplná oprava nemůže pokračovat. Pro ostatní konverzace zvolte „Opravit index chatů“.\n{{details}}",
         "projectsDeferredAction": "Ukončete instanci a v opravě historie konverzací zvolte Místní projekty.",
         "projectsStopHint": "Před obnovou ukončete vybrané instance. Změny můžete zobrazit hned.",
@@ -5507,7 +5538,7 @@
         "modelCustom": "Vlastní model…",
         "modelLabel": "Testovací model",
         "modelCustomPlaceholder": "ID modelu, např. gpt-6.1-sol",
-        "modelHint": "Volitelné: společný model. Prázdné = auto z katalogu."
+        "modelHint": "Volitelné: společný model. Prázdné = auto z katalogu. Test nezmění uložený katalog modelů pro fond účtů."
       },
       "enableAndStart": "Spustit",
       "instance": {
@@ -10619,6 +10650,8 @@
       "allAccounts": "Všechny účty"
     },
     "dataDir": {
+      "keepDeleted": "Uchovat spotřebu",
+      "clearDeleted": "Přestat ukládat a smazat statistiky odstraněných chatů?",
       "label": "Složka dat:",
       "customBadge": "Vlastní",
       "choose": "Změnit složku",

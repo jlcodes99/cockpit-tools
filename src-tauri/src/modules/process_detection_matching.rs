@@ -1038,14 +1038,13 @@ fn is_windows_antigravity_legacy_main_command_line(cmdline: &str) -> bool {
 #[cfg(target_os = "windows")]
 fn collect_antigravity_legacy_process_entries_from_sysinfo(
     expected_exe_path: &str,
+    (system, snapshot_empty): (System, bool),
 ) -> WindowsSysinfoProbeResult {
     let expected = normalize_path_for_compare(expected_exe_path);
     if expected.is_empty() {
         return WindowsSysinfoProbeResult::default();
     }
 
-    let (system, snapshot_empty) =
-        collect_windows_sysinfo_candidates(|name| name == "antigravity.exe");
     if snapshot_empty {
         return WindowsSysinfoProbeResult {
             snapshot_empty: true,
@@ -1387,10 +1386,34 @@ mod windows_antigravity_legacy_process_tests {
 #[cfg(target_os = "windows")]
 pub(crate) fn try_collect_antigravity_legacy_process_entries(
 ) -> Result<Vec<(u32, Option<String>)>, String> {
-    let expected = resolve_expected_antigravity_legacy_launch_path_for_match()
-        .ok_or_else(|| format!("{ANTIGRAVITY_DESKTOP_PROBE_FAILED} missing desktop launch path"))?;
-    if !strict_process_detect_enabled() {
-        let sysinfo_result = collect_antigravity_legacy_process_entries_from_sysinfo(&expected);
+    // Transactions resolve the path before taking a fresh snapshot for close/restart.
+    let expected = require_antigravity_desktop_path()?;
+    probe_antigravity_desktop(Some(expected))
+}
+
+#[cfg(target_os = "windows")]
+fn require_antigravity_desktop_path() -> Result<String, String> {
+    resolve_expected_antigravity_legacy_launch_path_for_match()
+        .ok_or_else(|| format!("{ANTIGRAVITY_DESKTOP_PROBE_FAILED} missing desktop launch path"))
+}
+
+#[cfg(target_os = "windows")]
+fn probe_antigravity_desktop(
+    verified_path: Option<String>,
+) -> Result<Vec<(u32, Option<String>)>, String> {
+    let snapshot = (!strict_process_detect_enabled())
+        .then(|| collect_windows_sysinfo_candidates(|name| name == "antigravity.exe"));
+    // Only a successful native snapshot can rule out a running app without a path.
+    let expected = match verified_path {
+        Some(path) => path,
+        None if snapshot.as_ref().is_some_and(|(system, failed)| {
+            !failed && system.processes().is_empty()
+        }) => return Ok(Vec::new()),
+        None => require_antigravity_desktop_path()?,
+    };
+    if let Some(snapshot) = snapshot {
+        let sysinfo_result =
+            collect_antigravity_legacy_process_entries_from_sysinfo(&expected, snapshot);
         if !sysinfo_result.needs_powershell_fallback() {
             return Ok(sysinfo_result.entries);
         }
@@ -1406,7 +1429,7 @@ pub(crate) fn try_collect_antigravity_legacy_process_entries(
 
 pub fn collect_antigravity_legacy_process_entries() -> Vec<(u32, Option<String>)> {
     #[cfg(target_os = "windows")]
-    return try_collect_antigravity_legacy_process_entries().unwrap_or_else(|err| {
+    return probe_antigravity_desktop(None).unwrap_or_else(|err| {
         crate::modules::logger::log_warn(&format!("[AG Legacy Probe] {err}"));
         Vec::new()
     });

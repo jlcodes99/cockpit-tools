@@ -480,3 +480,85 @@
   margin-top: 0;
   padding: 10px clamp(8px, 1.3vw, 16px);
 }
+
+.codex-pool-forecast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  min-width: 0;
+  padding-block: 14px;
+  margin-bottom: 12px;
+  border-block: 1px solid var(--border);
+  container-type: inline-size;
+}
+
+.codex-pool-forecast__plot {
+  display: flex;
+  flex-basis: 100%;
+  min-width: 0;
+  align-items: end;
+  height: 100px;
+  gap: 1px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.codex-pool-forecast__plot span {
+  flex: 1;
+  min-width: 0;
+  background: var(--primary);
+  opacity: .7;
+}
+
+.codex-pool-forecast__plot span:hover { opacity: 1; }
+.codex-pool-forecast small { color: var(--text-secondary); }
+
+.codex-pool-forecast__item {
+  display: grid;
+  flex-basis: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto 5em minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.codex-pool-forecast__item > :is(span:first-child, .codex-pool-forecast__next) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codex-pool-forecast__item > :is(strong, .codex-pool-forecast__next) { text-align: right; }
+@container (max-width: 510px) {
+  .codex-pool-forecast__item { grid-template-columns: minmax(0,1fr) auto 5em; }
+  .codex-pool-forecast__item .codex-pool-forecast__next { grid-column: 1 / -1; }
+}
+
+.codex-pool-forecast__range {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: space-between;
+}
+.codex-pool-forecast__range small:first-child { margin-right: auto; }
+.codex-pool-forecast__track {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: end;
+  background: var(--bg-tertiary);
+  height: 18px;
+  overflow: hidden;
+}
+.codex-pool-forecast__track > span {
+  box-sizing: border-box;
+  background: var(--primary);
+  border-right: 1px solid var(--border);
+}
+.codex-pool-forecast__track > span[data-future="true"] {
+  background: var(--primary-light);
+  border-left: 1px dashed var(--primary);
+}
+.codex-pool-forecast__track > span[data-end="true"] { border-right: 2px solid var(--danger); }

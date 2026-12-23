@@ -183,6 +183,8 @@ fn command_data<T: DeserializeOwned>(
                 } else if message.contains("validation_required")
                     || message.contains("verify your account")
                     || message.contains("verification required.")
+                    || message.contains("account verification is required")
+                    || message.contains("verify: https://")
                     || message.contains("verify account: https://")
                 {
                     QuotaError::VerificationRequired
@@ -1022,6 +1024,20 @@ echo 1.5.29
             Some("https://accounts.google.com/check?id=5")
         );
         assert!(failure.appeal_url.is_none());
+    }
+
+    #[test]
+    fn saved_legacy_login_can_surface_a_pending_plan_verification() {
+        let output = br#"{"status":"ERROR","error":"Account verification is required for your personal Antigravity plan. (https://accounts.google.com/check?id=7)"}"#;
+        let kind = normalize_usage(output, b"", false).unwrap_err();
+        let token = TokenData::new("access".into(), "refresh".into(), 3600, None, None, None);
+        let error = command_failure(kind, Some(1), output, b"", &token, None);
+        assert_eq!(error.reason, "VALIDATION_REQUIRED");
+        assert_eq!(
+            error.validation_url.as_deref(),
+            Some("https://accounts.google.com/check?id=7")
+        );
+        assert!(!error.detail.unwrap().contains("[REDACTED]"));
     }
 
     #[test]

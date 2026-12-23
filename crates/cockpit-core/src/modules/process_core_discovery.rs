@@ -389,45 +389,7 @@ fn is_windowsapps_launch_path(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn build_powershell_command(executable: &std::path::Path, args: &[&str]) -> Command {
-    use std::os::windows::process::CommandExt;
-
-    let mut final_args: Vec<String> = vec![
-        "-WindowStyle".to_string(),
-        "Hidden".to_string(),
-        "-NonInteractive".to_string(),
-        "-NoProfile".to_string(),
-    ];
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index];
-        if arg.eq_ignore_ascii_case("-NoProfile") || arg.eq_ignore_ascii_case("-NonInteractive") {
-            index += 1;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("-WindowStyle") {
-            index += if index + 1 < args.len() { 2 } else { 1 };
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("-Command") {
-            let script = args.get(index + 1).copied().unwrap_or("");
-            let wrapped = format!(
-                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; {}",
-                script
-            );
-            final_args.push("-Command".to_string());
-            final_args.push(wrapped);
-            index += if index + 1 < args.len() { 2 } else { 1 };
-            continue;
-        }
-        final_args.push(arg.to_string());
-        index += 1;
-    }
-
-    let mut command = Command::new(executable);
-    command.creation_flags(CREATE_NO_WINDOW).args(final_args);
-    command
-}
+use crate::modules::process_timeout::build_powershell_command;
 
 #[cfg(target_os = "windows")]
 fn powershell_output(args: &[&str]) -> std::io::Result<std::process::Output> {
