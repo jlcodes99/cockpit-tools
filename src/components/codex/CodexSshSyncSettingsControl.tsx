@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Server, Settings2 } from 'lucide-react';
 import { useSshServerStore } from '../../stores/useSshServerStore';
 import { CodexSshSyncModal } from './CodexSshSyncModal';
+import { Switch } from '../../components/ui/Switch';
 
 type ControlVariant = 'quick' | 'settings';
 
@@ -121,15 +122,11 @@ export function CodexSshSyncSettingsControl({
             <Settings2 size={14} />
             <span>{t('codex.ssh.configure', '配置')}</span>
           </button>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={enabled}
-              disabled={busy}
-              onChange={(e) => void handleToggle(e.target.checked)}
-            />
-            <span className="slider" />
-          </label>
+          <Switch
+            checked={enabled}
+            disabled={busy}
+            onChange={(e) => void handleToggle(e.target.checked)}
+          />
         </div>
       </div>
       <CodexSshSyncModal open={modalOpen} onClose={closeModal} />

@@ -8,6 +8,7 @@ import { FloatingCardSettings, FloatingCardShowSetting } from './settings/Floati
 import { StartupPageSetting } from './settings/StartupPageSetting';
 import { SettingsDropdown } from './settings/SettingsPresetDropdowns';
 import type { SettingsPageViewProps } from './SettingsPageView';
+import { Switch } from '../components/ui/Switch';
 
 export type SettingsGeneralPanelProps = SettingsPageViewProps;
 
@@ -204,14 +205,10 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   </div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={rememberMainWindowState}
-                      onChange={(event) => setRememberMainWindowState(event.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={rememberMainWindowState}
+                    onChange={(event) => setRememberMainWindowState(event.target.checked)}
+                  />
                 </div>
               </div>
 
@@ -266,15 +263,11 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   <div className="row-desc">{t('settings.general.showTrayIconDesc')}</div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      aria-label={t('settings.general.showTrayIcon')}
-                      checked={showTrayIcon}
-                      onChange={(event) => setShowTrayIcon(event.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    aria-label={t('settings.general.showTrayIcon')}
+                    checked={showTrayIcon}
+                    onChange={(event) => setShowTrayIcon(event.target.checked)}
+                  />
                 </div>
               </div>
 
@@ -429,14 +422,10 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   </div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={tokenKeeperEnabled}
-                      onChange={(e) => setTokenKeeperEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={tokenKeeperEnabled}
+                    onChange={(e) => setTokenKeeperEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
 
@@ -464,96 +453,92 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   </div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={autoImportFromLocalEnabled}
-                      onChange={(e) => {
-                        const enabled = e.target.checked;
-                        setAutoImportFromLocalEnabled(enabled);
-                        if (!enabled) {
-                          // 作废进行中的扫描结果，避免关了之后又刷回完成文案
-                          autoImportScanSeqRef.current += 1;
-                          setAutoImportScanBusy(false);
-                          setAutoImportScanStatus(
-                            autoImportScanBusy
-                              ? t(
-                                  'settings.general.autoImportFromLocalScanCancelled',
-                                  '已关闭，后台扫描将忽略结果',
-                                )
-                              : '',
-                          );
-                          return;
-                        }
-                        const scanSeq = ++autoImportScanSeqRef.current;
-                        setAutoImportScanBusy(true);
+                  <Switch
+                    checked={autoImportFromLocalEnabled}
+                    onChange={(e) => {
+                      const enabled = e.target.checked;
+                      setAutoImportFromLocalEnabled(enabled);
+                      if (!enabled) {
+                        // 作废进行中的扫描结果，避免关了之后又刷回完成文案
+                        autoImportScanSeqRef.current += 1;
+                        setAutoImportScanBusy(false);
                         setAutoImportScanStatus(
-                          t(
-                            'settings.general.autoImportFromLocalScanning',
-                            '正在扫描本机账号，可随时关闭…',
-                          ),
+                          autoImportScanBusy
+                            ? t(
+                                'settings.general.autoImportFromLocalScanCancelled',
+                                '已关闭，后台扫描将忽略结果',
+                              )
+                            : '',
                         );
-                        void (async () => {
-                          try {
-                            // 等 patch 自动保存生效后再扫（debounce 300ms）
-                            await new Promise((resolve) => window.setTimeout(resolve, 450));
-                            if (autoImportScanSeqRef.current !== scanSeq) {
-                              return;
-                            }
-                            const result = await invoke<{
-                              scanned: number;
-                              imported: number;
-                              failed: number;
-                              platforms: string[];
-                            }>('scan_auto_local_import');
-                            if (autoImportScanSeqRef.current !== scanSeq) {
-                              return;
-                            }
-                            if (result.imported > 0) {
-                              setAutoImportScanStatus(
-                                t('settings.general.autoImportFromLocalScanDone', {
-                                  imported: result.imported,
-                                  scanned: result.scanned,
-                                  defaultValue:
-                                    '扫描完成：发现 {{scanned}} 个本机登录，已导入 {{imported}} 个',
-                                }),
-                              );
-                            } else if (result.failed > 0) {
-                              setAutoImportScanStatus(
-                                t(
-                                  'settings.general.autoImportFromLocalScanPartial',
-                                  '扫描完成：未成功导入，部分平台失败，可到账号页手动导入',
-                                ),
-                              );
-                            } else {
-                              setAutoImportScanStatus(
-                                t(
-                                  'settings.general.autoImportFromLocalScanEmpty',
-                                  '扫描完成：未发现可导入的本机登录',
-                                ),
-                              );
-                            }
-                          } catch (err) {
-                            if (autoImportScanSeqRef.current !== scanSeq) {
-                              return;
-                            }
-                            console.error('本机账号自动导入扫描失败:', err);
+                        return;
+                      }
+                      const scanSeq = ++autoImportScanSeqRef.current;
+                      setAutoImportScanBusy(true);
+                      setAutoImportScanStatus(
+                        t(
+                          'settings.general.autoImportFromLocalScanning',
+                          '正在扫描本机账号，可随时关闭…',
+                        ),
+                      );
+                      void (async () => {
+                        try {
+                          // 等 patch 自动保存生效后再扫（debounce 300ms）
+                          await new Promise((resolve) => window.setTimeout(resolve, 450));
+                          if (autoImportScanSeqRef.current !== scanSeq) {
+                            return;
+                          }
+                          const result = await invoke<{
+                            scanned: number;
+                            imported: number;
+                            failed: number;
+                            platforms: string[];
+                          }>('scan_auto_local_import');
+                          if (autoImportScanSeqRef.current !== scanSeq) {
+                            return;
+                          }
+                          if (result.imported > 0) {
                             setAutoImportScanStatus(
-                              t('settings.general.autoImportFromLocalScanFailed', {
-                                error: String(err),
-                                defaultValue: '扫描失败：{{error}}',
+                              t('settings.general.autoImportFromLocalScanDone', {
+                                imported: result.imported,
+                                scanned: result.scanned,
+                                defaultValue:
+                                  '扫描完成：发现 {{scanned}} 个本机登录，已导入 {{imported}} 个',
                               }),
                             );
-                          } finally {
-                            if (autoImportScanSeqRef.current === scanSeq) {
-                              setAutoImportScanBusy(false);
-                            }
+                          } else if (result.failed > 0) {
+                            setAutoImportScanStatus(
+                              t(
+                                'settings.general.autoImportFromLocalScanPartial',
+                                '扫描完成：未成功导入，部分平台失败，可到账号页手动导入',
+                              ),
+                            );
+                          } else {
+                            setAutoImportScanStatus(
+                              t(
+                                'settings.general.autoImportFromLocalScanEmpty',
+                                '扫描完成：未发现可导入的本机登录',
+                              ),
+                            );
                           }
-                        })();
-                      }}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                        } catch (err) {
+                          if (autoImportScanSeqRef.current !== scanSeq) {
+                            return;
+                          }
+                          console.error('本机账号自动导入扫描失败:', err);
+                          setAutoImportScanStatus(
+                            t('settings.general.autoImportFromLocalScanFailed', {
+                              error: String(err),
+                              defaultValue: '扫描失败：{{error}}',
+                            }),
+                          );
+                        } finally {
+                          if (autoImportScanSeqRef.current === scanSeq) {
+                            setAutoImportScanBusy(false);
+                          }
+                        }
+                      })();
+                    }}
+                  />
                 </div>
               </div>
 
@@ -567,15 +552,11 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   </div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={errorReportingEnabled}
-                      disabled={errorReportingSaving}
-                      onChange={(e) => void handleErrorReportingEnabledChange(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={errorReportingEnabled}
+                    disabled={errorReportingSaving}
+                    onChange={(e) => void handleErrorReportingEnabledChange(e.target.checked)}
+                  />
                 </div>
               </div>
 

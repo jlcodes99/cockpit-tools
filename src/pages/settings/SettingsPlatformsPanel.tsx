@@ -22,6 +22,7 @@ import type { SettingsGeneralPanelProps } from '../SettingsGeneralPanel';
 import { usePlatformLayoutStore } from '../../stores/usePlatformLayoutStore';
 import { isPlatformAvailable, type PlatformId } from '../../types/platform';
 import { getPlatformLabel, renderPlatformIcon } from '../../utils/platformMeta';
+import { Switch } from '../../components/ui/Switch';
 
 export type SettingsPlatformsPanelProps = SettingsGeneralPanelProps & {
   selectedPlatformId: PlatformId | null;
@@ -416,15 +417,11 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
           <div className="row-desc">{t(description)}</div>
         </div>
         <div className="row-control">
-          <label className="switch">
-            <input
-              type="checkbox"
-              aria-label={t(label)}
-              checked={international ? workbuddyAiShareSessionsOnSwitch : workbuddyShareSessionsOnSwitch}
-              onChange={(event) => setEnabled(event.target.checked)}
-            />
-            <span className="slider" />
-          </label>
+          <Switch
+            aria-label={t(label)}
+            checked={international ? workbuddyAiShareSessionsOnSwitch : workbuddyShareSessionsOnSwitch}
+            onChange={(event) => setEnabled(event.target.checked)}
+          />
         </div>
       </div>
     );
@@ -541,14 +538,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   </div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={antigravityLaunchOnSwitch}
-                      onChange={(e) => setAntigravityLaunchOnSwitch(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={antigravityLaunchOnSwitch}
+                    onChange={(e) => setAntigravityLaunchOnSwitch(e.target.checked)}
+                  />
                 </div>
               </div>
 
@@ -577,16 +570,12 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                     </div>
                   </div>
                   <div className="row-control">
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={antigravityDualSwitchNoRestartEnabled}
-                        onChange={(e) =>
-                          setAntigravityDualSwitchNoRestartEnabled(e.target.checked)
-                        }
-                      />
-                      <span className="slider"></span>
-                    </label>
+                    <Switch
+                      checked={antigravityDualSwitchNoRestartEnabled}
+                      onChange={(e) =>
+                        setAntigravityDualSwitchNoRestartEnabled(e.target.checked)
+                      }
+                    />
                   </div>
                 </div>
               )}
@@ -597,24 +586,21 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   <div className="row-desc">{t('quickSettings.autoSwitch.hint', '此开关同时适用于 Antigravity 桌面端和 Antigravity IDE。监控的模型分组剩余额度小于等于阈值时可触发自动切号。开启 Credits 监控后，剩余 Credits 小于等于其阈值时也可触发。')}</div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={autoSwitchEnabled}
-                      onChange={(e) => setAutoSwitchEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={autoSwitchEnabled}
+                    onChange={(e) => setAutoSwitchEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
               {autoSwitchEnabled && (
                 <div className="settings-row">
                   <div className="row-label"><div className="row-title">{t('common.weeklyResetSoonFirst')}</div></div>
-                  <div className="row-control"><label className="switch">
-                    <input type="checkbox" aria-label={t('common.weeklyResetSoonFirst')}
-                      checked={autoSwitchWeeklyResetFirst} onChange={e => setAutoSwitchWeeklyResetFirst(e.target.checked)} />
-                    <span className="slider" />
-                  </label></div>
+                  <div className="row-control">
+                    <Switch
+                      aria-label={t('common.weeklyResetSoonFirst')}
+                      checked={autoSwitchWeeklyResetFirst} onChange={e => setAutoSwitchWeeklyResetFirst(e.target.checked)}
+                    />
+                  </div>
                 </div>
               )}
               {autoSwitchEnabled && (
@@ -668,12 +654,11 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                     <div className="row-desc">{t('quickSettings.autoSwitch.windowThresholdsHint')}</div>
                   </div>
                   <div className="row-control">
-                    <label className="switch">
-                      <input type="checkbox" checked={agWindowThresholdsEnabled}
-                        aria-label={t('quickSettings.autoSwitch.windowThresholdsEnable')}
-                        onChange={(event) => setAgWindowThresholdsEnabled(event.target.checked)} />
-                      <span className="slider" />
-                    </label>
+                    <Switch
+                      checked={agWindowThresholdsEnabled}
+                      aria-label={t('quickSettings.autoSwitch.windowThresholdsEnable')}
+                      onChange={(event) => setAgWindowThresholdsEnabled(event.target.checked)}
+                    />
                   </div>
                 </div>
               )}
@@ -709,14 +694,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                     </div>
                   </div>
                   <div className="row-control">
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={autoSwitchCreditsEnabled}
-                        onChange={(e) => setAutoSwitchCreditsEnabled(e.target.checked)}
-                      />
-                      <span className="slider"></span>
-                    </label>
+                    <Switch
+                      checked={autoSwitchCreditsEnabled}
+                      onChange={(e) => setAutoSwitchCreditsEnabled(e.target.checked)}
+                    />
                   </div>
                 </div>
               )}
@@ -802,14 +783,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={quotaAlertEnabled}
-                      onChange={(e) => setQuotaAlertEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={quotaAlertEnabled}
+                    onChange={(e) => setQuotaAlertEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
               {quotaAlertEnabled && (
@@ -893,15 +870,11 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                         <div className="row-desc">{t('settings.general.claudeShareCodeSessionsOnSwitchDesc')}</div>
                       </div>
                       <div className="row-control">
-                        <label className="switch">
-                          <input
-                            type="checkbox"
-                            aria-label={t('settings.general.claudeShareCodeSessionsOnSwitch')}
-                            checked={claudeShareCodeSessionsOnSwitch}
-                            onChange={(event) => setClaudeShareCodeSessionsOnSwitch(event.target.checked)}
-                          />
-                          <span className="slider" />
-                        </label>
+                        <Switch
+                          aria-label={t('settings.general.claudeShareCodeSessionsOnSwitch')}
+                          checked={claudeShareCodeSessionsOnSwitch}
+                          onChange={(event) => setClaudeShareCodeSessionsOnSwitch(event.target.checked)}
+                        />
                       </div>
                     </div>
                   )}
@@ -921,18 +894,14 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       </div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={claudeQuotaDisplayRemaining}
-                          onChange={(e) => {
-                            const enabled = e.target.checked;
-                            setClaudeQuotaDisplayRemaining(enabled);
-                            setClaudeQuotaDisplayRemainingEnabled(enabled);
-                          }}
-                        />
-                        <span className="slider" />
-                      </label>
+                      <Switch
+                        checked={claudeQuotaDisplayRemaining}
+                        onChange={(e) => {
+                          const enabled = e.target.checked;
+                          setClaudeQuotaDisplayRemaining(enabled);
+                          setClaudeQuotaDisplayRemainingEnabled(enabled);
+                        }}
+                      />
                     </div>
                   </div>
                   <div className="settings-row settings-row--align-start">
@@ -1120,14 +1089,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={ghcpQuotaAlertEnabled}
-                      onChange={(e) => setGhcpQuotaAlertEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={ghcpQuotaAlertEnabled}
+                    onChange={(e) => setGhcpQuotaAlertEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
               {ghcpQuotaAlertEnabled && (
@@ -1271,14 +1236,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={windsurfQuotaAlertEnabled}
-                      onChange={(e) => setWindsurfQuotaAlertEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={windsurfQuotaAlertEnabled}
+                    onChange={(e) => setWindsurfQuotaAlertEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
               {windsurfQuotaAlertEnabled && (
@@ -1422,14 +1383,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={kiroQuotaAlertEnabled}
-                      onChange={(e) => setKiroQuotaAlertEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={kiroQuotaAlertEnabled}
+                    onChange={(e) => setKiroQuotaAlertEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
               {kiroQuotaAlertEnabled && (
@@ -1543,14 +1500,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   </div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={codebuddyShareSessionsOnSwitch}
-                      onChange={(event) => setCodebuddyShareSessionsOnSwitch(event.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={codebuddyShareSessionsOnSwitch}
+                    onChange={(event) => setCodebuddyShareSessionsOnSwitch(event.target.checked)}
+                  />
                 </div>
               </div>
 
@@ -1562,14 +1515,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={codebuddyQuotaAlertEnabled}
-                      onChange={(e) => setCodebuddyQuotaAlertEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={codebuddyQuotaAlertEnabled}
+                    onChange={(e) => setCodebuddyQuotaAlertEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
               {codebuddyQuotaAlertEnabled && (
@@ -1689,14 +1638,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={codebuddyCnQuotaAlertEnabled}
-                          onChange={(e) => setCodebuddyCnQuotaAlertEnabled(e.target.checked)}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={codebuddyCnQuotaAlertEnabled}
+                        onChange={(e) => setCodebuddyCnQuotaAlertEnabled(e.target.checked)}
+                      />
                     </div>
                   </div>
                   {codebuddyCnQuotaAlertEnabled && (
@@ -1809,14 +1754,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={qoderQuotaAlertEnabled}
-                          onChange={(e) => setQoderQuotaAlertEnabled(e.target.checked)}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={qoderQuotaAlertEnabled}
+                        onChange={(e) => setQoderQuotaAlertEnabled(e.target.checked)}
+                      />
                     </div>
                   </div>
                   {qoderQuotaAlertEnabled && (
@@ -2111,14 +2052,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={traeQuotaAlertEnabled}
-                          onChange={(e) => setTraeQuotaAlertEnabled(e.target.checked)}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={traeQuotaAlertEnabled}
+                        onChange={(e) => setTraeQuotaAlertEnabled(e.target.checked)}
+                      />
                     </div>
                   </div>
                   {traeQuotaAlertEnabled && (
@@ -2335,14 +2272,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={workbuddyQuotaAlertEnabled}
-                          onChange={(e) => setWorkbuddyQuotaAlertEnabled(e.target.checked)}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={workbuddyQuotaAlertEnabled}
+                        onChange={(e) => setWorkbuddyQuotaAlertEnabled(e.target.checked)}
+                      />
                     </div>
                   </div>
                   {workbuddyQuotaAlertEnabled && (
@@ -2496,14 +2429,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={minimaxCodeQuotaAlertEnabled}
-                          onChange={(e) => setMinimaxCodeQuotaAlertEnabled(e.target.checked)}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={minimaxCodeQuotaAlertEnabled}
+                        onChange={(e) => setMinimaxCodeQuotaAlertEnabled(e.target.checked)}
+                      />
                     </div>
                   </div>
                   {minimaxCodeQuotaAlertEnabled && (
@@ -2653,14 +2582,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={zedQuotaAlertEnabled}
-                          onChange={(e) => setZedQuotaAlertEnabled(e.target.checked)}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={zedQuotaAlertEnabled}
+                        onChange={(e) => setZedQuotaAlertEnabled(e.target.checked)}
+                      />
                     </div>
                   </div>
                   {zedQuotaAlertEnabled && (
@@ -2803,14 +2728,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={cursorQuotaAlertEnabled}
-                      onChange={(e) => setCursorQuotaAlertEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={cursorQuotaAlertEnabled}
+                    onChange={(e) => setCursorQuotaAlertEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
               {cursorQuotaAlertEnabled && (
@@ -2910,16 +2831,12 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       </div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={grokSyncOfficialAuthOnSwitch}
-                          onChange={(event) =>
-                            setGrokSyncOfficialAuthOnSwitch(event.target.checked)
-                          }
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={grokSyncOfficialAuthOnSwitch}
+                        onChange={(event) =>
+                          setGrokSyncOfficialAuthOnSwitch(event.target.checked)
+                        }
+                      />
                     </div>
                   </div>
 
@@ -2939,20 +2856,16 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       </div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={grokOpencodeAuthOverwriteOnSwitch}
-                          onChange={(event) => {
-                            const enabled = event.target.checked;
-                            setGrokOpencodeAuthOverwriteOnSwitch(enabled);
-                            if (!enabled) {
-                              setGrokOpencodeSyncOnSwitch(false);
-                            }
-                          }}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={grokOpencodeAuthOverwriteOnSwitch}
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          setGrokOpencodeAuthOverwriteOnSwitch(enabled);
+                          if (!enabled) {
+                            setGrokOpencodeSyncOnSwitch(false);
+                          }
+                        }}
+                      />
                     </div>
                   </div>
 
@@ -2974,15 +2887,11 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       </div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={grokOpencodeSyncOnSwitch}
-                          onChange={(event) => setGrokOpencodeSyncOnSwitch(event.target.checked)}
-                          disabled={!grokOpencodeAuthOverwriteOnSwitch}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={grokOpencodeSyncOnSwitch}
+                        onChange={(event) => setGrokOpencodeSyncOnSwitch(event.target.checked)}
+                        disabled={!grokOpencodeAuthOverwriteOnSwitch}
+                      />
                     </div>
                   </div>
 
@@ -3020,14 +2929,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                       <div className="row-desc">{t('grok.quotaAlert.hint', '当当前账号任意配额项低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                     </div>
                     <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={grokQuotaAlertEnabled}
-                          onChange={(event) => setGrokQuotaAlertEnabled(event.target.checked)}
-                        />
-                        <span className="slider"></span>
-                      </label>
+                      <Switch
+                        checked={grokQuotaAlertEnabled}
+                        onChange={(event) => setGrokQuotaAlertEnabled(event.target.checked)}
+                      />
                     </div>
                   </div>
                   {grokQuotaAlertEnabled && (

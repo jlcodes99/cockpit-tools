@@ -4,6 +4,7 @@ import { Brain } from 'lucide-react';
 import * as codexService from '../../services/codexService';
 import * as codexInstanceService from '../../services/codexInstanceService';
 import './CodexContextManagementControl.css';
+import { Switch } from '../../components/ui/Switch';
 
 type ControlVariant = 'quick' | 'settings';
 
@@ -168,19 +169,15 @@ export function CodexContextManagementControl({
           )}
         </div>
         <div className="row-control">
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={enabled}
-              disabled={!loaded || loading || saving}
-              onChange={(event) => void handleChange(event.target.checked)}
-              aria-label={t(
-                'settings.general.codexContextManagement',
-                '开启experimental_mode = true（实验性上下文管理）',
-              )}
-            />
-            <span className="slider" />
-          </label>
+          <Switch
+            checked={enabled}
+            disabled={!loaded || loading || saving}
+            onChange={(event) => void handleChange(event.target.checked)}
+            aria-label={t(
+              'settings.general.codexContextManagement',
+              '开启experimental_mode = true（实验性上下文管理）',
+            )}
+          />
         </div>
       </div>
     </div>

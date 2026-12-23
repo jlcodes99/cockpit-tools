@@ -7,6 +7,7 @@ import { AppBackgroundSettings } from './AppBackgroundSettings';
 import { SettingsDropdown } from './SettingsPresetDropdowns';
 import { useUiConfigStore } from '../../stores/useUiConfigStore';
 import type { SettingsGeneralPanelProps } from '../SettingsGeneralPanel';
+import { Switch } from '../../components/ui/Switch';
 
 export type SettingsAppearancePanelProps = SettingsGeneralPanelProps;
 
@@ -124,14 +125,10 @@ export function SettingsAppearancePanel(props: SettingsAppearancePanelProps) {
                   </div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={reducedMotionEnabled}
-                      onChange={(event) => setReducedMotionEnabled(event.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={reducedMotionEnabled}
+                    onChange={(event) => setReducedMotionEnabled(event.target.checked)}
+                  />
                 </div>
               </div>
               <div className="settings-row">
@@ -164,14 +161,10 @@ export function SettingsAppearancePanel(props: SettingsAppearancePanelProps) {
                   </div>
                 </div>
                 <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={topRightAdVisible}
-                      onChange={(e) => setTopRightAdVisible(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
+                  <Switch
+                    checked={topRightAdVisible}
+                    onChange={(e) => setTopRightAdVisible(e.target.checked)}
+                  />
                 </div>
               </div>
         </div>

@@ -64,6 +64,7 @@ import {
 import { ALL_PLATFORM_IDS, PlatformId } from '../types/platform';
 import { getPlatformLabel } from '../utils/platformMeta';
 import { presentWindowsOperationError } from '../utils/windowsOperationDialog';
+import { Switch } from '../components/ui/Switch';
 
 type TransferFeedbackTone = 'loading' | 'success' | 'error';
 type FeedbackSetter = Dispatch<SetStateAction<TransferFeedback | null>>;
@@ -1950,17 +1951,14 @@ export function SettingsAccountTransferSection({
                       </div>
                     </div>
                     <div className="settings-backup-primary-actions">
-                      <label className="switch" aria-label={t('settings.transfer.backup.autoTitle')}>
-                        <input
-                          type="checkbox"
-                          checked={backupSettings?.enabled ?? true}
-                          onChange={(event) => {
-                            void handleBackupEnabledChange(event.target.checked);
-                          }}
-                          disabled={backupControlsDisabled || !backupSettings}
-                        />
-                        <span className="slider" />
-                      </label>
+                      <Switch
+                        aria-label={t('settings.transfer.backup.autoTitle')}
+                        checked={backupSettings?.enabled ?? true}
+                        onChange={(event) => {
+                          void handleBackupEnabledChange(event.target.checked);
+                        }}
+                        disabled={backupControlsDisabled || !backupSettings}
+                      />
                       <button
                         className="btn btn-secondary"
                         onClick={() => {
