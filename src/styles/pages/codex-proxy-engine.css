@@ -10,7 +10,7 @@
 .codex-proxy-engine-info { flex: 1 1 420px; min-width: 0; }
 .codex-proxy-engine-version { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; font-size: 12px; }
 .codex-proxy-engine-version span { color: var(--text-secondary); }
-.codex-proxy-engine-info code { display: block; overflow-wrap: anywhere; font-size: 11px; }
+.codex-proxy-engine-info code { display: block; overflow-wrap: anywhere; font-family: inherit; font-size: inherit; }
 .codex-proxy-engine-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .codex-proxy-engine-progress { margin: 0 20px 18px; }
 .codex-proxy-engine-progress > div { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--text-secondary); }
