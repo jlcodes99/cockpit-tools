@@ -837,6 +837,9 @@ fn queue_main_window_open<R: Runtime>(app: AppHandle<R>) {
 }
 
 pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    if APP_EXIT_REQUESTED.load(Ordering::SeqCst) || super::app_lifecycle::is_shutdown_started() {
+        return Ok(());
+    }
     let window_present = app.get_webview_window(MAIN_WINDOW_LABEL).is_some();
     if main_window_tray_state().defer_restore(window_present) {
         return Ok(());
@@ -880,10 +883,9 @@ pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         logger::log_warn(&format!("[Window] WebView 主窗口聚焦失败: {}", err));
     }
 
-    #[cfg(target_os = "windows")]
-    process_memory::sync_main_webview_memory_target(app);
     #[cfg(target_os = "macos")]
     activate_macos_application(app);
+    process_memory::sync_main_webview_memory_target(app);
 
     if created {
         logger::log_info("[Window] 主窗口恢复完成，前端将重新加载");
@@ -906,8 +908,9 @@ fn activate_macos_application<R: Runtime>(app: &AppHandle<R>) {
         use objc2_app_kit::NSApplication;
         use objc2_foundation::MainThreadMarker;
 
-        let marker =
-            MainThreadMarker::new().unwrap_or_else(|| unsafe { MainThreadMarker::new_unchecked() });
+        let Some(marker) = MainThreadMarker::new() else {
+            return;
+        };
         let ns_app = NSApplication::sharedApplication(marker);
         ns_app.unhide(None);
         #[allow(deprecated)]

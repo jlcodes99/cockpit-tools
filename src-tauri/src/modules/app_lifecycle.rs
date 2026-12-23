@@ -1,9 +1,23 @@
 use std::io::{Error, ErrorKind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
+const EXIT_FLOW_IDLE: u8 = 0;
+const EXIT_FLOW_DRAINING: u8 = 1;
+const EXIT_FLOW_READY: u8 = 2;
+
 static SHUTDOWN_STARTED: AtomicBool = AtomicBool::new(false);
+static EXIT_FLOW_STATE: AtomicU8 = AtomicU8::new(EXIT_FLOW_IDLE);
 static PROCESS_SPAWN_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitRequestDecision {
+    KeepAliveInTray,
+    BeginDrainAndPreventExit,
+    PreventExitWhileDraining,
+    ProceedExitWithCleanup,
+    ProceedExitAlreadyCleaned,
+}
 
 pub struct ProcessSpawnGuard {
     _guard: MutexGuard<'static, ()>,
@@ -192,6 +206,116 @@ fn run_windows_shutdown_message_loop(
     Ok(())
 }
 
+fn decide_exit_request_for_state(
+    state: &AtomicU8,
+    keep_alive_in_tray: bool,
+    shutdown_started: bool,
+    native_api_running: bool,
+) -> ExitRequestDecision {
+    if !shutdown_started && keep_alive_in_tray && state.load(Ordering::SeqCst) == EXIT_FLOW_IDLE {
+        return ExitRequestDecision::KeepAliveInTray;
+    }
+    loop {
+        match state.load(Ordering::SeqCst) {
+            EXIT_FLOW_DRAINING => return ExitRequestDecision::PreventExitWhileDraining,
+            EXIT_FLOW_READY => return ExitRequestDecision::ProceedExitAlreadyCleaned,
+            EXIT_FLOW_IDLE => {
+                let next = if native_api_running {
+                    EXIT_FLOW_DRAINING
+                } else {
+                    EXIT_FLOW_READY
+                };
+                if state
+                    .compare_exchange(EXIT_FLOW_IDLE, next, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+                {
+                    return if native_api_running {
+                        ExitRequestDecision::BeginDrainAndPreventExit
+                    } else {
+                        ExitRequestDecision::ProceedExitWithCleanup
+                    };
+                }
+            }
+            _ => return ExitRequestDecision::ProceedExitAlreadyCleaned,
+        }
+    }
+}
+
+pub fn handle_exit_request(
+    keep_alive_in_tray: bool,
+    native_api_running: bool,
+) -> ExitRequestDecision {
+    decide_exit_request_for_state(
+        &EXIT_FLOW_STATE,
+        keep_alive_in_tray,
+        is_shutdown_started(),
+        native_api_running,
+    )
+}
+
+pub fn mark_exit_drain_complete() {
+    let _ = EXIT_FLOW_STATE.compare_exchange(
+        EXIT_FLOW_DRAINING,
+        EXIT_FLOW_READY,
+        Ordering::SeqCst,
+        Ordering::SeqCst,
+    );
+}
+
 fn process_spawn_allowed(shutdown_started: bool) -> bool {
     !shutdown_started
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_keep_alive_only_applies_before_shutdown_starts() {
+        let state = AtomicU8::new(EXIT_FLOW_IDLE);
+        assert_eq!(
+            decide_exit_request_for_state(&state, true, false, true),
+            ExitRequestDecision::KeepAliveInTray
+        );
+        assert_eq!(state.load(Ordering::SeqCst), EXIT_FLOW_IDLE);
+    }
+
+    #[test]
+    fn destroying_last_window_during_gateway_drain_keeps_preventing_exit_until_ready() {
+        let state = AtomicU8::new(EXIT_FLOW_IDLE);
+        // 1. User requests quit while native API is running -> transition to Draining.
+        assert_eq!(
+            decide_exit_request_for_state(&state, false, false, true),
+            ExitRequestDecision::BeginDrainAndPreventExit
+        );
+        // 2. Tearing down the last WebviewWindow makes Wry fire a second ExitRequested -> must keep draining.
+        assert_eq!(
+            decide_exit_request_for_state(&state, false, true, true),
+            ExitRequestDecision::PreventExitWhileDraining
+        );
+        // 3. Gateway drain finishes -> transition to Ready and allow final app.exit(0) without re-running cleanup.
+        let _ = state.compare_exchange(
+            EXIT_FLOW_DRAINING,
+            EXIT_FLOW_READY,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+        assert_eq!(
+            decide_exit_request_for_state(&state, false, true, false),
+            ExitRequestDecision::ProceedExitAlreadyCleaned
+        );
+    }
+
+    #[test]
+    fn direct_exit_without_native_api_runs_cleanup_once() {
+        let state = AtomicU8::new(EXIT_FLOW_IDLE);
+        assert_eq!(
+            decide_exit_request_for_state(&state, false, false, false),
+            ExitRequestDecision::ProceedExitWithCleanup
+        );
+        assert_eq!(
+            decide_exit_request_for_state(&state, false, true, false),
+            ExitRequestDecision::ProceedExitAlreadyCleaned
+        );
+    }
 }
