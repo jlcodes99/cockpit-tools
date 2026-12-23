@@ -529,13 +529,14 @@ async fn prepare_excluding_inner(
         .as_str()
         .is_some_and(|id| !id.trim().is_empty())
         && crate::modules::codex_account::is_official_deepseek_base_url(&selected.base_url);
-    let chat_http_continuation = !websocket
-        && selected.wire_api == super::contract::WireApi::Chat
+    // Chat upstreams are stateless and bridged to HTTP even for WebSocket clients.
+    // Expand validated durable checkpoints for both HTTP and reconnecting WebSocket turns.
+    let chat_continuation = selected.wire_api == super::contract::WireApi::Chat
         && body["previous_response_id"]
             .as_str()
             .is_some_and(|id| !id.trim().is_empty());
     if !compact
-        && (chat_http_continuation
+        && (chat_continuation
             || ((!websocket || selected.chatgpt_plan)
                 && ((selected.chatgpt && !selected.headers.contains_key("x-xai-token-auth"))
                     || selected.chatgpt_plan
