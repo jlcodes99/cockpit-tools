@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.6.8] - 2026-12-23
+
+### Fixed
+
+- Fixed a crash (React error #185) at certain window sizes. The classic sidebar’s auto-scaling algorithm overlooked the height of the local/SSH environment switcher added in [#3928](https://github.com/jlcodes99/cockpit-tools/pull/3928), causing an infinite resize loop. If automatic scaling fails, the sidebar now stops resizing and lets you scroll to reach all menu items.
+
 ## [1.6.7] - 2026-12-23
 
 ### Added
