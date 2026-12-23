@@ -32,12 +32,6 @@
 .codex-proxy-batch .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 18px 20px; overscroll-behavior: contain; }
 .codex-proxy-batch .modal-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border); background: var(--bg-card); }
 .codex-proxy-batch .modal-footer > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
-.codex-proxy-batch .btn { appearance: none; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.4; display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 36px; padding: 8px 13px; border-radius: 9px; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); cursor: pointer; }
-.codex-proxy-batch .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--primary); }
-.codex-proxy-batch .btn:disabled { opacity: .5; cursor: not-allowed; }
-.codex-proxy-batch .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.codex-proxy-batch .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 88%, #000); }
-.codex-proxy-batch .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .codex-proxy-batch .codex-proxy-preview-close { flex-shrink: 0; padding: 8px; }
 .codex-proxy-batch-choice { display: grid; gap: 12px; }
 .codex-proxy-batch-choice .codex-proxy-field { display: grid; gap: 6px; font-size: 12px; font-weight: 500; }

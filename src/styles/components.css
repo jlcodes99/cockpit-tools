@@ -993,6 +993,7 @@
   gap: 8px;
   padding: 10px 16px;
   border-radius: var(--radius-md);
+  font-family: inherit;
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -1026,6 +1027,11 @@
 .btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
 }
 
 .btn-primary {

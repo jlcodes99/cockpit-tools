@@ -7,17 +7,6 @@
   color: var(--text-primary);
   font-size: 13px;
 }
-.codex-tool-page .btn {
-  appearance: none; min-height: 36px; padding: 0 13px; border-radius: 8px;
-  font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.4;
-  box-shadow: none; white-space: nowrap;
-}
-.codex-tool-page .btn-secondary { background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); }
-.codex-tool-page .btn-secondary:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); border-color: var(--text-muted); }
-.codex-tool-page .btn-primary { background: var(--primary); color: #fff; border: 1px solid transparent; }
-.codex-tool-page .btn-primary:hover { background: color-mix(in srgb, var(--primary), #000 12%); }
-.codex-tool-page .btn:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
-.codex-tool-page .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .codex-tool-header {
   position: relative; isolation: isolate; overflow: hidden; padding: 18px 26px 24px; margin-bottom: 18px;
   border: 1px solid #344e83; border-radius: 16px; color: #f5f8ff;
