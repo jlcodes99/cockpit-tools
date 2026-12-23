@@ -893,7 +893,16 @@ pub(super) async fn refresh_payload_for_account(
                 let mut auth = timestamped_auth(&token_data);
                 auth["refreshToken"] = json!(new_refresh_token);
                 if let Some(raw) = new_auth.as_mut().filter(|v| v["auth"].is_object()) {
-                    raw["auth"] = auth;
+                    // 原地更新桌面端 auth 段，保留 sessionState / scope 等官方字段；
+                    // 服务端刷新响应通常只返回新 token，整体替换会让客户端判定会话失效。
+                    let existing = raw["auth"].as_object().cloned().unwrap_or_default();
+                    let mut merged = existing;
+                    for (key, value) in auth.as_object().map(|map| map.iter()).into_iter().flatten() {
+                        merged.insert(key.clone(), value.clone());
+                    }
+                    raw["auth"] = Value::Object(merged);
+                    raw["accessToken"] = json!(new_access_token);
+                    raw["refreshToken"] = json!(new_refresh_token);
                 } else {
                     new_auth = Some(auth);
                 }

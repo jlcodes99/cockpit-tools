@@ -1096,55 +1096,88 @@ pub(crate) fn build_default_client_session_json(account: &CodebuddyAccount) -> S
         .filter(|v| *v > 0).map(expiry_millis);
     let refresh_until = auth.and_then(|v| v.get("refreshExpiresAt")).and_then(Value::as_i64)
         .filter(|v| *v > 0).map(expiry_millis);
-    let mut session = serde_json::json!({
-        "id": "Tencent-Cloud.genie-ide-cn",
-        "token": account.access_token,
-        "refreshToken": refresh_token,
-        "expiresAt": expires_at,
-        "domain": domain,
-        "accessToken": format!("{}+{}", uid, account.access_token),
-        "converted": true,
-        "account": {
-            "id": uid,
-            "uid": uid,
-            "label": nickname,
-            "nickname": nickname,
-            "enterpriseId": enterprise_id,
-            "enterpriseName": enterprise_name,
-            "pluginEnabled": true,
-            "lastLogin": true,
-        },
-        "auth": {
-            "accessToken": account.access_token,
-            "refreshToken": refresh_token,
-            "tokenType": account.token_type.as_deref().unwrap_or("Bearer"),
-            "domain": domain,
-            "expiresAt": expires_at,
-            "expiresIn": expires_in,
-        }
+
+    let mut account_obj = serde_json::json!({
+        "id": uid,
+        "uid": uid,
+        "label": nickname,
+        "nickname": nickname,
+        "enterpriseId": enterprise_id,
+        "enterpriseName": enterprise_name,
+        "pluginEnabled": true,
+        "lastLogin": true,
     });
-    if let Some(end) = refresh_until {
-        session["auth"]["refreshExpiresAt"] = Value::from(end);
-        session["auth"]["refreshExpiresIn"] = Value::from(end.saturating_sub(now).max(0) / 1000);
-    }
-    if let Some(last) = last_refresh {
-        session["auth"]["lastRefreshTime"] = Value::from(last);
-    }
     if let Some(profile) = account.profile_raw.as_ref().filter(|p| {
         !uid.is_empty() && p["uid"].as_str() == Some(uid)
             && p["enterpriseId"].as_str().unwrap_or("") == enterprise_id
     }) {
         if let Some(map) = profile.as_object() {
             let mut merged = map.clone();
-            merged.extend(session["account"].as_object().unwrap().clone());
+            merged.extend(account_obj.as_object().unwrap().clone());
             if profile["pluginEnabled"] == false {
                 merged.insert("pluginEnabled".into(), Value::Bool(false));
             }
-            session["account"] = Value::Object(merged);
+            account_obj = Value::Object(merged);
         }
     }
-    session["accounts"] = Value::Array(super::buddy_desktop_session::profiles(raw, "accounts", &session["account"]));
-    session.to_string()
+
+    // 切号掉线修复：原生 CodeBuddy CN 登录写入的是完整桌面快照（含 sessionState /
+    // scope / allAccounts 等），此前这里重新合成 converted 扁平结构并丢弃这些字段，
+    // 客户端随后判定会话失效。改为以 auth_raw 为基底只同步当前账号身份与凭据，
+    // 保留桌面端原有字段布局；仅在 auth_raw 缺失时回退到兼容的扁平结构。
+    let mut auth_obj = auth.and_then(Value::as_object).cloned().unwrap_or_default();
+    auth_obj.insert("accessToken".into(), Value::String(account.access_token.clone()));
+    auth_obj.insert("refreshToken".into(), Value::String(refresh_token.to_string()));
+    auth_obj.insert("tokenType".into(), Value::String(account.token_type.as_deref().unwrap_or("Bearer").to_string()));
+    auth_obj.insert("domain".into(), Value::String(domain.to_string()));
+    auth_obj.insert("expiresAt".into(), Value::from(expires_at));
+    auth_obj.insert("expiresIn".into(), Value::from(expires_in));
+    if let Some(end) = refresh_until {
+        auth_obj.insert("refreshExpiresAt".into(), Value::from(end));
+        auth_obj.insert("refreshExpiresIn".into(), Value::from(end.saturating_sub(now).max(0) / 1000));
+    }
+    if let Some(last) = last_refresh {
+        auth_obj.insert("lastRefreshTime".into(), Value::from(last));
+    }
+    auth_obj.entry("scope".to_string())
+        .or_insert_with(|| Value::String("openid profile offline_access email".to_string()));
+
+    let mut session = raw.and_then(Value::as_object).cloned().unwrap_or_default();
+    session.remove("converted");
+    session.remove("id");
+    session.remove("token");
+    // 桌面快照的顶层凭证字段必须与 auth 段保持同一代 token。
+    session.insert("accessToken".into(), Value::String(account.access_token.clone()));
+    session.insert("refreshToken".into(), Value::String(refresh_token.to_string()));
+    for key in ["access_token", "token", "refresh_token"] {
+        session.remove(key);
+    }
+    for (key, value) in [
+        ("domain", Value::String(domain.to_string())),
+        ("expiresAt", Value::from(expires_at)),
+        ("expiresIn", Value::from(expires_in)),
+        ("tokenType", Value::String(account.token_type.as_deref().unwrap_or("Bearer").to_string())),
+        ("scope", auth_obj["scope"].clone()),
+    ] {
+        if !value.is_null() {
+            session.insert(key.to_string(), value);
+        }
+    }
+    if let Some(state) = auth_obj.get("sessionState") {
+        session.insert("sessionState".into(), state.clone());
+    }
+    if let Some(end) = refresh_until {
+        session.insert("refreshExpiresAt".into(), Value::from(end));
+        session.insert("refreshExpiresIn".into(), Value::from(end.saturating_sub(now).max(0) / 1000));
+    }
+    if let Some(last) = last_refresh {
+        session.insert("lastRefreshTime".into(), Value::from(last));
+    }
+    session.insert("account".to_string(), account_obj.clone());
+    session.insert("auth".to_string(), Value::Object(auth_obj));
+    session.insert("accounts".to_string(), Value::Array(super::buddy_desktop_session::profiles(raw, "accounts", &account_obj)));
+    session.insert("allAccounts".to_string(), Value::Array(super::buddy_desktop_session::profiles(raw, "allAccounts", &account_obj)));
+    Value::Object(session).to_string()
 }
 
 pub(crate) fn preserve_before_switch(secret: &str) -> Result<(), String> {
@@ -1401,6 +1434,42 @@ mod cn_session_tests {
         assert_eq!(session["account"]["type"], "enterprise");
         assert_eq!(session["accounts"][0]["uid"], "user");
         assert!(parse_client_session(r#"{"account":{"uid":"user"}}"#).is_err());
+    }
+
+    #[test]
+    fn desktop_session_injection_preserves_native_snapshot_fields() {
+        // 掉线回归：原生 CodeBuddy CN 登录态是完整桌面快照，切号注入必须保留
+        // sessionState / scope / allAccounts 等官方字段，不能退化成 converted 扁平结构。
+        let mut account = fixture();
+        account.auth_raw = Some(serde_json::json!({
+            "accessToken": "stale",
+            "refreshToken": "stale-refresh",
+            "sessionState": "session-123",
+            "scope": "openid profile offline_access email",
+            "tokenType": "Bearer",
+            "account": {"uid": "user", "enterpriseId": "team", "type": "enterprise"},
+            "accounts": [{"uid": "user", "enterpriseId": "team", "type": "enterprise"}],
+            "allAccounts": [{"uid": "user", "enterpriseId": "team", "type": "enterprise"}],
+            "auth": {
+                "accessToken": "stale",
+                "refreshToken": "stale-refresh",
+                "sessionState": "session-123",
+                "scope": "openid profile offline_access email",
+                "tokenType": "Bearer",
+                "lastRefreshTime": 1000
+            }
+        }));
+        let session: Value = serde_json::from_str(&build_default_client_session_json(&account)).unwrap();
+        assert_eq!(session["sessionState"], "session-123");
+        assert_eq!(session["scope"], "openid profile offline_access email");
+        assert_eq!(session["auth"]["sessionState"], "session-123");
+        assert_eq!(session["auth"]["scope"], "openid profile offline_access email");
+        assert_eq!(session["allAccounts"].as_array().map(Vec::len), Some(1));
+        assert!(session.get("converted").is_none());
+        assert!(session.get("token").is_none());
+        assert_eq!(session["accessToken"], "saved");
+        assert_eq!(session["auth"]["accessToken"], "saved");
+        assert_eq!(parse_client_session(&session.to_string()).unwrap().access_token, "saved");
     }
 
     #[tokio::test]
