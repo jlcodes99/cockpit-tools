@@ -264,7 +264,8 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
               : 'clientExtensions.status.variantConflict',
           )
         : '';
-    const cls = 'cx-switch' + (tip ? ' cx-variant' : '');
+    const cls = 'cx-action' + (tip ? ' cx-variant' : '');
+    const switchCls = 'cx-switch' + (tip ? ' cx-variant' : '');
     if (site.readError || unknownServer(placement))
       return (
         <span
@@ -287,7 +288,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
       return (
         <span className="cx-switch-wrap" title={label}>
           <Switch
-            labelClassName={cls}
+            labelClassName={switchCls}
             aria-label={label}
             checked={placement.enabled}
             disabled={busy || locked}

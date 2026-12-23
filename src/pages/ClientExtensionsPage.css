@@ -65,6 +65,7 @@
   :is(
     .cx-icon,
     .cx-text,
+    .cx-action,
     .cx-col,
     .cx-check,
     .cx-group,
@@ -96,6 +97,7 @@
   :is(
     .cx-icon,
     .cx-text,
+    .cx-action,
     .cx-col,
     .cx-check,
     .cx-group,
@@ -402,6 +404,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+.cx-page .cx-action {
+  width: 46px;
+  height: 38px;
+  position: relative;
+  padding: 0;
+  flex: none;
+}
+.cx-page .cx-action.cx-variant::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--warning-strong);
+  position: absolute;
+  top: 5px;
+  inset-inline-end: 2px;
 }
 .cx-page .cx-switch {
   position: relative;
