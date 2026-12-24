@@ -2954,9 +2954,15 @@ pub fn start_codex_with_args_and_env_and_egress(
                 e
             )
         })?;
+        let overrides = launch_proxy.windows_desktop_env();
+        let _proxy = crate::codex_cua_proxy::prepare(
+            Some(Path::new(codex_home_trimmed)),
+            &overrides,
+            matches!(launch_proxy, CodexLaunchProxy::Inherit),
+        );
         let mut effective_extra_env: Vec<(String, String)> = extra_env.to_vec();
         effective_extra_env.extend(
-            launch_proxy.windows_desktop_env()
+            overrides
                 .into_iter()
                 .map(|(key, value)| (key.to_string(), value)),
         );

@@ -62,6 +62,8 @@ mac-notification-sys = { workspace = true, optional = true }
 [target.'cfg(target_os = "windows")'.dependencies]
 windows.workspace = true
 junction.workspace = true
+winreg = { version = "0.55", features = ["transactions"] }
+tempfile = "3"
 
 [dev-dependencies]
 tempfile = "3"
