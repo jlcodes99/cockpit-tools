@@ -1428,6 +1428,7 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         .ok_or_else(|| invalid("Responses input must be text or an array"))?;
     let mut normalized = Vec::with_capacity(items.len());
     let antigravity = super::antigravity_acp::is_model(body);
+    let accepts_heartbeats = antigravity || super::workbuddy_delegate::is_workbuddy_model(body);
     let mut superseded_rules_end = 0;
     for (index, original) in items.iter().enumerate() {
         if antigravity && additional_tools(original) {
@@ -1436,7 +1437,7 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         if index < superseded_rules_end && heartbeat_rules(original) {
             continue;
         }
-        if let Some(text) = antigravity.then(|| automation_heartbeat(original)).flatten() {
+        if let Some(text) = accepts_heartbeats.then(|| automation_heartbeat(original)).flatten() {
             // After a failed schedule Codex can resend the trigger and its
             // developer instructions immediately before a manual retry. Never
             // submit those as a second active task. Keep unrelated context.
@@ -1802,33 +1803,40 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
 mod client_input_tests {
     use super::*;
 
-    #[test]
-    fn antigravity_automation_is_a_user_turn_and_never_a_tool_receipt() {
+    fn assert_automation_turn(model: &str) {
         let text = "<heartbeat><instructions>probe</instructions></heartbeat>";
         let event = json!({"type":"function_call_output","namespace":"agent","name":"automation_run","output":text});
-        let parse = |event: Value| input_items(&json!({"model":"antigravity/fixture-model","input":[event]}));
+        let parse = |event: Value| input_items(&json!({"model":model,"input":[event]}));
         let items = parse(event.clone()).unwrap();
         assert!(user_delta(&items));
         assert_eq!(user_prompt(&items).unwrap(), text);
         assert!(tool_results(&items).unwrap().is_empty());
-        for (field, value) in [("namespace","other"),("name","another"),("output","plain text")] {
+        for (field, value) in [
+            ("type", "custom_tool_call_output"),
+            ("namespace", "other"),
+            ("name", "another"),
+            ("output", "plain text"),
+            ("output", "<heartbeat>unfinished"),
+            ("call_id", ""),
+        ] {
             let mut invalid = event.clone();
             invalid[field] = json!(value);
             assert!(parse(invalid).is_err());
         }
         let mut receipt = event.clone();
         receipt["call_id"] = json!("call_1");
-        let items = parse(receipt).unwrap();
+        let call = json!({"type":"function_call","namespace":"agent","name":"automation_run",
+            "call_id":"call_1","arguments":"{}"});
+        let items = input_items(&json!({"model":model,"input":[call, receipt]})).unwrap();
+        assert_eq!(items, vec![call, receipt]);
         assert!(!fresh_user_turn(&items));
         assert_eq!(tool_results(&items).unwrap()[0].0, "call_1");
-        assert!(input_items(&json!({"model":"workbuddy/fixture-model","input":[event]})).is_err());
     }
 
-    #[test]
-    fn antigravity_automation_retains_completed_history_without_restarting_it() {
+    fn assert_automation_history(model: &str) {
         let make = |s: &str| json!({"type":"function_call_output","namespace":"agent",
             "name":"automation_run","output":format!("<heartbeat>{s}</heartbeat>")});
-        let items = input_items(&json!({"model":"antigravity/fixture-model","input":[
+        let items = input_items(&json!({"model":model,"input":[
             make("old"),{"role":"assistant","content":"finished"},make("interrupted"),
             {"role":"developer","content":"<heartbeat_instructions>old rules</heartbeat_instructions>"},
             make("new"),{"role":"developer","content":"new rules"}
@@ -1838,6 +1846,38 @@ mod client_input_tests {
         assert_eq!(history.len(),2);
         assert_eq!(user_prompt(turn).unwrap(), "<heartbeat>new</heartbeat>");
         assert_eq!(turn[1]["content"], "new rules");
+    }
+
+    #[test]
+    fn antigravity_automation_preserves_turns_and_receipts() {
+        assert_automation_turn("antigravity/fixture-model");
+        assert_automation_history("antigravity/fixture-model");
+    }
+
+    #[test]
+    fn workbuddy_automation_preserves_turns_and_receipts() {
+        assert_automation_turn("workbuddy/fixture-model");
+        assert_automation_history("workbuddy/fixture-model");
+    }
+
+    #[test]
+    fn automation_without_an_acp_model_still_requires_a_call_id() {
+        let event = json!({"type":"function_call_output","namespace":"agent",
+            "name":"automation_run","output":"<heartbeat>probe</heartbeat>"});
+        assert!(input_items(&json!({"model":"other/fixture-model","input":[event]})).is_err());
+    }
+
+    #[test]
+    fn workbuddy_automation_manual_retry_keeps_unrelated_context() {
+        let context = json!({"role":"developer","content":"environment"});
+        let retry = json!({"role":"user","content":"manual retry"});
+        let items = input_items(&json!({"model":"workbuddy/fixture-model","input":[
+            {"type":"function_call_output","namespace":"agent","name":"automation_run",
+             "output":"<heartbeat>interrupted</heartbeat>"},
+            {"role":"developer","content":"<heartbeat_instructions>old rules</heartbeat_instructions>"},
+            context, retry
+        ]})).unwrap();
+        assert_eq!(items, vec![context, retry]);
     }
 
     #[test]
