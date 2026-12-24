@@ -3726,6 +3726,8 @@
       "sessionResume": {
         "quotaResume": "Pokračovat po obnově kvóty do 24 h (ponechte aplikaci otevřenou)",
         "waitSeconds": "Maximální doba čekání na připravenost každé relace (sekundy)",
+        "quotaRecovery": "Pokračovat po obnovení kvóty tohoto účtu",
+        "quotaRecoveryHint": "Při aktualizaci kvóty Cockpit sleduje právě probíhající kolo této relace. Pokud kolo selže kvůli vyčerpání kvóty, Cockpit odešle pokyn k pokračování jednou, jakmile bude možné pokračovat se stejným účtem ve stejném pracovním prostoru. Vyžaduje desktopovou relaci spuštěnou přes Cockpit.",
         "allRunning": "Všechny relace běžící před zastavením",
         "allRunningHint": "Pouze pro desktopové instance. Po vyčkání na automatické obnovení v Codexu se následující pokyn odešle jednou do každé relace, která po tomto zastavení zůstala přerušená.",
         "title": "Obnovení relace",

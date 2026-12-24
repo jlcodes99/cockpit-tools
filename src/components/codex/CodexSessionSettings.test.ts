@@ -10,7 +10,10 @@ function elements(node: any): any[] {
 }
 
 test('only desktop adds the fifth target and saves the configured prompt for that instance', async () => {
-  for (const launchMode of ['app', 'cli']) {
+  for (const { launchMode, isDefault } of [
+    { launchMode: 'app', isDefault: false }, { launchMode: 'cli', isDefault: true },
+    { launchMode: 'app', isDefault: true },
+  ]) {
     const saved: any[] = [];
     const h = loadHookModule(new URL('./CodexSessionResumeDialog.tsx', import.meta.url), {
       'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
@@ -19,23 +22,64 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
       '../ModalErrorMessage': { ModalErrorMessage: 'error' },
       '../SingleSelectDropdown': { SingleSelectDropdown: 'select' },
       '../../services/codexInstanceService': {
-        getCodexSessionResumeSettings: async () => ({ enabled: true, target: 'specific', prompt: 'continue' }),
+        quotaResumeQueue: async () => [],
+        getCodexSessionResumeSettings: async () => ({
+          enabled: true, target: 'specific', prompt: 'continue', resumeAfterQuotaReset: false,
+        }),
         saveCodexSessionResumeSettings: async (id: string, settings: object) => saved.push([id, { ...settings }]),
       },
-    });
+    }, { window: { setTimeout, clearTimeout } });
     h.render(() => {
-      const dialog = h.exports.CodexSessionResumeDialog({ instances: [{ id: 'test', launchMode }] });
+      const dialog = h.exports.CodexSessionResumeDialog({ instances: [{ id: 'test', launchMode, isDefault }] });
       const form = elements(dialog).find(item => item.type.name === 'ResumeForm');
       return form.type(form.props);
     });
     await settlePromises();
     const selects = elements(h.flush()).filter(item => item.type === 'select');
     assert.equal(selects.length, launchMode === 'app' ? 2 : 1);
-    const select = selects[0].props;
+    const control = (type: string) => elements(h.flush()).find(item => item.type === type).props;
+    const toggles = () => elements(h.flush()).filter(item => item.props.type === 'checkbox');
+    const submit = async () => {
+      control('form').onSubmit({ preventDefault() {} });
+      await settlePromises();
+    };
+    const select = control('select');
     const original = ['recentActivity', 'lastCreated', 'previousDesktopSession', 'specific'];
     assert.deepEqual(Array.from(select.options, (v: any) => v.value),
       launchMode === 'cli' ? original : [...original, 'allRunning']);
-    if (launchMode === 'app') {
+    const supported = isDefault && launchMode === 'app';
+    assert.equal(toggles().length, supported ? 2 : 1);
+    if (supported) {
+      assert.equal(toggles()[1].props.checked, false);
+      const threadId = '734903c9-d134-4512-ab57-a31ea5d0000b';
+      elements(h.flush()).find(item => item.type === 'input' && item.props.id?.endsWith('-thread'))
+        .props.onChange({ target: { value: threadId } });
+      toggles()[1].props.onChange({ target: { checked: true } });
+      await submit();
+      assert.deepEqual(saved, [['test', {
+        enabled: true, target: 'specific', prompt: 'continue', threadId, resumeAfterQuotaReset: true,
+      }]]);
+      control('select').onChange('allRunning');
+      assert.equal(toggles().length, 1);
+      await submit();
+      assert.deepEqual(saved[1], ['test', {
+        enabled: true, target: 'allRunning', prompt: 'continue', threadId, resumeAfterQuotaReset: false,
+      }]);
+      control('select').onChange('specific');
+      assert.equal(toggles()[1].props.checked, false);
+      const pool = () => elements(h.flush()).find(item => 'aria-pressed' in item.props).props;
+      toggles()[1].props.onChange({ target: { checked: true } });
+      assert.equal(pool().disabled, true);
+      control('select').onChange('allRunning');
+      assert.equal(pool().disabled, false);
+      pool().onClick();
+      control('select').onChange('specific');
+      assert.equal(toggles()[1].props.checked, false);
+      assert.equal(toggles()[1].props.disabled, true);
+      assert.equal(pool().disabled, false);
+      pool().onClick();
+      assert.equal(toggles()[1].props.disabled, false);
+    } else if (launchMode === 'app') {
       const wait = selects[1].props;
       assert.equal(wait.ariaLabel, 'codex.instances.sessionResume.waitSeconds');
       assert.equal(wait.value, '25');
@@ -48,7 +92,7 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
       assert.ok(view.some(item => item.props.children === 'codex.instances.sessionResume.allRunningHint'));
       view.find(item => item.type === 'form').props.onSubmit({ preventDefault() {} });
       await settlePromises();
-      assert.deepEqual(saved, [['test', { enabled: true, target: 'allRunning', prompt: 'continue', threadId: null, waitSeconds: 120 }]]);
+      assert.deepEqual(saved, [['test', { enabled: true, target: 'allRunning', prompt: 'continue', threadId: null, waitSeconds: 120, resumeAfterQuotaReset: false }]]);
     }
     h.unmount();
   }

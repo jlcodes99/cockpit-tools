@@ -3773,6 +3773,8 @@
       "sessionResume": {
         "quotaResume": "Lanjutkan saat kuota kembali dalam 24 jam (biarkan aplikasi terbuka)",
         "waitSeconds": "Waktu tunggu maksimum hingga setiap sesi siap (detik)",
+        "quotaRecovery": "Lanjutkan saat kuota akun ini tersedia kembali",
+        "quotaRecoveryHint": "Saat menyegarkan kuota, Cockpit melacak giliran yang sedang berjalan dalam sesi ini. Jika giliran tersebut gagal karena kuota habis, Cockpit mengirim perintah untuk melanjutkan satu kali saat akun yang sama dapat digunakan kembali di ruang kerja yang sama. Sesi desktop harus dimulai melalui Cockpit.",
         "allRunning": "Semua sesi yang berjalan sebelum dihentikan",
         "allRunningHint": "Khusus instans desktop. Setelah menunggu Codex melanjutkan tugas secara otomatis, kirim perintah di bawah sekali ke setiap sesi yang masih terputus akibat penghentian ini.",
         "title": "Lanjutkan sesi",

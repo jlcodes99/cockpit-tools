@@ -3978,6 +3978,8 @@
       "sessionResume": {
         "quotaResume": "Resume when pool quota returns within 24h (keep desktop open)",
         "waitSeconds": "Maximum wait for each session to be ready (seconds)",
+        "quotaRecovery": "Resume after this account's quota recovers",
+        "quotaRecoveryHint": "During quota refresh, Cockpit tracks the running turn in this session. If it fails because quota is exhausted, Cockpit sends the prompt once when the same account and workspace can run again. Requires a desktop session launched by Cockpit.",
         "allRunning": "All sessions running before shutdown",
         "allRunningHint": "Desktop instances only. Wait for Codex to resume tasks, then send the prompt below once to each session still interrupted by this shutdown.",
         "title": "Session resume",

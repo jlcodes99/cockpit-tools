@@ -126,7 +126,7 @@ pub(crate) fn save_refreshed_quota(
         }
     }
     drop(_guard);
-    crate::modules::codex_quota_sync::COMMITTED_QUOTA_CHECK.notify_one();
+    crate::modules::codex_quota_sync::notify_committed_quota(&current.id);
     Ok(current)
 }
 

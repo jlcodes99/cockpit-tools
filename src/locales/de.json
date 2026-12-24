@@ -3726,6 +3726,8 @@
       "sessionResume": {
         "quotaResume": "Nach Kontingentfreigabe binnen 24 Std. fortsetzen (Desktop geöffnet lassen)",
         "waitSeconds": "Maximale Wartezeit, bis die jeweilige Sitzung bereit ist (Sekunden)",
+        "quotaRecovery": "Fortsetzen, sobald für dieses Konto wieder Kontingent verfügbar ist",
+        "quotaRecoveryHint": "Beim Aktualisieren des Kontingents erfasst Cockpit den laufenden Schritt dieser Sitzung. Scheitert er wegen eines erschöpften Kontingents, sendet Cockpit die Aufforderung einmal, sobald die Arbeit mit demselben Konto im selben Arbeitsbereich wieder möglich ist. Dafür muss Cockpit die Desktopsitzung gestartet haben.",
         "allRunning": "Alle vor dem Beenden laufenden Sitzungen",
         "allRunningHint": "Nur für Desktopinstanzen. Cockpit wartet auf die automatische Wiederaufnahme durch Codex und sendet den folgenden Prompt einmal an jede dadurch noch unterbrochene Sitzung.",
         "title": "Sitzung fortsetzen",

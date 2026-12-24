@@ -246,6 +246,16 @@ async fn target_activity(url: &str) -> Option<DesktopActivity> {
 }
 
 pub(super) async fn evaluate_owned_target(url: &str, expression: &str) -> Option<Value> {
+    evaluate_target(url, expression, None::<std::future::Ready<bool>>).await
+}
+
+// For quota sends the first evaluation can only return an early status or
+// a one-shot function. Its CDP object ID is scoped to this exact connection.
+pub(super) async fn evaluate_target(
+    url: &str,
+    expression: &str,
+    authorize: Option<impl std::future::Future<Output = bool>>,
+) -> Option<Value> {
     let (mut socket, _) = timeout(CDP_CONNECT_TIMEOUT, connect_async(url))
         .await
         .ok()?
@@ -257,7 +267,7 @@ pub(super) async fn evaluate_owned_target(url: &str, expression: &str) -> Option
                 "method": "Runtime.evaluate",
                 "params": {
                     "expression": expression,
-                    "returnByValue": true,
+                    "returnByValue": authorize.is_none(),
                     "awaitPromise": true,
                 }
             })
@@ -266,14 +276,34 @@ pub(super) async fn evaluate_owned_target(url: &str, expression: &str) -> Option
         ))
         .await
         .ok()?;
+    let mut authorize = authorize;
+    let mut request_id = 1;
     while let Some(message) = socket.next().await {
         let Message::Text(message) = message.ok()? else {
             continue;
         };
         let response: Value = serde_json::from_str(&message).ok()?;
-        if response.get("id").and_then(Value::as_i64) == Some(1) {
-            return response.pointer("/result/result/value").cloned();
+        if response.get("id").and_then(Value::as_i64) != Some(request_id) {
+            continue;
         }
+        let result = response.pointer("/result/result")?;
+        let Some(permit) = authorize.take() else {
+            return result.get("value").cloned();
+        };
+        if result["type"] != "function" {
+            return serde_json::from_str(result["value"].as_str()?).ok();
+        }
+        let object = result["objectId"].as_str()?;
+        let approved = permit.await;
+        request_id = 2;
+        socket.send(Message::Text(json!({
+            "id": request_id,
+            "method": "Runtime.callFunctionOn",
+            "params": {
+                "objectId": object, "functionDeclaration": "function(ok) { return this(ok); }",
+                "arguments": [{"value": approved}], "awaitPromise": true, "returnByValue": true
+            }
+        }).to_string().into())).await.ok()?;
     }
     None
 }

@@ -639,6 +639,12 @@ fn codex_profile_mutation_lock_is_stale(path: &Path) -> bool {
     }
 }
 
+/// A read-only background probe must yield to a switch even in this process.
+pub(crate) fn profile_mutation_in_progress(profile_dir: &Path) -> bool {
+    let path = codex_profile_mutation_lock_path(profile_dir);
+    path.try_exists().unwrap_or(true) && !codex_profile_mutation_lock_is_stale(&path)
+}
+
 pub(crate) fn profile_mutation_lease_held_by_other_process(profile_dir: &Path) -> bool {
     let path = codex_profile_mutation_lock_path(profile_dir);
     if !path.exists() {
