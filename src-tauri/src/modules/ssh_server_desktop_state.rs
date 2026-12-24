@@ -87,8 +87,7 @@ pub(super) fn prepare_sqlite_startup(
         .map_err(sqlite_error)?;
     let mut state = read_sqlite_state(&transaction, Some(next_owner))?;
     let signed_out = identity::renderer_owner(&state) == Some(identity::SIGNED_OUT_OWNER);
-    let projects = sidebar::saved_projects(&state);
-    let sidebar_changed = sidebar::restore_sections(&transaction, &state, next_owner, &projects)?;
+    let sidebar_changed = sidebar::restore_sections(&transaction, profile, &state, next_owner)?;
     let layout_changed = sidebar::sync_local_layout(&transaction, &state, next_owner)?;
     let pins_changed = sidebar::restore_pin_order(&transaction, profile, &state, next_owner)?;
     let mut changed_keys = identity::inherit_scoped_owner_local_state(&mut state, next_owner);
