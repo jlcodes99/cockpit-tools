@@ -194,7 +194,8 @@ pub(crate) async fn antigravity_api_service(
 }
 
 #[cfg(test)]
-mod antigravity_service_tests {
+// The existing PR build matrix runs the `acp_instance_tests` filter.
+mod antigravity_service_acp_instance_tests {
     use super::*;
     use native_contract::Host;
 
