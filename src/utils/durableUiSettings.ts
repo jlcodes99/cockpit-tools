@@ -467,7 +467,6 @@ export function hydrateDurableUiSettings(): Promise<void> {
 export function saveDurableUiSetting(key: SettingKey, value: string, optimistic = false): Promise<void> {
   if (!settingFor(key)?.valid(value)) return Promise.reject(new Error('invalid_ui_preference'));
   const preview = { value };
-  const deadline = Date.now() + IPC_TIMEOUT_MS;
   // Capture the revision visible when the user edits. Earlier writes in this
   // window can advance it, while an unrelated window cannot silently rebase it.
   const visibleRevision = snapshot?.revisions?.[key];
@@ -478,10 +477,20 @@ export function saveDurableUiSetting(key: SettingKey, value: string, optimistic 
   }
   const operation = writes.then(async () => {
     await hydrateDurableUiSettings();
+    // A queued save must still run after a slow or failed earlier write:
+    // dropping it here rolls the optimistic preview back (e.g. the account
+    // overview view mode snaps back) even though the write itself is fine.
+    // The caller-side deadline in withDeadline below is unaffected.
     const expectedRevision = earlier
-      ? await earlier
+      ? await earlier.catch((error: unknown) =>
+          // A conflict means another window advanced this key and its value
+          // was just loaded into the snapshot; rebasing onto that revision
+          // would silently overwrite it. Keep the revision visible at edit
+          // time so this save conflicts and rolls back like a lone save.
+          String(error).includes('ui_preference_revision_conflict')
+            ? visibleRevision ?? 0
+            : snapshot?.revisions?.[key] ?? visibleRevision ?? 0)
       : visibleRevision ?? snapshot?.revisions?.[key] ?? 0;
-    if (Date.now() >= deadline) throw new Error('ui_preference_timeout');
     try {
       const saved = await invoke<Snapshot>('update_ui_preference', { key, value, expectedRevision });
       applyDurableUiSnapshot(saved);

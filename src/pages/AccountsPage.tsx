@@ -813,7 +813,8 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }, [])
 
   const resetOverviewFilters = useCallback(() => {
-    setViewMode('grid')
+    // View mode is remembered independently of the filter-memory switch
+    // (#1200), so resetting filters must not snap it back to grid.
     setFilterTypes([])
     setTagFilter([])
     setGroupByTag(false)
