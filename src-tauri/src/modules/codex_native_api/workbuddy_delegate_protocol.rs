@@ -1396,6 +1396,25 @@ fn automation_heartbeat(item: &Value) -> Option<&str> {
         .filter(|s| super::responses_host_results::is_automation_run_output(s))
 }
 
+// Codex cross-thread delegations are inbound turns. They use the function
+// output envelope without a matching call, unlike actual tool receipts.
+fn codex_delegation(item: &Value) -> Option<&str> {
+    if item["type"] != "function_call_output"
+        || !matches!(item["namespace"].as_str(), Some("codex_app" | "codex_tui"))
+        || !matches!(
+            item["name"].as_str(),
+            Some("create_thread" | "send_message_to_thread")
+        )
+        || item.get("call_id").is_some()
+    {
+        return None;
+    }
+    item["output"].as_str().filter(|s| {
+        let s = s.trim();
+        s.starts_with("<codex_delegation>") && s.ends_with("</codex_delegation>")
+    })
+}
+
 fn heartbeat_rules(item: &Value) -> bool {
     item["role"] == "developer" && message_text(item).is_ok_and(|parts| {
         matches!(parts.as_slice(), [text] if text.trim().starts_with("<heartbeat_instructions>")
@@ -1427,7 +1446,7 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         .ok_or_else(|| invalid("Responses input must be text or an array"))?;
     let mut normalized = Vec::with_capacity(items.len());
     let antigravity = super::antigravity_acp::is_model(body);
-    let accepts_heartbeats = antigravity || super::workbuddy_delegate::is_workbuddy_model(body);
+    let acp_model = antigravity || super::workbuddy_delegate::is_workbuddy_model(body);
     let mut superseded_rules_end = 0;
     for (index, original) in items.iter().enumerate() {
         if antigravity && additional_tools(original) {
@@ -1436,7 +1455,7 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         if index < superseded_rules_end && heartbeat_rules(original) {
             continue;
         }
-        if let Some(text) = accepts_heartbeats.then(|| automation_heartbeat(original)).flatten() {
+        if let Some(text) = acp_model.then(|| automation_heartbeat(original)).flatten() {
             // After a failed schedule Codex can resend the trigger and its
             // developer instructions immediately before a manual retry. Never
             // submit those as a second active task. Keep unrelated context.
@@ -1444,11 +1463,17 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
                 .take_while(|v| context_message(v) || additional_tools(v))
                 .count();
             if items.get(next).is_some_and(|v| v["role"] == "user"
-                || v["type"] == "agent_message" || automation_heartbeat(v).is_some())
+                || v["type"] == "agent_message" || automation_heartbeat(v).is_some()
+                || codex_delegation(v).is_some())
             {
                 superseded_rules_end = next;
                 continue;
             }
+            normalized.push(json!({"type":"message","role":"user",
+                "content":[{"type":"input_text","text":text}]}));
+            continue;
+        }
+        if let Some(text) = acp_model.then(|| codex_delegation(original)).flatten() {
             normalized.push(json!({"type":"message","role":"user",
                 "content":[{"type":"input_text","text":text}]}));
             continue;
@@ -1877,6 +1902,129 @@ mod client_input_tests {
             context, retry
         ]})).unwrap();
         assert_eq!(items, vec![context, retry]);
+    }
+
+    #[test]
+    fn codex_delegation_is_a_user_turn_and_never_a_tool_receipt() {
+        let text = "<codex_delegation>\n  <source_thread_id>00000000-0000-0000-0000-000000000000</source_thread_id>\n  <input>synthetic delegation prompt</input>\n</codex_delegation>";
+        for model in ["antigravity/fixture-model", "workbuddy/fixture-model"] {
+            for namespace in ["codex_app", "codex_tui"] {
+                for name in ["create_thread", "send_message_to_thread"] {
+                    let event = json!({
+                        "type": "function_call_output",
+                        "id": "fco_1",
+                        "namespace": namespace,
+                        "name": name,
+                        "output": text
+                    });
+                    let parse = |item: Value| input_items(&json!({"model":model,"input":[item]}));
+                    let items = parse(event.clone()).unwrap();
+                    assert!(user_delta(&items));
+                    assert_eq!(user_prompt(&items).unwrap(), text);
+                    assert!(tool_results(&items).unwrap().is_empty());
+
+                    let mut receipt = event.clone();
+                    for id in ["call_1", " "] {
+                        receipt["call_id"] = json!(id);
+                        let items = parse(receipt.clone()).unwrap();
+                        assert!(!fresh_user_turn(&items));
+                        assert_eq!(tool_results(&items).unwrap()[0].0, id);
+                    }
+                }
+            }
+
+            let base = json!({
+                "type": "function_call_output",
+                "namespace": "codex_app",
+                "name": "create_thread",
+                "output": text
+            });
+            for (field, value) in [
+                ("type", json!("custom_tool_call_output")),
+                ("namespace", json!("other")),
+                ("name", json!("other_tool")),
+                ("output", json!("plain text")),
+                ("output", json!("<codex_delegation>incomplete")),
+                (
+                    "output",
+                    json!("<codex_delegation>ok</codex_delegation>extra"),
+                ),
+                ("output", json!([])),
+                ("call_id", json!("")),
+                ("call_id", Value::Null),
+                ("call_id", json!(0)),
+            ] {
+                let mut invalid = base.clone();
+                invalid[field] = value.clone();
+                assert!(
+                    input_items(&json!({"model":model,"input":[invalid]})).is_err(),
+                    "expected error for {field}={value:?}"
+                );
+            }
+
+            let ordinary = json!({"type":"function_call_output","output":"ordinary output"});
+            let err = input_items(&json!({"model":model,"input":[ordinary]})).unwrap_err();
+            assert_eq!(err.message, "Required text field is missing");
+        }
+
+        let event = json!({
+            "type": "function_call_output",
+            "namespace": "codex_app",
+            "name": "create_thread",
+            "output": text
+        });
+        assert!(input_items(&json!({"model":"other/fixture-model","input":[event]})).is_err());
+    }
+
+    #[test]
+    fn codex_delegation_history_preceding_user_turn_passes_validation_and_recovery() {
+        let make = |name: &str, body: &str| {
+            json!({
+                "type": "function_call_output",
+                "namespace": "codex_app",
+                "name": name,
+                "output": format!("<codex_delegation>{body}</codex_delegation>")
+            })
+        };
+        for model in ["antigravity/fixture-model", "workbuddy/fixture-model"] {
+            let items = input_items(&json!({"model":model,"input":[
+                make("create_thread", "initial delegation"),
+                {"type":"message","role":"assistant","content":"acknowledged"},
+                make("send_message_to_thread", "follow-up delegation"),
+                {"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}
+            ]}))
+            .unwrap();
+            assert_eq!(items.len(), 4);
+            let (history, turn) = recovery_turn(&items).unwrap();
+            assert_eq!(history.len(), 3);
+            assert_eq!(user_prompt(turn).unwrap(), "hello");
+
+            let err = input_items(&json!({"model":model,"input":[
+                make("create_thread", "initial delegation"),
+                {"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},
+                {"type":"message","role":"invalid_guard","content":[{"type":"input_text","text":"stop"}]}
+            ]}))
+            .unwrap_err();
+            assert_eq!(err.message, "Unknown message role");
+
+            let heartbeat = json!({
+                "type": "function_call_output",
+                "namespace": "agent",
+                "name": "automation_run",
+                "output": "<heartbeat>interrupted</heartbeat>"
+            });
+            let items = input_items(&json!({"model":model,"input":[
+                heartbeat,
+                {"role":"developer","content":"<heartbeat_instructions>old rules</heartbeat_instructions>"},
+                make("send_message_to_thread", "delegated follow-up")
+            ]}))
+            .unwrap();
+            assert_eq!(items.len(), 1);
+            assert_eq!(
+                user_prompt(&items).unwrap(),
+                "<codex_delegation>delegated follow-up</codex_delegation>"
+            );
+        }
     }
 
     #[test]
