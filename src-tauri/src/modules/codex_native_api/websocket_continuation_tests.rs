@@ -1084,3 +1084,377 @@ async fn http_bridge_unknown_parent_never_dispatches_orphan_tool_result() {
     let _ = socket.close(None).await;
     fixture.finish().await;
 }
+
+pub(super) async fn serve_routing_hint_tool(
+    state: &Upstream,
+    headers: &HeaderMap,
+    socket: &mut axum::extract::ws::WebSocket,
+    mut body: Value,
+    allow_initial_previous: bool,
+) {
+    let mut local_ids = Vec::<String>::new();
+    let mut turn_seq = 0usize;
+    loop {
+        turn_seq += 1;
+        let previous = body
+            .get("previous_response_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty());
+        let event = if let Some(prev) = previous {
+            let accepted = local_ids.iter().any(|id| id == prev)
+                || (allow_initial_previous && turn_seq == 1 && local_ids.is_empty());
+            if !accepted {
+                invalid_previous()
+            } else {
+                let id = format!("tool-turn-{turn_seq}");
+                local_ids.push(id.clone());
+                json!({
+                    "type": "response.completed",
+                    "response": {
+                        "id": id,
+                        "status": "completed",
+                        "output": [{
+                            "type": "function_call",
+                            "call_id": "tool-1",
+                            "name": "exec",
+                            "arguments": "{\"cmd\":\"echo ok\"}"
+                        }]
+                    }
+                })
+            }
+        } else {
+            let has_tool_output = body
+                .get("input")
+                .and_then(Value::as_array)
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| item["type"] == "function_call_output")
+                });
+            if has_tool_output {
+                let id = "tool-completed".to_string();
+                local_ids.push(id.clone());
+                json!({
+                    "type": "response.completed",
+                    "response": {
+                        "id": id,
+                        "status": "completed",
+                        "output": [{
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": "tool finished"}]
+                        }]
+                    }
+                })
+            } else {
+                let id = "tool-turn-1".to_string();
+                local_ids.push(id.clone());
+                json!({
+                    "type": "response.completed",
+                    "response": {
+                        "id": id,
+                        "status": "completed",
+                        "output": [{
+                            "type": "function_call",
+                            "call_id": "tool-1",
+                            "name": "exec",
+                            "arguments": "{\"cmd\":\"echo ok\"}"
+                        }]
+                    }
+                })
+            }
+        };
+        if socket
+            .send(Message::Text(event.to_string().into()))
+            .await
+            .is_err()
+        {
+            return;
+        }
+        loop {
+            match socket.recv().await {
+                Some(Ok(Message::Text(text))) => {
+                    body = serde_json::from_str(text.as_str()).unwrap();
+                    state
+                        .requests
+                        .lock()
+                        .unwrap()
+                        .push((headers.clone(), body.clone()));
+                    break;
+                }
+                Some(Ok(Message::Ping(data))) => {
+                    let _ = socket.send(Message::Pong(data)).await;
+                }
+                Some(Ok(Message::Pong(_))) => {}
+                _ => return,
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn routing_hint_change_restores_tool_pair_before_new_socket() {
+    for large in [false, true] {
+        let fixture = Fixture::start(
+            Behavior::RoutingHintToolContinuation {
+                allow_initial_previous: false,
+            },
+            ExecutionPolicy {
+                total_timeout: Duration::from_secs(25),
+                ..policy()
+            },
+            false,
+        )
+        .await;
+        let mut socket = connect(&fixture).await;
+        let mut turn1 = if large { oversized_root() } else { root() };
+        turn1["service_tier"] = json!("priority");
+        turn1["tools"] = json!([{"type":"function","name":"exec","parameters":{"type":"object","properties":{}}}]);
+        socket
+            .send(ClientMessage::Text(turn1.to_string().into()))
+            .await
+            .unwrap();
+        let events1 = terminal_with_timeout(&mut socket, Duration::from_secs(25)).await;
+        let response1 = &events1.last().unwrap()["response"];
+        assert_eq!(response1["id"], "tool-turn-1", "{events1:?}");
+        if large {
+            let db = rusqlite::Connection::open(fixture.path.join("identity.sqlite")).unwrap();
+            let count: i64 = db
+                .query_row("SELECT COUNT(*) FROM native_rebuild_checkpoints_v1", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "large fixture must rely on socket-local history");
+        }
+
+        // Turn 2 returns tool result on the same account, but drops service_tier
+        // so x-codex-routing-hint changes and forces a fresh upstream WebSocket.
+        let mut turn2 = next();
+        turn2["previous_response_id"] = response1["id"].clone();
+        turn2["input"] =
+            json!([{"type":"function_call_output","call_id":"tool-1","output":"ok"}]);
+        socket
+            .send(ClientMessage::Text(turn2.to_string().into()))
+            .await
+            .unwrap();
+        let events2 = terminal_with_timeout(&mut socket, Duration::from_secs(25)).await;
+        assert_eq!(
+            events2.last().unwrap()["response"]["id"],
+            "tool-completed",
+            "large={large} {events2:?}"
+        );
+        assert!(
+            !events2.iter().any(|event| event["type"] == "error"),
+            "large={large} {events2:?}"
+        );
+
+        {
+            let requests = fixture.first.requests.lock().unwrap();
+            assert_eq!(
+                requests.len(),
+                2,
+                "gateway must expand before opening the new socket rather than sending an orphan previous_response_id"
+            );
+            let handshakes = fixture.first.handshakes.lock().unwrap();
+            assert_eq!(handshakes.len(), 2);
+            assert_eq!(
+                handshakes[0]
+                    .get("x-codex-routing-hint")
+                    .and_then(|v| v.to_str().ok()),
+                Some("model=model;tier=priority")
+            );
+            assert_eq!(
+                handshakes[1]
+                    .get("x-codex-routing-hint")
+                    .and_then(|v| v.to_str().ok()),
+                Some("model=model")
+            );
+            let replay = &requests[1].1;
+            assert!(replay.get("previous_response_id").is_none(), "{replay}");
+            assert_eq!(replay["instructions"], turn1["instructions"]);
+            assert_eq!(replay["tools"], turn1["tools"]);
+            let input = replay["input"].as_array().unwrap();
+            assert_eq!(input.len(), 3, "{input:?}");
+            assert_eq!(input[0]["content"], turn1["input"][0]["content"]);
+            assert_eq!(input[1]["type"], "function_call");
+            assert_eq!(input[1]["call_id"], "tool-1");
+            assert_eq!(input[2]["type"], "function_call_output");
+            assert_eq!(input[2]["call_id"], "tool-1");
+            assert_eq!(input[2]["output"], "ok");
+        }
+        assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+        let _ = socket.close(None).await;
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn routing_hint_change_with_missing_history_requests_full_context_without_upstream_send() {
+    let fixture = Fixture::start(
+        Behavior::RoutingHintToolContinuation {
+            allow_initial_previous: true,
+        },
+        policy(),
+        false,
+    )
+    .await;
+
+    // Seed a parent turn on connection 1, then remove its SQLite checkpoint so
+    // connection 2 starts from an incomplete delta chain.
+    let mut first = connect(&fixture).await;
+    let mut seed = root();
+    seed["service_tier"] = json!("priority");
+    first
+        .send(ClientMessage::Text(seed.to_string().into()))
+        .await
+        .unwrap();
+    let seed_events = terminal(&mut first).await;
+    let seed_id = seed_events.last().unwrap()["response"]["id"].clone();
+    let _ = first.close(None).await;
+    {
+        let db = rusqlite::Connection::open(fixture.path.join("identity.sqlite")).unwrap();
+        db.execute("DELETE FROM native_rebuild_checkpoints_v1", [])
+            .unwrap();
+    }
+
+    // Connection 2 sends a delta referencing the deleted checkpoint, receives a
+    // tool call, then changes service_tier on the tool result turn.
+    let mut socket = connect(&fixture).await;
+    let mut turn2 = next();
+    turn2["previous_response_id"] = seed_id;
+    turn2["service_tier"] = json!("priority");
+    socket
+        .send(ClientMessage::Text(turn2.to_string().into()))
+        .await
+        .unwrap();
+    let events2 = terminal(&mut socket).await;
+    let tool_turn_id = events2.last().unwrap()["response"]["id"].clone();
+    assert_eq!(tool_turn_id, "tool-turn-1", "{events2:?}");
+    let requests_before = fixture.first.requests.lock().unwrap().len();
+
+    let mut turn3 = next();
+    turn3["event_id"] = json!("evt-tool-result");
+    turn3["previous_response_id"] = tool_turn_id;
+    turn3["input"] = json!([{"type":"function_call_output","call_id":"tool-1","output":"ok"}]);
+    socket
+        .send(ClientMessage::Text(turn3.to_string().into()))
+        .await
+        .unwrap();
+    let errors = terminal(&mut socket).await;
+    let err = errors.last().unwrap();
+    assert_eq!(err["type"], "error", "{errors:?}");
+    assert_eq!(err["status"], 400, "{errors:?}");
+    assert_eq!(err["event_id"], "evt-tool-result", "{errors:?}");
+    assert_eq!(
+        err["error"]["code"], "previous_response_not_found",
+        "{errors:?}"
+    );
+    assert_eq!(err["error"]["full_context_required"], true, "{errors:?}");
+    assert_eq!(
+        fixture.first.requests.lock().unwrap().len(),
+        requests_before,
+        "must not dispatch orphan previous_response_id to a new upstream socket"
+    );
+
+    // The downstream WebSocket stays open and accepts a complete resend.
+    let mut full = root();
+    full["input"].as_array_mut().unwrap().extend([
+        json!({"type":"function_call","call_id":"tool-1","name":"exec","arguments":"{\"cmd\":\"echo ok\"}"}),
+        json!({"type":"function_call_output","call_id":"tool-1","output":"ok"}),
+    ]);
+    socket
+        .send(ClientMessage::Text(full.to_string().into()))
+        .await
+        .unwrap();
+    let recovered = terminal(&mut socket).await;
+    assert_eq!(
+        recovered.last().unwrap()["response"]["id"],
+        "tool-completed",
+        "{recovered:?}"
+    );
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn reused_socket_large_history_invalid_previous_recovers_from_socket_history() {
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: invalid_previous(),
+            delayed: false,
+            business: None,
+            always: false,
+        },
+        ExecutionPolicy {
+            total_timeout: Duration::from_secs(25),
+            ..policy()
+        },
+        false,
+    )
+    .await;
+    let (mut socket, initial) = prime_large_connection(&fixture).await;
+    socket
+        .send(ClientMessage::Text(next().to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal_with_timeout(&mut socket, Duration::from_secs(25)).await;
+    assert_eq!(
+        events.last().unwrap()["response"]["id"],
+        "recovered",
+        "{events:?}"
+    );
+    assert!(!events.iter().any(|event| event["type"] == "error"));
+    {
+        let sent = fixture.first.requests.lock().unwrap();
+        assert_eq!(sent.len(), 3);
+        let replay = &sent[2].1;
+        assert!(replay.get("previous_response_id").is_none());
+        assert_eq!(replay["instructions"], initial["instructions"]);
+        assert_eq!(replay["tools"], initial["tools"]);
+        assert_eq!(replay["input"][0]["content"], initial["input"][0]["content"]);
+        assert_eq!(replay["input"][2]["content"], "next turn");
+    }
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn unrecoverable_new_socket_rejection_does_not_duplicate_continuation_attempt() {
+    let error = invalid_previous();
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: error.clone(),
+            delayed: false,
+            business: None,
+            always: false,
+        },
+        policy(),
+        false,
+    )
+    .await;
+    fixture.request(root(), 1).await;
+    {
+        let db = rusqlite::Connection::open(fixture.path.join("identity.sqlite")).unwrap();
+        db.execute(
+            "DELETE FROM native_rebuild_checkpoints_v1 WHERE response='completed'",
+            [],
+        )
+        .unwrap();
+    }
+    let events = fixture.request(next(), 1).await;
+    assert_eq!(events[0], error);
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 2);
+    {
+        let reports = fixture.host.reports.lock().unwrap();
+        let report = reports.last().unwrap();
+        let diagnostics = report.diagnostics.as_ref().unwrap();
+        assert_eq!(
+            diagnostics.attempts.len(),
+            1,
+            "new_socket rejection must not be re-evaluated as a reused_socket attempt"
+        );
+    }
+    fixture.finish().await;
+}

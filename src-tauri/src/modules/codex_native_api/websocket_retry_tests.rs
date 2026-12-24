@@ -28,6 +28,7 @@ mod continuation_tests;
 #[derive(Clone)]
 enum Behavior {
     Continuation { error: Value, delayed: bool, business: Option<Value>, always: bool },
+    RoutingHintToolContinuation { allow_initial_previous: bool },
     QuotaGate { metadata: bool, business: Option<Value>, reused: bool, wait_interrupt: bool },
     WaitForInterrupt,
     Success,
@@ -80,6 +81,10 @@ async fn endpoint(state: Arc<Upstream>, headers: HeaderMap, ws: WebSocketUpgrade
         state.requests.lock().unwrap().push((headers.clone(), body.clone()));
         if matches!(state.behavior, Behavior::Continuation { .. }) {
             continuation_tests::serve(&state, &headers, &mut socket, body).await;
+            return;
+        }
+        if let Behavior::RoutingHintToolContinuation { allow_initial_previous } = state.behavior {
+            continuation_tests::serve_routing_hint_tool(&state, &headers, &mut socket, body, allow_initial_previous).await;
             return;
         }
         if matches!(state.behavior,Behavior::Close1009 | Behavior::CreatedThenClose1009) {

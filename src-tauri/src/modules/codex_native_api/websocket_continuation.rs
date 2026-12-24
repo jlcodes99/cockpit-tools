@@ -58,6 +58,7 @@ pub(super) async fn recover(
     deadline: Deadline,
     reason: &'static str,
     full_replay_parent: Option<&str>,
+    history: &super::history::History,
 ) -> Result<bool, ServiceError> {
     if prepared.continuation_recovered
         || !rejection(event)
@@ -108,6 +109,32 @@ pub(super) async fn recover(
             Ok(true)
         }
         Ok(Err(error)) if !state.stop.stopped() && tokio::time::Instant::now() < deadline => {
+            if error.code == "continuation_history_incomplete" {
+                if let Some(full) = history.completed_replay(prepared, prepared.replay_body())? {
+                    let rewritten = deadline::timeout_at(
+                        deadline,
+                        mapping::rewrite_body(state, prepared, full.clone()),
+                    )
+                    .await
+                    .map_err(|_| super::super::retry::total_timeout())??;
+                    prepared.headers.remove("x-codex-turn-state");
+                    prepared.body = rewritten;
+                    if !prepared.rebuild_applied {
+                        prepared.bridge_body = Some(full);
+                    }
+                    prepared.continuation_recovered = true;
+                    prepared.reasoning_ceiling_proof = None;
+                    prepared.capability_fallback_enabled = false;
+                    prepared.execution = prepared.execution.renew_open();
+                    tracker.attempt_error(&super::super::output_error::event_failure(event, 400));
+                    tracker.routed(&prepared.caller, &prepared.route, &prepared.request.model);
+                    tracker.track_rebuild(prepared.binding.rebuild_abort_handle());
+                    tracker.prepared_metadata(prepared);
+                    tracing::info!(target: "codex_api", "[NativeAPI][continuation] request_id={} reason={} previous_digest={} history=socket recovery=retry_same_account_socket_history",
+                        tracker.diagnostic_request_id(), reason, &digest[..16]);
+                    return Ok(true);
+                }
+            }
             tracing::info!(target: "codex_api", "[NativeAPI][continuation] request_id={} reason={} previous_digest={} recovery=skipped code={}",
                 tracker.diagnostic_request_id(), reason, &digest[..16], error.code);
             Ok(false)
