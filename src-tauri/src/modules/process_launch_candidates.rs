@@ -2514,7 +2514,7 @@ mod antigravity_proxy_launch_tests {
 mod workbuddy_ai_proxy_env_tests {
     use super::*;
 
-    fn proxy_values(pairs: &[(&str, String)]) -> Vec<&str> {
+    fn proxy_values<'a>(pairs: &'a [(&str, String)]) -> Vec<&'a str> {
         pairs
             .iter()
             .filter(|(key, _)| !key.eq_ignore_ascii_case("no_proxy"))
