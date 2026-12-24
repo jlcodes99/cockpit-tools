@@ -46,6 +46,9 @@
   padding: 0;
 }
 .codex-switch-buttons, .codex-switch-inputs { flex-wrap: wrap; }
+.codex-switch-reset-credit { margin-top: 8px; }
+.codex-switch-preference { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.codex-switch-preference .btn[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); }
 .codex-switch-plans, .codex-switch-inputs { margin-top: 10px; }
 .codex-switch-override { grid-column: 1 / -1; }
 .codex-switch-override > label { justify-content: space-between; }

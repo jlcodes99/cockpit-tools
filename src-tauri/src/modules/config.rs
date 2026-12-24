@@ -100,6 +100,15 @@ pub enum CodexSwitchCriterion {
     Plan,
     Expiry,
     Remaining,
+    ResetCredit,
+}
+
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CodexResetCreditPreference {
+    #[default]
+    WithCreditFirst,
+    WithoutCreditFirst,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -107,6 +116,8 @@ pub enum CodexSwitchCriterion {
 pub struct CodexSwitchOrder {
     pub rules: Vec<CodexSwitchCriterion>,
     pub plans: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_credit_preference: Option<CodexResetCreditPreference>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
