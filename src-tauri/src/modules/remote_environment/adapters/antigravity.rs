@@ -133,9 +133,10 @@ pub(crate) async fn switch_account(
     }
 
     let payload = antigravity_credential::build_antigravity_credential_payload(&target_account)?;
+    let remote_script = transport::normalize_remote_script_newlines(REMOTE_SWITCH_SCRIPT);
     let cmd = format!(
         "python3 -I -c {} {}",
-        codex_ssh::shell_single_quote(REMOTE_SWITCH_SCRIPT),
+        codex_ssh::shell_single_quote(&remote_script),
         codex_ssh::shell_single_quote(&env.agent_paths.antigravity_home),
     );
     let output = transport::run_ssh(

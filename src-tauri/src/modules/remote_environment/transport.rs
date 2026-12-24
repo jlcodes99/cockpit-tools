@@ -356,6 +356,10 @@ pub(crate) async fn write_remote_files_atomic(
     Ok(())
 }
 
+pub(crate) fn normalize_remote_script_newlines(script: &str) -> String {
+    script.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 fn build_upload_script(uploads: &[RemoteFileUpload]) -> (String, Vec<(usize, String, String)>) {
     let mut spec = String::new();
     let mut expected_hashes = Vec::with_capacity(uploads.len());
@@ -370,7 +374,8 @@ fn build_upload_script(uploads: &[RemoteFileUpload]) -> (String, Vec<(usize, Str
         ));
     }
 
-    let script = include_str!("write_files.sh").replace("__UPLOAD_ROWS__", &spec);
+    let script = normalize_remote_script_newlines(include_str!("write_files.sh"))
+        .replace("__UPLOAD_ROWS__", &spec);
 
     (script, expected_hashes)
 }
@@ -382,6 +387,28 @@ mod upload_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalizes_crlf_remote_shell_scripts() {
+        assert_eq!(
+            normalize_remote_script_newlines("set -eu\r\numask 077\r\n"),
+            "set -eu\numask 077\n"
+        );
+        assert_eq!(normalize_remote_script_newlines("a\rb\r\nc"), "a\nb\nc");
+    }
+
+    #[test]
+    fn build_upload_script_contains_no_carriage_returns() {
+        let uploads = [RemoteFileUpload {
+            path: "~/.codex/auth.json".into(),
+            content: "{\"ok\":true}\r\n".into(),
+            mode: 0o600,
+        }];
+        let (script, hashes) = build_upload_script(&uploads);
+        assert_eq!(hashes.len(), 1);
+        assert!(script.starts_with("set -eu\n"));
+        assert!(!script.contains('\r'));
+    }
 
     #[test]
     fn redacts_tokens_and_keys_in_errors() {
