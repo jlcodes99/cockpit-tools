@@ -14,6 +14,7 @@ import {
 } from '../../services/t3codeService';
 import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
 import './T3codePrivacySettings.css';
+import { Switch } from '../../components/ui/Switch';
 
 type PrivacyField = keyof T3codePrivacyPatch;
 const FIELDS: PrivacyField[] = ['doNotTrack', 'analytics', 'tracing', 'agentActivity'];
@@ -196,18 +197,15 @@ export function T3codePrivacyDialog({ onClose }: { onClose: () => void }) {
                     )}
                   </div>
                   <div className="t3code-privacy-control">
-                    <label className="switch t3code-privacy-switch">
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        aria-label={title}
-                        aria-describedby={descriptionId}
-                        checked={isSelected}
-                        disabled={isSwitchDisabled}
-                        onChange={(event) => void change({ [field]: event.target.checked })}
-                      />
-                      <span className="slider t3code-privacy-slider" aria-hidden="true" />
-                    </label>
+                    <Switch
+                      labelClassName="t3code-privacy-switch"
+                      sliderClassName="t3code-privacy-slider"
+                      aria-label={title}
+                      aria-describedby={descriptionId}
+                      checked={isSelected}
+                      disabled={isSwitchDisabled}
+                      onChange={(event) => void change({ [field]: event.target.checked })}
+                    />
                   </div>
                 </div>
               );

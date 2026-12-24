@@ -8,6 +8,7 @@ import type { GeminiDesktopClientInfo } from '../../types/geminiDesktop';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
 import { GeminiSessionBoundaries } from './GeminiAccountDetailModal';
 import '../../pages/GeminiDesktopPage.css';
+import { Switch } from '../../components/ui/Switch';
 
 export type GeminiDesktopSettingsVariant = 'quick' | 'general';
 
@@ -256,16 +257,12 @@ export function GeminiDesktopSettingsPanel({
           {switchHelp && <div className="row-desc">{switchHelp}</div>}
         </div>
         <div className="row-control">
-          {usesAccountPicker ? pickerButton : <label className="switch">
-            <input
-              type="checkbox"
-              checked={launchOnSwitch}
-              aria-label={t('geminiDesktop.launchOnSwitch')}
-              disabled={!nativeAccountManagement}
-              onChange={(event) => setLaunchOnSwitch(event.target.checked)}
-            />
-            <span className="slider" />
-          </label>}
+          {usesAccountPicker ? pickerButton : <Switch
+            checked={launchOnSwitch}
+            aria-label={t('geminiDesktop.launchOnSwitch')}
+            disabled={!nativeAccountManagement}
+            onChange={(event) => setLaunchOnSwitch(event.target.checked)}
+          />}
         </div>
       </div>
 

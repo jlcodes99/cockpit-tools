@@ -44,6 +44,7 @@ import { SkillImport } from '../components/client-extensions/SkillImport';
 import { ReloadNotice } from '../components/client-extensions/ReloadNotice';
 import { RowDetails } from '../components/client-extensions/RowDetails';
 import { useInventory } from '../components/client-extensions/useInventory';
+import { Switch } from '../components/ui/Switch';
 import {
   buildPlan,
   byPlatform,
@@ -264,6 +265,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
           )
         : '';
     const cls = 'cx-action' + (tip ? ' cx-variant' : '');
+    const switchCls = 'cx-switch' + (tip ? ' cx-variant' : '');
     if (site.readError || unknownServer(placement))
       return (
         <span
@@ -284,22 +286,23 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
         .filter(Boolean)
         .join(' · ');
       return (
-        <button
-          type="button"
-          className={cls}
-          role="switch"
-          aria-checked={placement.enabled}
-          title={label}
-          aria-label={label}
-          disabled={busy || locked}
-          onClick={() =>
-            void save(() =>
-              api.toggleMcp({ serverId: row.id, targetId: site.targetId, enabled: !placement.enabled }),
-            )
-          }
-        >
-          <span className="cx-track" />
-        </button>
+        <span className="cx-switch-wrap" title={label}>
+          <Switch
+            labelClassName={switchCls}
+            aria-label={label}
+            checked={placement.enabled}
+            disabled={busy || locked}
+            onChange={(event) =>
+              void save(() =>
+                api.toggleMcp({
+                  serverId: row.id,
+                  targetId: site.targetId,
+                  enabled: event.target.checked,
+                }),
+              )
+            }
+          />
+        </span>
       );
     }
     if (locked)

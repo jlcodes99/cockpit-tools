@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useModernAccounts } from '../../components/platform/AccountAppearance';
 import { ACCOUNT_STYLE_KEY, saveDurableUiSetting } from '../../utils/durableUiSettings';
+import { Switch } from '../../components/ui/Switch';
 
 export function AccountAppearanceSetting() {
   const { t } = useTranslation();
@@ -30,11 +31,10 @@ export function AccountAppearanceSetting() {
         {failed && <div role="alert" className="row-desc">{t('settings.general.modernAccountsSaveFailed')}</div>}
       </div>
       <div className="row-control">
-        <label className="switch">
-          <input type="checkbox" id={id} aria-describedby={id + '-hint'} checked={modern}
-            disabled={saving} onChange={event => void change(event.target.checked)} />
-          <span className="slider" />
-        </label>
+        <Switch
+          id={id} aria-describedby={id + '-hint'} checked={modern}
+          disabled={saving} onChange={event => void change(event.target.checked)}
+        />
       </div>
     </div>
   );

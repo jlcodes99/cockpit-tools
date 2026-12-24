@@ -115,6 +115,7 @@ import './settings/Settings.css';
 import { RefreshCw } from 'lucide-react';
 import { SettingsPageView } from "./SettingsPageView";
 import { PlatformSettingsSection } from "./settings/PlatformSettingsSection";
+import { Switch } from '../components/ui/Switch';
 
 
 
@@ -3075,14 +3076,10 @@ export function useSettingsPageController() {
           </div>
         </div>
         <div className="row-control">
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(event) => setEnabled(event.target.checked)}
-            />
-            <span className="slider"></span>
-          </label>
+          <Switch
+            checked={enabled}
+            onChange={(event) => setEnabled(event.target.checked)}
+          />
         </div>
       </div>
       {enabled && (
@@ -3154,14 +3151,10 @@ export function useSettingsPageController() {
         </div>
       </div>
       <div className="row-control">
-        <label className="switch">
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(event) => setEnabled(event.target.checked)}
-          />
-          <span className="slider"></span>
-        </label>
+        <Switch
+          checked={enabled}
+          onChange={(event) => setEnabled(event.target.checked)}
+        />
       </div>
     </div>
   );

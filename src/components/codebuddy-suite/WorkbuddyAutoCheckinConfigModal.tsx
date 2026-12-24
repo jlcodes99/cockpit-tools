@@ -26,6 +26,7 @@ import {
   runWorkbuddyAutoCheckinCycleIfNeeded,
   WORKBUDDY_AUTO_CHECKIN_LOGS_CHANGED_EVENT,
 } from '../../services/workbuddyAutoCheckinService';
+import { Switch } from '../ui/Switch';
 
 export interface AutoCheckinConfigModalService {
   getLogsAsync: (
@@ -213,14 +214,7 @@ export function WorkbuddyAutoCheckinConfigModal({
                     )}
                   </span>
                 </div>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                  />
-                  <span className="slider round"></span>
-                </label>
+                <Switch checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
               </div>
 
               <div className={`config-form-section ${!enabled ? 'disabled' : ''}`}>

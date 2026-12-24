@@ -400,6 +400,11 @@
 .cx-page .cx-installed svg {
   stroke-width: 2.5;
 }
+.cx-switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .cx-page .cx-action {
   width: 46px;
   height: 38px;
@@ -416,6 +421,19 @@
   position: absolute;
   top: 5px;
   inset-inline-end: 2px;
+}
+.cx-page .cx-switch {
+  position: relative;
+}
+.cx-page .cx-switch.cx-variant::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--warning-strong);
+  position: absolute;
+  top: -1px;
+  inset-inline-end: -2px;
 }
 .cx-locked {
   color: var(--text-secondary);
@@ -440,12 +458,10 @@
   border-radius: var(--radius-full);
   transition: transform 0.16s ease-out;
 }
-.cx-track.cx-on,
-.cx-action[aria-checked='true'] .cx-track {
+.cx-track.cx-on {
   background: var(--primary);
 }
-.cx-track.cx-on::after,
-.cx-action[aria-checked='true'] .cx-track::after {
+.cx-track.cx-on::after {
   transform: translateX(14px);
 }
 .cx-inline {

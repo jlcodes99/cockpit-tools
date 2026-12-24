@@ -24,6 +24,7 @@ import {
   runMinimaxCodeAutoCheckinCycleIfNeeded,
   MINIMAX_CODE_AUTO_CHECKIN_LOGS_CHANGED_EVENT,
 } from '../../services/minimaxCodeAutoCheckinService';
+import { Switch } from '../ui/Switch';
 
 interface MinimaxCodeAutoCheckinConfigModalProps {
   config: MinimaxCodeAutoCheckinConfig;
@@ -183,14 +184,7 @@ export function MinimaxCodeAutoCheckinConfigModal({
                     )}
                   </span>
                 </div>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                  />
-                  <span className="slider round"></span>
-                </label>
+                <Switch checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
               </div>
 
               <div className={`config-form-section ${!enabled ? 'disabled' : ''}`}>

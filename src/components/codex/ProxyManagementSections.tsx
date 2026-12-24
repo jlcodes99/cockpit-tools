@@ -20,6 +20,7 @@ import { getPlatformLabel, renderPlatformIcon } from '../../utils/platformMeta';
 import { proxySummary } from '../../utils/codexProxyPresentation';
 import { focusProxyAccount, PROXY_ACCOUNT_PLATFORMS, type ProxyAccountPlatform } from '../../utils/proxyManagementNavigation';
 import './ProxyManagementSections.css';
+import { Switch } from '../../components/ui/Switch';
 
 interface DefaultProxy {
   enabled: boolean;
@@ -102,12 +103,11 @@ export function GlobalProxySection() {
           <strong>{t('settings.network.proxyEnabled')}</strong>
           <p>{t('proxyManagement.defaultHint')}</p>
         </div>
-        <label className="switch">
-          <input type="checkbox" checked={draft.enabled} disabled={saving}
-            aria-label={t('settings.network.proxyEnabled')}
-            onChange={(event) => update({ enabled: event.target.checked })} />
-          <span className="slider" />
-        </label>
+        <Switch
+          checked={draft.enabled} disabled={saving}
+          aria-label={t('settings.network.proxyEnabled')}
+          onChange={(event) => update({ enabled: event.target.checked })}
+        />
       </div>
       {draft.enabled && (
         <>

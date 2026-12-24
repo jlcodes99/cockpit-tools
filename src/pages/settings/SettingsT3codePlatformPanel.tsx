@@ -2,6 +2,7 @@ import { RefreshCw } from 'lucide-react';
 import { T3codeNativeSettingsPanel } from '../../components/t3code/T3codeNativeSettings';
 import type { SettingsGeneralPanelProps } from '../SettingsGeneralPanel';
 import { PlatformSettingsSection } from './PlatformSettingsSection';
+import { Switch } from '../../components/ui/Switch';
 
 export function SettingsT3codePlatformPanel(
   props: SettingsGeneralPanelProps & { active?: boolean; keepMounted?: boolean },
@@ -37,14 +38,10 @@ export function SettingsT3codePlatformPanel(
             </div>
           </div>
           <div className="row-control">
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={t3codeAppUiInjectionEnabled}
-                onChange={(e) => setT3codeAppUiInjectionEnabled(e.target.checked)}
-              />
-              <span className="slider"></span>
-            </label>
+            <Switch
+              checked={t3codeAppUiInjectionEnabled}
+              onChange={(e) => setT3codeAppUiInjectionEnabled(e.target.checked)}
+            />
           </div>
         </div>
 
