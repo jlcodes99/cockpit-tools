@@ -1391,10 +1391,9 @@ fn automation_heartbeat(item: &Value) -> Option<&str> {
     {
         return None;
     }
-    item["output"].as_str().filter(|s| {
-        let s = s.trim();
-        s.starts_with("<heartbeat>") && s.ends_with("</heartbeat>")
-    })
+    item["output"]
+        .as_str()
+        .filter(|s| super::responses_host_results::is_automation_run_output(s))
 }
 
 fn heartbeat_rules(item: &Value) -> bool {

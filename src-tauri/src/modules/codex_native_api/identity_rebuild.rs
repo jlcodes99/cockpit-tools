@@ -780,6 +780,17 @@ mod merge_checkpoint_tests {
         assert!(replay(&[call, heartbeat.clone()]).is_none());
         assert!(replay(&[heartbeat.clone(), result]).is_none());
 
+        let header_scheduled = json!({
+            "type": "function_call_output",
+            "namespace": "agent",
+            "name": "automation_run",
+            "output": "Automation: Daily check\nAutomation ID: 3d7a478a-21cc-4a51-b605-15db9b6f0a17\n\nRun check."
+        });
+        assert_eq!(
+            replay(&[header_scheduled.clone()]).as_deref(),
+            Some([header_scheduled].as_slice())
+        );
+
         let mut ordinary = heartbeat.clone();
         ordinary["output"] = json!("ordinary result");
         assert!(replay(&[ordinary]).is_none());
