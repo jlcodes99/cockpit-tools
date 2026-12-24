@@ -11201,6 +11201,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "Layanan API",
+      "title": "Layanan API Antigravity",
+      "description": "Gunakan gateway native bersama dengan kunci terpisah. Kunci hanya berlaku untuk model Antigravity ACP di komputer ini. Gunakan klien yang mendukung OpenAI Responses.",
+      "gatewayRequired": "Jalankan layanan API native bersama terlebih dahulu. Dialog ini tidak menjalankan atau mengubah konfigurasi gateway.",
+      "localhostRequired": "Kunci tidak tersedia saat gateway bersama mengizinkan akses LAN.",
+      "noModels": "Tidak ada model Antigravity yang tersedia. Tambahkan akun Antigravity ACP ke gateway bersama dan perbarui daftar modelnya.",
+      "exampleModel": "Contoh model:",
+      "copyUrl": "Salin URL dasar",
+      "copyKey": "Salin kunci Antigravity",
+      "copied": "Disalin.",
+      "copyFailed": "Tidak dapat menyalin ke papan klip.",
+      "failed": "Tidak dapat membaca atau memperbarui pengaturan layanan API Antigravity.",
+      "openGateway": "Buka gateway bersama",
+      "retry": "Coba lagi",
+      "create": "Buat kunci Antigravity",
+      "revoke": "Cabut kunci",
+      "confirmRevoke": "Konfirmasi pencabutan",
+      "revokeNotice": "Permintaan baru yang menggunakan kunci ini akan ditolak. Kunci gateway lain tidak berubah."
+    },
     "ssh": {
       "description": "Sinkronkan akun ke host SSH terpilih yang terhubung saat beralih akun Antigravity.",
       "configured": "Host yang dikonfigurasi: {{count}}",

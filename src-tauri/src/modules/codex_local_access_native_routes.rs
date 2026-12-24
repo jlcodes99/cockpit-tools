@@ -121,6 +121,9 @@ fn native_model_route_plan(
     key: Option<&CodexLocalAccessApiKey>,
     model: &str,
 ) -> Result<NativeModelRoutePlan, native_contract::ServiceError> {
+    if key.is_some_and(|key| is_antigravity_api_key_id(&key.id)) {
+        return Err(native_error(403, "model_not_allowed", "This API key only supports Antigravity ACP routes"));
+    }
     if key.is_some_and(|key| key.workbuddy_delegate.is_some()) {
         // A dedicated native actor owns its live ACP session. No generic
         // route, auxiliary endpoint, WebSocket or rebuild may reinterpret it

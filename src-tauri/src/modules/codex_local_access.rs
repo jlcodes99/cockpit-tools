@@ -49,6 +49,7 @@ include!("codex_local_access_acp_desktop.rs");
 #[path = "codex_local_access_acp_windows.rs"]
 mod acp_windows;
 include!("codex_local_access_antigravity_acp.rs");
+include!("codex_local_access_antigravity_api.rs");
 include!("codex_local_access_workbuddy_delegate_revocation.rs");
 include!("codex_local_access_native_capability.rs");
 include!("codex_local_access_native_images.rs");

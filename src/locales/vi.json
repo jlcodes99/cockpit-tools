@@ -11201,6 +11201,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "Dịch vụ API",
+      "title": "Dịch vụ API Antigravity",
+      "description": "Sử dụng cổng gốc dùng chung với khóa riêng. Khóa chỉ dùng được với các mô hình Antigravity ACP trên máy này. Hãy dùng ứng dụng khách hỗ trợ OpenAI Responses.",
+      "gatewayRequired": "Hãy khởi động dịch vụ API gốc dùng chung trước. Hộp thoại này không khởi động hoặc thay đổi cấu hình của cổng.",
+      "localhostRequired": "Không thể dùng khóa này khi cổng dùng chung cho phép truy cập từ mạng LAN.",
+      "noModels": "Không có mô hình Antigravity khả dụng. Hãy thêm tài khoản Antigravity ACP vào cổng dùng chung và làm mới danh sách mô hình.",
+      "exampleModel": "Mô hình ví dụ:",
+      "copyUrl": "Sao chép URL cơ sở",
+      "copyKey": "Sao chép khóa Antigravity",
+      "copied": "Đã sao chép.",
+      "copyFailed": "Không thể sao chép vào bộ nhớ tạm.",
+      "failed": "Không thể đọc hoặc cập nhật cài đặt dịch vụ API Antigravity.",
+      "openGateway": "Mở cổng dùng chung",
+      "retry": "Thử lại",
+      "create": "Tạo khóa Antigravity",
+      "revoke": "Thu hồi khóa",
+      "confirmRevoke": "Xác nhận thu hồi",
+      "revokeNotice": "Yêu cầu mới dùng khóa này sẽ bị từ chối. Các khóa khác của cổng không thay đổi."
+    },
     "ssh": {
       "description": "Khi chuyển tài khoản Antigravity, đồng bộ tài khoản với các máy chủ SSH đã chọn đang kết nối.",
       "configured": "Máy chủ đã cấu hình: {{count}}",

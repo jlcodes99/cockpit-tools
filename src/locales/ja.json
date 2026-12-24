@@ -11201,6 +11201,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "API サービス",
+      "title": "Antigravity API サービス",
+      "description": "共有のネイティブゲートウェイを専用キーで使用します。キーはこの端末の Antigravity ACP モデルにのみ有効です。OpenAI Responses に対応したクライアントを使用してください。",
+      "gatewayRequired": "先に共有のネイティブ API サービスを起動してください。この画面ではゲートウェイを起動したり、設定を変更したりしません。",
+      "localhostRequired": "共有ゲートウェイが LAN アクセスを許可している間は、このキーを使用できません。",
+      "noModels": "利用可能な Antigravity モデルがありません。共有ゲートウェイに Antigravity ACP アカウントを追加し、モデル一覧を更新してください。",
+      "exampleModel": "モデルの例：",
+      "copyUrl": "ベース URL をコピー",
+      "copyKey": "Antigravity キーをコピー",
+      "copied": "コピーしました。",
+      "copyFailed": "クリップボードにコピーできませんでした。",
+      "failed": "Antigravity API サービスの設定を読み込み、または更新できませんでした。",
+      "openGateway": "共有ゲートウェイを開く",
+      "retry": "再試行",
+      "create": "Antigravity キーを作成",
+      "revoke": "キーを失効",
+      "confirmRevoke": "失効を確定",
+      "revokeNotice": "このキーを使う新規リクエストは拒否されます。他のゲートウェイキーは変更されません。"
+    },
     "ssh": {
       "description": "Antigravity のアカウント切り替え時に、選択した接続中の SSH ホストへアカウントを同期します。",
       "configured": "設定済みホスト: {{count}} 台",

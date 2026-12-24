@@ -11201,6 +11201,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "API 服務",
+      "title": "Antigravity API 服務",
+      "description": "使用現有原生閘道和獨立金鑰。金鑰只能在本機存取 Antigravity ACP 模型，請使用支援 OpenAI Responses 通訊協定的用戶端。",
+      "gatewayRequired": "請先啟動共用原生閘道。此視窗不會啟動或修改閘道。",
+      "localhostRequired": "共用閘道允許區域網路存取時，此金鑰無法使用。",
+      "noModels": "沒有可用的 Antigravity 模型。請在共用閘道新增 Antigravity ACP 帳號並更新模型清單。",
+      "exampleModel": "模型範例：",
+      "copyUrl": "複製基礎 URL",
+      "copyKey": "複製 Antigravity 金鑰",
+      "copied": "已複製。",
+      "copyFailed": "無法複製到剪貼簿。",
+      "failed": "無法讀取或更新 Antigravity API 服務設定。",
+      "openGateway": "開啟共用閘道",
+      "retry": "重試",
+      "create": "建立 Antigravity 金鑰",
+      "revoke": "撤銷金鑰",
+      "confirmRevoke": "確認撤銷",
+      "revokeNotice": "使用此金鑰的新請求將遭拒絕，其他閘道金鑰不受影響。"
+    },
     "ssh": {
       "description": "切換 Antigravity 帳號時，自動同步到已選取且已連線的 SSH 主機。",
       "configured": "已設定 {{count}} 台 SSH 主機",

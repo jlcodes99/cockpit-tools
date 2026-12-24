@@ -11201,6 +11201,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "Service API",
+      "title": "Service API Antigravity",
+      "description": "Utilisez la passerelle native partagée avec une clé distincte. Elle fonctionne uniquement avec les modèles Antigravity ACP sur cet ordinateur. Utilisez un client compatible avec OpenAI Responses.",
+      "gatewayRequired": "Démarrez d’abord le service API natif partagé. Cette fenêtre ne démarre pas la passerelle et ne change pas sa configuration.",
+      "localhostRequired": "La clé est indisponible lorsque la passerelle partagée autorise l’accès depuis le réseau local.",
+      "noModels": "Aucun modèle Antigravity n’est disponible. Ajoutez un compte Antigravity ACP à la passerelle partagée et actualisez ses modèles.",
+      "exampleModel": "Exemple de modèle :",
+      "copyUrl": "Copier l’URL de base",
+      "copyKey": "Copier la clé Antigravity",
+      "copied": "Copié.",
+      "copyFailed": "Impossible de copier dans le presse-papiers.",
+      "failed": "Impossible de lire ou de modifier les paramètres du service API Antigravity.",
+      "openGateway": "Ouvrir la passerelle partagée",
+      "retry": "Réessayer",
+      "create": "Créer une clé Antigravity",
+      "revoke": "Révoquer la clé",
+      "confirmRevoke": "Confirmer la révocation",
+      "revokeNotice": "Les nouvelles requêtes utilisant cette clé seront rejetées. Les autres clés de la passerelle restent inchangées."
+    },
     "ssh": {
       "description": "Synchroniser le compte avec les hôtes SSH connectés et sélectionnés lors d’un changement de compte Antigravity.",
       "configured": "Hôtes configurés : {{count}}",

@@ -30,6 +30,8 @@ import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { AntigravityCommonSettings } from '../components/antigravity/AntigravityDesktopSettings';
 import { DiagnosticStatus, DiagnosticText } from '../components/DiagnosticDialog';
 import { AntigravityCliGuideBanner, AntigravityCliInstallModal, AntigravityCliUpgradeAction } from '../components/antigravity/AntigravityCliInstallGuide';
+import { AntigravityApiServiceDialog } from '../components/antigravity/AntigravityApiServiceDialog';
+import { useAntigravityApiServiceEntry } from '../components/antigravity/useAntigravityApiServiceEntry';
 import { AntigravityTokenUsageSummary } from '../components/antigravity/AntigravityTokenUsageSummary';
 import { FileCorruptedModal } from '../components/FileCorruptedModal';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
@@ -266,6 +268,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
   }, [prepareFailure, addStatus]);
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
   const [cliSetupModalOpen, setCliSetupModalOpen] = useState(false);
+  const apiService = useAntigravityApiServiceEntry();
   const recycleBinButton = <AccountRecycleBinButton onOpen={() => setRecycleBinOpen(true)} />;
 
   return (
@@ -278,6 +281,15 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           onRestored={async () => {
             await useAccountStore.getState().fetchAccounts({ background: true, fresh: true, throwOnError: true });
             await emitAccountsChanged({ platformId: 'antigravity', reason: 'restore' });
+          }}
+        />
+      )}
+      {apiService.open && (
+        <AntigravityApiServiceDialog
+          onClose={apiService.close}
+          onOpenGateway={() => {
+            apiService.close();
+            onNavigate?.('codex-api-service');
           }}
         />
       )}
@@ -433,6 +445,17 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           </div>
 
           <div className="toolbar-right">
+            {apiService.available && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={apiService.show}
+                title={t('antigravity.apiService.title')}
+              >
+                <Plug size={14} />
+                {t('antigravity.apiService.entry')}
+              </button>
+            )}
             <button data-guide-add
               className="btn btn-primary icon-only"
               onClick={() => openAddModal('oauth')}
