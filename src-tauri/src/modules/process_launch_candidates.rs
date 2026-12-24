@@ -1945,6 +1945,85 @@ pub(crate) fn append_platform_proxy_env_to_open_args(cmd: &mut Command, platform
     }
 }
 
+/// WorkBuddy AI only accepts http(s) proxy URLs in its environment: its Node
+/// agent rejects other schemes and Chromium ignores `socks5h` proxy rules, so
+/// a socks5h value is silently bypassed instead of reported. The account
+/// entry is already rewritten to http in `client_entry_url`; this covers the
+/// remaining sources (global proxy config and the environment Cockpit itself
+/// inherited) when no account proxy is bound. Only loopback endpoints are
+/// rewritten: local mixed-port listeners accept HTTP CONNECT on the same
+/// port, while a remote SOCKS server may not, so non-loopback and
+/// credentialed URLs are left untouched rather than broken differently.
+fn normalize_workbuddy_ai_proxy_url(url: &str) -> String {
+    match url.trim().strip_prefix("socks5h://127.0.0.1:") {
+        Some(port) if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) => {
+            format!("http://127.0.0.1:{port}")
+        }
+        _ => url.to_string(),
+    }
+}
+
+fn workbuddy_ai_proxy_env_pairs(
+    mut pairs: Vec<(&'static str, String)>,
+    inherited: &[String],
+) -> Vec<(&'static str, String)> {
+    let has_proxy = pairs
+        .iter()
+        .any(|(key, value)| key.to_ascii_lowercase().ends_with("_proxy") && !value.trim().is_empty() && !key.eq_ignore_ascii_case("no_proxy"));
+    if !has_proxy {
+        // No account or configured route: the child would inherit Cockpit's
+        // own proxy environment verbatim on Windows and nothing at all via
+        // `open` on macOS. Re-emit the inherited value explicitly so both
+        // platforms get the same, normalized result.
+        if let Some(url) = inherited.iter().find(|value| !value.trim().is_empty()) {
+            pairs.retain(|(key, _)| key.eq_ignore_ascii_case("no_proxy"));
+            pairs.splice(
+                0..0,
+                account_proxy_env_pairs(url)
+                    .into_iter()
+                    .filter(|(key, _)| !key.eq_ignore_ascii_case("no_proxy")),
+            );
+        }
+    }
+    for (key, value) in &mut pairs {
+        if !key.eq_ignore_ascii_case("no_proxy") {
+            *value = normalize_workbuddy_ai_proxy_url(value);
+        }
+    }
+    pairs
+}
+
+fn workbuddy_ai_launch_proxy_pairs() -> Vec<(&'static str, String)> {
+    let inherited = [
+        "http_proxy",
+        "https_proxy",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "ALL_PROXY",
+    ]
+    .map(|key| std::env::var(key).unwrap_or_default());
+    workbuddy_ai_proxy_env_pairs(
+        managed_proxy_env_pairs_for_platform(Some("workbuddy_ai"), false),
+        &inherited,
+    )
+}
+
+pub(crate) fn apply_workbuddy_ai_proxy_env_to_command(cmd: &mut Command) {
+    let pairs = workbuddy_ai_launch_proxy_pairs();
+    log_managed_proxy_injection("env", cmd, &pairs);
+    cmd.envs(pairs);
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn append_workbuddy_ai_proxy_env_to_open_args(cmd: &mut Command) {
+    let pairs = workbuddy_ai_launch_proxy_pairs();
+    log_managed_proxy_injection("open-arg", cmd, &pairs);
+    for (key, value) in pairs {
+        cmd.arg("--env").arg(format!("{key}={value}"));
+    }
+}
+
 /// Antigravity 启动代理注入：账号、平台、默认代理依次取值。
 pub fn antigravity_launch_proxy_pairs(proxy: &AntigravityLaunchProxy) -> Vec<(&'static str, String)> {
     match proxy {
@@ -2428,5 +2507,65 @@ mod antigravity_proxy_launch_tests {
             "--",
             "/tmp/project",
         ]);
+    }
+}
+
+#[cfg(test)]
+mod workbuddy_ai_proxy_env_tests {
+    use super::*;
+
+    fn proxy_values(pairs: &[(&str, String)]) -> Vec<&str> {
+        pairs
+            .iter()
+            .filter(|(key, _)| !key.eq_ignore_ascii_case("no_proxy"))
+            .map(|(_, value)| value.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn global_loopback_socks5h_is_rewritten_to_http() {
+        let pairs = workbuddy_ai_proxy_env_pairs(
+            account_proxy_env_pairs("socks5h://127.0.0.1:7890"),
+            &[],
+        );
+        assert_eq!(proxy_values(&pairs), ["http://127.0.0.1:7890"; 6]);
+    }
+
+    #[test]
+    fn inherited_loopback_socks5h_is_reemitted_as_http() {
+        let inherited = ["socks5h://127.0.0.1:40004".to_string()];
+        let pairs = workbuddy_ai_proxy_env_pairs(Vec::new(), &inherited);
+        assert_eq!(proxy_values(&pairs), ["http://127.0.0.1:40004"; 6]);
+    }
+
+    #[test]
+    fn configured_route_wins_over_inherited_environment() {
+        let inherited = ["socks5h://127.0.0.1:40004".to_string()];
+        let pairs = workbuddy_ai_proxy_env_pairs(
+            account_proxy_env_pairs("http://127.0.0.1:51588"),
+            &inherited,
+        );
+        assert_eq!(proxy_values(&pairs), ["http://127.0.0.1:51588"; 6]);
+    }
+
+    #[test]
+    fn non_loopback_and_credentialed_urls_are_left_untouched() {
+        for url in [
+            "socks5h://proxy.example.com:1080",
+            "socks5h://192.168.1.10:1080",
+            "socks5h://user:pass@127.0.0.1:1080",
+            "socks5://127.0.0.1:1080",
+            "https://127.0.0.1:1080",
+            "socks5h://127.0.0.1:",
+            "socks5h://127.0.0.1:abc",
+        ] {
+            assert_eq!(normalize_workbuddy_ai_proxy_url(url), url);
+        }
+    }
+
+    #[test]
+    fn empty_environment_stays_empty() {
+        assert!(workbuddy_ai_proxy_env_pairs(Vec::new(), &[]).is_empty());
+        assert!(workbuddy_ai_proxy_env_pairs(Vec::new(), &["  ".to_string()]).is_empty());
     }
 }

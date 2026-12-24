@@ -606,9 +606,7 @@ fn launch(executable: &Path) -> Result<(), String> {
             .nth(3)
             .ok_or("WORKBUDDY_AI_APP_NOT_FOUND")?;
         let mut command = Command::new("/usr/bin/open");
-        if super::platform_account_proxy::launch_proxy_url().is_some() {
-            super::process::append_managed_proxy_env_to_open_args(&mut command);
-        }
+        super::process::append_workbuddy_ai_proxy_env_to_open_args(&mut command);
         let status = command.arg("-a")
             .arg(bundle)
             .stdin(Stdio::null())
@@ -624,9 +622,7 @@ fn launch(executable: &Path) -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt;
         let mut command = Command::new(executable);
-        if super::platform_account_proxy::launch_proxy_url().is_some() {
-            super::process::apply_managed_proxy_env_to_command(&mut command);
-        }
+        super::process::apply_workbuddy_ai_proxy_env_to_command(&mut command);
         let _ = command.creation_flags(0x08000000)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
