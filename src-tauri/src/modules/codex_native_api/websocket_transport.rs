@@ -135,6 +135,10 @@ pub(super) async fn open_with_retries(
             }
             Err(error) if !prepared.continuation_recovered
                 && ((error.status == 426 && error.code == "websocket_upstream_rejected")
+                    || (error.status == 426
+                        && error.code == "websockets_unsupported"
+                        && prepared.rebuild_applied
+                        && prepared.route.wire_api != super::super::contract::WireApi::Responses)
                     || (error.code == "websocket_pool_unavailable"
                         && prepared.source_body.get("previous_response_id").is_none_or(Value::is_null))) => {
                 tracker.attempt_error(&error);

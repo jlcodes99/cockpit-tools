@@ -529,20 +529,24 @@ async fn prepare_excluding_inner(
         .as_str()
         .is_some_and(|id| !id.trim().is_empty())
         && crate::modules::codex_account::is_official_deepseek_base_url(&selected.base_url);
+    // Chat upstreams are stateless and bridged to HTTP even for WebSocket clients.
+    // Expand validated durable checkpoints for both HTTP and reconnecting WebSocket turns.
+    let chat_continuation = selected.wire_api == super::contract::WireApi::Chat
+        && body["previous_response_id"]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty());
     if !compact
-        // SIWC sockets are bridged to stateless HTTP. A reconnect has no local
-        // socket checkpoint, so expand a validated durable response here too.
-        // Partial connection-local anchors were already resolved by WS history.
-        && (!websocket || selected.chatgpt_plan)
-        && ((selected.chatgpt && !selected.headers.contains_key("x-xai-token-auth"))
-            || selected.chatgpt_plan
-            || super::grok_errors::applies(&selected)
-            || official_deepseek_continuation)
-        && selected.wire_api == super::contract::WireApi::Responses
-        && (body
-            .get("previous_response_id")
-            .is_some_and(Value::is_string)
-            || body.get("input").is_some_and(Value::is_string))
+        && (chat_continuation
+            || ((!websocket || selected.chatgpt_plan)
+                && ((selected.chatgpt && !selected.headers.contains_key("x-xai-token-auth"))
+                    || selected.chatgpt_plan
+                    || super::grok_errors::applies(&selected)
+                    || official_deepseek_continuation)
+                && selected.wire_api == super::contract::WireApi::Responses
+                && (body
+                    .get("previous_response_id")
+                    .is_some_and(Value::is_string)
+                    || body.get("input").is_some_and(Value::is_string))))
     {
         let identity = state.identity.clone();
         let original_body = body;
@@ -608,7 +612,10 @@ async fn prepare_excluding_inner(
     )
     .await?;
     if !compact
-        && prepared.route.wire_api == super::contract::WireApi::Responses
+        && (prepared.route.wire_api == super::contract::WireApi::Responses
+            || rebuild_plan
+                .as_ref()
+                .is_some_and(|plan| !super::capabilities::encrypted(&plan.body)))
         && prepared.rebuild_plan.is_none()
     {
         prepared.rebuild_plan = rebuild_plan;
@@ -878,10 +885,6 @@ async fn finalize(
         // They do not create a generated-history checkpoint, but validated
         // portable blobs must survive identity rewriting unchanged.
         context.disable_checkpoints();
-    } else if selected.wire_api == super::contract::WireApi::Chat {
-        // The direct Anthropic adapter preserves canonical tool and opaque
-        // state, so it participates in authenticated Responses checkpoints.
-        context.disable_rebuild();
     }
     body["model"] = Value::String(selected.model.clone());
     apply_grok_thinking(&selected, &source_body, &mut body, false)?;
@@ -1185,7 +1188,8 @@ pub(super) fn local_quota_prepared_replay_is_safe(prepared: &Prepared) -> bool {
         .as_ref()
         .filter(|_| prepared.raw_chat.is_none() && prepared.image_route_request.is_none())
     {
-        return prepared.route.wire_api == super::contract::WireApi::Responses
+        return (prepared.route.wire_api == super::contract::WireApi::Responses
+            || !super::capabilities::encrypted(&plan.body))
             && local_quota_references_are_clean(&plan.headers, &plan.body, true);
     }
     prepared.request.preferred_account_id.is_none()
@@ -1272,7 +1276,9 @@ fn prepare_rebuilt<'a>(
             && request.capability_fallback_from.is_none()
             && local_quota_references_are_clean(&plan.headers, &plan.body, true);
         let selected = route_skipping_local_rejections(state, caller, &mut request, allow_local_reselect, false).await?;
-        if selected.wire_api != super::contract::WireApi::Responses {
+        if selected.wire_api != super::contract::WireApi::Responses
+            && (compact || super::capabilities::encrypted(&plan.body))
+        {
             return Err(ServiceError::new(
                 503,
                 "rebuild_protocol_unavailable",
