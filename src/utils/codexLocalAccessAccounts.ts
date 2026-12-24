@@ -50,6 +50,7 @@ const CHAT_COMPLETIONS_PROVIDER_HOSTS = [
   "cc-api.pipellm.ai",
   "openrouter.ai",
   "api.therouter.ai",
+  "api.sidehop.com",
 ];
 
 export type CodexLocalAccessAccountIneligibleReason =

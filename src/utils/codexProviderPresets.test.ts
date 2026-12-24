@@ -92,6 +92,18 @@ test("OpenCode Go preset exposes DeepSeek models and its chat-completions transp
   }).wireApi, "chat_completions");
 });
 
+test("Sidehop preset uses the chat-completions bridge", () => {
+  const preset = findCodexApiProviderPresetByBaseUrl("https://api.sidehop.com/v1/");
+  assert.equal(preset?.id, "sidehop");
+  assert.ok(preset.modelCatalog?.includes("glm-5.3"));
+  assert.ok(preset.modelCatalog?.includes("deepseek-v4.1-flash-uncensored"));
+  const profile = resolveCodexProviderCapabilityProfile({ baseUrl: preset.baseUrls[0] });
+  assert.equal(profile.wireApi, "chat_completions");
+  assert.equal(profile.requiresGateway, true);
+  assert.equal(profile.supportsDirect, false);
+  assert.equal(codexProviderNeedsProtocolGateway({ api_wire_api: null, api_base_url: preset.baseUrls[0] }), true);
+});
+
 test("Requesty preset uses its native Responses endpoint directly", () => {
   const preset = findCodexApiProviderPresetByBaseUrl("https://router.requesty.ai/v1/");
   assert.equal(preset?.id, "requesty");

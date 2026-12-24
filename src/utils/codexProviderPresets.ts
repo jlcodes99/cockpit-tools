@@ -560,6 +560,20 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://brocod.ing",
     apiKeyUrl: "https://brocod.ing/keys",
   },
+  {
+    id: "sidehop",
+    name: "Sidehop",
+    baseUrls: ["https://api.sidehop.com/v1"],
+    modelCatalog: [
+      "glm-5.3",
+      "kimi-k3.1-pro",
+      "deepseek-v4.1-flash",
+      "minimax-m3.1-flash",
+      "deepseek-v4.1-flash-uncensored",
+    ],
+    website: "https://sidehop.com/",
+    apiKeyUrl: "https://sidehop.com/dashboard/keys/",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {
