@@ -56,6 +56,15 @@ pub enum AccountCommand {
         #[command(subcommand)]
         command: AccountGroupCommand,
     },
+    /// Merge saved WorkBuddy accounts' local sessions into a target account by UID
+    MergeWorkbuddySessions {
+        /// Source account UIDs to merge from (identity only; no credentials needed)
+        #[arg(required = true)]
+        source_uids: Vec<String>,
+        /// Target account UID to merge into
+        #[arg(long)]
+        target: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -486,6 +495,13 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
         },
         AccountCommand::Groups => Operation::CodexAccountGroupsList,
         AccountCommand::Group { command } => command.into(),
+        AccountCommand::MergeWorkbuddySessions {
+            source_uids,
+            target,
+        } => Operation::MergeWorkbuddySessions {
+            source_uids,
+            target_uid: target,
+        },
     };
     call(command).await
 }

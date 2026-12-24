@@ -179,6 +179,11 @@ pub enum Operation {
         to_group: String,
         account_ids: Vec<String>,
     },
+    /// Merge a WorkBuddy account's local sessions into the target account.
+    MergeWorkbuddySessions {
+        source_uids: Vec<String>,
+        target_uid: String,
+    },
 }
 
 fn default_pelican_history_limit() -> usize {

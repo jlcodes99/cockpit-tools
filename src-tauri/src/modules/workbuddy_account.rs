@@ -926,6 +926,49 @@ mod switch_source_tests {
     }
 
     #[test]
+    fn reads_kicked_account_identity_from_official_backup_auth_file() {
+        // 回归：被踢号切走后主认证文件已是新账号，官方 .bak 仍保存被踢号 uid，
+        // 迁移源必须能从备份中取回，才能把被踢号数据转到本次切号目标。
+        let dir = std::env::temp_dir().join(format!(
+            "cockpit-workbuddy-bak-source-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let auth_file = dir.join(WORKBUDDY_AUTH_FILE_NAME);
+        // 主文件：已是新账号（切号目标）。
+        let live_session = serde_json::json!({
+            "account": {"uid": "new-account"},
+            "auth": {"accessToken": "test-new"}
+        });
+        fs::write(&auth_file, live_session.to_string()).unwrap();
+        // 官方切号前备份：仍是上一账号（被踢号）。
+        let backup_file = auth_file.with_extension("info.bak");
+        let claims = serde_json::json!({ "sub": "kicked-uid" });
+        let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
+        let token = format!("eyJhbGciOiJSUzI1NiJ9.{}.c2lnbmF0dXJl", encoded);
+        let bak_session = serde_json::json!({
+            "accessToken": token,
+            "account": {"uid": "kicked-uid"}
+        });
+        fs::write(&backup_file, bak_session.to_string()).unwrap();
+
+        // 常规读取只拿到新账号。
+        let live = import_payload_from_auth_file(&auth_file, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(live.uid.as_deref(), Some("new-account"));
+        // 备份读取拿到被踢号。
+        let kicked = import_switch_source_from_backup_auth_file(&auth_file)
+            .unwrap()
+            .expect("切号前备份必须可作为迁移源");
+        assert_eq!(kicked.uid.as_deref(), Some("kicked-uid"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn reads_previous_identity_even_with_logout_marker() {
         // 回归：401 掉线留下 .logged-out 标记后，切号仍要能拿到上一账号 uid，
         // 否则本地会话迁移会被整段跳过，表现为对话与工作空间消失。
@@ -1697,6 +1740,24 @@ pub(super) fn import_switch_source_from_auth_file(
     }
     let secret = fs::read_to_string(auth_file)
         .map_err(|error| format!("读取本机 WorkBuddy 登录信息失败: {}", error))?;
+    parse_local_auth_secret(&secret, true).map(Some)
+}
+
+/// 官方客户端在切号时会把切号前的登录态留存为 `workbuddy-desktop.info.bak`。
+///
+/// 当账号被踢下线（token revoked）后又经历了切号，主认证文件里已经是新账号或
+/// 带着登出标记，上一账号的 uid 只能从这份备份里取回。迁移场景允许读取它，
+/// 以便把被踢账号名下的本地会话与工作空间一并转到本次切号的目标账号。
+/// 与 `import_switch_source_from_auth_file` 一样只读身份字段，不信任/回写凭据。
+pub(super) fn import_switch_source_from_backup_auth_file(
+    auth_file: &Path,
+) -> Result<Option<WorkbuddyOAuthCompletePayload>, String> {
+    let backup = auth_file.with_extension("info.bak");
+    if !auth_path_exists(&backup)? {
+        return Ok(None);
+    }
+    let secret = fs::read_to_string(&backup)
+        .map_err(|error| format!("读取本机 WorkBuddy 登录备份失败: {}", error))?;
     parse_local_auth_secret(&secret, true).map(Some)
 }
 

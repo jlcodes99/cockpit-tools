@@ -729,6 +729,31 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
                 move_codex_group_accounts(groups, &from_group, &to_group, &account_ids)
             })
         }
+        Operation::MergeWorkbuddySessions {
+            source_uids,
+            target_uid,
+        } => {
+            let config_dir = crate::modules::workbuddy_instance::get_default_workbuddy_config_dir()
+                .map_err(Failure::host)?;
+            let sources: Vec<String> = source_uids;
+            let report = tauri::async_runtime::spawn_blocking(move || {
+                let source_refs: Vec<&str> = sources.iter().map(String::as_str).collect();
+                crate::modules::workbuddy_session_transfer::merge_sessions_into_target(
+                    &config_dir, &source_refs, &target_uid,
+                )
+            })
+            .await
+            .map_err(|error| Failure::host(error.to_string()))?
+            .map_err(Failure::host)?;
+            Ok(json!({
+                "addedConversations": report.added_conversations,
+                "replacedConversations": report.replaced_conversations,
+                "updatedSessionRows": report.updated_session_rows,
+                "scannedWorkspaces": report.scanned_workspaces,
+                "addedPins": report.added_pins,
+                "backupDir": report.backup_dir.map(|p| p.to_string_lossy().into_owned()),
+            }))
+        }
     }
 }
 
