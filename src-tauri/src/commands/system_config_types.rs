@@ -1761,7 +1761,11 @@ fn codex_switch_order_round_trips_without_enabling_automatic_switching() {
     raw.as_object_mut().unwrap().remove(key);
     let mut cfg: UserConfig = serde_json::from_value(raw).unwrap();
     assert!(cfg.codex_auto_switch_order.rules.is_empty());
-    let order = serde_json::json!({"rules":["expiry","plan","remaining"],"plans":["team","pro"]});
+    let order = serde_json::json!({
+        "rules":["expiry","reset_credit","plan","remaining"],
+        "plans":["team","pro"],
+        "reset_credit_preference":"without_credit_first"
+    });
     let patch = JsonMap::from_iter([(key.to_owned(), order.clone())]);
     apply_general_config_updates(&mut cfg, &patch).unwrap();
     let saved = serde_json::to_value(&cfg).unwrap();
@@ -1769,4 +1773,27 @@ fn codex_switch_order_round_trips_without_enabling_automatic_switching() {
     let loaded: UserConfig = serde_json::from_value(saved).unwrap();
     assert_eq!(loaded.codex_auto_switch_order, cfg.codex_auto_switch_order);
     assert!(!loaded.codex_auto_switch_enabled);
+
+    for preference in ["with_credit_first", "without_credit_first"] {
+        let raw = serde_json::json!({
+            "rules": ["reset_credit"],
+            "plans": [],
+            "reset_credit_preference": preference,
+        });
+        let parsed: config::CodexSwitchOrder = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), raw);
+    }
+    let parsed: config::CodexSwitchOrder = serde_json::from_value(serde_json::json!({
+        "rules": ["reset_credit"],
+        "plans": [],
+    }))
+    .unwrap();
+    assert_eq!(parsed.reset_credit_preference, None);
+    assert_eq!(
+        serde_json::to_value(parsed).unwrap(),
+        serde_json::json!({
+            "rules": ["reset_credit"],
+            "plans": [],
+        })
+    );
 }
