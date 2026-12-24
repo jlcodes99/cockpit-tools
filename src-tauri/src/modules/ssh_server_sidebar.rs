@@ -1,4 +1,4 @@
-//! Restore references to existing SSH bookmarks and local pins. Never copy
+//! Restore references to local projects, SSH bookmarks and pins. Never copy
 //! whole owner scopes, private thread lists or account IDs between accounts.
 use super::{identity, sqlite_error, Connection, StateResult, Value};
 use rusqlite::{OpenFlags, OptionalExtension};
@@ -9,9 +9,8 @@ use std::time::Duration;
 const SECTIONS: &str = "sidebar-custom-sections-v3";
 const PINNED: &str = "unified-sidebar-pinned-order-v1";
 const THREAD_ORDER: &str = "app-server-pinned-thread-order-v1";
-type Projects = BTreeSet<String>;
 
-pub(super) fn saved_projects(state: &Value) -> Projects {
+fn saved_ssh_projects(state: &Value) -> BTreeSet<String> {
     let aliases: BTreeSet<_> = state[identity::CONNECTIONS]
         .as_array()
         .into_iter()
@@ -129,14 +128,14 @@ fn local_id(section: &Value) -> Option<&str> {
 
 pub(super) fn restore_sections(
     db: &Connection,
+    profile: &Path,
     state: &Value,
     next: &str,
-    projects: &Projects,
 ) -> StateResult<bool> {
     let Some(active) = identity::renderer_owner(state) else {
         return Ok(false);
     };
-    if next == identity::SIGNED_OUT_OWNER || active == next || projects.is_empty() {
+    if next == identity::SIGNED_OUT_OWNER || active == next {
         return Ok(false);
     }
     let dest = identity::scoped_owner_atoms_key(next);
@@ -149,17 +148,30 @@ pub(super) fn restore_sections(
     let Some(groups) = sections(&mut target) else {
         return Ok(false);
     };
+    // Like project order, local membership follows the outgoing renderer.
+    // After sign-out there is no current local layout to import.
+    let local = if active == identity::SIGNED_OUT_OWNER {
+        Default::default()
+    } else {
+        crate::modules::codex_session_visibility::local_section_project_ids(profile, state)
+    };
+    let ssh = saved_ssh_projects(state);
+    if local.is_empty() && ssh.is_empty() {
+        return Ok(false);
+    }
+    let is_local = |key: &str| {
+        key.strip_prefix(PROJECT_PREFIX)
+            .is_some_and(|id| local.contains(id))
+    };
     let mut assigned = BTreeSet::new();
     let mut available = BTreeSet::new();
     for group in groups.iter() {
         let Some(items) = group["itemKeys"].as_array() else {
             return Ok(false);
         };
-        if items.is_empty() {
-            if let Some(id) = local_id(group) {
-                if !available.insert(id) {
-                    return Ok(false);
-                }
+        if let Some(id) = local_id(group) {
+            if !available.insert(id) {
+                return Ok(false);
             }
         }
         assigned.extend(items.iter().filter_map(Value::as_str).map(str::to_owned));
@@ -218,7 +230,7 @@ pub(super) fn restore_sections(
                 .flatten()
                 .filter_map(Value::as_str)
             {
-                if !projects.contains(key) || assigned.contains(key) {
+                if assigned.contains(key) || (!is_local(key) && !ssh.contains(key)) {
                     continue;
                 }
                 let previous = placements
@@ -248,21 +260,21 @@ pub(super) fn restore_sections(
     }
     let mut changed = false;
     for group in groups {
-        if !group["itemKeys"].as_array().is_some_and(Vec::is_empty) {
-            continue;
-        }
         let Some(keys) = local_id(group).and_then(|id| orders.remove(id)) else {
             continue;
         };
-        let items: Vec<_> = keys
-            .into_iter()
-            .filter(|key| !assigned.contains(key))
-            .map(Value::String)
-            .collect();
-        if !items.is_empty() {
-            group["itemKeys"] = Value::Array(items);
-            changed = true;
-        }
+        let Some(items) = group["itemKeys"].as_array_mut() else {
+            continue;
+        };
+        // SSH restoration remains empty-only. Append local additions without
+        // reordering the destination or moving a project from another section.
+        let before = items.len();
+        items.extend(
+            keys.into_iter()
+                .filter(|key| !assigned.contains(key) && (before == 0 || is_local(key)))
+                .map(Value::String),
+        );
+        changed |= items.len() != before;
     }
     if changed {
         db.execute(

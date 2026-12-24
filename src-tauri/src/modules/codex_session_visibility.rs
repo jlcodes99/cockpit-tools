@@ -5,6 +5,7 @@ include!("codex_session_visibility_repair_api.rs");
 include!("codex_session_visibility_history_repair.rs");
 #[path = "codex_local_project_recovery/mod.rs"]
 mod local_projects;
+pub(super) use local_projects::local_section_project_ids;
 include!("codex_session_visibility_projects.rs");
 include!("codex_session_visibility_instance_discovery.rs");
 include!("codex_session_visibility_rollout_scan.rs");
