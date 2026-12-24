@@ -1049,14 +1049,6 @@ fn log_managed_proxy_injection(mode: &str, cmd: &Command, pairs: &[(&'static str
         return;
     }
 
-    let proxy_url = pairs
-        .iter()
-        .find_map(|(key, value)| (*key == "http_proxy").then_some(value.as_str()))
-        .unwrap_or("");
-    let no_proxy = pairs
-        .iter()
-        .find_map(|(key, value)| (*key == "no_proxy").then_some(value.as_str()))
-        .unwrap_or("");
     let keys = pairs
         .iter()
         .map(|(key, _)| *key)
@@ -1064,15 +1056,9 @@ fn log_managed_proxy_injection(mode: &str, cmd: &Command, pairs: &[(&'static str
         .join(",");
 
     crate::modules::logger::log_info(&format!(
-        "[Proxy] 已注入全局代理 mode={} program={} proxy_url={} no_proxy={} keys={}",
+        "[Proxy] 已注入全局代理 mode={} program={} keys={}",
         mode,
         cmd.get_program().to_string_lossy(),
-        proxy_url,
-        if no_proxy.is_empty() {
-            "<empty>"
-        } else {
-            no_proxy
-        },
         keys
     ));
 }

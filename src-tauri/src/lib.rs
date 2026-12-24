@@ -2,6 +2,9 @@
 // depth in Windows production builds as in the test harness.
 #![recursion_limit = "256"]
 
+#[cfg(windows)]
+#[path = "../../crates/cockpit-core/src/modules/codex_cua_proxy.rs"]
+mod codex_cua_proxy;
 mod commands;
 pub mod error;
 mod models;
@@ -421,6 +424,8 @@ pub fn run() {
             }
         }))
         .setup(move |app| {
+            #[cfg(windows)]
+            codex_cua_proxy::cleanup();
             modules::qoder_oauth::set_account_proxy_resolver(modules::platform_account_proxy::qoder_request_proxy);
             info!("Cockpit Tools 启动...");
             let current_exe = std::env::current_exe()
@@ -2242,6 +2247,8 @@ pub fn run() {
                 }
             }
             RunEvent::Exit => {
+                #[cfg(windows)]
+                codex_cua_proxy::cleanup();
                 let first_shutdown = modules::app_lifecycle::begin_shutdown();
                 if first_shutdown {
                     commands::codex_instance::restore_mixed_model_profiles_for_app_exit();
