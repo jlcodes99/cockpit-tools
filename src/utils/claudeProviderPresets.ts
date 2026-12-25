@@ -497,6 +497,16 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
     }),
   }),
   createClaudeApiProviderPreset({
+    id: 'anubis-router',
+    name: 'Anubis Router',
+    baseUrl: 'https://api.anubisrouter.com/v1',
+    apiKeyUrl: 'https://anubisrouter.com/console/keys',
+    extraEnv: modelEnv('anthropic/claude-sonnet-5.5', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'anthropic/claude-haiku-5.5',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'anthropic/claude-sonnet-5.5',
+    }),
+  }),
+  createClaudeApiProviderPreset({
     id: 'teamorouter',
     name: 'TeamoRouter',
     baseUrl: 'https://api.teamorouter.com',

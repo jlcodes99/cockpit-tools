@@ -102,6 +102,21 @@ test("Requesty preset uses its native Responses endpoint directly", () => {
   assert.equal(profile.requiresGateway, false);
 });
 
+test("Anubis Router preset exposes its configured chat models", () => {
+  const preset = findCodexApiProviderPresetById("anubis-router");
+
+  assert.ok(preset);
+  assert.equal(preset.name, "Anubis Router");
+  assert.deepEqual(preset.baseUrls, ["https://api.anubisrouter.com/v1"]);
+  assert.deepEqual(preset.modelCatalog, [
+    "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-haiku-5.5",
+    "openai/gpt-6.2-sol",
+    "google/gemini-4-argon",
+    "deepseek/deepseek-v4.1-flash",
+  ]);
+});
+
 test("Atlas Cloud preset uses its native Responses endpoint directly", () => {
   const preset = findCodexApiProviderPresetByBaseUrl("https://api.atlascloud.ai/v1/");
   assert.equal(preset?.id, "atlascloud");
