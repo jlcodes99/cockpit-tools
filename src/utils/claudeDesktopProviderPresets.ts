@@ -847,6 +847,21 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
     ),
   },
   {
+    id: 'fluence',
+    name: 'Fluence',
+    baseUrls: ['https://api.fluence.cloud'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://inference.fluence.cloud',
+    apiKeyUrl: 'https://inference.fluence.cloud/app/keys',
+    modelMappings: roleMappedRoutes(
+      'deepseek/deepseek-v4-pro',
+      'qwen/qwen3.8-max',
+      'deepseek/deepseek-v4.1-flash',
+      { supports1m: true },
+    ),
+  },
+  {
     id: 'morse',
     name: 'Morse',
     baseUrls: ['https://inference.trymorse.ai'],

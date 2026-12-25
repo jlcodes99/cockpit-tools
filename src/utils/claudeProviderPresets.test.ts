@@ -188,3 +188,28 @@ test("both MiniMax Claude Code catalogs offer M4", () => {
     assert.ok(preset?.modelCatalog?.includes("MiniMax-M4"));
   }
 });
+
+test("Fluence Claude Code preset maps every role to a Fluence model", () => {
+  const preset = findClaudeApiProviderPresetById("fluence");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.fluence.cloud"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "deepseek/deepseek-v4-pro");
+  assert.deepEqual(preset.modelCatalog, [
+    "deepseek/deepseek-v4-pro",
+    "deepseek/deepseek-v4.1-flash",
+    "qwen/qwen3.8-max",
+  ]);
+});
+
+test("Fluence Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("fluence");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["deepseek/deepseek-v4-pro", "qwen/qwen3.8-max", "deepseek/deepseek-v4.1-flash"],
+  );
+  assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
+});
