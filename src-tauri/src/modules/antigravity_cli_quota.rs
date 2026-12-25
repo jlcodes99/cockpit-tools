@@ -415,11 +415,35 @@ fn write_account_profile(
         .map_err(|_| QuotaError::Io)
 }
 
-fn verify_profile(path: &Path, email: &str) -> Result<(), QuotaError> {
+fn latest_cli_log_in_dir(dir: &Path) -> Option<PathBuf> {
+    fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let name = name.to_str()?;
+            (name.starts_with("cli-") && name.ends_with(".log")).then(|| entry.path())
+        })
+        .max()
+}
+
+fn read_profile_log(path: &Path) -> Option<Vec<u8>> {
+    if let Ok(file) = File::open(path.join("cli.log")) {
+        let mut log = Vec::new();
+        if file.take(OUTPUT_LIMIT).read_to_end(&mut log).is_ok() && !log.trim_ascii().is_empty() {
+            return Some(log);
+        }
+    }
+    let rotated = latest_cli_log_in_dir(&path.join("log"))?;
     let mut log = Vec::new();
-    File::open(path.join("cli.log"))
+    File::open(rotated)
         .and_then(|file| file.take(OUTPUT_LIMIT).read_to_end(&mut log))
-        .map_err(|_| QuotaError::IdentityMismatch)?;
+        .ok()?;
+    (!log.trim_ascii().is_empty()).then_some(log)
+}
+
+fn verify_profile(path: &Path, email: &str) -> Result<(), QuotaError> {
+    let log = read_profile_log(path).ok_or(QuotaError::IdentityMismatch)?;
     let identity =
         parse_identity(&String::from_utf8_lossy(&log)).ok_or(QuotaError::IdentityMismatch)?;
     if identity.uses_file_storage && identity.email.eq_ignore_ascii_case(email.trim()) {
@@ -1111,6 +1135,52 @@ echo 1.5.29
         assert!(verify_profile(profile.path(), "QUOTA@example.invalid").is_ok());
         assert_eq!(
             verify_profile(profile.path(), "other@example.invalid"),
+            Err(QuotaError::IdentityMismatch)
+        );
+    }
+
+    #[test]
+    fn falls_back_to_newest_rotated_cli_log_when_cli_log_is_empty_or_missing() {
+        let profile = tempfile::tempdir().unwrap();
+        let log_dir = profile.path().join("log");
+        fs::create_dir_all(&log_dir).unwrap();
+        // Empty cli.log matches agy 1.6.4 behavior.
+        fs::write(profile.path().join("cli.log"), "").unwrap();
+
+        let old_log = "composite_token_storage.go:267] Using file-based token storage\nserver_oauth.go:390] applyAuthResult: email=other@example.invalid, authMethod=consumer\n";
+        let new_log = "composite_token_storage.go:267] Using file-based token storage\nserver_oauth.go:390] applyAuthResult: email=quota@example.invalid, authMethod=consumer\n";
+        fs::write(log_dir.join("cli-20261225_190000.log"), old_log).unwrap();
+        fs::write(log_dir.join("cli-20261225_195050.log"), new_log).unwrap();
+        assert!(verify_profile(profile.path(), "QUOTA@example.invalid").is_ok());
+        assert_eq!(
+            verify_profile(profile.path(), "other@example.invalid"),
+            Err(QuotaError::IdentityMismatch)
+        );
+
+        // Missing cli.log also reads the newest rotated log.
+        fs::remove_file(profile.path().join("cli.log")).unwrap();
+        assert!(verify_profile(profile.path(), "quota@example.invalid").is_ok());
+
+        // Non-empty cli.log must not fall back to rotated logs.
+        fs::write(
+            profile.path().join("cli.log"),
+            "server_oauth.go:390] applyAuthResult: email=other@example.invalid\n",
+        )
+        .unwrap();
+        assert_eq!(
+            verify_profile(profile.path(), "quota@example.invalid"),
+            Err(QuotaError::IdentityMismatch)
+        );
+
+        // Rotated log missing file-storage marker fails closed.
+        fs::remove_file(profile.path().join("cli.log")).unwrap();
+        fs::write(
+            log_dir.join("cli-20261225_195959.log"),
+            "server_oauth.go:390] applyAuthResult: email=quota@example.invalid\n",
+        )
+        .unwrap();
+        assert_eq!(
+            verify_profile(profile.path(), "quota@example.invalid"),
             Err(QuotaError::IdentityMismatch)
         );
     }
