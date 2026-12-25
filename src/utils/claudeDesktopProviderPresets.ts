@@ -748,6 +748,20 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
     ),
   },
   {
+    id: 'anubis-router',
+    name: 'Anubis Router',
+    baseUrls: ['https://api.anubisrouter.com/v1'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://anubisrouter.com',
+    apiKeyUrl: 'https://anubisrouter.com/console/keys',
+    modelMappings: roleMappedRoutes(
+      'anthropic/claude-sonnet-5.5',
+      'anthropic/claude-sonnet-5.5',
+      'anthropic/claude-haiku-5.5',
+    ),
+  },
+  {
     id: 'teamorouter',
     name: 'TeamoRouter',
     baseUrls: ['https://api.teamorouter.com'],

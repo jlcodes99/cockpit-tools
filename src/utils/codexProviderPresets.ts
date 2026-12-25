@@ -222,6 +222,20 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     apiKeyUrl: "https://app.requesty.ai/api-keys",
   },
   {
+    id: "anubis-router",
+    name: "Anubis Router",
+    baseUrls: ["https://api.anubisrouter.com/v1"],
+    modelCatalog: [
+      "anthropic/claude-sonnet-5.5",
+      "anthropic/claude-haiku-5.5",
+      "openai/gpt-6.2-sol",
+      "google/gemini-4-argon",
+      "deepseek/deepseek-v4.1-flash",
+    ],
+    website: "https://anubisrouter.com",
+    apiKeyUrl: "https://anubisrouter.com/console/keys",
+  },
+  {
     id: "teamorouter",
     name: "TeamoRouter",
     baseUrls: ["https://api.teamorouter.com/v1"],
