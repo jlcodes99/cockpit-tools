@@ -17,7 +17,7 @@ use crate::modules::{account, account_usage_attribution};
 use super::models::format_model_display_name;
 use super::pricing::estimate_exact_cost_usd_at;
 use super::protobuf::format_utc_ms;
-use super::quota_calibration::load_account_session_intervals;
+use super::quota_calibration::load_account_fallback_attribution;
 use super::scanner::{get_workspace_key_from_path, normalize_timestamp};
 use super::types::{
     AggregatedDashboardBundle, AppliedFilters, CatalogAccountOption, CatalogModelOption,
@@ -780,8 +780,8 @@ fn aggregate_dashboard_with_calendar(
     } else {
         None
     };
-    let drop_sessions = if !account_filter.is_empty() {
-        Some(load_account_session_intervals(now.timestamp_millis()))
+    let fallback_attribution = if !account_filter.is_empty() {
+        Some(load_account_fallback_attribution(now.timestamp_millis()))
     } else {
         None
     };
@@ -928,19 +928,8 @@ fn aggregate_dashboard_with_calendar(
                     return owner == account_filter;
                 }
             }
-            if let Some(ref sessions_map) = drop_sessions {
-                let mut best: Option<(&str, i64)> = None;
-                for (aid, sess) in sessions_map {
-                    let idx = sess.partition_point(|s| s.1.saturating_add(60_000) < to);
-                    if let Some(&(a, b, d)) = sess.get(idx) {
-                        if to >= a.saturating_sub(60_000) && to <= b.saturating_add(60_000) {
-                            if best.is_none_or(|(_, bd)| d > bd) {
-                                best = Some((aid.as_str(), d));
-                            }
-                        }
-                    }
-                }
-                return best.is_some_and(|(aid, _)| aid == account_filter);
+            if let Some(ref fallback) = fallback_attribution {
+                return fallback.resolve_owner(to) == Some(account_filter.as_str());
             }
             false
         };

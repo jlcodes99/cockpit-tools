@@ -34,10 +34,27 @@ pub(crate) fn observe_desktop_usage() -> Vec<(String, String, u32)> {
         .collect()
 }
 
+#[cfg(any(not(target_os = "windows"), test))]
+fn select_primary_desktop_pid(
+    ide_entries: &[(u32, Option<String>)],
+    desktop_entries: &[(u32, Option<String>)],
+) -> Option<u32> {
+    desktop_entries
+        .iter()
+        .chain(ide_entries.iter())
+        .map(|(pid, _)| *pid)
+        .filter(|pid| *pid > 0)
+        .min()
+}
+
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn observe_desktop_usage() -> Vec<(String, String, u32)> {
-    let entries = crate::modules::process::collect_antigravity_process_entries();
-    let Some((pid, _)) = entries.first() else {
+    if !crate::modules::tray_layout::is_platform_enabled(PLATFORM) {
+        return Vec::new();
+    }
+    let ide_entries = crate::modules::process::collect_antigravity_process_entries();
+    let desktop_entries = crate::modules::process::collect_antigravity_legacy_process_entries();
+    let Some(pid) = select_primary_desktop_pid(&ide_entries, &desktop_entries) else {
         return Vec::new();
     };
     let account_id = crate::modules::account::get_current_account_id()
@@ -56,7 +73,7 @@ pub(crate) fn observe_desktop_usage() -> Vec<(String, String, u32)> {
     let Some(key) = source_key(PLATFORM, &root) else {
         return Vec::new();
     };
-    vec![(key, account_id, *pid)]
+    vec![(key, account_id, pid)]
 }
 
 #[derive(Clone, Deserialize)]
@@ -205,6 +222,24 @@ fn account_window_usage_respects_antigravity_quota_pools() {
         ["claude:5h", "claude:weekly"]
     );
     assert!(quota_windows("unknown").is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn select_primary_desktop_pid_supports_desktop_and_ide_deterministically() {
+    assert_eq!(select_primary_desktop_pid(&[], &[]), None);
+    assert_eq!(
+        select_primary_desktop_pid(&[], &[(94255, None)]),
+        Some(94255)
+    );
+    assert_eq!(
+        select_primary_desktop_pid(&[(12000, None)], &[]),
+        Some(12000)
+    );
+    assert_eq!(
+        select_primary_desktop_pid(&[(42000, None), (18000, None)], &[(94255, None), (0, None)]),
+        Some(18000)
+    );
 }
 
 fn schedule_scan(storage_dir: std::path::PathBuf) {
