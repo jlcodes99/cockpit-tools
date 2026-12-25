@@ -101,11 +101,6 @@ fn validate_request(body: &Value, effort: &str) -> Result<(), ServiceError> {
             "OpenAI service tiers do not select a WorkBuddy entitlement",
         ));
     }
-    if body.get("max_output_tokens").is_some_and(|v| !v.is_null()) {
-        return Err(unsupported(
-            "Native-delegate cannot honor max_output_tokens on the installed CLI",
-        ));
-    }
     protocol::validate_output_format(body)?;
     if let Some(requested) = body.pointer("/reasoning/effort").filter(|v| !v.is_null() && !effort.is_empty()) {
         if requested.as_str() != Some(effort) {
@@ -303,10 +298,17 @@ async fn dispatch_inner(
             reasoning.remove("effort");
         }
     }
-    validate_request(&input.body, &selection.effort)?;
-    if input.raw_chat.is_some() {
-        return Err(unsupported("Use HTTP Responses with the dedicated native-delegate profile; chat compatibility conversion is not supported"));
+    if let Some(error) = input
+        .raw_chat
+        .as_ref()
+        .and_then(|raw| raw.conversion_error.clone())
+    {
+        return Err(error);
     }
+    if let Some(object) = input.body.as_object_mut() {
+        object.remove("max_output_tokens");
+    }
+    validate_request(&input.body, &selection.effort)?;
     let requested_model = input
         .body
         .get("model")
@@ -327,7 +329,9 @@ async fn dispatch_inner(
             if local.is_none() || thread.is_none() {
                 input.body.as_object_mut().unwrap().remove("previous_response_id");
             }
-        } else if thread.is_none() || protocol::recovery_turn(&items).is_none() {
+        } else if ((compact || has_native_reference(&input.body)) && thread.is_none())
+            || protocol::recovery_turn(&items).is_none()
+        {
             return Err(ServiceError::new(409, "workbuddy_delegate_session_lost",
                 "The original ACP session is unavailable and the request lacks recoverable history"));
         }
