@@ -502,6 +502,13 @@ pub async fn codex_local_access_update_client_base_url_host(
 }
 
 #[tauri::command]
+pub(crate) async fn antigravity_api_service(
+    action: codex_local_access::AntigravityApiKeyAction,
+) -> Result<codex_local_access::AntigravityApiServiceState, String> {
+    codex_local_access::antigravity_api_service(action).await
+}
+
+#[tauri::command]
 pub async fn codex_local_access_create_api_key(
     label: Option<String>,
     account_pool_id: Option<String>,

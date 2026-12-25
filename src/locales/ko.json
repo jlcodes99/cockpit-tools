@@ -11207,6 +11207,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "API 서비스",
+      "title": "Antigravity API 서비스",
+      "description": "공유 네이티브 게이트웨이를 별도의 키로 사용합니다. 키는 이 컴퓨터의 Antigravity ACP 모델에만 사용할 수 있습니다. OpenAI Responses를 지원하는 클라이언트를 사용하세요.",
+      "gatewayRequired": "먼저 공유 네이티브 API 서비스를 시작하세요. 이 창에서는 게이트웨이를 시작하거나 설정을 변경하지 않습니다.",
+      "localhostRequired": "공유 게이트웨이가 LAN 접근을 허용하는 동안에는 이 키를 사용할 수 없습니다.",
+      "noModels": "사용할 수 있는 Antigravity 모델이 없습니다. 공유 게이트웨이에 Antigravity ACP 계정을 추가하고 모델 목록을 새로 고치세요.",
+      "exampleModel": "모델 예시:",
+      "copyUrl": "기본 URL 복사",
+      "copyKey": "Antigravity 키 복사",
+      "copied": "복사했습니다.",
+      "copyFailed": "클립보드에 복사하지 못했습니다.",
+      "failed": "Antigravity API 서비스 설정을 읽거나 변경하지 못했습니다.",
+      "openGateway": "공유 게이트웨이 열기",
+      "retry": "다시 시도",
+      "create": "Antigravity 키 만들기",
+      "revoke": "키 폐기",
+      "confirmRevoke": "폐기 확인",
+      "revokeNotice": "이 키를 사용하는 새 요청은 거부됩니다. 다른 게이트웨이 키는 변경되지 않습니다."
+    },
     "ssh": {
       "description": "Antigravity 계정을 전환할 때 선택한 연결된 SSH 호스트에 계정을 동기화합니다.",
       "configured": "구성된 호스트: {{count}}대",

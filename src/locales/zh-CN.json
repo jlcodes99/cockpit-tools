@@ -11207,6 +11207,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "API 服务",
+      "title": "Antigravity API 服务",
+      "description": "使用现有原生网关和独立密钥。密钥仅能在本机访问 Antigravity ACP 模型，请使用支持 OpenAI Responses 协议的客户端。",
+      "gatewayRequired": "请先启动共享原生网关。此窗口不会启动或修改网关。",
+      "localhostRequired": "共享网关开启局域网访问时，此密钥不可用。",
+      "noModels": "暂无 Antigravity 模型。请在共享网关添加 Antigravity ACP 账号并刷新模型。",
+      "exampleModel": "模型示例：",
+      "copyUrl": "复制 Base URL",
+      "copyKey": "复制 Antigravity 密钥",
+      "copied": "已复制。",
+      "copyFailed": "无法复制到剪贴板。",
+      "failed": "无法读取或更新 Antigravity API 服务设置。",
+      "openGateway": "打开共享网关",
+      "retry": "重试",
+      "create": "创建 Antigravity 密钥",
+      "revoke": "撤销密钥",
+      "confirmRevoke": "确认撤销",
+      "revokeNotice": "使用此密钥的新请求将被拒绝，网关其他密钥不受影响。"
+    },
     "ssh": {
       "description": "切换 Antigravity 账号时，自动同步到选中的已连接 SSH 主机。",
       "configured": "已配置 {{count}} 台 SSH 主机",

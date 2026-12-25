@@ -11207,6 +11207,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "Serviço de API",
+      "title": "Serviço de API do Antigravity",
+      "description": "Use o gateway nativo compartilhado com uma chave separada. A chave só funciona com modelos Antigravity ACP neste computador. Use um cliente compatível com OpenAI Responses.",
+      "gatewayRequired": "Primeiro, inicie o serviço de API nativo compartilhado. Esta janela não inicia nem altera a configuração do gateway.",
+      "localhostRequired": "A chave fica indisponível quando o gateway compartilhado permite acesso pela rede local.",
+      "noModels": "Nenhum modelo Antigravity disponível. Adicione uma conta Antigravity ACP ao gateway compartilhado e atualize os modelos da conta.",
+      "exampleModel": "Exemplo de modelo:",
+      "copyUrl": "Copiar URL base",
+      "copyKey": "Copiar chave do Antigravity",
+      "copied": "Copiado.",
+      "copyFailed": "Não foi possível copiar para a área de transferência.",
+      "failed": "Não foi possível ler ou atualizar as configurações do serviço de API do Antigravity.",
+      "openGateway": "Abrir gateway compartilhado",
+      "retry": "Tentar novamente",
+      "create": "Criar chave do Antigravity",
+      "revoke": "Revogar chave",
+      "confirmRevoke": "Confirmar revogação",
+      "revokeNotice": "Novas solicitações com esta chave serão rejeitadas. As outras chaves do gateway não serão alteradas."
+    },
     "ssh": {
       "description": "Ao trocar de conta do Antigravity, sincronize a conta com os hosts SSH conectados que você selecionou.",
       "configured": "Hosts configurados: {{count}}",

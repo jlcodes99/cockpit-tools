@@ -11207,6 +11207,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "Usługa API",
+      "title": "Usługa API Antigravity",
+      "description": "Użyj współdzielonej bramy natywnej z osobnym kluczem. Klucz działa tylko z modelami Antigravity ACP na tym komputerze. Użyj klienta obsługującego OpenAI Responses.",
+      "gatewayRequired": "Najpierw uruchom współdzieloną natywną usługę API. To okno nie uruchamia ani nie konfiguruje bramy.",
+      "localhostRequired": "Klucz jest niedostępny, gdy współdzielona brama zezwala na dostęp z sieci lokalnej.",
+      "noModels": "Brak dostępnych modeli Antigravity. Dodaj konto Antigravity ACP do współdzielonej bramy i odśwież listę jego modeli.",
+      "exampleModel": "Przykładowy model:",
+      "copyUrl": "Kopiuj bazowy URL",
+      "copyKey": "Kopiuj klucz Antigravity",
+      "copied": "Skopiowano.",
+      "copyFailed": "Nie udało się skopiować do schowka.",
+      "failed": "Nie udało się odczytać lub zmienić ustawień usługi API Antigravity.",
+      "openGateway": "Otwórz współdzieloną bramę",
+      "retry": "Spróbuj ponownie",
+      "create": "Utwórz klucz Antigravity",
+      "revoke": "Unieważnij klucz",
+      "confirmRevoke": "Potwierdź unieważnienie",
+      "revokeNotice": "Nowe żądania z tym kluczem będą odrzucane. Pozostałe klucze bramy pozostaną bez zmian."
+    },
     "ssh": {
       "description": "Podczas zmiany konta Antigravity synchronizuj konto z wybranymi połączonymi hostami SSH.",
       "configured": "Skonfigurowane hosty: {{count}}",

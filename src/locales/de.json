@@ -11207,6 +11207,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "API-Dienst",
+      "title": "Antigravity-API-Dienst",
+      "description": "Verwende das gemeinsame native Gateway mit einem separaten Schlüssel. Er gilt nur für Antigravity-ACP-Modelle auf diesem Rechner. Verwende einen Client mit OpenAI Responses.",
+      "gatewayRequired": "Starte zuerst den gemeinsamen nativen API-Dienst. Dieses Fenster startet oder konfiguriert das Gateway nicht.",
+      "localhostRequired": "Dieser Schlüssel ist nicht verfügbar, wenn das gemeinsame Gateway LAN-Zugriff zulässt.",
+      "noModels": "Keine Antigravity-Modelle verfügbar. Füge dem gemeinsamen Gateway ein Antigravity-ACP-Konto hinzu und aktualisiere dessen Modelle.",
+      "exampleModel": "Beispielmodell:",
+      "copyUrl": "Basis-URL kopieren",
+      "copyKey": "Antigravity-Schlüssel kopieren",
+      "copied": "Kopiert.",
+      "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen.",
+      "failed": "Die Einstellungen des Antigravity-API-Dienstes konnten nicht gelesen oder geändert werden.",
+      "openGateway": "Gemeinsames Gateway öffnen",
+      "retry": "Erneut versuchen",
+      "create": "Antigravity-Schlüssel erstellen",
+      "revoke": "Schlüssel widerrufen",
+      "confirmRevoke": "Widerruf bestätigen",
+      "revokeNotice": "Neue Anfragen mit diesem Schlüssel werden abgelehnt. Andere Gateway-Schlüssel bleiben unverändert."
+    },
     "ssh": {
       "description": "Beim Wechsel des Antigravity-Kontos das Konto mit den ausgewählten verbundenen SSH-Hosts synchronisieren.",
       "configured": "Konfigurierte Hosts: {{count}}",

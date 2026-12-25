@@ -11207,6 +11207,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "API Hizmeti",
+      "title": "Antigravity API Hizmeti",
+      "description": "Paylaşılan yerel ağ geçidini ayrı bir anahtarla kullanın. Anahtar, yalnızca bu bilgisayardaki Antigravity ACP modelleriyle çalışır. OpenAI Responses destekleyen bir istemci kullanın.",
+      "gatewayRequired": "Önce paylaşılan yerel API hizmetini başlatın. Bu pencere ağ geçidini başlatmaz veya yeniden yapılandırmaz.",
+      "localhostRequired": "Paylaşılan ağ geçidi LAN erişimine izin verirken bu anahtar kullanılamaz.",
+      "noModels": "Kullanılabilir Antigravity modeli yok. Paylaşılan ağ geçidine bir Antigravity ACP hesabı ekleyin ve model listesini yenileyin.",
+      "exampleModel": "Örnek model:",
+      "copyUrl": "Temel URL’yi kopyala",
+      "copyKey": "Antigravity anahtarını kopyala",
+      "copied": "Kopyalandı.",
+      "copyFailed": "Panoya kopyalanamadı.",
+      "failed": "Antigravity API hizmeti ayarları okunamadı veya güncellenemedi.",
+      "openGateway": "Paylaşılan ağ geçidini aç",
+      "retry": "Tekrar dene",
+      "create": "Antigravity anahtarı oluştur",
+      "revoke": "Anahtarı iptal et",
+      "confirmRevoke": "İptali onayla",
+      "revokeNotice": "Bu anahtarla yapılan yeni istekler reddedilecek. Diğer ağ geçidi anahtarları değişmeyecek."
+    },
     "ssh": {
       "description": "Antigravity hesabı değiştirilirken hesabı seçili ve bağlı SSH ana makinelerine eşitle.",
       "configured": "Yapılandırılan ana makine: {{count}}",

@@ -11207,6 +11207,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "API Service",
+      "title": "Antigravity API Service",
+      "description": "Use the shared native gateway with a separate key. The key only works with Antigravity ACP models on this computer. Use an OpenAI Responses client.",
+      "gatewayRequired": "Start the shared native API service first. This dialog does not start or reconfigure the gateway.",
+      "localhostRequired": "This key is unavailable while the shared gateway allows LAN access.",
+      "noModels": "No Antigravity models are available. Add an Antigravity ACP account to the shared gateway and refresh its models.",
+      "exampleModel": "Example model:",
+      "copyUrl": "Copy Base URL",
+      "copyKey": "Copy Antigravity key",
+      "copied": "Copied.",
+      "copyFailed": "Could not copy to the clipboard.",
+      "failed": "Could not read or update Antigravity API service settings.",
+      "openGateway": "Open shared gateway",
+      "retry": "Retry",
+      "create": "Create Antigravity key",
+      "revoke": "Revoke key",
+      "confirmRevoke": "Confirm revocation",
+      "revokeNotice": "New requests using this key will be rejected. Other gateway keys are unchanged."
+    },
     "ssh": {
       "description": "Sync the account to selected, connected SSH hosts when switching Antigravity accounts.",
       "configured": "Configured hosts: {{count}}",

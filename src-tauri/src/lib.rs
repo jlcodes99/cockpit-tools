@@ -1567,6 +1567,7 @@ pub fn run() {
             commands::codex::codex_local_access_update_image_generation_accounts,
             commands::codex::codex_local_access_update_access_scope,
             commands::codex::codex_local_access_update_client_base_url_host,
+            commands::codex::antigravity_api_service,
             commands::codex::codex_local_access_create_api_key,
             commands::codex::codex_local_access_save_account_pool,
             commands::codex::codex_local_access_delete_account_pool,

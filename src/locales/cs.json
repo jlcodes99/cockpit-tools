@@ -11207,6 +11207,26 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "Služba API",
+      "title": "Služba API pro Antigravity",
+      "description": "Použijte sdílenou nativní bránu a samostatný klíč. Funguje jen s modely Antigravity ACP na tomto počítači. Použijte klienta s podporou OpenAI Responses.",
+      "gatewayRequired": "Nejprve spusťte sdílenou nativní službu API. Tento dialog bránu nespouští ani nemění její nastavení.",
+      "localhostRequired": "Klíč nelze použít, pokud sdílená brána povoluje přístup z místní sítě.",
+      "noModels": "Nejsou dostupné žádné modely Antigravity. Přidejte do sdílené brány účet Antigravity ACP a obnovte jeho modely.",
+      "exampleModel": "Příklad modelu:",
+      "copyUrl": "Kopírovat základní adresu URL",
+      "copyKey": "Kopírovat klíč Antigravity",
+      "copied": "Zkopírováno.",
+      "copyFailed": "Kopírování do schránky se nezdařilo.",
+      "failed": "Nastavení služby Antigravity API nelze načíst nebo změnit.",
+      "openGateway": "Otevřít sdílenou bránu",
+      "retry": "Zkusit znovu",
+      "create": "Vytvořit klíč Antigravity",
+      "revoke": "Zneplatnit klíč",
+      "confirmRevoke": "Potvrdit zneplatnění",
+      "revokeNotice": "Nové požadavky s tímto klíčem budou odmítnuty. Ostatní klíče brány se nezmění."
+    },
     "ssh": {
       "description": "Při změně účtu Antigravity synchronizovat účet na vybrané připojené hostitele SSH.",
       "configured": "Nastavení hostitelé: {{count}}",
