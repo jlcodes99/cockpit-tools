@@ -12,6 +12,132 @@
 
 /* 使用通用的 page-header 样式，不再覆盖 */
 
+
+/* The sticky table header must stay below the open toolbar, including in WebKit. */
+.toolbar.codex-overview-tools:has(.account-toolbar-more > [aria-expanded="true"]) {
+  z-index: 50;
+}
+
+.codex-overview-tools .account-toolbar-more > .responsive-disclosure-panel {
+  background: var(--bg-surface);
+}
+
+.codex-accounts-page .account-table-container:has(.codex-overview-table) {
+  isolation: isolate;
+  position: relative;
+  z-index: 0;
+}
+
+.codex-overview-tools .account-toolbar-more .account-toolbar-action,
+.codex-overview-tools .account-toolbar-more .account-toolbar-action > .btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.codex-overview-tools .account-toolbar-more .account-toolbar-action > .btn {
+  padding-inline: 8px;
+}
+
+@media (max-width: 1140px) {
+  .toolbar.account-overview-toolbar.codex-overview-tools {
+    --account-search-basis: 120px;
+    gap: 6px;
+  }
+
+  .codex-overview-tools .tag-filter-btn:has(.codex-overview-tag-label) {
+    padding-inline: 10px;
+  }
+
+  .codex-overview-tag-label {
+    display: none;
+  }
+}
+
+/* Keep the quota meter inside its column even with a full set of usage chips. */
+.codex-accounts-page .codex-overview-table {
+  table-layout: fixed;
+  min-width: 756px;
+}
+
+.codex-overview-table .codex-col-select { width: 38px; }
+.codex-overview-table .codex-col-account { width: 25%; }
+.codex-overview-table .codex-col-plan { width: 116px; }
+.codex-overview-table .codex-col-subscription { width: 142px; }
+.codex-overview-table .sticky-action-header { width: 300px; }
+.codex-overview-table caption { display: none; }
+
+.codex-accounts-page .codex-overview-table :is(th, td) {
+  padding-inline: 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.codex-overview-table .codex-quota-mini-head {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
+.codex-overview-table .codex-quota-mini-right {
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.codex-overview-table .codex-quota-mini-chip {
+  padding-inline: 4px;
+}
+
+@container responsive-account-table (max-width: 1179px) {
+  .codex-overview-table .sticky-action-header {
+    width: 158px;
+    min-width: 0;
+  }
+
+  .codex-overview-table .responsive-disclosure--row,
+  .codex-overview-table .responsive-disclosure--row > .responsive-disclosure-trigger {
+    display: inline-flex;
+  }
+
+  .codex-overview-table .responsive-disclosure--row > .responsive-disclosure-panel {
+    display: none;
+  }
+
+  .codex-overview-table .action-buttons {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .codex-overview-table .action-buttons .responsive-disclosure-trigger {
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+@container responsive-account-table (max-width: 895px) {
+  .codex-accounts-page .codex-overview-table :is(th, td) { padding-inline: 6px; }
+  .codex-overview-table .codex-col-select { width: 32px; }
+  .codex-overview-table .codex-col-account { width: 24%; }
+  .codex-overview-table .codex-col-plan { width: 100px; }
+  .codex-overview-table .codex-col-subscription { width: 128px; }
+  .codex-accounts-page .codex-overview-table th {
+    white-space: normal;
+    letter-spacing: normal;
+  }
+  .codex-overview-table .sticky-action-header { width: 148px; }
+}
+
+@container responsive-account-table (max-width: 755px) {
+  .codex-overview-table caption {
+    display: table-caption;
+    text-align: start;
+    font-size: 12px;
+    color: var(--text-secondary);
+    padding: 8px 12px;
+  }
+}
+
 /* Codex 账号网格 */
 .codex-accounts-grid {
   display: grid;
@@ -821,12 +947,21 @@
   background: rgba(14, 165, 233, 0.14);
 }
 
-.codex-account-card.codex-local-access-card .codex-local-access-card-bottom {
+.codex-account-card.codex-local-access-card--grid {
+  justify-content: space-between;
+}
+
+/* Share the row's extra height across sections, keeping the standard card footer. */
+.codex-account-card.codex-local-access-card--grid > .codex-local-access-card-bottom {
+  margin-top: 0;
+}
+
+.codex-local-access-card:not(.codex-local-access-card--grid) .codex-local-access-card-bottom {
   margin-top: 2px;
   row-gap: 6px;
 }
 
-.codex-account-card.codex-local-access-card
+.codex-local-access-card:not(.codex-local-access-card--grid)
   .codex-local-access-card-bottom
   .card-footer {
   padding-top: 8px;
@@ -1154,6 +1289,15 @@
   font-weight: 700;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
+}
+
+.codex-local-access-health-summary:has(.codex-local-access-health-pending) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.codex-local-access-health-summary .codex-local-access-health-pending {
+  color: var(--text-secondary);
 }
 
 .codex-local-access-health-summary:hover,

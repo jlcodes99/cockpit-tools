@@ -103,3 +103,29 @@ test('windows custom header blends into background and clears main content below
     'calc(50% + var(--windows-titlebar-height) / 2)',
   );
 });
+
+test('Antigravity tables keep horizontal scrolling without changing gutter height when the overlay attaches', () => {
+  const sheet = postcss.parse(readFileSync(new URL('./pages/antigravity-token-usage.css', import.meta.url), 'utf8'));
+  const props = (selector: string) => {
+    const values: Record<string, string> = {};
+    sheet.walkRules(selector, rule => {
+      rule.walkDecls(decl => { values[decl.prop] = decl.value; });
+    });
+    return values;
+  };
+  assert.equal(props('.ag-token-table-wrap')['overflow-x'], 'auto');
+  const gutter = ' .ag-token-usage-panel .ag-token-table-wrap::-webkit-scrollbar';
+  assert.equal(props('body:has(> .app-scrollbars)' + gutter).height, '0');
+  assert.equal(props(gutter.trim()).height, undefined, 'retain the native scrollbar without the app overlay');
+});
+
+test('long account identities shrink inside the pool health list and keep row actions visible', () => {
+  const sheet = postcss.parse(readFileSync(new URL('../components/CodexAccountPoolHealthModal.css', import.meta.url), 'utf8'));
+  const styles = new Map<string, string>();
+  sheet.walkRules(rule => {
+    rule.walkDecls(decl => { styles.set(rule.selector + ':' + decl.prop, decl.value); });
+  });
+  assert.equal(styles.get('.codex-account-pool-health-list:grid-template-columns'), 'minmax(0, 1fr)');
+  assert.equal(styles.get('.codex-account-pool-health-item-identity strong:text-overflow'), 'ellipsis');
+  assert.equal(styles.get('.codex-account-pool-health-item-primary > .btn:flex-shrink'), '0');
+});

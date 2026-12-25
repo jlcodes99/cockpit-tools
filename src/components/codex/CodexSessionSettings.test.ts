@@ -15,8 +15,16 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
     { launchMode: 'app', isDefault: true },
   ]) {
     const saved: any[] = [];
+    const body = {};
+    let locked = false;
     const h = loadHookModule(new URL('./CodexSessionResumeDialog.tsx', import.meta.url), {
       'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+      'react-dom': { createPortal: (children: unknown, target: unknown) => {
+        assert.equal(target, body);
+        return children;
+      } },
+      '../../hooks/useModalScrollLock': { useModalScrollLock: (open: boolean) => { locked = open; } },
+      '../ui/Switch': { Switch: 'switch' },
       '../../hooks/useEscClose': { useEscCloseTopmost() {} },
       '../../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
       '../ModalErrorMessage': { ModalErrorMessage: 'error' },
@@ -28,17 +36,23 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
         }),
         saveCodexSessionResumeSettings: async (id: string, settings: object) => saved.push([id, { ...settings }]),
       },
-    }, { window: { setTimeout, clearTimeout } });
+    }, { document: { body }, window: { setTimeout, clearTimeout } });
     h.render(() => {
       const dialog = h.exports.CodexSessionResumeDialog({ instances: [{ id: 'test', launchMode, isDefault }] });
       const form = elements(dialog).find(item => item.type.name === 'ResumeForm');
       return form.type(form.props);
     });
     await settlePromises();
-    const selects = elements(h.flush()).filter(item => item.type === 'select');
+    assert.equal(locked, true);
+    const formFields = () => elements(h.flush()).filter(item => item.props.ariaLabel !== 'instances.columns.instance');
+    const selects = formFields().filter(item => item.type === 'select');
+    const bodyNode = elements(h.flush()).find(item => item.props.className === 'modal-body');
+    const footer = elements(h.flush()).find(item => item.props.className === 'modal-footer');
+    assert.equal(elements(bodyNode).some(item => item.props.type === 'submit'), false);
+    assert.equal(elements(footer).some(item => item.props.type === 'submit'), true);
     assert.equal(selects.length, launchMode === 'app' ? 2 : 1);
-    const control = (type: string) => elements(h.flush()).find(item => item.type === type).props;
-    const toggles = () => elements(h.flush()).filter(item => item.props.type === 'checkbox');
+    const control = (type: string) => formFields().find(item => item.type === type).props;
+    const toggles = () => formFields().filter(item => item.type === 'switch' && !item.props.id.endsWith('-pool'));
     const submit = async () => {
       control('form').onSubmit({ preventDefault() {} });
       await settlePromises();
@@ -51,10 +65,19 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
     assert.equal(toggles().length, supported ? 2 : 1);
     if (supported) {
       assert.equal(toggles()[1].props.checked, false);
+      await submit();
+      assert.equal(saved.length, 0);
+      assert.ok(formFields().some(item => item.props.role === 'alert' && item.props.children === 'codex.instances.sessionResume.invalidId'));
       const threadId = '734903c9-d134-4512-ab57-a31ea5d0000b';
       elements(h.flush()).find(item => item.type === 'input' && item.props.id?.endsWith('-thread'))
         .props.onChange({ target: { value: threadId } });
+      assert.equal(formFields().some(item => item.props.role === 'alert'), false);
       toggles()[1].props.onChange({ target: { checked: true } });
+      control('textarea').onChange({ target: { value: '   ' } });
+      await submit();
+      assert.equal(saved.length, 0);
+      assert.ok(formFields().some(item => item.props.role === 'alert' && item.props.children === 'codex.instances.sessionResume.promptRequired'));
+      control('textarea').onChange({ target: { value: 'continue' } });
       await submit();
       assert.deepEqual(saved, [['test', {
         enabled: true, target: 'specific', prompt: 'continue', threadId, resumeAfterQuotaReset: true,
@@ -67,17 +90,17 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
       }]);
       control('select').onChange('specific');
       assert.equal(toggles()[1].props.checked, false);
-      const pool = () => elements(h.flush()).find(item => 'aria-pressed' in item.props).props;
+      const pool = () => formFields().find(item => item.type === 'switch' && item.props.id.endsWith('-pool')).props;
       toggles()[1].props.onChange({ target: { checked: true } });
       assert.equal(pool().disabled, true);
       control('select').onChange('allRunning');
       assert.equal(pool().disabled, false);
-      pool().onClick();
+      pool().onChange({ target: { checked: !pool().checked } });
       control('select').onChange('specific');
       assert.equal(toggles()[1].props.checked, false);
       assert.equal(toggles()[1].props.disabled, true);
       assert.equal(pool().disabled, false);
-      pool().onClick();
+      pool().onChange({ target: { checked: !pool().checked } });
       assert.equal(toggles()[1].props.disabled, false);
     } else if (launchMode === 'app') {
       const wait = selects[1].props;
@@ -85,7 +108,7 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
       assert.equal(wait.value, '25');
       assert.deepEqual(Array.from(wait.options, (v: any) => v.value), ['25', '60', '120']);
       wait.onChange('120');
-      const updated = elements(h.flush()).filter(item => item.type === 'select');
+      const updated = formFields().filter(item => item.type === 'select');
       assert.equal(updated[1].props.value, '120');
       updated[0].props.onChange('allRunning');
       const view = elements(h.flush());

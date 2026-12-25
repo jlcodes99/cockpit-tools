@@ -216,6 +216,7 @@ pub fn upsert_api_key_account(
     account_name: Option<String>,
     api_model_context_windows: Option<HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
+    api_responses_tools: Option<String>,
 ) -> Result<CodexAccount, String> {
     let (api_key, api_base_url) = validate_api_key_credentials(&api_key, api_base_url.as_deref())?;
     let provider_config = resolve_api_provider_config(
@@ -250,6 +251,7 @@ pub fn upsert_api_key_account(
             api_vision_routing_model.clone(),
             api_model_context_windows.clone(),
             api_auth_scheme.clone(),
+            api_responses_tools.clone(),
         );
         if acc.email.trim().is_empty() {
             acc.email = build_api_key_email(&api_key);
@@ -275,6 +277,7 @@ pub fn upsert_api_key_account(
         acc.api_sync_model_catalog_to_codex = api_sync_model_catalog_to_codex.unwrap_or(false);
         acc.api_wire_api = normalize_api_wire_api(api_wire_api.clone());
         acc.api_auth_scheme = api_auth_scheme.clone();
+        acc.api_responses_tools = normalize_responses_tools(api_responses_tools);
         acc.api_supports_websockets = api_supports_websockets;
         let _ = normalize_api_key_websocket_capability(&mut acc);
         acc.api_supports_vision = api_supports_vision;
@@ -725,7 +728,6 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
         .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
 
     let mut index = load_account_index_checked()?;
-    let accounts_dir = get_accounts_dir();
     // Stage every recoverable snapshot before deleting any account. A failed
     // read/encryption/write leaves the original account available.
     let mut generations = HashMap::new();
@@ -752,34 +754,11 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
             String::new(),
         )?;
     }
-    let mut missing_detail_ids = HashSet::new();
-    index.accounts.retain(|account| {
-        if remove_ids.contains(&account.id) {
-            return false;
-        }
-        if !accounts_dir.join(format!("{}.json", account.id)).exists() {
-            missing_detail_ids.insert(account.id.clone());
-            return false;
-        }
-        true
-    });
-    if !missing_detail_ids.is_empty() {
-        logger::log_warn(&format!(
-            "[Codex Account] 删除账号时清理缺失详情文件的孤儿索引: {}",
-            missing_detail_ids
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    }
+    index.accounts.retain(|row| !remove_ids.contains(&row.id));
     if index
         .current_account_id
         .as_ref()
-        .map(|current_id| {
-            remove_ids.contains(current_id) || missing_detail_ids.contains(current_id)
-        })
-        .unwrap_or(false)
+        .is_some_and(|id| remove_ids.contains(id))
     {
         index.current_account_id = None;
     }

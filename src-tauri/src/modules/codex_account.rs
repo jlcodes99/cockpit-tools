@@ -19,11 +19,15 @@ include!("codex_account_revoked_access.rs");
 #[path = "codex_account_routing_cache.rs"]
 mod routing_cache;
 include!("codex_account_index.rs");
+#[path = "codex_account_discovery.rs"]
+mod discovery;
 include!("codex_account_quota_sync.rs");
 include!("codex_account_lifecycle.rs");
 include!("codex_account_chatgpt_plan.rs");
 include!("codex_account_recycle_bin.rs");
 include!("codex_account_authority_sync.rs");
+#[cfg(target_os = "windows")]
+use crate::modules::codex_config_format::read_codex_config_doc_from_str as parse_windows_credentials_config;
 include!("codex_account_windows_auth_store.rs");
 #[path = "../../../crates/cockpit-core/src/modules/codex_login_metadata.rs"]
 mod codex_login_metadata;

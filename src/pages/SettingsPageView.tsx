@@ -1,3 +1,4 @@
+import { ReleaseMarkdown } from '../components/ReleaseMarkdown';
 import { openProxyManagement } from '../utils/proxyManagementNavigation';
 import { SingleSelectFilterDropdown } from '../components/SingleSelectFilterDropdown';
 import { useEffect, useState } from 'react';
@@ -58,8 +59,6 @@ export function SettingsPageView(props: SettingsPageViewProps) {
     releaseHistoryItems,
     releaseHistoryLoading,
     releaseHistoryOpen,
-    releaseHistorySections,
-    renderReleaseHistoryLine,
     reportActualPort,
     reportDefaultPort,
     reportEnabled,
@@ -770,26 +769,7 @@ export function SettingsPageView(props: SettingsPageViewProps) {
                         </button>
                       </div>
                     </div>
-                    <div className="settings-release-history-sections">
-                      {releaseHistorySections.map((section) => {
-                        const lines = item[section.key];
-                        if (!Array.isArray(lines) || lines.length === 0) {
-                          return null;
-                        }
-                        return (
-                          <section key={`${item.version}-${section.key}`} className="settings-release-history-section">
-                            <h3>{section.label}</h3>
-                            <ul>
-                              {lines.map((line, index) => (
-                                <li key={`${item.version}-${section.key}-${index}`}>
-                                  {renderReleaseHistoryLine(line)}
-                                </li>
-                              ))}
-                            </ul>
-                          </section>
-                        );
-                      })}
-                    </div>
+                    <ReleaseMarkdown markdown={item.markdown} />
                   </article>
                 ))}
             </div>

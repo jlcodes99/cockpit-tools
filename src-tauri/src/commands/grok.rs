@@ -323,8 +323,15 @@ pub fn import_grok_from_local() -> Result<Vec<GrokAccountView>, String> {
 }
 
 #[tauri::command]
-pub fn export_grok_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    grok_account::export_accounts(&account_ids)
+pub async fn export_grok_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        grok_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

@@ -10,7 +10,7 @@ import { LinuxWindowTitlebar } from './components/layout/LinuxWindowTitlebar';
 import { WindowsWindowTitlebar } from './components/layout/WindowsWindowTitlebar';
 import { CodexPathRecoveryDialog } from './components/codex/CodexPathRecoveryDialog';
 import { recoverLegacyCodexPath } from './utils/codexPathRecoveryEvents';
-import { listenSafely as listen, subscribeTauriEvent } from "./utils/tauriEventListener";
+import { subscribeTauriEvent } from "./utils/tauriEventListener";
 import {
   Suspense,
   lazy,
@@ -25,7 +25,6 @@ import {
 import './App.css';
 import { getVersion } from '@tauri-apps/api/app';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -1081,9 +1080,10 @@ function MainApp() {
 
     const syncLanguageFromConfig = async () => {
       try {
-        const config = await invoke<GeneralConfigLanguage>('get_general_config');
-        const nextLanguage = await syncLanguage(config.language);
-        if (disposed) {
+        const nextLanguage = await syncLanguage(
+          invoke<GeneralConfigLanguage>('get_general_config').then(config => disposed ? '' : config.language),
+        );
+        if (disposed || !nextLanguage) {
           return;
         }
         window.dispatchEvent(
@@ -2736,9 +2736,7 @@ function MainApp() {
   }, []);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
-
-    listen<string>('settings:language_changed', (event) => {
+    return subscribeTauriEvent<string>('settings:language_changed', (event) => {
       const nextLanguage = normalizeLanguage(String(event.payload || ''));
       if (!nextLanguage || nextLanguage === getCurrentLanguage()) {
         return;
@@ -2752,20 +2750,11 @@ function MainApp() {
       }
       void changeLanguage(nextLanguage);
       window.dispatchEvent(new CustomEvent('general-language-updated', { detail: { language: nextLanguage } }));
-    }).then((fn) => { unlisten = fn; });
-
-    return () => {
-      if (unlisten) {
-        unlisten();
-      }
-    };
+    });
   }, []);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
-    let disposed = false;
-
-    listen<QuotaAlertPayload>('quota:alert', (event) => {
+    return subscribeTauriEvent<QuotaAlertPayload>('quota:alert', (event) => {
       const payload = event.payload;
       if (!payload || !payload.current_account_id) {
         return;
@@ -2918,24 +2907,10 @@ function MainApp() {
             : []),
         ],
       });
-    }).then((fn) => {
-      if (disposed) {
-        fn();
-        return;
-      }
-      unlisten = fn;
     });
-
-    return () => {
-      disposed = true;
-      if (unlisten) {
-        unlisten();
-      }
-    };
   }, [closeModal, openQuickSettingsForPlatform, showModal, t]);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
 
     const handleWakeupResult = (payload: WakeupTaskResultPayload) => {
       if (!payload || typeof payload.taskId !== 'string') return;
@@ -2943,17 +2918,9 @@ function MainApp() {
       window.dispatchEvent(new CustomEvent('wakeup-task-result', { detail: payload }));
     };
 
-    listen<WakeupTaskResultPayload>('wakeup://task-result', (event) => {
+    return subscribeTauriEvent<WakeupTaskResultPayload>('wakeup://task-result', (event) => {
       handleWakeupResult(event.payload);
-    }).then((fn) => {
-      unlisten = fn;
     });
-
-    return () => {
-      if (unlisten) {
-        unlisten();
-      }
-    };
   }, []);
 
   useEffect(() => {
@@ -2970,23 +2937,12 @@ function MainApp() {
   }, [runModalUpdateCheck]);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
-
-    listen<LinuxUpdateProgressPayload>('update://linux-progress', (event) => {
+    return subscribeTauriEvent<LinuxUpdateProgressPayload>('update://linux-progress', (event) => {
       setUpdateAction((prev) => linuxUpdateProgress(prev, event.payload));
-    }, { target: 'main' }).then((fn) => {
-      unlisten = fn;
-    });
-
-    return () => {
-      if (unlisten) {
-        unlisten();
-      }
-    };
+    }, { target: 'main' });
   }, []);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
 
     const refreshTasks = [
       {
@@ -3055,7 +3011,7 @@ function MainApp() {
       },
     ] as const;
 
-    listen('tray:refresh_quota', async () => {
+    return subscribeTauriEvent('tray:refresh_quota', async () => {
       if (trayRefreshInFlightRef.current) {
         return;
       }
@@ -3074,17 +3030,10 @@ function MainApp() {
       } finally {
         trayRefreshInFlightRef.current = false;
       }
-    }).then((fn) => { unlisten = fn; });
-
-    return () => {
-      if (unlisten) {
-        unlisten();
-      }
-    };
+    });
   }, []);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
     const handlePayload = (payload: unknown) => {
       if (!payload || typeof payload !== 'object') return;
       const detail = payload as AppPathMissingDetail;
@@ -3104,9 +3053,9 @@ function MainApp() {
       if (queue.length === 1) setAppPathMissing(detail);
     };
 
-    listen('app:path_missing', (event) => {
+    const unlisten = subscribeTauriEvent('app:path_missing', (event) => {
       handlePayload(event.payload);
-    }).then((fn) => { unlisten = fn; });
+    });
 
     const handleWindowEvent = (event: Event) => {
       const custom = event as CustomEvent<AppPathMissingDetail>;
@@ -3116,9 +3065,7 @@ function MainApp() {
     window.addEventListener('app-path-missing', handleWindowEvent as EventListener);
 
     return () => {
-      if (unlisten) {
-        unlisten();
-      }
+      unlisten();
       window.removeEventListener('app-path-missing', handleWindowEvent as EventListener);
     };
   }, []);
@@ -3377,17 +3324,9 @@ function MainApp() {
 
   // 监听窗口关闭请求事件
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
-
-    listen<boolean>('window:close_requested', ({ payload }) => {
+    return subscribeTauriEvent<boolean>('window:close_requested', ({ payload }) => {
       setCloseDialogTrayVisible(payload);
-    }).then((fn) => { unlisten = fn; });
-
-    return () => {
-      if (unlisten) {
-        unlisten();
-      }
-    };
+    });
   }, []);
 
   useEffect(() => subscribeTauriEvent<string>('accounts:refresh', ({ payload }) => {
@@ -3420,19 +3359,10 @@ function MainApp() {
   }), []);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
-    listen('external:provider-import', (event) => {
+    return subscribeTauriEvent('external:provider-import', (event) => {
       console.info('[ExternalImport][App] 收到 Tauri 事件 external:provider-import');
       void handleExternalProviderImportRawPayload(event.payload);
-    }).then((fn) => {
-      unlisten = fn;
     });
-
-    return () => {
-      if (unlisten) {
-        unlisten();
-      }
-    };
   }, [handleExternalProviderImportRawPayload]);
 
   useEffect(() => {

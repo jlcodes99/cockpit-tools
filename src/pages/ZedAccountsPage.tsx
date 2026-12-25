@@ -292,6 +292,7 @@ export function ZedAccountsPage() {
     showExportModal,
     closeExportModal,
     exportJsonContent,
+    exportBatch,
     exportJsonHidden,
     toggleExportJsonHidden,
     exportJsonCopied,
@@ -1613,6 +1614,7 @@ export function ZedAccountsPage() {
       )}
 
       <ExportJsonModal
+        batch={exportBatch}
         isOpen={showExportModal}
         title={t('zed.actions.exportTitle', '导出 Zed 账号 JSON')}
         jsonContent={exportJsonContent}

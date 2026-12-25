@@ -7,8 +7,6 @@ use crate::models::codex::{
 use crate::modules::{account, codex_oauth, logger};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION};
-#[cfg(target_os = "macos")]
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,7 +25,6 @@ const ACCOUNT_CHECK_URL: &str = "https://chatgpt.com/backend-api/wham/accounts/c
 const API_KEY_LOGIN_PLAN_TYPE: &str = "API_KEY";
 const API_KEY_EMAIL_PREFIX: &str = "api-key";
 const API_KEY_AUTH_MODE: &str = "apikey";
-const CODEX_AUTH_TYPE: &str = "codex";
 const CODEX_CONFIG_FILE_NAME: &str = "config.toml";
 const CODEX_CONFIG_OPENAI_BASE_URL_KEY: &str = "openai_base_url";
 const CODEX_CONFIG_MODEL_PROVIDER_KEY: &str = "model_provider";
@@ -39,7 +36,6 @@ const CODEX_COCKPIT_API_PROVIDER_ID: &str = "cockpit_api";
 const CODEX_OPENAI_PROVIDER_ID: &str = "openai";
 const CODEX_RUNTIME_MODEL_PROVIDER_ID: &str = "codex_local_access";
 const CODEX_LEGACY_API_KEY_OPENAI_PROVIDER_ID: &str = "openai_api_key";
-const CODEX_PROVIDER_WIRE_API: &str = "responses";
 const CODEX_CONTEXT_WINDOW_1M_VALUE: i64 = 1_000_000;
 const CODEX_AUTO_COMPACT_DEFAULT_LIMIT: i64 = 900_000;
 /// 统一口径：上下文窗口与压缩阈值必须成对，压缩阈值固定取窗口的 90%。
@@ -52,8 +48,6 @@ fn derived_auto_compact_token_limit(context_window: i64) -> i64 {
     }
     context_window.saturating_mul(CODEX_AUTO_COMPACT_RATIO_PERCENT) / 100
 }
-#[cfg(target_os = "macos")]
-const CODEX_KEYCHAIN_SERVICE: &str = "Codex Auth";
 const CODEX_AUTO_SWITCH_ACCOUNT_SCOPE_ALL: &str = "all_accounts";
 const CODEX_AUTO_SWITCH_ACCOUNT_SCOPE_SELECTED: &str = "selected_accounts";
 const DISK_FULL_ERROR_CODE: &str = "DISK_FULL";
@@ -797,79 +791,6 @@ fn read_api_provider_from_config_toml(base_dir: &Path) -> ApiProviderConfig {
     )
 }
 
-fn write_api_provider_to_config_toml(
-    base_dir: &Path,
-    provider_config: &ApiProviderConfig,
-) -> Result<(), String> {
-    let config_path = get_config_toml_path(base_dir);
-    let normalized = provider_config.base_url.clone();
-
-    if !config_path.exists() && normalized.is_none() {
-        return Ok(());
-    }
-
-    let existing = fs::read_to_string(&config_path).unwrap_or_default();
-    let mut doc = if existing.trim().is_empty() {
-        Document::new()
-    } else {
-        existing
-            .parse::<Document>()
-            .map_err(|e| format!("解析 config.toml 失败: {}", e))?
-    };
-
-    match provider_config.mode {
-        CodexApiProviderMode::OpenaiBuiltin => {
-            let _ = doc.remove(CODEX_CONFIG_MODEL_PROVIDER_KEY);
-            remove_managed_api_key_model_providers_from_doc(&mut doc);
-            match normalized.as_deref() {
-                Some(base_url) => {
-                    doc[CODEX_CONFIG_OPENAI_BASE_URL_KEY] = value(base_url);
-                }
-                None => {
-                    let _ = doc.remove(CODEX_CONFIG_OPENAI_BASE_URL_KEY);
-                }
-            }
-        }
-        CodexApiProviderMode::Custom => {
-            let _ = doc.remove(CODEX_CONFIG_OPENAI_BASE_URL_KEY);
-            let provider_id = provider_config
-                .provider_id
-                .as_deref()
-                .ok_or("自定义供应商缺少 provider_id")?;
-            let provider_name = provider_config
-                .provider_name
-                .as_deref()
-                .filter(|name| !name.trim().is_empty())
-                .unwrap_or(provider_id);
-            let base_url = normalized.as_deref().ok_or("自定义供应商缺少 Base URL")?;
-
-            doc[CODEX_CONFIG_MODEL_PROVIDER_KEY] = value(provider_id);
-            if doc.get(CODEX_CONFIG_MODEL_PROVIDERS_KEY).is_none() {
-                doc[CODEX_CONFIG_MODEL_PROVIDERS_KEY] = toml_edit::table();
-            }
-            let model_providers = doc[CODEX_CONFIG_MODEL_PROVIDERS_KEY]
-                .as_table_mut()
-                .ok_or("config.toml 中 model_providers 不是合法表结构")?;
-            if !model_providers.contains_key(provider_id) {
-                model_providers[provider_id] = toml_edit::table();
-            }
-            let provider_table = model_providers[provider_id]
-                .as_table_mut()
-                .ok_or("config.toml 中目标 provider 不是合法表结构")?;
-            provider_table["name"] = value(provider_name);
-            provider_table["base_url"] = value(base_url);
-            provider_table["wire_api"] = value(CODEX_PROVIDER_WIRE_API);
-            provider_table["requires_openai_auth"] = value(false);
-            provider_table["supports_websockets"] = value(false);
-        }
-    }
-
-    if let Some(parent) = config_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建 config.toml 目录失败: {}", e))?;
-    }
-    fs::write(&config_path, doc.to_string()).map_err(|e| format!("写入 config.toml 失败: {}", e))
-}
-
 fn collect_managed_api_key_provider_ids() -> HashSet<String> {
     HashSet::from([
         CODEX_RUNTIME_MODEL_PROVIDER_ID.to_string(),
@@ -893,86 +814,5 @@ fn remove_managed_api_key_model_providers_from_doc(doc: &mut Document) {
 
     if should_remove_model_providers {
         let _ = doc.remove(CODEX_CONFIG_MODEL_PROVIDERS_KEY);
-    }
-}
-
-fn write_api_key_provider_to_config_toml(
-    base_dir: &Path,
-    provider_config: &ApiProviderConfig,
-) -> Result<(), String> {
-    // Keep relay identity in Cockpit's account record while routing the runtime through Codex's
-    // built-in `openai` provider with this account's own base URL and auth.json API key.
-    let builtin_openai_config = resolve_api_provider_config(
-        provider_config.base_url.as_deref(),
-        Some(CodexApiProviderMode::OpenaiBuiltin),
-        None,
-        None,
-    )?;
-    write_api_provider_to_config_toml(base_dir, &builtin_openai_config)
-}
-
-/// 旧版数据目录（~/Library/Application Support/com.antigravity.cockpit-tools/）
-fn get_old_codex_data_dir() -> PathBuf {
-
-    dirs::data_local_dir()
-        .unwrap_or_else(|| dirs::home_dir().expect("无法获取用户目录"))
-        .join("com.antigravity.cockpit-tools")
-}
-
-/// 将旧目录中的 codex 数据迁移到新目录（一次性，迁移成功后删除旧文件）
-fn migrate_codex_data_if_needed(new_data_dir: &PathBuf) {
-    use crate::modules::data_paths;
-    if data_paths::environment_data_dir().is_none()
-        && !matches!(data_paths::active_custom_data_dir(), Ok(None))
-    {
-        return;
-    }
-
-    let old_dir = get_old_codex_data_dir();
-    if !old_dir.exists() {
-        return;
-    }
-
-    // 迁移 codex_accounts/ 目录
-    let old_accounts_dir = old_dir.join("codex_accounts");
-    let new_accounts_dir = new_data_dir.join("codex_accounts");
-    if old_accounts_dir.exists() && old_accounts_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&old_accounts_dir) {
-            for entry in entries.flatten() {
-                let old_path = entry.path();
-                if !old_path.is_file() {
-                    continue;
-                }
-                if let Some(fname) = old_path.file_name() {
-                    let new_path = new_accounts_dir.join(fname);
-                    if new_path.exists() {
-                        // 新目录已有同名文件，跳过（不覆盖）
-                        continue;
-                    }
-                    match fs::copy(&old_path, &new_path) {
-                        Ok(_) => {
-                            logger::log_info(&format!(
-                                "[Codex Migration] 账号文件迁移成功: {:?}",
-                                fname
-                            ));
-                            let _ = fs::remove_file(&old_path);
-                        }
-                        Err(e) => {
-                            logger::log_warn(&format!(
-                                "[Codex Migration] 账号文件迁移失败: {:?}, error={}",
-                                fname, e
-                            ));
-                        }
-                    }
-                }
-            }
-            // 如果旧目录已空，尝试删除它
-            if fs::read_dir(&old_accounts_dir)
-                .map(|mut d| d.next().is_none())
-                .unwrap_or(false)
-            {
-                let _ = fs::remove_dir(&old_accounts_dir);
-            }
-        }
     }
 }

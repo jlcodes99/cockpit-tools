@@ -26,7 +26,8 @@ export function dashboardAccountCards<Account extends { id: string }>(
   }));
 }
 
-export function DashboardAllAccounts({ accounts, loading }: {
+export function DashboardAllAccounts({ accounts, loading, unavailable }: {
+  unavailable?: boolean;
   accounts: AccountCard[];
   loading: boolean;
 }) {
@@ -55,7 +56,7 @@ export function DashboardAllAccounts({ accounts, loading }: {
           <div className="icon">
             <Inbox size={24} />
           </div>
-          <p>{t('dashboard.noAccount')}</p>
+          <p>{unavailable ? t('dashboard.readUnavailable') : t('dashboard.noAccount')}</p>
         </div>
       )}
       <div className="dashboard-all-accounts-grid" aria-busy={loading}>

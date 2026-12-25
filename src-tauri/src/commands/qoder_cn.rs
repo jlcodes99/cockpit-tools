@@ -93,8 +93,25 @@ pub fn import_qoder_cn_from_json(
 }
 
 #[tauri::command]
-pub fn export_qoder_cn_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    store()?.export_accounts(&account_ids)
+pub async fn export_qoder_cn_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        let ids: Vec<_> = account_ids.iter().map(|id| id.trim().to_owned()).collect();
+        let store = store()?;
+        let (requested, mut rows) = crate::modules::account_export::selection(
+            &ids,
+            store.indexed_account_ids()?,
+            |id| store.load_account(id).ok().flatten(),
+            |row| &row.id,
+        );
+        rows.sort_by_key(|row| std::cmp::Reverse(row.last_used));
+        crate::modules::account_export::indexed(&requested, rows, |row| &row.id)?
+            .response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

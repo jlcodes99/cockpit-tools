@@ -88,7 +88,9 @@ export function subscribeTauriEvent<T>(
   let disposed = false;
   let cleanup: UnlistenFn | null = null;
 
-  void listen<T>(eventName, handler, options).then(
+  void listen<T>(eventName, (event) => {
+    if (!disposed) handler(event);
+  }, options).then(
     (unlisten) => {
       const safeCleanup = createSafeTauriUnlisten(
         unlisten as unknown as MaybeAsyncUnlisten,

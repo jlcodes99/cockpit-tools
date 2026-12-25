@@ -2,7 +2,24 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
+import postcss from 'postcss';
 import ts from 'typescript';
+
+test('enhanced viewports suppress the WebKit gutter even with scrollbar-width support', () => {
+  const css = postcss.parse(readFileSync(new URL('../src/styles/scrollbars.css', import.meta.url), 'utf8'));
+  const hidden: Record<string, string> = {};
+  css.walkRules((rule) => {
+    if (!rule.selectors.includes('[data-overlayscrollbars-viewport]::-webkit-scrollbar')) return;
+    assert.equal(rule.parent?.type, 'root', 'WebKit override must not depend on @supports');
+    assert.ok(rule.selectors.every(selector => selector.includes('[data-overlayscrollbars-viewport]')));
+    rule.walkDecls((decl) => {
+      if (decl.important) hidden[decl.prop] = decl.value;
+    });
+  });
+  assert.equal(hidden.display, 'none');
+  assert.equal(hidden.width, '0');
+  assert.equal(hidden.height, '0');
+});
 
 function install(visible = true) {
   let visibilityListener: (() => void) | undefined;

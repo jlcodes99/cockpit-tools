@@ -50,11 +50,168 @@
   width: 100%;
 }
 
+.workbuddy-accounts-page .ghcp-quota-section {
+  gap: 8px;
+}
+
+.workbuddy-accounts-page .ghcp-quota-section > :is(.quota-error-inline, .quota-item:first-child) {
+  min-height: 42px;
+  justify-content: center;
+  gap: 4px;
+}
+
+.workbuddy-accounts-page .ghcp-quota-section > .quota-error-inline,
+.workbuddy-accounts-page .workbuddy-table-usage .quota-error-inline {
+  flex-wrap: nowrap;
+  width: 100%;
+}
+
+.workbuddy-accounts-page .quota-error-inline > .quota-error-action {
+  flex: 0 0 auto;
+  max-width: 55%;
+}
+
+.workbuddy-accounts-page .quota-error-inline .suite-cached-quota,
+.workbuddy-accounts-page .workbuddy-cache-notice {
+  display: block;
+  min-width: 0;
+  font-weight: 400;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.workbuddy-accounts-page .workbuddy-cache-notice {
+  color: var(--text-caution);
+  line-height: 1.45;
+}
+
+.workbuddy-accounts-page .account-table {
+  --suite-account-width: 21%;
+  --suite-plan-width: 116px;
+  --suite-time-width: 210px;
+  table-layout: fixed;
+  min-width: 744px;
+}
+
+.workbuddy-accounts-page .account-table .sticky-action-header {
+  width: 256px;
+}
+
+.workbuddy-accounts-page .account-table :is(td, th) {
+  padding-inline: 10px;
+  overflow-wrap: anywhere;
+}
+
+.workbuddy-accounts-page .account-table .current-tag {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.workbuddy-accounts-page .workbuddy-table-usage > .quota-item {
+  min-width: 0;
+  width: 100%;
+}
+
+@container responsive-account-table (max-width: 1120px) {
+  .workbuddy-accounts-page .account-table .sticky-action-header {
+    min-width: 0;
+    width: 122px;
+  }
+
+  .workbuddy-accounts-page .account-table .responsive-disclosure--row,
+  .workbuddy-accounts-page .account-table .responsive-disclosure--row > .responsive-disclosure-trigger {
+    display: inline-flex;
+  }
+
+  .workbuddy-accounts-page .account-table .responsive-disclosure--row > .responsive-disclosure-panel {
+    display: none;
+  }
+
+  .workbuddy-accounts-page .account-table .action-buttons .responsive-disclosure-trigger {
+    width: 30px;
+    min-height: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+@container responsive-account-table (max-width: 910px) {
+  .workbuddy-accounts-page .account-table {
+    --suite-account-width: 19%;
+    --suite-plan-width: 94px;
+    --suite-time-width: 144px;
+  }
+
+  .workbuddy-accounts-page .quota-error-inline.table {
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .workbuddy-accounts-page .quota-error-inline.table > svg,
+  .workbuddy-accounts-page .quota-error-inline.table > .quota-error-action svg {
+    display: none;
+  }
+
+  .workbuddy-accounts-page .quota-error-inline.table > .quota-error-action {
+    padding-inline: 7px;
+    font-size: 12px;
+    text-wrap: balance;
+  }
+
+  .workbuddy-accounts-page .account-table :is(td, th) {
+    padding-inline: 6px;
+  }
+}
+
+.workbuddy-accounts-page .table-email-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workbuddy-accounts-page .table-email-cell .table-email {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workbuddy-accounts-page .workbuddy-table-usage .quota-header {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.workbuddy-accounts-page .workbuddy-credit-table-summary {
+  display: flex;
+  min-width: 0;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: normal;
+}
+
+.workbuddy-credit-table-summary strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
 .workbuddy-accounts-page .workbuddy-table-usage {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
   width: 100%;
 }
 

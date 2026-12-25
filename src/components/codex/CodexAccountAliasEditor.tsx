@@ -1,20 +1,20 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pencil } from 'lucide-react';
 import type { CodexAccount } from '../../types/codex';
 import { getCodexAccountAlias, saveCodexAccountAlias } from '../../utils/codexAccountAlias';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
 
 type Props = {
   accounts: CodexAccount[];
+  onClose: () => void;
   mask: (text: string) => string;
   renderBadge: (account: CodexAccount) => ReactNode;
 };
 
-export function CodexAccountAliasEditor({ accounts, mask, renderBadge }: Props) {
+export function CodexAccountAliasEditor({ accounts, mask, renderBadge, onClose }: Props) {
   const { t } = useTranslation();
-  const [accountId, setAccountId] = useState('');
-  const [value, setValue] = useState('');
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
+  const [value, setValue] = useState(() => accounts[0] ? getCodexAccountAlias(accounts[0]) : '');
   const [error, setError] = useState(false);
   const selected = accounts.find(account => account.id === accountId);
 
@@ -24,15 +24,7 @@ export function CodexAccountAliasEditor({ accounts, mask, renderBadge }: Props) 
     setError(false);
   };
 
-  if (!accounts.length) return null;
-  if (!selected) {
-    return (
-      <button type="button" className="btn btn-secondary" onClick={() => select(accounts[0])}>
-        <Pencil size={15} aria-hidden="true" />
-        {t('codex.accountAlias.edit')}
-      </button>
-    );
-  }
+  if (!selected) return null;
 
   return (
     <form className="codex-alias-editor" aria-label={t('codex.accountAlias.edit')} onSubmit={event => {
@@ -40,7 +32,7 @@ export function CodexAccountAliasEditor({ accounts, mask, renderBadge }: Props) 
       setError(false);
       try {
         saveCodexAccountAlias(selected.id, value);
-        select();
+        onClose();
       } catch {
         setError(true);
       }
@@ -62,7 +54,7 @@ export function CodexAccountAliasEditor({ accounts, mask, renderBadge }: Props) 
         onChange={event => { setValue(event.target.value); setError(false); }} />
       <div className="codex-alias-actions">
         <button className="btn btn-primary" type="submit">{t('common.save')}</button>
-        <button className="btn btn-secondary" type="button" onClick={() => select()}>{t('common.cancel')}</button>
+        <button className="btn btn-secondary" type="button" onClick={onClose}>{t('common.cancel')}</button>
       </div>
       {error && <span className="codex-alias-error" role="alert">{t('codex.accountAlias.error')}</span>}
     </form>

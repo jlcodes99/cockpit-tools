@@ -147,6 +147,7 @@ import {
   normalizeCustomRoutingPriority,
   normalizeCustomRoutingWeight,
   resolveAccountUsagePriority,
+  formatAccountPoolHealthDetail,
   summarizeAccountPoolHealth,
   summarizeQuotaPoolsByPlan,
   type AccountUsagePriority,
@@ -2400,17 +2401,7 @@ export function CodexLocalAccessModal({
                             ? " has-issue"
                             : ""
                         }`}
-                        title={t("codex.localAccess.accountPoolHealth.detail", {
-                          available: accountPoolHealthSummary.available,
-                          total: accountPoolHealthSummary.total,
-                          abnormal: accountPoolHealthSummary.abnormal,
-                          cooldown: accountPoolHealthSummary.cooldown,
-                          missing: accountPoolHealthSummary.missing,
-                          authError: accountPoolHealthSummary.authError,
-                          quotaLimited: accountPoolHealthSummary.quotaLimited,
-                          defaultValue:
-                            "可用 {{available}}/{{total}}，异常 {{abnormal}}，冷却 {{cooldown}}，缺失 {{missing}}，鉴权 {{authError}}，额度 {{quotaLimited}}",
-                        })}
+                        title={formatAccountPoolHealthDetail(t, accountPoolHealthSummary)}
                         onClick={() => setHealthModalOpen(true)}
                         aria-label={t(
                           "codex.localAccess.accountPoolHealth.openDetails",
@@ -2444,6 +2435,13 @@ export function CodexLocalAccessModal({
                                 },
                               )}
                         </span>
+                        {accountPoolHealthSummary.unconfirmed > 0 && (
+                          <span className="codex-local-access-quota-pool-value">
+                            {t("codex.localAccess.accountPoolHealth.unconfirmed", {
+                              count: accountPoolHealthSummary.unconfirmed,
+                            })}
+                          </span>
+                        )}
                         {(accountPoolHealthSummary.abnormal > 0 ||
                           accountPoolHealthSummary.cooldown > 0) && (
                           <span className="codex-local-access-quota-pool-value codex-local-access-health-issue">
@@ -3951,6 +3949,7 @@ export function CodexLocalAccessModal({
         officialAccountBindings={collection?.officialAccountBindings}
         accounts={healthAccounts}
         unconfirmedAccountIds={unconfirmedAccountIds}
+        unconfirmedCount={accountPoolHealthSummary.unconfirmed}
         accountHealth={state?.accountHealth ?? []}
         accountPoolHealth={state?.accountPoolHealth ?? []}
         recoverySuppressedAccountIds={

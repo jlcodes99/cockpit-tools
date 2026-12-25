@@ -238,12 +238,21 @@ fn desktop_owns_session(
     local: &WorkbuddyOAuthCompletePayload,
     running: impl FnOnce() -> bool,
 ) -> bool {
-    matches_reauthorization_target(account, local)
-        && local
-            .refresh_token
-            .as_deref()
-            .is_some_and(|token| !token.trim().is_empty())
-        && running()
+    if !matches_reauthorization_target(account, local)
+        || local.refresh_token.as_deref().is_none_or(|token| token.trim().is_empty())
+    {
+        return false;
+    }
+    // The official app cannot maintain a separate, newer OAuth session that
+    // exists only in Cockpit. Keep the desktop as owner for shared credentials
+    // and when rotation order cannot be established.
+    let stored_is_newer = last_refresh(account.auth_raw.as_ref())
+        .zip(last_refresh(local.auth_raw.as_ref()))
+        .is_some_and(|(stored, desktop)| stored > desktop);
+    let separate = account.access_token != local.access_token
+        && account.refresh_token.as_deref().is_some_and(|token| !token.trim().is_empty())
+        && account.refresh_token != local.refresh_token;
+    !(stored_is_newer && separate) && running()
 }
 
 // Called on the keeper's bounded blocking worker. A desktop-owned session is
@@ -589,6 +598,26 @@ mod tests {
         local.uid = account.uid.clone();
         local.auth_raw.as_mut().unwrap()["auth"]["lastRefreshTime"] = json!(NOW - DAY);
         assert!(!newer_client_session(&account, &local));
+    }
+
+    #[test]
+    fn older_desktop_login_does_not_suppress_a_separate_reauthorization() {
+        let account = fixture();
+        let mut desktop = build_local_import_payload(
+            "previous".into(),
+            Some(json!({
+                "account":{"uid":"owner"},
+                "auth":{"refreshToken":"older", "lastRefreshTime":NOW-DAY}
+            })),
+            None,
+        );
+        assert!(!desktop_owns_session(&account, &desktop, || true));
+        assert!(!newer_client_session(&account, &desktop));
+        desktop.refresh_token = account.refresh_token.clone();
+        assert!(desktop_owns_session(&account, &desktop, || true));
+        desktop.refresh_token = Some("older".into());
+        desktop.auth_raw = None;
+        assert!(desktop_owns_session(&account, &desktop, || true));
     }
 
     #[tokio::test]

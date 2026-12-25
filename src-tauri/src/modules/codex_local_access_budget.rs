@@ -232,3 +232,31 @@ fn key_budget_snapshot(key: &CodexLocalAccessApiKey, now: i64) -> Value {
         "timezone":"UTC", "inFlightMayExceed":true,
     })
 }
+
+async fn restore_key_budget(
+    bridge: &NativeHostBridge,
+    caller: &native_contract::Caller,
+) -> Result<(), native_contract::ServiceError> {
+    if bridge.collection_override.is_some()
+        || matches!(
+            caller.id.as_str(),
+            NATIVE_INTERNAL_CALLER | NATIVE_PRIMARY_CALLER
+        )
+    {
+        return Ok(());
+    }
+    budget_storage::restore(&caller.id, |usage| async move {
+        let mut runtime = gateway_runtime().lock().await;
+        if let Some(key) = runtime.collection.as_mut().and_then(|collection| {
+            collection
+                .api_keys
+                .iter_mut()
+                .find(|key| key.id == caller.id)
+        }) {
+            merge_key_budget_usage(&mut key.budget_usage, &usage);
+            runtime.collection_dirty = true;
+        }
+    })
+    .await
+    .map_err(|message| native_error(503, "budget_storage_unavailable", message))
+}

@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import { KiroAccount } from '../types/kiro';
 import i18n from '../i18n';
@@ -43,9 +44,7 @@ export async function importKiroFromLocal(): Promise<KiroAccount[]> {
 }
 
 /** 导出 Kiro 账号 */
-export async function exportKiroAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_kiro_accounts', { accountIds });
-}
+export const exportKiroAccounts = accountExporter('export_kiro_accounts');
 
 /** 刷新单个账号 token/usage */
 export async function refreshKiroToken(accountId: string): Promise<KiroAccount> {

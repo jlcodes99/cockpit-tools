@@ -6,9 +6,8 @@ native next-message prediction editor. Configure **Native next-step predictions
 Codex instance through Cockpit. The option is enabled by default.
 
 Predictions use the conversation's current model and provider. They make
-additional API requests and consume that provider's usage allowance. A
-prediction becomes an editable draft when accepted with Tab; it is not sent
-automatically.
+additional API requests. Pressing Tab puts a prediction into the editor as
+a draft. You can edit it before sending.
 
 ## Compatibility boundary
 
@@ -32,6 +31,20 @@ remote, SSH, and cloud connections retain their original behavior.
 The original **Show predictions** preference is respected. Unknown
 module layouts leave prediction compatibility disabled while preserving normal
 chat and independently supported Cockpit enhancements.
+
+## Checking usage and billing
+
+For API Service conversations, the local request log shows requests that
+passed through the gateway. A bound OAuth account identifies the upstream
+account. It does not establish whether a provider granted a subscription
+benefit for a particular request. The local price estimate for
+`codex-auto-review` likewise cannot establish what the provider billed.
+
+To check one interaction, note the model, account, timestamp and time zone.
+Match the prediction or review request to the provider's usage report for
+that same account and period. If the provider does not break out these
+requests, leave the charge unconfirmed. Predictions and approval reviews
+are separate operations. Enabling predictions does not grant tool approval.
 
 ## Request lifecycle
 

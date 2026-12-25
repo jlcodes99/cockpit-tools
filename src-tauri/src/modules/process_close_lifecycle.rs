@@ -2323,14 +2323,14 @@ fn try_collect_codex_process_entries_from_powershell(
             } else {
                 format!("无法运行 PowerShell 进程探测: {err}")
             };
-            crate::modules::logger::log_warn(&format!("[Codex Probe] {reason}"));
+            crate::modules::logger::log_warn(&format!("[Codex Probe] event=powershell_probe_error, error={err}"));
             return Err(reason);
         }
     };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         crate::modules::logger::log_warn(&format!(
-            "[Codex Probe] PowerShell 进程探测返回非 0 状态: {}, stderr={}",
+            "[Codex Probe] event=powershell_failed, status={}, stderr={}",
             output.status,
             stderr.trim()
         ));
@@ -2651,7 +2651,7 @@ fn complete_native_codex_entries_or_probe(
 #[cfg(target_os = "windows")]
 fn collect_codex_process_entries_complete() -> Vec<(u32, Option<String>)> {
     try_collect_codex_process_entries_complete().unwrap_or_else(|err| {
-        crate::modules::logger::log_warn(&format!("[Codex Probe] 完整 PID 匹配失败: {}", err));
+        crate::modules::logger::log_warn(&format!("[Codex Probe] event=full_pid_match_failed, error={}", err));
         Vec::new()
     })
 }
@@ -2673,7 +2673,7 @@ fn fresh_codex_entries_or_probe(
 fn try_collect_codex_process_entries_complete() -> Result<Vec<(u32, Option<String>)>, String> {
     let launch_path = resolve_codex_launch_path().map_err(|err| {
         crate::modules::logger::log_warn(&format!(
-            "[Codex Probe] 启动路径未配置或无效，跳过完整 PID 匹配: {}",
+            "[Codex Probe] event=full_match_skipped, reason=invalid_launch_path, error={}",
             err
         ));
         err
@@ -2692,7 +2692,7 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
         Ok(path) => path,
         Err(err) => {
             crate::modules::logger::log_warn(&format!(
-                "[Codex Probe] 启动路径未配置或无效，跳过 PID 匹配: {}",
+                "[Codex Probe] event=pid_match_skipped, reason=invalid_launch_path, error={}",
                 err
             ));
             return Vec::new();
@@ -2955,11 +2955,7 @@ pub fn start_codex_with_args_and_env_and_egress(
             )
         })?;
         let overrides = launch_proxy.windows_desktop_env();
-        let _proxy = crate::codex_cua_proxy::prepare(
-            Some(Path::new(codex_home_trimmed)),
-            &overrides,
-            matches!(launch_proxy, CodexLaunchProxy::Inherit),
-        );
+        launch_proxy.prepare_windows_cua(Path::new(codex_home_trimmed), &overrides);
         let mut effective_extra_env: Vec<(String, String)> = extra_env.to_vec();
         effective_extra_env.extend(
             overrides

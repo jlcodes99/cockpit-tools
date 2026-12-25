@@ -1,3 +1,4 @@
+import { ReleaseMarkdown } from './ReleaseMarkdown';
 import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { VersionJumpInfo } from '../types/updater';
@@ -63,47 +64,6 @@ export const VersionJumpNotification: React.FC<VersionJumpNotificationProps> = (
     );
   }, [info.current_version, localNotes, i18n.language]);
 
-  const formattedNotes = useMemo(() => {
-    const formatStartedAt = performance.now();
-    if (!releaseNotes) return null;
-
-    const lines = releaseNotes.split('\n');
-    const elements: React.ReactNode[] = [];
-    let key = 0;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-
-      if (trimmed.startsWith('### ')) {
-        elements.push(
-          <h4 key={key++} className="release-notes-heading">
-            {trimmed.slice(4)}
-          </h4>
-        );
-      } else if (trimmed.startsWith('## ')) {
-        continue;
-      } else if (trimmed.startsWith('- ')) {
-        const content = trimmed.slice(2);
-        const parts = content.split(/\*\*(.*?)\*\*/g);
-        elements.push(
-          <li key={key++} className="release-notes-item">
-            {parts.map((part, i) =>
-              i % 2 === 1 ? <strong key={i}>{part}</strong> : part
-            )}
-          </li>
-        );
-      }
-    }
-
-    console.log(
-      `[StartupPerf][VersionJumpModal] formatted ${elements.length} release note nodes in ${(performance.now() - formatStartedAt).toFixed(2)}ms`,
-    );
-    return elements.length > 0 ? (
-      <ul className="release-notes-list">{elements}</ul>
-    ) : null;
-  }, [releaseNotes]);
-
   return (
     <div className="modal-overlay update-overlay">
       <div className="modal update-modal" onClick={(e) => e.stopPropagation()}>
@@ -127,13 +87,13 @@ export const VersionJumpNotification: React.FC<VersionJumpNotificationProps> = (
             })}
           </p>
 
-          {formattedNotes && (
+          {releaseNotes && (
             <div className="release-notes">
               <h3 className="release-notes-title">
                 {t('update_notification.whatsNew', "What's New")}
               </h3>
               <div className="release-notes-content">
-                {formattedNotes}
+                <ReleaseMarkdown markdown={releaseNotes} />
               </div>
             </div>
           )}

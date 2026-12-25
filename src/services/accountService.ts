@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import type { LocalHistoryRead } from '../hooks/useLocalHistory';
 import { invoke } from '@tauri-apps/api/core';
 import { Account, AccountNoteUpdate, RefreshStats } from '../types/account';
@@ -294,9 +295,7 @@ export async function importFromFiles(filePaths: string[]): Promise<FileImportRe
     return await invoke('import_from_files', { filePaths, refreshQuota: true });
 }
 
-export async function exportAccounts(accountIds: string[]): Promise<string> {
-    return await invoke('export_accounts', { accountIds });
-}
+export const exportAccounts = accountExporter('export_accounts');
 
 export interface AccountMailPreviewFetchResult {
   status: number;

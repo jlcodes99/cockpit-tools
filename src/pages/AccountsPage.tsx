@@ -9,6 +9,7 @@ import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
 import { formatAntigravityAutoSwitchQuotaReason } from '../utils/antigravitySwitchHistory';
 import { useLocalHistory, type LocalHistoryRead } from '../hooks/useLocalHistory';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState'
+import { useAccountsOverviewLayout } from '../hooks/useAccountsOverviewLayout'
 import { useAccountFormLoad } from '../hooks/useAccountFormLoad'
 import { isWindowsRuntime } from '../utils/windowsOperationError'
 import { previewDurableUiSetting, readDurableUiSetting, saveDurableUiSetting } from '../utils/durableUiSettings';
@@ -46,6 +47,7 @@ import { useAccountStore } from '../stores/useAccountStore'
 import { useRemotePlatformContext } from '../hooks/useRemotePlatformContext'
 import { RemoteEnvironmentUsageBadges } from '../components/remote-environment/RemoteEnvironmentUsageBadges'
 import * as accountService from '../services/accountService'
+import { antigravityExportJson } from '../services/accountExport'
 import { refreshAccountBatch } from '../utils/accountRefreshBatch'
 import { AntigravityPostSwitchLaunchError, formatAntigravitySwitchError } from '../utils/antigravitySwitchError'
 import { Account } from '../types/account'
@@ -168,7 +170,6 @@ import {
   ANTIGRAVITY_FILTER_FIELD_SORT_BY,
   ANTIGRAVITY_FILTER_FIELD_SORT_DIRECTION,
   ANTIGRAVITY_FILTER_FIELD_TAG_FILTER,
-  ANTIGRAVITY_FILTER_FIELD_VIEW_MODE,
   ANTIGRAVITY_FILTER_PERSISTENCE_SCOPE,
   ANTIGRAVITY_TOKEN_BATCH_EXAMPLE,
   ANTIGRAVITY_TOKEN_SINGLE_EXAMPLE,
@@ -192,7 +193,6 @@ import {
   type AntigravityAccountNoteFormState,
   type ExtensionImportProgressPayload,
   type VerificationHistoryBatch,
-  type ViewMode,
 } from './antigravityAccountOverviewModel';
 
 
@@ -323,24 +323,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     ANTIGRAVITY_FILTER_PERSISTENCE_SCOPE,
   )
 
-  // View mode — always remember layout independently of filter-memory switch (#1200)
-  const [viewMode, setViewMode] = useAccountsOverviewFilterState<ViewMode>(ANTIGRAVITY_FILTER_PERSISTENCE_SCOPE, ANTIGRAVITY_FILTER_FIELD_VIEW_MODE, () => {
-    const saved = readAccountsOverviewFilterField<unknown>(
-      ANTIGRAVITY_FILTER_PERSISTENCE_SCOPE,
-      ANTIGRAVITY_FILTER_FIELD_VIEW_MODE,
-      'grid',
-    )
-    return saved === 'grid' || saved === 'list' || saved === 'compact'
-      ? saved
-      : 'grid'
-  }, true)
   const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(() =>
     isPrivacyModeEnabledByDefault()
   )
-
-  const handleViewModeChange = (mode: ViewMode) => {
-    setViewMode(mode)
-  }
 
   const togglePrivacyMode = () => {
     setPrivacyModeEnabled((prev) => {
@@ -428,10 +413,12 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     text: string
     tone?: 'error'
   } | null>(null)
+  const [viewMode, handleViewModeChange] = useAccountsOverviewLayout('antigravity', message, setMessage)
   const [includeExportSensitiveNotes, setIncludeExportSensitiveNotes] = useState(false)
-  const includeExportSensitiveNotesRef = useRef(false)
-  const exportAccountIdsRef = useRef<string[]>([])
-  const exportSensitiveRefreshSeqRef = useRef(0)
+  const formatAccountExport = useCallback(
+    (raw: string) => antigravityExportJson(raw, includeExportSensitiveNotes),
+    [includeExportSensitiveNotes],
+  )
   const [showSwitchHistoryModal, setShowSwitchHistoryModal] = useState(false)
   const [switchHistoryClearing, setSwitchHistoryClearing] = useState(false)
   const [switchHistoryClearConfirmOpen, setSwitchHistoryClearConfirmOpen] = useState(false)
@@ -444,26 +431,8 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   )
   const exportModal = useExportJsonModal({
     exportFilePrefix: 'accounts_export',
-    exportJsonByIds: async (ids) => {
-      const raw = await accountService.exportAccounts(ids)
-      if (includeExportSensitiveNotesRef.current) return raw
-      try {
-        const parsed = JSON.parse(raw) as unknown
-        const strip = (value: unknown): unknown => {
-          if (Array.isArray(value)) return value.map(strip)
-          if (!value || typeof value !== 'object') return value
-          const copy = { ...(value as Record<string, unknown>) }
-          delete copy.two_factor_secret
-          delete copy.account_password
-          delete copy.phone_number
-          delete copy.mail_url
-          return copy
-        }
-        return JSON.stringify(strip(parsed), null, 2)
-      } catch {
-        return raw
-      }
-    },
+    exportJsonByIds: accountService.exportAccounts,
+    formatJson: formatAccountExport,
     onError: (error) => {
       setMessage({
         text: t('messages.exportFailed', { error: String(error) }),
@@ -744,15 +713,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   ])]
 
   const loadPersistedOverviewFilters = useCallback(() => {
-    const savedViewMode = readAccountsOverviewFilterField<unknown>(
-      ANTIGRAVITY_FILTER_PERSISTENCE_SCOPE,
-      ANTIGRAVITY_FILTER_FIELD_VIEW_MODE,
-      'grid',
-    )
-    if (savedViewMode === 'grid' || savedViewMode === 'list' || savedViewMode === 'compact') {
-      setViewMode(savedViewMode)
-    }
-
     const savedFilterTypes = readAccountsOverviewFilterField<unknown>(
       ANTIGRAVITY_FILTER_PERSISTENCE_SCOPE,
       ANTIGRAVITY_FILTER_FIELD_FILTER_TYPES,
@@ -813,7 +773,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }, [])
 
   const resetOverviewFilters = useCallback(() => {
-    setViewMode('grid')
     setFilterTypes([])
     setTagFilter([])
     setGroupByTag(false)
@@ -1323,9 +1282,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     fetchCurrentAccount(antigravityRuntimeTarget)
     loadDisplayGroups()
 
-    let unlisten: UnlistenFn | undefined
-
-    listen<string>('accounts:refresh', async ({ payload }) => {
+    return subscribeTauriEvent<string>('accounts:refresh', async ({ payload }) => {
       // These imports refresh their own accounts. Replaying account_added for every
       // line would otherwise query every account still waiting for its first quota.
       if (payload === 'oauth_login' || payload === 'import_from_local' ||
@@ -1355,19 +1312,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         (acc) => !acc.pending_oauth && !acc.quota?.models?.length
       )
       if (accountsWithoutQuota.length > 0) {
-        await Promise.allSettled(
-          accountsWithoutQuota.map((acc) => refreshQuota(acc.id, antigravityRuntimeTarget))
+        await refreshAccountBatch(accountsWithoutQuota, (acc) =>
+          refreshQuota(acc.id, antigravityRuntimeTarget)
         )
         await fetchAccounts()
       }
       loadVerificationHistory()
-    }).then((fn) => {
-      unlisten = fn
     })
-
-    return () => {
-      if (unlisten) unlisten()
-    }
   }, [fetchAccounts, fetchCurrentAccount, grouping.reloadGroups, loadVerificationHistory, refreshQuota])
 
   const resetAddModalState = useCallback(() => {
@@ -2007,9 +1958,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     try {
       const imported = await accountService.importFromOldTools()
       await fetchAccounts()
-      await Promise.allSettled(imported
-        .filter((account) => !isPendingAntigravityAccount(account))
-        .map((acc) => refreshQuota(acc.id, antigravityRuntimeTarget)))
+      await refreshAccountBatch(
+        imported.filter((account) => !isPendingAntigravityAccount(account)),
+        (acc) => refreshQuota(acc.id, antigravityRuntimeTarget)
+      )
       await fetchAccounts()
       await assignAccountsToAddTargetGroup(imported)
       if (imported.length === 0) {
@@ -2267,9 +2219,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const startAccountsExport = async (ids: string[], fileNameBase?: string) => {
     if (ids.length === 0) return
-    exportSensitiveRefreshSeqRef.current += 1
-    exportAccountIdsRef.current = ids
-    includeExportSensitiveNotesRef.current = false
     setIncludeExportSensitiveNotes(false)
     await exportModal.startExport(ids, fileNameBase)
   }
@@ -3565,11 +3514,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     editingAccountNoteAccount,
     editingAccountNoteId,
     retryAccountNoteRead,
-    exportAccountIdsRef,
     exporting,
     exportModal,
     exportSelectionCount,
-    exportSensitiveRefreshSeqRef,
     fetchAccountNoteMailPreviewForUrl,
     fileCorruptedError,
     filteredAccounts,
@@ -3614,7 +3561,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     hasVisibleAccountGroups,
     importing,
     includeExportSensitiveNotes,
-    includeExportSensitiveNotesRef,
     isCustomSortActive,
     loading,
     guideReady: guideLoaded && !loading && !storeError,

@@ -88,6 +88,7 @@ pub(super) fn pick_at(
     if order.rules.is_empty() {
         return pick_best_candidate(candidates);
     }
+    let compare_credit = order.rules.contains(&CodexSwitchCriterion::ResetCredit);
     // Compute the sort keys once for each eligible account.
     let rank = |c: CodexSwitchCandidate| {
         let a = &c.account;
@@ -95,7 +96,7 @@ pub(super) fn pick_at(
             plan_rank(a, &order.plans),
             expiry(a),
             remaining(a),
-            has_available_reset_credit(a, now),
+            compare_credit && has_available_reset_credit(a, now),
         );
         (keys, c.account)
     };
@@ -126,6 +127,59 @@ pub(super) fn pick_at(
         .map(|(_, a)| a)
 }
 
+// Only store the lifetime of the last usable credit. Card identifiers and
+// redemption decisions never enter the automatic switching cache.
+#[derive(Clone, Copy, Default)]
+pub(super) struct CreditAvailability {
+    expires_at: Option<i64>,
+    without_expiry: bool,
+}
+
+impl CreditAvailability {
+    pub(super) fn from_quota(quota: &crate::models::codex::CodexQuota) -> Option<Self> {
+        Self::from_details(
+            quota.reset_credits_available, &quota.reset_credits, quota.reset_credits_next_expires_at,
+        )
+    }
+
+    pub(super) fn from_details(
+        count: Option<i64>,
+        credits: &[crate::models::codex::CodexResetCredit],
+        next_expires_at: Option<i64>,
+    ) -> Option<Self> {
+        if count.is_some_and(|n| n <= 0) {
+            return Some(Self::default());
+        }
+        if credits.is_empty() {
+            // An elapsed first expiry does not imply all cards have expired.
+            return (count == Some(1) && next_expires_at.is_some())
+                .then_some(Self { expires_at: next_expires_at, without_expiry: false });
+        }
+        let mut result = Self::default();
+        for credit in credits {
+            if !credit.has_available_status() {
+                continue;
+            }
+            if let Some(expiry) = credit.expires_at {
+                result.expires_at = result.expires_at.max(Some(expiry));
+            } else {
+                result.without_expiry = true;
+            }
+        }
+        Some(result)
+    }
+
+    pub(super) fn available(self, now: i64) -> bool {
+        self.without_expiry || self.expires_at.is_some_and(|at| at > now)
+    }
+
+    pub(super) fn refresh_after(self, now: i64) -> Duration {
+        self.expires_at.filter(|&at| !self.without_expiry && at > now)
+            .map(|at| Duration::from_secs(at.saturating_sub(now) as u64).min(CREDIT_REFRESH))
+            .unwrap_or(CREDIT_REFRESH)
+    }
+}
+
 pub(super) fn has_available_reset_credit(account: &CodexAccount, now: i64) -> bool {
     if account.is_api_key_auth() || account.quota_error.is_some() {
         return false;
@@ -133,30 +187,9 @@ pub(super) fn has_available_reset_credit(account: &CodexAccount, now: i64) -> bo
     let Some(quota) = account.quota.as_ref() else {
         return false;
     };
-    if !quota.reset_credits.is_empty() {
-        return quota.reset_credits.iter().any(|credit| {
-            if credit.redeemed_at.is_some() {
-                return false;
-            }
-            let status = credit
-                .status
-                .as_deref()
-                .or(credit.raw_status.as_deref())
-                .map(|value| value.trim().to_ascii_lowercase());
-            if status.is_some_and(|value| !value.is_empty() && value != "available") {
-                return false;
-            }
-            credit.expires_at.is_none_or(|timestamp| timestamp > now)
-        });
-    }
-    let Some(count) = quota.reset_credits_available else {
-        return false;
-    };
-    count > 0
-        && !(count == 1
-            && quota
-                .reset_credits_next_expires_at
-                .is_some_and(|timestamp| timestamp <= now))
+    CreditAvailability::from_quota(quota)
+        .or_else(|| cached_reset_credit_availability(account))
+        .map_or_else(|| quota.reset_credits_available.is_some_and(|n| n > 0), |state| state.available(now))
 }
 
 #[cfg(test)]
@@ -429,6 +462,134 @@ mod tests {
         assert!(has_available_reset_credit(&account, NOW));
         account.quota.as_mut().unwrap().reset_credits[1].status = Some(" available ".into());
         assert!(has_available_reset_credit(&account, NOW));
+    }
+
+    #[test]
+    fn reset_credit_summary_reuses_only_matching_live_details_and_never_filters_candidates() {
+        let mut a = account("reset-cache-case", Some(60), 60);
+        a.user_id = Some("owner".into());
+        a.account_id = Some("workspace".into());
+        a.quota.as_mut().unwrap().reset_credits_available = Some(1);
+        let b = account("reset-cache-other", Some(90), 90);
+        let mut snapshot = crate::modules::codex_quota::CodexResetCreditsSnapshot {
+            available_count: Some(1),
+            credits: vec![credit(Some("available"), Some(NOW + 1), None)],
+            next_expires_at: Some(NOW + 1),
+            selection: Err(()),
+        };
+        let older = begin_reset_credit_details(&a).unwrap();
+        remember_reset_credit_details(&a, &snapshot, older);
+        observe_reset_credit_summary(&a, &a, Instant::now(), false);
+        assert!(has_available_reset_credit(&a, NOW));
+        assert!(!has_available_reset_credit(&a, NOW + 1));
+        assert_eq!(best(&[a.clone(), b.clone()], vec![ResetCredit, Remaining]), a.id);
+        assert_eq!(best(&[a.clone(), b.clone()], vec![]), b.id);
+        snapshot.credits[0].redeemed_at = Some(NOW);
+        remember_reset_credit_details(&a, &snapshot, begin_reset_credit_details(&a).unwrap());
+        snapshot.credits[0].redeemed_at = None;
+        remember_reset_credit_details(&a, &snapshot, older);
+        assert!(!has_available_reset_credit(&a, NOW));
+        assert_eq!(best(&[a.clone(), b.clone()], vec![ResetCredit, Remaining]), b.id);
+        assert_eq!(best(&[a.clone()], vec![ResetCredit]), a.id);
+        let mut changed = a.clone();
+        changed.user_id = Some("replacement".into());
+        assert!(cached_reset_credit_availability(&changed).is_none());
+        changed = a.clone();
+        changed.account_id = Some("other".into());
+        assert!(cached_reset_credit_availability(&changed).is_none());
+        changed = a.clone();
+        changed.organization_id = Some("different".into());
+        assert!(cached_reset_credit_availability(&changed).is_none());
+        a.quota.as_mut().unwrap().reset_credits_available = Some(2);
+        assert!(cached_reset_credit_availability(&a).is_none());
+        assert!(has_available_reset_credit(&a, NOW));
+        let quota = a.quota.as_mut().unwrap();
+        quota.reset_credits_available = Some(0);
+        quota.reset_credits = snapshot.credits;
+        observe_reset_credit_summary(&a, &a, Instant::now(), false);
+        assert!(!has_available_reset_credit(&a, NOW));
+    }
+
+    #[test]
+    fn reset_credit_expiry_survives_count_only_refresh_and_missing_details() {
+        let mut a = account("reset-summary-case", Some(80), 80);
+        let expires = chrono::Utc::now().timestamp() + 300;
+        a.quota.as_mut().unwrap().reset_credits_available = Some(1);
+        let mut old = a.clone();
+        old.quota.as_mut().unwrap().reset_credits_next_expires_at = Some(expires);
+        observe_reset_credit_summary(&a, &old, Instant::now(), false);
+        assert!(has_available_reset_credit(&a, expires - 1));
+        assert!(!has_available_reset_credit(&a, expires));
+
+        let summary = crate::modules::codex_quota::CodexResetCreditsSnapshot {
+            available_count: Some(1),
+            credits: Vec::new(),
+            next_expires_at: None,
+            selection: Err(()),
+        };
+        remember_reset_credit_details(&a, &summary, begin_reset_credit_details(&a).unwrap());
+        assert!(!has_available_reset_credit(&a, expires));
+        assert!(a.quota_error.is_none());
+        assert!(eligible(&a, (0, 0)).is_some());
+
+        let mut details = summary;
+        details.available_count = Some(2);
+        details.credits = vec![
+            credit(Some("available"), Some(expires), None),
+            credit(Some("available"), Some(expires + 1), None),
+        ];
+        a.quota.as_mut().unwrap().reset_credits_available = Some(2);
+        remember_reset_credit_details(&a, &details, begin_reset_credit_details(&a).unwrap());
+        assert!(has_available_reset_credit(&a, expires));
+        assert!(!has_available_reset_credit(&a, expires + 1));
+        a.quota.as_mut().unwrap().reset_credits_available = Some(0);
+        observe_reset_credit_summary(&a, &a, Instant::now(), false);
+    }
+
+    #[test]
+    fn reset_credit_retired_queries_cannot_repopulate_matching_counts() {
+        let mut a = account("reset-race-case", Some(80), 80);
+        a.quota.as_mut().unwrap().reset_credits_available = Some(1);
+        let old = begin_reset_credit_details(&a).unwrap();
+        let stale = crate::modules::codex_quota::CodexResetCreditsSnapshot {
+            available_count: Some(0),
+            credits: vec![],
+            next_expires_at: None,
+            selection: Err(()),
+        };
+        let mut current = a.clone();
+        current.quota.as_mut().unwrap().reset_credits_available = Some(0);
+        observe_reset_credit_summary(&current, &a, Instant::now(), false);
+        remember_reset_credit_details(&a, &stale, old);
+        assert!(cached_reset_credit_availability(&a).is_none());
+        assert!(has_available_reset_credit(&a, NOW));
+
+        let previous = begin_reset_credit_details(&a).unwrap();
+        current.account_id = Some("new-workspace".into());
+        current.quota.as_mut().unwrap().reset_credits_available = Some(1);
+        current.quota.as_mut().unwrap().reset_credits_next_expires_at = Some(NOW + 1);
+        observe_reset_credit_summary(&current, &a, Instant::now(), false);
+        remember_reset_credit_details(&a, &stale, previous);
+        assert!(cached_reset_credit_availability(&a).is_none());
+        assert!(cached_reset_credit_availability(&current).unwrap().available(NOW));
+        current.quota.as_mut().unwrap().reset_credits_available = Some(0);
+        observe_reset_credit_summary(&current, &current, Instant::now(), false);
+    }
+
+    #[test]
+    fn reset_credit_details_are_requested_only_for_enabled_rule_and_scope() {
+        let mut cfg = crate::modules::config::UserConfig::default();
+        cfg.codex_auto_switch_enabled = true;
+        cfg.codex_auto_switch_order.rules = vec![Plan, Remaining];
+        assert!(!reset_credit_order_enabled("a", &cfg));
+        cfg.codex_auto_switch_order.rules.push(ResetCredit);
+        assert!(reset_credit_order_enabled("a", &cfg));
+        cfg.codex_auto_switch_account_scope_mode = CODEX_AUTO_SWITCH_ACCOUNT_SCOPE_SELECTED.into();
+        cfg.codex_auto_switch_selected_account_ids = vec![" a ".into()];
+        assert!(reset_credit_order_enabled("a", &cfg));
+        assert!(!reset_credit_order_enabled("b", &cfg));
+        cfg.codex_auto_switch_enabled = false;
+        assert!(!reset_credit_order_enabled("a", &cfg));
     }
 
     #[test]

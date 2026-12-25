@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { Database } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -70,18 +70,31 @@ function formatGroupWindowLabel(group: string, period: string): string {
   return period ? `${group} ${period === 'weekly' ? '7d' : period}` : group;
 }
 
-function getAntigravityGroupWindows(
+type AntigravityQuotaRow = {
+  id: string;
+  name: string;
+  windows: { period: string; window: T3CodeQuotaWindowView }[];
+};
+
+function getAntigravityGroupRows(
   windows: T3CodeQuotaWindowView[],
   groups?: T3CodeAntigravityQuotaGroup[],
-): T3CodeQuotaWindowView[] {
+): AntigravityQuotaRow[] {
   if (groups) {
     const resetTimes = new Map(windows.map(({ id, resetTime }) => [id, resetTime]));
-    return groups.flatMap((group) => group.windows.map((window) => ({
-      id: `${group.id}:${window.id}`,
-      label: formatGroupWindowLabel(group.name, window.period),
-      remainingPercent: window.percentage,
-      resetTime: resetTimes.get(window.id),
-    })));
+    return groups.map(group => ({
+      id: group.id,
+      name: group.name,
+      windows: group.windows.map(item => ({
+        period: item.period,
+        window: {
+          id: `${group.id}:${item.id}`,
+          label: formatGroupWindowLabel(group.name, item.period),
+          remainingPercent: item.percentage,
+          resetTime: resetTimes.get(item.id),
+        },
+      })),
+    }));
   }
 
   // Older records can still carry real group windows in the flat quota snapshot.
@@ -90,10 +103,14 @@ function getAntigravityGroupWindows(
     { name: 'Claude', prefix: /^(?:3p|claude)[-:]/ },
     { name: 'Gemini 4 Carbon', prefix: /^(?:gemini-carbon(?:-wtu)?|carbon)[-:]/ },
   ];
-  return knownGroups.flatMap(({ name, prefix }) => ['5h', 'weekly'].flatMap((period) => {
-    const window = windows.find((item) =>
-      item.remainingPercent != null && item.id.replace(prefix, '') === period && prefix.test(item.id));
-    return window ? [{ ...window, label: formatGroupWindowLabel(name, period) }] : [];
+  return knownGroups.map(({ name, prefix }) => ({
+    id: name,
+    name,
+    windows: ['5h', 'weekly'].flatMap(period => {
+      const window = windows.find(item =>
+        item.remainingPercent != null && item.id.replace(prefix, '') === period && prefix.test(item.id));
+      return window ? [{ period, window: { ...window, label: formatGroupWindowLabel(name, period) } }] : [];
+    }),
   }));
 }
 
@@ -103,7 +120,9 @@ export function pickSummaryWindows(
   maxItems: number | undefined,
   quotaSummaryGroups?: T3CodeAntigravityQuotaGroup[],
 ): T3CodeQuotaWindowView[] {
-  const summary = driver === 'antigravity' ? getAntigravityGroupWindows(windows, quotaSummaryGroups) : windows;
+  const summary = driver === 'antigravity'
+    ? getAntigravityGroupRows(windows, quotaSummaryGroups).flatMap(row => row.windows.map(item => item.window))
+    : windows;
   return summary.slice(0, maxItems);
 }
 
@@ -485,14 +504,21 @@ export function T3codeQuotaSection({
   const { t } = useTranslation();
   const hasPlatformPools = driver === 'codex' && windows.some(window => window.id.startsWith('acp:'));
   const maxItems = driver === 'antigravity' || hasPlatformPools ? undefined : compact ? 2 : 4;
-  const visibleWindows = pickSummaryWindows(driver, windows, maxItems, quotaSummaryGroups);
+  const rows = compact && driver === 'antigravity'
+    ? getAntigravityGroupRows(windows, quotaSummaryGroups).filter(row => row.windows.length)
+    : [];
+  const periods = ['5h', 'weekly'];
+  const paired = rows.length > 0 && rows.every(row =>
+    row.windows.every(item => periods.includes(item.period)) &&
+    new Set(row.windows.map(item => item.period)).size === row.windows.length);
+  const visibleWindows = paired ? [] : pickSummaryWindows(driver, windows, maxItems, quotaSummaryGroups);
   const providerQuotaText = providerQuota ? formatCodexProviderQuota(providerQuota, t) : null;
   const cachedLabel = cached ? t('common.shared.quota.cachedData') : null;
   const hasTelemetry =
     (typeof speedTokPerSec === 'number' && speedTokPerSec > 0) ||
     (typeof cacheHitPercent === 'number' && cacheHitPercent >= 0);
 
-  if (visibleWindows.length === 0 && !providerQuotaText) {
+  if (!paired && visibleWindows.length === 0 && !providerQuotaText) {
     return (
       <div className={`t3code-quota-empty${compact ? ' is-compact' : ''}`}>
         <Database size={compact ? 14 : 15} aria-hidden="true" />
@@ -504,6 +530,28 @@ export function T3codeQuotaSection({
   return (
     <div className={`t3code-quota-list${compact ? ' is-compact' : ''}`}>
       {cachedLabel && <span className="t3code-quota-reset" title={cachedLabel}>{cachedLabel}</span>}
+      {paired && (
+        <div className="t3code-quota-periods">
+          <span aria-hidden="true" />
+          <span>{t('settings.general.codexAppUiInjectionFiveHourLabel')}</span>
+          <span>{t('settings.general.codexAppUiInjectionWeeklyLabel')}</span>
+          {rows.map(row => (
+            <Fragment key={row.id}>
+              <span className="t3code-quota-label" title={row.name}>{row.name}</span>
+              {periods.map(period => {
+                const item = row.windows.find(entry => entry.period === period);
+                if (!item) return <span key={period}>—</span>;
+                const { value, percent } = formatT3codeQuotaWindow(driver, item.window, t, allowQuotaOverflow);
+                const reset = normalizeWindowResetText(item.window.resetTime, t);
+                return (
+                  <span key={period} className={`t3code-quota-percent${percent == null ? '' : ' is-' + getQuotaTone(percent)}`}
+                    title={[item.window.label, value, reset].filter(Boolean).join(' · ')}>{value}</span>
+                );
+              })}
+            </Fragment>
+          ))}
+        </div>
+      )}
       {visibleWindows.map((window) => {
         const { label: fullLabel, value, percent } = formatT3codeQuotaWindow(driver, window, t, allowQuotaOverflow);
         const weekly = t('settings.general.codexAppUiInjectionWeeklyLabel');

@@ -1,0 +1,81 @@
+.release-markdown {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.settings-release-history-item .release-markdown {
+  line-height: 1.7;
+}
+.settings-release-history-item .release-markdown li + li {
+  margin-block-start: .5em;
+}
+.settings-release-history-item .release-markdown h3:not(:first-child) {
+  margin-block-start: 1em;
+}
+
+.release-markdown :is(h1, h2, h3, h4, h5, h6, strong) {
+  color: var(--text-primary);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.release-markdown :is(h1, h2) {
+  font-size: 1.1em;
+}
+
+.release-markdown :is(p, ul, ol, blockquote, pre, h1, h2, h3, h4, h5, h6, hr) {
+  margin: 0 0 6px;
+}
+
+.release-markdown :last-child {
+  margin-bottom: 0;
+}
+
+.release-markdown :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.release-markdown li + li {
+  margin-top: 4px;
+}
+
+.release-markdown a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.release-markdown a:is(:hover, :focus-visible) {
+  color: var(--text-primary);
+}
+
+.release-markdown [role="alert"] {
+  display: block;
+  color: var(--danger);
+}
+
+.release-markdown blockquote {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--border-light);
+}
+
+.release-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border-light);
+}
+
+.release-markdown :not(pre) > code,
+.release-markdown pre {
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-sm);
+  padding: 1px 4px;
+}
+
+.release-markdown pre {
+  padding: 8px;
+  overflow-x: auto;
+}

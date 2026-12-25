@@ -1396,6 +1396,21 @@ fn automation_heartbeat(item: &Value) -> Option<&str> {
         .filter(|s| super::responses_host_results::is_automation_run_output(s))
 }
 
+// A cross-thread delegation is an incoming message, not a receipt from a
+// tool run by this thread. Keep the original envelope as plain user text.
+fn thread_delegation(item: &Value) -> Option<&str> {
+    if item["type"] != "function_call_output"
+        || item["namespace"] != "codex_app"
+        || !matches!(item["name"].as_str(), Some("create_thread" | "send_message_to_thread"))
+        || item.get("call_id").is_some()
+    {
+        return None;
+    }
+    let text = item["output"].as_str()?;
+    let payload = text.trim().strip_prefix("<codex_delegation>")?.strip_suffix("</codex_delegation>")?;
+    (!payload.trim().is_empty()).then_some(text)
+}
+
 fn heartbeat_rules(item: &Value) -> bool {
     item["role"] == "developer" && message_text(item).is_ok_and(|parts| {
         matches!(parts.as_slice(), [text] if text.trim().starts_with("<heartbeat_instructions>")
@@ -1427,7 +1442,7 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         .ok_or_else(|| invalid("Responses input must be text or an array"))?;
     let mut normalized = Vec::with_capacity(items.len());
     let antigravity = super::antigravity_acp::is_model(body);
-    let accepts_heartbeats = antigravity || super::workbuddy_delegate::is_workbuddy_model(body);
+    let acp = antigravity || super::workbuddy_delegate::is_workbuddy_model(body);
     let mut superseded_rules_end = 0;
     for (index, original) in items.iter().enumerate() {
         if antigravity && additional_tools(original) {
@@ -1436,7 +1451,7 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         if index < superseded_rules_end && heartbeat_rules(original) {
             continue;
         }
-        if let Some(text) = accepts_heartbeats.then(|| automation_heartbeat(original)).flatten() {
+        if let Some(text) = acp.then(|| automation_heartbeat(original)).flatten() {
             // After a failed schedule Codex can resend the trigger and its
             // developer instructions immediately before a manual retry. Never
             // submit those as a second active task. Keep unrelated context.
@@ -1444,11 +1459,17 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
                 .take_while(|v| context_message(v) || additional_tools(v))
                 .count();
             if items.get(next).is_some_and(|v| v["role"] == "user"
-                || v["type"] == "agent_message" || automation_heartbeat(v).is_some())
+                || v["type"] == "agent_message" || automation_heartbeat(v).is_some()
+                || thread_delegation(v).is_some())
             {
                 superseded_rules_end = next;
                 continue;
             }
+            normalized.push(json!({"type":"message","role":"user",
+                "content":[{"type":"input_text","text":text}]}));
+            continue;
+        }
+        if let Some(text) = acp.then(|| thread_delegation(original)).flatten() {
             normalized.push(json!({"type":"message","role":"user",
                 "content":[{"type":"input_text","text":text}]}));
             continue;
@@ -1877,6 +1898,55 @@ mod client_input_tests {
             context, retry
         ]})).unwrap();
         assert_eq!(items, vec![context, retry]);
+    }
+
+    #[test]
+    fn codex_delegation_preserves_user_history_and_real_tool_receipts() {
+        let text = "<codex_delegation>\n<source_thread_id>thread</source_thread_id>\n<input>hello</input>\n</codex_delegation>";
+        for model in ["antigravity/gemini-4-neon", "workbuddy/fixture-model"] {
+            for name in ["create_thread", "send_message_to_thread"] {
+                let mut event = json!({"type":"function_call_output","namespace":"codex_app",
+                    "name":name,"output":text});
+                let items = input_items(&json!({"model":model,"input":[event]})).unwrap();
+                assert!(user_delta(&items));
+                assert_eq!(user_prompt(&items).unwrap(), text);
+                assert!(tool_results(&items).unwrap().is_empty());
+
+                let items = input_items(&json!({"model":model,"input":[event,
+                    {"role":"assistant","content":"done"},{"role":"user","content":"follow up"}]})).unwrap();
+                let (history, turn) = recovery_turn(&items).unwrap();
+                assert_eq!(user_prompt(history).unwrap(), text);
+                assert_eq!(user_prompt(turn).unwrap(), "follow up");
+
+                event["call_id"] = json!("call_1");
+                let call = json!({"type":"function_call","namespace":"codex_app","name":name,
+                    "call_id":"call_1","arguments":"{}"});
+                let items = input_items(&json!({"model":model,"input":[call,event]})).unwrap();
+                assert_eq!(items, vec![call, event]);
+            }
+        }
+    }
+
+    #[test]
+    fn codex_delegation_rejects_other_or_malformed_unpaired_outputs() {
+        let text = "<codex_delegation>task</codex_delegation>";
+        let event = json!({"type":"function_call_output","namespace":"codex_app",
+            "name":"create_thread","output":text});
+        assert!(input_items(&json!({"model":"other/model","input":[event]})).is_err());
+        for (field, value) in [
+            ("type", "custom_tool_call_output"),
+            ("namespace", "other"),
+            ("name", "other"),
+            ("output", "plain text"),
+            ("output", "<codex_delegation>unfinished"),
+            ("output", "<codex_delegation> </codex_delegation>"),
+            ("output", "<codex_delegation>task</codex_delegation>extra"),
+            ("call_id", ""),
+        ] {
+            let mut invalid = event.clone();
+            invalid[field] = json!(value);
+            assert!(input_items(&json!({"model":"antigravity/gemini-4-carbon","input":[invalid]})).is_err());
+        }
     }
 
     #[test]

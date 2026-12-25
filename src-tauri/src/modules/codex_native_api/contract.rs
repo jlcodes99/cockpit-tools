@@ -169,6 +169,8 @@ impl ExecutionPolicy {
 
 #[derive(Clone)]
 pub struct Route {
+    /// An explicit Responses declaration belongs to this attempt only.
+    pub client_tool_search: Option<bool>,
     /// Local observation only, never a routing instruction or a wire header.
     pub session_affinity: Option<crate::models::codex_local_access::CodexSessionAffinity>,
     pub account_id: String,

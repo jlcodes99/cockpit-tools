@@ -44,15 +44,20 @@ pub async fn import_workbuddy_ai_from_local(
 }
 
 #[tauri::command]
-pub async fn export_workbuddy_ai_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    blocking(move || {
-        let accounts = account_ids
-            .iter()
-            .map(|id| account::load(id))
-            .collect::<Result<Vec<_>, _>>()?;
-        serde_json::to_string_pretty(&accounts).map_err(|error| error.to_string())
+pub async fn export_workbuddy_ai_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        let report = crate::modules::account_export::collect(
+            &account_ids,
+            |id| account::load(id).ok(),
+            |account| (&account.id, true),
+        )?;
+        report.response(include_report.unwrap_or(false))
     })
     .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

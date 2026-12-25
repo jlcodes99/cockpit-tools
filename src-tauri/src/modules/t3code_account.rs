@@ -1002,18 +1002,16 @@ pub fn import_from_file(path: &Path) -> Result<Vec<T3CodeAccount>, String> {
     import_from_json(&content)
 }
 
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let all = list_accounts_checked()?;
-    let filter: HashSet<&str> = account_ids.iter().map(String::as_str).collect();
-    let selected: Vec<T3CodeAccount> = if filter.is_empty() {
-        all
-    } else {
-        all.into_iter()
-            .filter(|item| filter.contains(item.id.as_str()))
-            .collect()
-    };
-    serde_json::to_string_pretty(&selected)
-        .map_err(|error| format!("导出 T3 Code 账号失败: {}", error))
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    let (requested, rows) = crate::modules::account_export::selection(
+        account_ids,
+        load_index()?.accounts.into_iter().map(|row| row.id),
+        load_account,
+        |row| &row.id,
+    );
+    crate::modules::account_export::indexed(&requested, rows, |row| &row.id)
 }
 
 #[cfg(unix)]

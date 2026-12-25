@@ -35,13 +35,7 @@ fn build_local_oauth_snapshot(tokens: CodexAuthTokens) -> Option<LocalCodexOAuth
 }
 
 fn load_local_oauth_snapshot_from_dir(base_dir: &Path) -> Option<LocalCodexOAuthSnapshot> {
-    let auth_path = base_dir.join("auth.json");
-    if !auth_path.exists() {
-        return None;
-    }
-
-    let content = fs::read_to_string(&auth_path).ok()?;
-    let auth_file: CodexAuthFile = serde_json::from_str(&content).ok()?;
+    let auth_file = profile_commit::read_configured(base_dir).ok()??;
     if is_auth_mode_apikey(auth_file.auth_mode.as_deref()) {
         return None;
     }
@@ -213,15 +207,10 @@ pub fn sync_managed_projection_from_auth_dir(
 }
 
 fn sync_api_key_account_from_local_state(account: &mut CodexAccount, base_dir: &Path) {
-    let auth_path = base_dir.join("auth.json");
-    if !auth_path.exists() || !account.is_api_key_auth() {
+    if !account.is_api_key_auth() {
         return;
     }
-
-    let Ok(content) = fs::read_to_string(&auth_path) else {
-        return;
-    };
-    let Ok(auth_file) = serde_json::from_str::<CodexAuthFile>(&content) else {
+    let Ok(Some(auth_file)) = profile_commit::read_configured(base_dir) else {
         return;
     };
     let is_apikey_mode = is_auth_mode_apikey(auth_file.auth_mode.as_deref());
@@ -299,15 +288,6 @@ pub fn get_current_account() -> Option<CodexAccount> {
     Some(account)
 }
 
-fn mark_codex_auth_type(value: &mut serde_json::Value) {
-    if let Some(obj) = value.as_object_mut() {
-        obj.insert(
-            "type".to_string(),
-            serde_json::Value::String(CODEX_AUTH_TYPE.to_string()),
-        );
-    }
-}
-
 fn is_codex_auth_token_payload_key(key: &str) -> bool {
     matches!(
         key.to_ascii_lowercase().as_str(),
@@ -360,16 +340,6 @@ fn should_drop_existing_auth_metadata_key(key: &str) -> bool {
     is_codex_auth_token_payload_key(key) || is_codex_auth_account_identity_key(key)
 }
 
-fn read_existing_auth_file_object(
-    base_dir: &Path,
-) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let content = fs::read_to_string(base_dir.join("auth.json")).ok()?;
-    match serde_json::from_str(&content).ok()? {
-        serde_json::Value::Object(map) => Some(map),
-        _ => None,
-    }
-}
-
 fn merge_existing_auth_file_value(
     existing: Option<serde_json::Map<String, serde_json::Value>>,
     mut next: serde_json::Value,
@@ -392,17 +362,6 @@ fn merge_existing_auth_file_value(
     serde_json::Value::Object(merged)
 }
 
-fn build_merged_auth_file_value(
-    base_dir: &Path,
-    account: &CodexAccount,
-) -> Result<serde_json::Value, String> {
-    let next = build_auth_file_value(account)?;
-    Ok(merge_existing_auth_file_value(
-        read_existing_auth_file_object(base_dir),
-        next,
-    ))
-}
-
 fn build_auth_file_value(account: &CodexAccount) -> Result<serde_json::Value, String> {
     if account.is_api_key_auth() {
         let api_key = normalize_optional_ref(account.openai_api_key.as_deref())
@@ -413,97 +372,7 @@ fn build_auth_file_value(account: &CodexAccount) -> Result<serde_json::Value, St
         }));
     }
 
-    if account.tokens.access_token.trim().is_empty() {
-        return Err("OAuth 账号缺少 access_token，无法写入 auth.json".to_string());
-    }
-
-    let last_refresh = account
-        .token_updated_at
-        .and_then(|timestamp| chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0))
-        .map(|value| serde_json::Value::String(value.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()));
-    let mut value = serde_json::to_value(CodexAuthFile {
-        auth_mode: None,
-        openai_api_key: Some(serde_json::Value::Null),
-        base_url: None,
-        tokens: Some(CodexAuthTokens {
-            id_token: account.tokens.id_token.clone(),
-            access_token: account.tokens.access_token.clone(),
-            refresh_token: Some(account.tokens.refresh_token.clone().unwrap_or_default()),
-            account_id: account.account_id.clone(),
-        }),
-        agent_identity: None,
-        last_refresh,
-    })
-    .map_err(|e| format!("auth.json 序列化失败: {}", e))?;
-    mark_codex_auth_type(&mut value);
-    Ok(value)
-}
-
-#[cfg(target_os = "macos")]
-fn build_codex_keychain_account(base_dir: &Path) -> String {
-    let resolved_home = fs::canonicalize(base_dir).unwrap_or_else(|_| base_dir.to_path_buf());
-    let mut hasher = Sha256::new();
-    hasher.update(resolved_home.to_string_lossy().as_bytes());
-    let digest = hasher.finalize();
-    let digest_hex = format!("{:x}", digest);
-    format!("cli|{}", &digest_hex[..16])
-}
-
-#[cfg(target_os = "macos")]
-fn write_codex_keychain_to_dir(base_dir: &Path, account: &CodexAccount) -> Result<(), String> {
-    if account.is_api_key_auth() {
-        return Ok(());
-    }
-
-    let payload = read_existing_auth_file_object(base_dir)
-        .map(serde_json::Value::Object)
-        .unwrap_or(build_merged_auth_file_value(base_dir, account)?);
-    let secret = serde_json::to_string(&payload)
-        .map_err(|e| format!("序列化 Codex keychain 数据失败: {}", e))?;
-    let keychain_account = build_codex_keychain_account(base_dir);
-
-    let output = std::process::Command::new("security")
-        .arg("add-generic-password")
-        .arg("-U")
-        .arg("-s")
-        .arg(CODEX_KEYCHAIN_SERVICE)
-        .arg("-a")
-        .arg(&keychain_account)
-        .arg("-w")
-        .arg(&secret)
-        .output()
-        .map_err(|e| format!("执行 security 命令失败: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        return Err(format!(
-            "写入 Codex keychain 失败: status={}, stderr={}, stdout={}",
-            output.status,
-            if stderr.trim().is_empty() {
-                "<empty>"
-            } else {
-                stderr.trim()
-            },
-            if stdout.trim().is_empty() {
-                "<empty>"
-            } else {
-                stdout.trim()
-            }
-        ));
-    }
-
-    logger::log_info(&format!(
-        "[Codex切号] 已更新 keychain 登录信息: service={}, account={}",
-        CODEX_KEYCHAIN_SERVICE, keychain_account
-    ));
-    Ok(())
-}
-
-// Unit tests use temporary profiles and must not touch the user's keychain.
-#[cfg(not(target_os = "macos"))]
-fn write_codex_keychain_to_dir(_base_dir: &Path, _account: &CodexAccount) -> Result<(), String> {
-    Ok(())
+    crate::modules::codex_client_policy::oauth_auth_value(account)
 }
 
 fn is_disk_full_io_error(error: &std::io::Error) -> bool {
@@ -551,19 +420,6 @@ fn build_temp_file_path(parent: &Path, target: &Path, suffix: &str) -> PathBuf {
     ))
 }
 
-fn write_string_atomic(path: &Path, content: &str) -> Result<(), String> {
-    let parent = path.parent().ok_or("无法定位目标目录")?;
-    fs::create_dir_all(parent).map_err(|e| format_io_error("创建目录", parent, &e))?;
-    let temp_path = build_temp_file_path(parent, path, "atomic");
-    fs::write(&temp_path, content).map_err(|e| format_io_error("写入临时文件", &temp_path, &e))?;
-    if let Err(err) = fs::rename(&temp_path, path) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format_io_error("替换文件", path, &err));
-    }
-
-    Ok(())
-}
-
 fn build_managed_projection(account: &CodexAccount) -> CodexManagedAuthProjection {
     CodexManagedAuthProjection {
         version: 1,
@@ -577,14 +433,6 @@ fn build_managed_projection(account: &CodexAccount) -> CodexManagedAuthProjectio
 
 fn projection_path_for_dir(base_dir: &Path) -> PathBuf {
     base_dir.join(CODEX_AUTH_PROJECTION_FILE_NAME)
-}
-
-fn write_managed_projection_to_dir(base_dir: &Path, account: &CodexAccount) -> Result<(), String> {
-    let projection = build_managed_projection(account);
-    let content = serde_json::to_string_pretty(&projection)
-        .map_err(|e| format!("受管投影序列化失败: {}", e))?;
-    write_string_atomic(&projection_path_for_dir(base_dir), &content)
-        .map_err(|e| format!("写入受管投影失败: {}", e))
 }
 
 fn read_managed_projection_from_dir(base_dir: &Path) -> Option<CodexManagedAuthProjection> {
@@ -626,66 +474,11 @@ fn ensure_storage_writable_for_import() -> Result<(), String> {
 }
 
 pub fn write_auth_file_to_dir(base_dir: &Path, account: &CodexAccount) -> Result<(), String> {
-    let auth_path = base_dir.join("auth.json");
-    logger::log_info(&format!(
-        "[Codex切号] 准备写入登录信息: account_id={}, email={}, target_dir={}, target_file={}",
-        account.id,
-        account.email,
-        base_dir.display(),
-        auth_path.display()
-    ));
-
-    let auth_file = build_merged_auth_file_value(base_dir, account)?;
-    let content =
-        serde_json::to_string_pretty(&auth_file).map_err(|e| format!("序列化失败: {}", e))?;
-    write_string_atomic(&auth_path, &content).map_err(|e| {
-        format!(
-            "写入 auth.json 失败: path={}, error={}",
-            auth_path.display(),
-            e
-        )
-    })?;
-
-    let provider_config = if account.is_api_key_auth() {
-        let provider_config = infer_api_provider_config(
-            account.api_base_url.as_deref(),
-            Some(account.api_provider_mode.clone()),
-            account.api_provider_id.as_deref(),
-            account.api_provider_name.as_deref(),
-        );
-        write_api_key_provider_to_config_toml(base_dir, &provider_config)?;
-        provider_config
-    } else {
-        let provider_config = ApiProviderConfig {
-            mode: CodexApiProviderMode::OpenaiBuiltin,
-            base_url: None,
-            provider_id: None,
-            provider_name: None,
-        };
-        write_api_provider_to_config_toml(base_dir, &provider_config)?;
-        provider_config
-    };
-
-    logger::log_info(&format!(
-        "[Codex切号] 已写入登录信息: account_id={}, target_file={}, has_base_url={}",
-        account.id,
-        auth_path.display(),
-        provider_config.base_url.is_some()
-    ));
-
-    Ok(())
+    profile_commit::write(base_dir, account, false, || Ok(()))
 }
 
 pub fn write_account_bundle_to_dir(base_dir: &Path, account: &CodexAccount) -> Result<(), String> {
-    write_auth_file_to_dir(base_dir, account)?;
-    if let Err(err) = write_codex_keychain_to_dir(base_dir, account) {
-        logger::log_warn(&format!(
-            "[Codex切号] 写入 keychain 失败，目标目录可能缺少完整登录快照: {}",
-            err
-        ));
-    }
-    write_managed_projection_to_dir(base_dir, account)?;
-    Ok(())
+    profile_commit::write(base_dir, account, true, || Ok(()))
 }
 
 fn configured_codex_wsl_config_dir() -> Option<PathBuf> {

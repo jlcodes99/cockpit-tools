@@ -1,6 +1,6 @@
 [package]
 name = "cockpit-tools"
-version = "1.6.8"
+version = "1.6.9"
 description = "Cockpit Tools"
 authors = ["jlcodes"]
 license = "CC-BY-NC-SA-4.0"
@@ -122,7 +122,7 @@ socket2 = "0.6"
 webview2-com = "0.38.2"
 windows-core = "0.61"
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_IO", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Console", "Win32_System_Environment", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
-winreg = { version = "0.55", features = ["transactions"] }
+winreg = "0.55"
 junction.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

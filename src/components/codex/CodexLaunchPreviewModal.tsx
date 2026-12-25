@@ -186,6 +186,9 @@ export interface CodexLaunchPreviewOAuthBinding {
 }
 
 interface CodexLaunchPreviewModalProps {
+  remoteLabel?: string;
+  localCliPreview?: boolean;
+  launchBlockedReason?: string | null;
   serviceModelScope?: CodexServiceModelScope;
   account?: CodexAccount | null;
   accountLabel: string;
@@ -222,6 +225,9 @@ interface ContextConfigSnapshot {
 }
 
 export function CodexLaunchPreviewModal({
+  remoteLabel,
+  localCliPreview = false,
+  launchBlockedReason,
   account: accountSnapshot,
   serviceModelScope,
   accountLabel,
@@ -531,7 +537,7 @@ export function CodexLaunchPreviewModal({
   configLoadInputs.current = { selectedInstance, accounts, loadedConfig, loadedInstanceKey };
 
   useEffect(() => {
-    if (isPlatform) { setLoading(false); setConfigLoadError(null); return; }
+    if (remoteLabel || isPlatform) { setLoading(false); setConfigLoadError(null); return; }
     let active = true;
     const session = ++configSession.current;
     contextReloadRequest.current += 1;
@@ -618,7 +624,7 @@ export function CodexLaunchPreviewModal({
       active = false;
       configSession.current += 1;
     };
-  }, [previewTargetKey, configReload, applyLoadedConfig, instanceId, setError, isPlatform, resetManualRefresh]);
+  }, [previewTargetKey, configReload, applyLoadedConfig, instanceId, setError, isPlatform, remoteLabel, resetManualRefresh]);
 
   // An initially empty instance cache can arrive after the configuration read.
   // Initialize routing once; later runtime-only refreshes never replace drafts.
@@ -980,6 +986,19 @@ export function CodexLaunchPreviewModal({
 
   const handleExecute = useCallback(
     async (launchAfterSwitch: boolean, cliAction?: CodexLaunchPreviewAction) => {
+      if (remoteLabel) {
+        if (busy || launchBlockedReason) return;
+        setExecuting("switch");
+        setError(null);
+        try {
+          await onExecute(false);
+        } catch (cause) {
+          setError(String(cause).replace(/^Error:\s*/, ""));
+        } finally {
+          setExecuting(null);
+        }
+        return;
+      }
       if (configBusy) return;
       if (platformLaunch) {
         setError(null);
@@ -1060,6 +1079,7 @@ export function CodexLaunchPreviewModal({
     },
     [
       accounts,
+      remoteLabel, busy, launchBlockedReason,
       platformLaunch,
       mode,
       configBusy,
@@ -1267,7 +1287,17 @@ export function CodexLaunchPreviewModal({
   ];
   const displayQuotaItems =
     summary?.quotaItems ?? accountPresentation?.quotaItems.slice(0, 3) ?? [];
-  const displayActions: CodexLaunchPreviewAction[] = platformLaunch ? [
+  const displayActions: CodexLaunchPreviewAction[] = remoteLabel
+    ? (actions ?? []).map(item => item.id === "cli" ? {
+        ...item,
+        // This opens the explicit local CLI preview. It must not be routed
+        // through handleExecute, which switches the selected SSH host.
+        id: "local-cli",
+        label: [t("remoteEnv.localShort"), item.label].join(" · "),
+        description: t("remoteEnv.localSub"),
+        disabled: item.disabled || Boolean(launchBlockedReason),
+      } : item)
+    : platformLaunch ? [
     ...(actions ?? []).filter(a => ["original", "tags", "account-note", "api-service-membership"].includes(a.id)),
     ...(mode === "instance" ? [] : [{ id: "cli", label: t("common.cliQuickLaunch"), description: t("codex.acpLaunch.terminalHint"), onAction: () => {} }]),
     { id: "refresh-quota", label: t("common.shared.refreshQuota"), description: platformLaunch.name, onAction: platformLaunch.refresh },
@@ -1652,7 +1682,7 @@ export function CodexLaunchPreviewModal({
             action.tone === "danger" ? "is-danger" : ""
           }`}
           onClick={() => void handleAuxiliaryAction(action)}
-          disabled={busy || (action.id === "cli" && (configBusy || platformLaunch?.canLaunch === false)) || action.disabled || !action.onAction}
+          disabled={busy || (action.id === "cli" && (configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false)) || action.disabled || !action.onAction}
         >
           {runningActionId === action.id
             ? t("common.loading", "加载中...")
@@ -1738,7 +1768,10 @@ export function CodexLaunchPreviewModal({
               <Play size={18} />
             </div>
             <div className="codex-launch-preview-heading">
-              <h2 id="codex-launch-preview-title">{t("codex.launchPreview.title")}</h2>
+              <h2 id="codex-launch-preview-title">
+                {localCliPreview ? [t("remoteEnv.localShort"), t("common.cliQuickLaunch")].join(" · ")
+                  : t(remoteLabel ? "remoteEnv.switchRemoteAction" : "codex.launchPreview.title")}
+              </h2>
             </div>
             <button
               type="button"
@@ -1810,7 +1843,11 @@ export function CodexLaunchPreviewModal({
                     )}
                   </div>
                 </div>
-                <div className="codex-launch-preview-summary-controls">
+                {remoteLabel ? (
+                  <div className="codex-launch-preview-target">
+                    <strong title={remoteLabel}>{t("remoteEnv.currentRemotePrefix")} · {remoteLabel}</strong>
+                  </div>
+                ) : <div className="codex-launch-preview-summary-controls">
                   {!platformLaunch && <CodexSpeedControl
                     key={`${mode}:${instanceId}:${accountId}`}
                     scope={mode === "apiService" ? "api" : mode === "instance" ? "instance" : "account"}
@@ -1855,13 +1892,13 @@ export function CodexLaunchPreviewModal({
                       </>
                     )}
                   </div>
-                </div>
+                </div>}
               </div>
 
               {platformLaunch ? platformLaunch.quota : <>
-              <p className="codex-launch-preview-token-note">
+              {!remoteLabel && <p className="codex-launch-preview-token-note">
                 {t(mode === "apiService" ? "codex.speed.apiHint" : "codex.speed.launchHint")}
-              </p>
+              </p>}
               {displayFacts.length > 0 && (
                 <div className="codex-launch-preview-facts">
                   {displayFacts.map((fact, index) => (
@@ -1963,7 +2000,7 @@ export function CodexLaunchPreviewModal({
               )}
             </section>
 
-            <div className="codex-launch-preview-tool-list">
+            {!remoteLabel && <div className="codex-launch-preview-tool-list">
               {!platformLaunch && isApiKeySubject && mode !== "apiService" && (
                 <section className="codex-launch-preview-tool-row">
                   <div className="codex-launch-preview-tool-icon">
@@ -2416,7 +2453,7 @@ export function CodexLaunchPreviewModal({
                   </section>
                 </div>
               </details></>}
-            </div>
+            </div>}
 
             {notice && (
               <div className="codex-launch-preview-notice">
@@ -2455,10 +2492,7 @@ export function CodexLaunchPreviewModal({
                 </button>
               </div>
               <div className="codex-launch-preview-footer-primary">
-                {awaitingAccount ? accountReadStatus === 'failed' && (
-                  <button type="button" className="btn btn-primary" onClick={retryAccountRead}>{t('common.retry')}</button>
-                ) : <>
-                {account && isStandardCodexOAuthAccount(account) && (
+                {!awaitingAccount && account && isStandardCodexOAuthAccount(account) && (
                   <button
                     type="button"
                     className="btn btn-outline"
@@ -2469,6 +2503,15 @@ export function CodexLaunchPreviewModal({
                     {t("common.reauthorize", "重新授权")}
                   </button>
                 )}
+                {awaitingAccount ? accountReadStatus === 'failed' && (
+                  <button type="button" className="btn btn-primary" onClick={retryAccountRead}>{t('common.retry')}</button>
+                ) : remoteLabel ? (
+                  <button type="button" className="btn btn-primary"
+                    disabled={busy || !!launchBlockedReason} title={launchBlockedReason ?? remoteLabel}
+                    onClick={() => void handleExecute(false)}>
+                    {executing ? t("common.loading") : t("remoteEnv.switchRemoteAction")}
+                  </button>
+                ) : <>
                 {dirty && (
                   <button
                     type="button"
@@ -2482,12 +2525,13 @@ export function CodexLaunchPreviewModal({
                       : t("common.save", "保存")}
                   </button>
                 )}
-                {mode === "account" && (
+                {mode === "account" && !localCliPreview && (
                   <button
                     type="button"
                     className="btn btn-outline"
                     onClick={() => void handleExecute(false)}
-                    disabled={configBusy || platformLaunch?.canLaunch === false}
+                    title={launchBlockedReason ?? undefined}
+                    disabled={configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false}
                   >
                     {executing === "switch"
                       ? t("common.loading", "加载中...")
@@ -2498,11 +2542,13 @@ export function CodexLaunchPreviewModal({
                   type="button"
                   className="btn btn-primary"
                   onClick={() => void handleExecute(mode !== "instance")}
-                  disabled={configBusy || platformLaunch?.canLaunch === false}
+                  title={launchBlockedReason ?? undefined}
+                  disabled={configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false}
                 >
                   {mode !== "instance" && <Play size={15} />}
                   {executing !== null
                     ? t("common.loading", "加载中...")
+                    : localCliPreview ? t("common.cliQuickLaunch")
                     : mode === "account"
                       ? t("codex.launchPreview.switchAndStart")
                       : mode === "apiService"

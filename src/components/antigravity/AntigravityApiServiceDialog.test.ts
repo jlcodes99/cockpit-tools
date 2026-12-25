@@ -10,6 +10,8 @@ test('opens a named dialog for the dedicated Antigravity service', () => {
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@tauri-apps/api/core': { invoke: async () => ({}) },
     '@tauri-apps/plugin-clipboard-manager': { writeText: async () => {} },
+    '../ModalErrorMessage': { ModalErrorMessage: () => null },
+    '../../hooks/useModalScrollLock': { useModalScrollLock() {} },
     '../../hooks/useEscClose': { useEscCloseTopmost() {} },
     '../../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
   });
@@ -43,6 +45,8 @@ test('copies the dedicated secret without rendering it and confirms revocation f
       },
     },
     '@tauri-apps/plugin-clipboard-manager': { writeText: async (value: string) => { copied.push(value); } },
+    '../ModalErrorMessage': { ModalErrorMessage: () => null },
+    '../../hooks/useModalScrollLock': { useModalScrollLock() {} },
     '../../hooks/useEscClose': { useEscCloseTopmost() {} },
     '../../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
   });
@@ -77,4 +81,26 @@ test('copies the dedicated secret without rendering it and confirms revocation f
   await settlePromises();
   assert.deepEqual(actions, ['status', 'revoke']);
   assert.equal(findClick(harness.flush(), 'antigravity.apiService.copyKey'), undefined);
+});
+
+test('a malformed credential permits confirmed revocation but a transient read failure only offers retry', async () => {
+  for (const error of ['ANTIGRAVITY_API_KEY_INVALID', 'temporary read error']) {
+    const harness = loadHookModule(new URL('./AntigravityApiServiceDialog.tsx', import.meta.url), {
+      'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+      '@tauri-apps/api/core': { invoke: async () => { throw error; } },
+      '@tauri-apps/plugin-clipboard-manager': { writeText: async () => {} },
+      '../ModalErrorMessage': { ModalErrorMessage: ({ message }: { message: string }) => message },
+      '../../hooks/useModalScrollLock': { useModalScrollLock() {} },
+      '../../hooks/useEscClose': { useEscCloseTopmost() {} },
+      '../../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
+    });
+    harness.render(() => harness.exports.AntigravityApiServiceDialog({ onClose() {}, onOpenGateway() {} }));
+    await settlePromises();
+    const markup = renderToStaticMarkup(harness.flush());
+    assert.match(markup, /antigravity\.apiService\.failed/);
+    assert.match(markup, /antigravity\.apiService\.retry/);
+    assert.equal(markup.includes('antigravity.apiService.revoke'), error === 'ANTIGRAVITY_API_KEY_INVALID');
+    assert.doesNotMatch(markup, /antigravity\.apiService\.(?:create|confirmRevoke|copyKey)/);
+    harness.unmount();
+  }
 });

@@ -878,6 +878,32 @@
   gap: 12px;
 }
 
+.export-json-summary {
+  flex: 0 0 auto;
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.export-json-summary-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.export-json-issues {
+  color: var(--text-secondary);
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  max-height: min(16vh, 144px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 .export-json-toolbar {
   display: flex;
   align-items: center;

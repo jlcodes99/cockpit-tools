@@ -2925,23 +2925,42 @@ async fn prepare_next_turn(
     let enabled = super::execution::current()
         .is_some_and(|execution| execution.policy.account_switch_rebuild);
     let original = body.clone();
+    // The shared checkpoint can be evicted while this socket still owns the
+    // complete Chat transcript. This is same-owner continuation, independent
+    // of whether the user has enabled rebuilding across accounts.
+    let missing_chat_checkpoint = |error: &ServiceError| {
+        error.code == "continuation_history_incomplete"
+            && previous.route.wire_api == super::contract::WireApi::Chat
+    };
     match mapping::prepare_websocket_preferred(state, caller, headers, body, preferred).await {
         Ok(next) => Ok(next),
         Err(error)
-            if enabled
+            if missing_chat_checkpoint(&error) || (enabled
                 && preferred.is_none()
                 && (error.owner_quota.is_some() || matches!(
                     error.code,
                     "account_binding_unavailable" | "account_cooling" | "no_available_account" | "quota_reserved"
                         | "thread_account_history_required"
-                )) =>
+                ))) =>
         {
             let Some(full) = history.completed_replay(previous, &original)? else {
                 return Err(error);
             };
+            let chat = missing_chat_checkpoint(&error);
+            if chat && state.options.max_body_bytes != usize::MAX
+                && super::request_metrics::json_bytes(&full) > state.options.max_body_bytes
+            {
+                return Err(ServiceError::new(413, "continuation_history_too_large",
+                    "Expanded conversation exceeds the request size limit; existing history was preserved"));
+            }
             let mut next =
-                mapping::prepare_websocket_preferred(state, caller, headers, full.clone(), None)
+                mapping::prepare_websocket_preferred(state, caller, headers, full.clone(), preferred)
                     .await?;
+            if chat && (next.route.wire_api != super::contract::WireApi::Chat
+                || !history::ReplayOwner::from_prepared(previous).matches(&next))
+            {
+                return Err(error);
+            }
             // Keep the original client message for diagnostics and a separate
             // full logical request for retries and connection-local history.
             next.source_body = original;

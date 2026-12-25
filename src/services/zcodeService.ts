@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import type { ZcodeAccount } from '../types/zcode';
 
@@ -49,9 +50,7 @@ export async function importZcodeApiKey(
   });
 }
 
-export async function exportZcodeAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_zcode_accounts', { accountIds });
-}
+export const exportZcodeAccounts = accountExporter('export_zcode_accounts');
 
 export async function startZcodeOAuthLogin(
   provider: ZcodeOAuthProvider,

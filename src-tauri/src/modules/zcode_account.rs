@@ -369,9 +369,24 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
 }
 
 pub fn update_account_tags(account_id: &str, tags: Vec<String>) -> Result<ZcodeAccount, String> {
-    let mut value = load_account(account_id).ok_or_else(|| "ZCode 账号不存在".to_string())?;
-    value.tags = normalize_tags(tags);
-    upsert_account(value)
+    let _lock = ZCODE_ACCOUNT_LOCK
+        .lock()
+        .map_err(|_| "获取账号写入锁失败")?;
+    let mut index = load_index()?;
+    let summary = index
+        .accounts
+        .iter_mut()
+        .find(|row| row.id == account_id)
+        .ok_or("账号不存在")?;
+    let account: ZcodeAccount = crate::modules::secure_account_storage::update_stored_tags(
+        &account_path(account_id)?,
+        "zcode",
+        account_id,
+        normalize_tags(tags),
+    )?;
+    *summary = account.summary();
+    save_index(&index)?;
+    Ok(account)
 }
 
 pub fn current_account_id() -> Result<Option<String>, String> {
@@ -1816,21 +1831,17 @@ pub async fn refresh_all_accounts() -> Result<i32, String> {
     Ok(success)
 }
 
-fn serialize_accounts_for_export(
-    values: Vec<ZcodeAccount>,
+pub fn export_accounts(
     account_ids: &[String],
-) -> Result<String, String> {
-    let ids: HashSet<&str> = account_ids.iter().map(String::as_str).collect();
-    let selected: Vec<ZcodeAccount> = values
-        .into_iter()
-        .filter(|value| ids.is_empty() || ids.contains(value.id.as_str()))
-        .collect();
-    serde_json::to_string_pretty(&selected)
-        .map_err(|error| format!("序列化 ZCode 导出失败: {}", error))
-}
-
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    serialize_accounts_for_export(list_accounts_checked()?, account_ids)
+) -> Result<crate::modules::account_export::Report, String> {
+    let (requested, mut rows) = crate::modules::account_export::selection(
+        account_ids,
+        load_index()?.accounts.into_iter().map(|row| row.id),
+        load_account,
+        |row| &row.id,
+    );
+    rows.sort_by_key(|row| std::cmp::Reverse(row.last_used));
+    crate::modules::account_export::indexed(&requested, rows, |row| &row.id)
 }
 
 fn parse_import_accounts(

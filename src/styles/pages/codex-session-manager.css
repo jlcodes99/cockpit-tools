@@ -1986,25 +1986,6 @@
   margin-top: 10px;
 }
 
-.claude-desktop-runtime-manager__main {
-  display: flex;
-  align-items: flex-start;
-  min-width: 0;
-  gap: 10px;
-}
-
-.claude-desktop-runtime-manager__icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  color: var(--text-secondary);
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
-}
-
 .claude-desktop-runtime-manager__copy {
   min-width: 0;
 }
@@ -2023,22 +2004,10 @@
   line-height: 1.5;
 }
 
-.claude-desktop-runtime-manager__title-row {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 2px;
-}
-
 .claude-desktop-runtime-manager__size {
   color: var(--text-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.claude-desktop-runtime-manager__button {
-  flex: 0 0 auto;
 }
 
 .claude-desktop-runtime-manager--confirming {
@@ -2063,13 +2032,8 @@
     flex-direction: column;
   }
 
-  .claude-desktop-runtime-manager__button,
   .claude-desktop-runtime-manager__actions {
     width: 100%;
-  }
-
-  .claude-desktop-runtime-manager__button {
-    justify-content: center;
   }
 
   .claude-desktop-runtime-manager__actions {

@@ -31,7 +31,7 @@ pub enum AntigravityDesktopAuthMode {
     SystemCredential,
 }
 
-fn instances_path() -> Result<PathBuf, String> {
+pub(super) fn instances_path() -> Result<PathBuf, String> {
     let data_dir = modules::account::get_data_dir()?;
     Ok(data_dir.join(INSTANCES_FILE))
 }

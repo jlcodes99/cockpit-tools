@@ -12,15 +12,19 @@ pub async fn list_zed_accounts() -> Result<Vec<ZedAccount>, String> {
 }
 
 #[tauri::command]
-pub fn delete_zed_account(app: AppHandle, account_id: String) -> Result<(), String> {
-    zed_account::remove_account(&account_id)?;
+pub async fn delete_zed_account(app: AppHandle, account_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || zed_account::remove_account(&account_id))
+        .await
+        .map_err(|error| error.to_string())??;
     let _ = crate::modules::tray::update_tray_menu(&app);
     Ok(())
 }
 
 #[tauri::command]
-pub fn delete_zed_accounts(app: AppHandle, account_ids: Vec<String>) -> Result<(), String> {
-    zed_account::remove_accounts(&account_ids)?;
+pub async fn delete_zed_accounts(app: AppHandle, account_ids: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || zed_account::remove_accounts(&account_ids))
+        .await
+        .map_err(|error| error.to_string())??;
     let _ = crate::modules::tray::update_tray_menu(&app);
     Ok(())
 }
@@ -43,8 +47,15 @@ pub async fn import_zed_from_local(app: AppHandle) -> Result<Vec<ZedAccount>, St
 }
 
 #[tauri::command]
-pub fn export_zed_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    zed_account::export_accounts(&account_ids)
+pub async fn export_zed_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        zed_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

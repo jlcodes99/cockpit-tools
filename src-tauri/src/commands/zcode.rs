@@ -54,8 +54,15 @@ pub fn import_zcode_api_key(
 }
 
 #[tauri::command]
-pub fn export_zcode_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    zcode_account::export_accounts(&account_ids)
+pub async fn export_zcode_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        zcode_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

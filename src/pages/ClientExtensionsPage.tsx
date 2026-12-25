@@ -56,6 +56,8 @@ import {
   physicalGroups,
   readLayout,
   rowsFor,
+  matrixColumnLimit,
+  splitMatrixTitle,
   visibleWindow,
   unknownServer,
   type Column,
@@ -187,9 +189,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
     const el = scroll.current;
     if (!el) return;
     const resize = () => {
-      const width = el.clientWidth;
-      const first = width < 790 ? 200 : 250;
-      setLimit(Math.max(1, Math.floor((width - first) / (focused ? 135 : 120))));
+      setLimit(matrixColumnLimit(el.clientWidth, Boolean(focused)));
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -292,15 +292,11 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
             aria-label={label}
             checked={placement.enabled}
             disabled={busy || locked}
-            onChange={(event) =>
-              void save(() =>
-                api.toggleMcp({
-                  serverId: row.id,
-                  targetId: site.targetId,
-                  enabled: event.target.checked,
-                }),
-              )
-            }
+            onChange={(event) => {
+              // React restores the controlled input before save runs its deferred callback.
+              const enabled = event.currentTarget.checked;
+              void save(() => api.toggleMcp({ serverId: row.id, targetId: site.targetId, enabled }));
+            }}
           />
         </span>
       );
@@ -548,6 +544,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
               type="button"
               className="cx-filter"
               aria-pressed={diff}
+              aria-label={`${t('clientExtensions.matrix.different')} ${diffCount}`}
               title={t('clientExtensions.status.variantConflict')}
               onClick={() => {
                 setDiff(!diff);
@@ -555,7 +552,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
               }}
             >
               <GitCompareArrows size={15} />
-              <span className="cx-truncate">{t('clientExtensions.matrix.different')}</span>
+              <span className="cx-truncate">{t('clientExtensions.matrix.diffFilter')}</span>
               {diffCount}
             </button>
             <IconButton
@@ -855,6 +852,7 @@ function MatrixRow({
         ? t('clientExtensions.library.title')
         : t('clientExtensions.library.clientOnly');
   const Icon = entry.isBuiltin ? PlugZap : type === 'stdio' ? Terminal : type ? Globe2 : FileCode2;
+  const [prefix, suffix] = splitMatrixTitle(row.title);
   const sub = [
     row.differs ? t('clientExtensions.matrix.different') : meta,
     t('clientExtensions.matrix.platformCount', { count: row.platformCount }),
@@ -869,6 +867,7 @@ function MatrixRow({
               type="button"
               className="cx-name"
               aria-expanded={expanded}
+              aria-label={row.title + ' · ' + sub}
               title={row.title + ' · ' + row.id + ' · ' + sub}
               onClick={onExpand}
             >
@@ -876,7 +875,10 @@ function MatrixRow({
                 <Icon size={17} />
               </span>
               <span className="cx-wide">
-                <span className="cx-truncate">{row.title}</span>
+                <span className="cx-resource-title">
+                  <span className="cx-truncate">{prefix}</span>
+                  {suffix && <span className="cx-resource-suffix">{suffix}</span>}
+                </span>
                 <small className={'cx-truncate' + (row.differs ? ' cx-amber' : '')}>{sub}</small>
               </span>
             </button>

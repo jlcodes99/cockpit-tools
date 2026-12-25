@@ -541,6 +541,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       [t],
     );
 
+    const [launchPreviewEnvironmentId, setLaunchPreviewEnvironmentId] = useState<string>(LOCAL_ENVIRONMENT_ID);
     const [launchPreviewAccount, setLaunchPreviewAccount] =
       useState<CodexAccount | null>(null);
     const [launchPreviewInstanceId, setLaunchPreviewInstanceId] = useState(
@@ -609,14 +610,11 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
      [launchPreviewInstanceId, launchPreviewInstanceOptions, t],
    );
 
-   useEffect(() => {
-     if (!launchPreviewAccount && !localAccessLaunchPreviewOpen) return;
-     void codexInstanceStore.refreshInstances();
-   }, [
-     codexInstanceStore.refreshInstances,
-     launchPreviewAccount,
-     localAccessLaunchPreviewOpen,
-   ]);
+    const previewUsesLocalInstance = localAccessLaunchPreviewOpen ||
+      Boolean(launchPreviewAccount && (launchPreviewCliIntent || launchPreviewEnvironmentId === LOCAL_ENVIRONMENT_ID));
+    useEffect(() => {
+      if (previewUsesLocalInstance) void codexInstanceStore.refreshInstances();
+    }, [codexInstanceStore.refreshInstances, previewUsesLocalInstance]);
 
     const availableLaunchPreviewInstanceIds = useMemo(
       () => launchPreviewInstanceOptions.map((item) => item.value),
@@ -649,9 +647,8 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       [launchPreviewCardKey],
     );
 
-   useEffect(() => {
-     if (!launchPreviewAccount && !localAccessLaunchPreviewOpen) return;
-      if (!launchPreviewCardKey) return;
+    useEffect(() => {
+      if (!previewUsesLocalInstance || !launchPreviewCardKey) return;
       const nextInstanceId = readCodexLaunchPreviewLastInstanceId(
         launchPreviewCardKey,
         availableLaunchPreviewInstanceIds,
@@ -662,9 +659,8 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       );
     }, [
       availableLaunchPreviewInstanceIds,
-      launchPreviewAccount,
+      previewUsesLocalInstance,
       launchPreviewCardKey,
-      localAccessLaunchPreviewOpen,
     ]);
 
     useEffect(() => {
@@ -672,6 +668,32 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         setLaunchPreviewCliIntent(false);
       }
     }, [launchPreviewAccount, launchPreviewCliIntent]);
+
+    const openAccountLaunchPreview = useCallback((account?: CodexAccount) => {
+      const target = useRemoteEnvironmentStore.getState().activeEnvironmentId;
+      setLaunchPreviewEnvironmentId(target);
+      if (account && target === LOCAL_ENVIRONMENT_ID) restoreLaunchPreviewInstanceId(account.id);
+      else setLaunchPreviewInstanceId(DEFAULT_CODEX_INSTANCE_ID);
+      setLaunchPreviewCliIntent(false);
+      setLaunchPreviewAccount(account ?? null);
+    }, [restoreLaunchPreviewInstanceId]);
+
+    const switchRemoteAccount = useCallback(async (environmentId: string, accountId: string) => {
+      const remote = useRemoteEnvironmentStore.getState();
+      if (remote.activeEnvironmentId !== environmentId || environmentId === LOCAL_ENVIRONMENT_ID) {
+        throw new Error(t("remoteEnv.targetChanged"));
+      }
+      setSwitching(accountId);
+      setMessage(null);
+      try {
+        const result = await remote.switchAgentAccount(environmentId, "codex", accountId);
+        setMessage({ text: t("remoteEnv.switchSuccess", {
+          env: result.environment_name, label: maskAccountText(result.account_label),
+        }) });
+      } finally {
+        setSwitching(null);
+      }
+    }, [maskAccountText, setMessage, t]);
 
     const handleSwitch = async (accountId: string) => {
       const account = codexAccountsRef.current.find(
@@ -685,53 +707,16 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         });
         return;
       }
-      if (isCodexWebSessionAccount(account)) {
-        setMessage({
-          text: t(
-            "codex.webSessionImport.actionBlocked",
-            "Web Session 账号仅支持查看额度，无法切换或启动。",
-          ),
-          tone: "error",
-        });
-       return;
-     }
-      const remoteStore = useRemoteEnvironmentStore.getState();
-      if (remoteStore.activeEnvironmentId !== LOCAL_ENVIRONMENT_ID) {
-        setSwitching(accountId);
-        setMessage(null);
+      const target = useRemoteEnvironmentStore.getState().activeEnvironmentId;
+      if (target !== LOCAL_ENVIRONMENT_ID) {
         try {
-          const result = await remoteStore.switchAgentAccount(
-            remoteStore.activeEnvironmentId,
-            "codex",
-            accountId,
-          );
-          setMessage({
-            text: t(
-              "remoteEnv.switchSuccess",
-              "已将远端 {{env}} 切换为 {{label}}",
-              {
-                env: result.environment_name,
-                label: maskAccountText(result.account_label),
-              },
-            ),
-          });
+          await switchRemoteAccount(target, accountId);
         } catch (err) {
-          setMessage({
-            text: t("messages.switchFailed", { error: String(err) }),
-            tone: "error",
-          });
-        } finally {
-          setSwitching(null);
+          setMessage({ text: t("messages.switchFailed", { error: String(err) }), tone: "error" });
         }
         return;
       }
-      if (account) {
-        restoreLaunchPreviewInstanceId(account.id);
-      } else {
-        setLaunchPreviewInstanceId(DEFAULT_CODEX_INSTANCE_ID);
-      }
-      setLaunchPreviewCliIntent(false);
-      setLaunchPreviewAccount(account ?? null);
+      openAccountLaunchPreview(account);
     };
 
     const handleExecuteLaunchPreview = useCallback(
@@ -739,8 +724,18 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         launchAfterSwitch: boolean,
         launchOptions?: CodexLaunchPreviewLaunchOptions,
       ): Promise<boolean | { projectStateDeferred: true }> => {
-       const account = activeLaunchPreviewAccount;
-       if (!account) return false;
+        const account = activeLaunchPreviewAccount;
+        if (!account) return false;
+        if (launchPreviewEnvironmentId !== useRemoteEnvironmentStore.getState().activeEnvironmentId) {
+          throw new Error(t("remoteEnv.targetChanged"));
+        }
+        if (!launchPreviewCliIntent && launchPreviewEnvironmentId !== LOCAL_ENVIRONMENT_ID) {
+          const blocked = getCodexSwitchOrLaunchBlockedReason(account);
+          if (blocked) throw new Error(blocked);
+          await switchRemoteAccount(launchPreviewEnvironmentId, account.id);
+          setLaunchPreviewAccount(null);
+          return true;
+        }
         persistCodexLaunchPreviewLastInstanceId(account.id, launchPreviewInstanceId);
         let launchAccount = account;
         if (isCodexApiKeyAccount(account) && launchOptions?.providerAccessMode) {
@@ -853,6 +848,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       [
         launchPreviewCliIntent,
         codexInstanceStore,
+        launchPreviewEnvironmentId, switchRemoteAccount, getCodexSwitchOrLaunchBlockedReason,
         executeCodexAccountSwitch,
         activeLaunchPreviewAccount,
         launchPreviewInstanceId,
@@ -1285,6 +1281,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
      // 账号列表入口先走启动预览；预览内入口携带已确认的配置直接进入 CLI 弹框。
       restoreLaunchPreviewInstanceId(account.id);
       setLaunchPreviewCliIntent(true);
+      setLaunchPreviewEnvironmentId(useRemoteEnvironmentStore.getState().activeEnvironmentId);
       setLaunchPreviewAccount(account);
     };
 
@@ -2444,6 +2441,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           snapshot.accountName,
           snapshot.apiModelContextWindows,
           snapshot.apiAuthScheme ?? "x-api-key",
+          snapshot.apiResponsesTools,
         );
         setMessage({
           text: t("codex.quickSwitch.success", {
@@ -2602,6 +2600,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           apiSyncModelCatalogToCodex,
           parsedWindows.windows,
           selectedManagedProvider?.authScheme,
+          finalProviderPayload.apiResponsesTools,
         );
         prefetchCodexLaunchModels(account);
         await fetchAccounts();
@@ -3347,6 +3346,9 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     handleSubmitOAuthBinding,
     handleSubmitQuickSwitch,
     handleSwitch,
+    openAccountLaunchPreview,
+    launchPreviewEnvironmentId,
+    launchPreviewCliIntent,
     handleTokenImport,
     handleLaunchPreviewInstanceChange,
     launchPreviewInstanceId,

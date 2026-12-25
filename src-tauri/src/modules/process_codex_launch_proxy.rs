@@ -22,6 +22,13 @@ impl CodexLaunchProxy {
         }
     }
 
+    #[cfg(windows)]
+    fn prepare_windows_cua(&self, home: &std::path::Path, env: &[(&str, String)]) {
+        // ClientDefaults inherits the parent environment, but must not persist it in the plugin.
+        let pairs = if matches!(self, Self::ClientDefaults | Self::Direct) { &[][..] } else { env };
+        crate::codex_cua_proxy::prepare(Some(home), pairs, matches!(self, Self::Inherit));
+    }
+
     // Only Windows desktop child processes need this override. Node rejects
     // the managed HTTP_PROXY=socks5h://... before the client can initialize.
     #[cfg(any(windows, test))]

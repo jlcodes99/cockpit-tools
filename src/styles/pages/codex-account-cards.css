@@ -834,10 +834,11 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 }
 
 .codex-accounts-page .account-table .codex-quota-mini-list {
-  min-width: 220px;
+  min-width: 0;
 }
 
 .codex-accounts-page .account-table .quota-grid {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2062,6 +2063,31 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   font-weight: 600;
   color: #1890ff;
   letter-spacing: 0.01em;
+}
+
+.codex-accounts-page .codex-overview-identity {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.codex-accounts-page .codex-overview-alias,
+.codex-accounts-page .codex-overview-email {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-accounts-page .codex-overview-alias {
+  flex: 0 0 auto;
+  max-width: 45%;
+}
+
+.codex-accounts-page .codex-overview-email {
+  color: var(--text-secondary);
+  font-weight: 400;
 }
 
 .codex-accounts-page .codex-compact-row .codex-client-auth-status-pill {

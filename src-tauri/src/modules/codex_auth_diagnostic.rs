@@ -26,12 +26,14 @@ pub fn token_summary(token: &str, token_kind: &str) -> Value {
     result.insert("format".to_string(), json!("jwt"));
     let claims = decode_jwt_payload(parts[1]);
     if let Some(claims) = claims.as_object() {
-        result.insert("claims".to_string(), Value::Object(claims.clone()));
+        let mut timestamps = Map::new();
         for field in ["iat", "exp", "nbf", "auth_time"] {
             if let Some(timestamp) = claims.get(field).and_then(Value::as_i64) {
+                timestamps.insert(field.to_owned(), json!(timestamp));
                 result.insert(format!("{}_iso", field), json!(timestamp_to_iso(timestamp)));
             }
         }
+        result.insert("claims".to_string(), Value::Object(timestamps));
     } else {
         result.insert("claims_parse_error".to_string(), json!(true));
     }
@@ -48,7 +50,7 @@ pub fn tokens_summary(tokens: &CodexTokens) -> Value {
     })
 }
 
-/// 记录 OAuth 响应的完整字段结构和所有非凭据标量字段；凭据字段只保留存在性、长度和指纹。
+/// 诊断仅记录字段结构与数值，字符串不写入原文。
 pub fn oauth_response_summary(response: &Value) -> Value {
     let Some(object) = response.as_object() else {
         return json!({"response_type": value_type(response)});
@@ -91,7 +93,11 @@ fn is_sensitive_field(key: &str) -> bool {
     [
         "token",
         "secret",
-        "authorization_code",
+        "authorization",
+        "api_key",
+        "apikey",
+        "password",
+        "cookie",
         "code_verifier",
         "assertion",
         "credential",
@@ -115,7 +121,8 @@ fn sensitive_value_summary(value: &Value) -> Value {
 
 fn summarize_safe_value(value: &Value) -> Value {
     match value {
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value.clone(),
+        Value::Null | Value::Bool(_) | Value::Number(_) => value.clone(),
+        Value::String(text) => json!({"type":"string", "length":text.len()}),
         Value::Array(items) => json!({"type":"array", "length":items.len()}),
         Value::Object(object) => json!({
             "type":"object",
@@ -149,5 +156,24 @@ fn value_type(value: &Value) -> &'static str {
         Value::String(_) => "string",
         Value::Array(_) => "array",
         Value::Object(_) => "object",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auth_diagnostics_keep_expiry_but_not_nested_claims_or_response_text() {
+        let payload = URL_SAFE_NO_PAD.encode(br#"{"exp":1234567890,"custom":{"key":"private-test"}}"#);
+        let summary = token_summary(&format!("header.{payload}.end"), "access_token");
+        assert_eq!(summary["claims"]["exp"], 1234567890);
+        assert!(!summary.to_string().contains("private-test"));
+        let summary = oauth_response_summary(&json!({
+            "authorization":"private-test", "apiKey":"private-test", "expires_in":600,
+            "detail":"private-test", "access_token":"private-test"
+        }));
+        assert_eq!(summary["safe_fields"]["expires_in"], 600);
+        assert!(!summary.to_string().contains("private-test"));
     }
 }

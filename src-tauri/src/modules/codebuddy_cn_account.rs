@@ -133,15 +133,6 @@ pub fn touch_last_used(account_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn delete_account_file(account_id: &str) -> Result<(), String> {
-    let path = resolve_account_file_path(account_id)?;
-    if path.exists() {
-        crate::modules::atomic_write::remove_file_locked(&path)
-            .map_err(|e| format!("删除账号文件失败: {}", e))?;
-    }
-    Ok(())
-}
-
 fn load_account_index_checked() -> Result<CodebuddyAccountIndex, String> {
     crate::modules::provider_account_index::checked(
         &get_accounts_index_path()?,
@@ -739,36 +730,28 @@ pub async fn refresh_all_tokens(
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {
-    let _lock = CODEBUDDY_ACCOUNT_INDEX_LOCK
-        .lock()
-        .map_err(|_| "获取 CodeBuddy 账号锁失败".to_string())?;
-    let _writer = index_store()?.lock_writes()?;
-    let mut index = load_account_index_checked()?;
-    index.accounts.retain(|item| item.id != account_id);
-    index.identity_revision = index.identity_revision.wrapping_add(1);
-    index.identity_maintenance_version = 0;
-    save_account_index(&index)?;
-    delete_account_file(account_id)?;
-    // Only clear the pointer when the deleted account is the exact one the
-    // pointer selected (region + id). Deleting the *other* region's current
-    // account must not disturb the user's terminal-follow selection.
-    if crate::modules::codebuddy_terminal_follow::pointer_points_to(
-        crate::modules::codebuddy_cli::Region::China,
-        account_id,
-    ) {
-        let _ = crate::modules::codebuddy_terminal_follow::sync_current_account(
-            crate::modules::codebuddy_cli::Region::China,
-            None,
-        );
-    }
-    Ok(())
+    remove_accounts(&[account_id.to_string()])
 }
 
 pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
-    for id in account_ids {
-        remove_account(id)?;
-    }
-    Ok(())
+    let account_ids = account_ids
+        .iter()
+        .map(|id| normalize_account_id(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    crate::modules::provider_account_deletion::remove(
+        &CODEBUDDY_ACCOUNT_INDEX_LOCK,
+        index_store()?,
+        &account_ids,
+        |ids| {
+            let mut index = load_account_index_checked()?;
+            index
+                .accounts
+                .retain(|item| !ids.contains(item.id.as_str()));
+            index.identity_revision = index.identity_revision.wrapping_add(1);
+            index.identity_maintenance_version = 0;
+            Ok(index)
+        },
+    )
 }
 
 pub fn update_account_tags(
@@ -885,12 +868,12 @@ fn payload_from_import_value(raw: Value) -> Result<CodebuddyOAuthCompletePayload
     })
 }
 
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts: Vec<CodebuddyAccount> = account_ids
-        .iter()
-        .filter_map(|id| load_account(id))
-        .collect();
-    serde_json::to_string_pretty(&accounts).map_err(|e| format!("导出失败: {}", e))
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    crate::modules::account_export::collect(account_ids, load_account, |account| {
+        (&account.id, true)
+    })
 }
 
 pub fn get_default_codebuddy_cn_data_dir() -> Option<PathBuf> {
@@ -1084,100 +1067,99 @@ pub(crate) fn build_default_client_session_json(account: &CodebuddyAccount) -> S
     let nickname = account.nickname.as_deref().unwrap_or("");
     let enterprise_id = account.enterprise_id.as_deref().unwrap_or("");
     let enterprise_name = account.enterprise_name.as_deref().unwrap_or("");
-    let domain = account.domain.as_deref().unwrap_or("");
     let refresh_token = account.refresh_token.as_deref().unwrap_or("");
     let expires_at = account.expires_at.map(expiry_millis).unwrap_or(0);
     let now = chrono::Utc::now().timestamp_millis();
     let expires_in = expires_at.saturating_sub(now).max(0) / 1000;
 
-    let raw = account.auth_raw.as_ref();
-    let auth = raw.and_then(|v| v.get("auth")).or(raw);
-    let last_refresh = auth.and_then(|v| v.get("lastRefreshTime")).and_then(Value::as_i64)
-        .filter(|v| *v > 0).map(expiry_millis);
-    let refresh_until = auth.and_then(|v| v.get("refreshExpiresAt")).and_then(Value::as_i64)
-        .filter(|v| *v > 0).map(expiry_millis);
-
-    let mut account_obj = serde_json::json!({
-        "id": uid,
-        "uid": uid,
-        "label": nickname,
-        "nickname": nickname,
-        "enterpriseId": enterprise_id,
-        "enterpriseName": enterprise_name,
-        "pluginEnabled": true,
-        "lastLogin": true,
+    // A nested login belongs to its selected profile, never another member
+    // of the accounts list. Flat exports only supply their old lifetime hints.
+    let target = serde_json::json!({"uid": uid, "enterpriseId": enterprise_id});
+    let matches_target = |profile: &Value| super::buddy_desktop_session::same_profile(profile, &target);
+    let raw = account.auth_raw.as_ref().filter(|raw| {
+        if let Some(profile) = raw.get("account") {
+            matches_target(profile)
+        } else if raw.get("uid").is_some() || raw.get("enterpriseId").is_some() || raw.get("enterprise_id").is_some() {
+            matches_target(raw)
+        } else {
+            raw.get("auth").is_none()
+        }
     });
-    if let Some(profile) = account.profile_raw.as_ref().filter(|p| {
-        !uid.is_empty() && p["uid"].as_str() == Some(uid)
-            && p["enterpriseId"].as_str().unwrap_or("") == enterprise_id
-    }) {
-        if let Some(map) = profile.as_object() {
-            let mut merged = map.clone();
-            merged.extend(account_obj.as_object().unwrap().clone());
-            if profile["pluginEnabled"] == false {
-                merged.insert("pluginEnabled".into(), Value::Bool(false));
-            }
-            account_obj = Value::Object(merged);
+    let native = raw.filter(|raw| {
+        raw["converted"] != true && raw["account"].is_object() && raw["auth"].is_object()
+    });
+    let source = raw.and_then(|v| v.get("auth")).or(raw);
+    let last_refresh = source.and_then(|v| v.get("lastRefreshTime")).and_then(Value::as_i64)
+        .filter(|v| *v > 0).map(expiry_millis);
+    let refresh_until = source.and_then(|v| v.get("refreshExpiresAt")).and_then(Value::as_i64)
+        .filter(|v| *v > 0).map(expiry_millis);
+    let domain = account.domain.as_deref()
+        .or_else(|| native.and_then(|raw| raw["auth"]["domain"].as_str()))
+        .unwrap_or("");
+    let token_type = account.token_type.as_deref()
+        .or_else(|| native.and_then(|raw| raw["auth"]["tokenType"].as_str()))
+        .unwrap_or("Bearer");
+
+    // WorkBuddy Code CN 5.1 stores {account, auth, accounts}. Keep actual
+    // grant fields such as scope, replacing every token and lifetime alias.
+    let mut auth = native.map(|raw| raw["auth"].clone()).unwrap_or_else(|| serde_json::json!({}));
+    if let Some(fields) = auth.as_object_mut() {
+        for key in [
+            "token", "access_token", "refresh_token", "token_type", "expires_at", "expires_in",
+            "refreshExpiresAt", "refreshExpiresIn", "refresh_expires_at", "refresh_expires_in",
+            "lastRefreshTime", "last_refresh_time",
+        ] {
+            fields.remove(key);
         }
     }
-
-    // 切号掉线修复：原生 CodeBuddy CN 登录写入的是完整桌面快照（含 sessionState /
-    // scope / allAccounts 等），此前这里重新合成 converted 扁平结构并丢弃这些字段，
-    // 客户端随后判定会话失效。改为以 auth_raw 为基底只同步当前账号身份与凭据，
-    // 保留桌面端原有字段布局；仅在 auth_raw 缺失时回退到兼容的扁平结构。
-    let mut auth_obj = auth.and_then(Value::as_object).cloned().unwrap_or_default();
-    auth_obj.insert("accessToken".into(), Value::String(account.access_token.clone()));
-    auth_obj.insert("refreshToken".into(), Value::String(refresh_token.to_string()));
-    auth_obj.insert("tokenType".into(), Value::String(account.token_type.as_deref().unwrap_or("Bearer").to_string()));
-    auth_obj.insert("domain".into(), Value::String(domain.to_string()));
-    auth_obj.insert("expiresAt".into(), Value::from(expires_at));
-    auth_obj.insert("expiresIn".into(), Value::from(expires_in));
+    auth["accessToken"] = Value::from(account.access_token.clone());
+    auth["refreshToken"] = Value::from(refresh_token);
+    auth["tokenType"] = Value::from(token_type);
+    auth["domain"] = Value::from(domain);
+    auth["expiresAt"] = Value::from(expires_at);
+    auth["expiresIn"] = Value::from(expires_in);
     if let Some(end) = refresh_until {
-        auth_obj.insert("refreshExpiresAt".into(), Value::from(end));
-        auth_obj.insert("refreshExpiresIn".into(), Value::from(end.saturating_sub(now).max(0) / 1000));
+        auth["refreshExpiresAt"] = Value::from(end);
+        auth["refreshExpiresIn"] = Value::from(end.saturating_sub(now).max(0) / 1000);
     }
     if let Some(last) = last_refresh {
-        auth_obj.insert("lastRefreshTime".into(), Value::from(last));
+        auth["lastRefreshTime"] = Value::from(last);
     }
-    auth_obj.entry("scope".to_string())
-        .or_insert_with(|| Value::String("openid profile offline_access email".to_string()));
 
-    let mut session = raw.and_then(Value::as_object).cloned().unwrap_or_default();
-    session.remove("converted");
-    session.remove("id");
-    session.remove("token");
-    // 桌面快照的顶层凭证字段必须与 auth 段保持同一代 token。
-    session.insert("accessToken".into(), Value::String(account.access_token.clone()));
-    session.insert("refreshToken".into(), Value::String(refresh_token.to_string()));
-    for key in ["access_token", "token", "refresh_token"] {
-        session.remove(key);
-    }
-    for (key, value) in [
-        ("domain", Value::String(domain.to_string())),
-        ("expiresAt", Value::from(expires_at)),
-        ("expiresIn", Value::from(expires_in)),
-        ("tokenType", Value::String(account.token_type.as_deref().unwrap_or("Bearer").to_string())),
-        ("scope", auth_obj["scope"].clone()),
-    ] {
-        if !value.is_null() {
-            session.insert(key.to_string(), value);
+    let mut session = if let Some(raw) = native {
+        let mut profile = raw["account"].clone();
+        if let Some(name) = account.nickname.as_deref() {
+            profile["nickname"] = Value::from(name);
         }
-    }
-    if let Some(state) = auth_obj.get("sessionState") {
-        session.insert("sessionState".into(), state.clone());
-    }
-    if let Some(end) = refresh_until {
-        session.insert("refreshExpiresAt".into(), Value::from(end));
-        session.insert("refreshExpiresIn".into(), Value::from(end.saturating_sub(now).max(0) / 1000));
-    }
-    if let Some(last) = last_refresh {
-        session.insert("lastRefreshTime".into(), Value::from(last));
-    }
-    session.insert("account".to_string(), account_obj.clone());
-    session.insert("auth".to_string(), Value::Object(auth_obj));
-    session.insert("accounts".to_string(), Value::Array(super::buddy_desktop_session::profiles(raw, "accounts", &account_obj)));
-    session.insert("allAccounts".to_string(), Value::Array(super::buddy_desktop_session::profiles(raw, "allAccounts", &account_obj)));
-    Value::Object(session).to_string()
+        if let Some(name) = account.enterprise_name.as_deref() {
+            profile["enterpriseName"] = Value::from(name);
+        }
+        serde_json::json!({"account": profile, "auth": auth})
+    } else {
+        // Earlier IDE exports use the converted envelope and a UID-prefixed token.
+        let mut profile = account.profile_raw.as_ref().filter(|p| matches_target(p))
+            .cloned().unwrap_or_else(|| serde_json::json!({}));
+        let enabled = profile["pluginEnabled"] != false;
+        profile["id"] = Value::from(uid);
+        profile["uid"] = Value::from(uid);
+        profile["label"] = Value::from(nickname);
+        profile["nickname"] = Value::from(nickname);
+        profile["enterpriseId"] = Value::from(enterprise_id);
+        profile["enterpriseName"] = Value::from(enterprise_name);
+        profile["pluginEnabled"] = Value::Bool(enabled);
+        profile["lastLogin"] = Value::Bool(true);
+        serde_json::json!({
+            "id": "Tencent-Cloud.genie-ide-cn",
+            "token": account.access_token,
+            "refreshToken": refresh_token,
+            "expiresAt": expires_at,
+            "domain": domain,
+            "accessToken": format!("{}+{}", uid, account.access_token),
+            "converted": true, "account": profile, "auth": auth
+        })
+    };
+    session["accounts"] = Value::Array(super::buddy_desktop_session::profiles(raw, "accounts", &session["account"]));
+    session.to_string()
 }
 
 pub(crate) fn preserve_before_switch(secret: &str) -> Result<(), String> {
@@ -1391,6 +1373,117 @@ mod cn_session_tests {
     }
 
     #[test]
+    fn cn_native_login_preserves_the_selected_profile_and_only_current_credentials() {
+        let mut account = fixture();
+        let now = chrono::Utc::now().timestamp_millis();
+        account.domain = Some("copilot.tencent.com".into());
+        account.auth_raw = Some(serde_json::json!({
+            "account": {"uid":"user","enterpriseId":"team","type":"enterprise","nickname":"Member"},
+            "auth": {
+                "accessToken":"old","refreshToken":"old-refresh","tokenType":"Bearer",
+                "access_token":"old-alias","refresh_token":"old-refresh-alias",
+                "scope":"profile","sessionState":"login-state","domain":"old.invalid",
+                "expiresAt":now-5000,"expiresIn":5,"lastRefreshTime":now-30000,
+                "refreshExpiresAt":now+7200000,"refreshExpiresIn":30
+            },
+            "accounts":[{"uid":"user","enterpriseId":"team","type":"enterprise","pluginEnabled":true}]
+        }));
+        let text = build_default_client_session_json(&account);
+        let session: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(session.as_object().unwrap().len(), 3);
+        assert_eq!(session["account"]["nickname"], "Member");
+        assert_eq!(session["accounts"][0]["enterpriseId"], "team");
+        assert_eq!(session["auth"]["scope"], "profile");
+        assert_eq!(session["auth"]["sessionState"], "login-state");
+        assert_eq!(session["auth"]["domain"], "copilot.tencent.com");
+        assert_eq!(session["auth"]["lastRefreshTime"], now-30000);
+        assert_eq!(session["auth"]["refreshExpiresAt"], now+7200000);
+        assert!((7190..=7200).contains(&session["auth"]["refreshExpiresIn"].as_i64().unwrap()));
+        assert!(!text.contains("old"));
+        let imported = parse_client_session(&text).unwrap();
+        assert_eq!(imported.uid, account.uid);
+        assert_eq!(imported.enterprise_id, account.enterprise_id);
+        assert_eq!(imported.access_token, account.access_token);
+        assert_eq!(imported.refresh_token, account.refresh_token);
+        assert_eq!(imported.expires_at, account.expires_at);
+    }
+
+    #[test]
+    fn cn_rejects_unrelated_snapshot_fields_even_if_the_target_is_listed() {
+        for profile in [
+            serde_json::json!({"uid":"other","enterpriseId":"team"}),
+            serde_json::json!({"uid":"user","enterpriseId":"other"}),
+            serde_json::json!({"uid":"user","enterprise_id":"other"}),
+            serde_json::json!({"uid":"user"}),
+            serde_json::json!({"enterpriseId":"team"}),
+        ] {
+            let mut account = fixture();
+            account.auth_raw = Some(serde_json::json!({
+                "account":profile,
+                "auth":{"accessToken":"foreign","scope":"foreign","lastRefreshTime":12345},
+                "accounts":[{"uid":"user","enterpriseId":"team","nickname":"foreign"},
+                            {"uid":"foreign","enterpriseId":"foreign"}]
+            }));
+            account.profile_raw = Some(profile);
+            let text = build_default_client_session_json(&account);
+            let session: Value = serde_json::from_str(&text).unwrap();
+            assert!(!text.contains("foreign"));
+            assert!(session["auth"].get("lastRefreshTime").is_none());
+            assert!(session["auth"].get("scope").is_none());
+            assert_eq!(session["account"]["uid"], "user");
+            assert_eq!(session["account"]["enterpriseId"], "team");
+            assert_eq!(parse_client_session(&text).unwrap().access_token, "saved");
+        }
+    }
+
+    #[test]
+    fn cn_empty_enterprise_alias_never_makes_a_team_snapshot_personal() {
+        let mut account = fixture();
+        let profile = serde_json::json!({
+            "uid":"user", "enterpriseId":"  ", "enterprise_id":" team ", "type":"enterprise"
+        });
+        account.auth_raw = Some(serde_json::json!({
+            "account": profile,
+            "auth": {"accessToken":"saved", "scope":"team-only", "lastRefreshTime":12345}
+        }));
+        account.profile_raw = Some(profile);
+        let matching = build_default_client_session_json(&account);
+        assert!(matching.contains("team-only"));
+        assert_eq!(parse_client_session(&matching).unwrap().enterprise_id.as_deref(), Some("team"));
+
+        account.enterprise_id = None;
+        let personal = build_default_client_session_json(&account);
+        let session: Value = serde_json::from_str(&personal).unwrap();
+        assert!(!personal.contains("team"));
+        assert!(session["account"].get("type").is_none());
+        assert!(session["auth"].get("lastRefreshTime").is_none());
+        assert!(parse_client_session(&personal).unwrap().enterprise_id.is_none());
+    }
+
+    #[test]
+    fn cn_personal_login_neither_invents_scope_nor_adds_tenant_headers() {
+        let mut account = fixture();
+        account.enterprise_id = None;
+        account.auth_raw = Some(serde_json::json!({
+            "account":{"uid":"user","type":"personal"},
+            "auth":{"accessToken":"saved"}
+        }));
+        let session: Value = serde_json::from_str(&build_default_client_session_json(&account)).unwrap();
+        assert!(session["auth"].get("scope").is_none());
+        assert!(session.get("converted").is_none());
+        assert_eq!(session["account"]["type"], "personal");
+        let client = reqwest::Client::new();
+        for (enterprise, expected) in [(None, None), (Some(" "), None), (Some(" team "), Some("team"))] {
+            let request = codebuddy_cn_oauth::with_enterprise_headers(
+                client.get("https://copilot.tencent.com/v2/plugin/accounts"), enterprise,
+            ).build().unwrap();
+            for key in ["X-Enterprise-Id", "X-Tenant-Id"] {
+                assert_eq!(request.headers().get(key).and_then(|v| v.to_str().ok()), expected);
+            }
+        }
+    }
+
+    #[test]
     fn cn_quota_only_changes_do_not_rewrite_client_credentials() {
         let mut before = fixture();
         before.expires_at = Some(1_800_000_000);
@@ -1429,47 +1522,14 @@ mod cn_session_tests {
         account.auth_raw = Some(serde_json::json!({"refreshExpiresAt":now+7200000,"lastRefreshTime":now-60000}));
         account.profile_raw = Some(serde_json::json!({"uid":"user","enterpriseId":"team","type":"enterprise"}));
         let session: Value = serde_json::from_str(&build_default_client_session_json(&account)).unwrap();
+        assert_eq!(session["converted"], true);
+        assert_eq!(session["accessToken"], "user+saved");
+        assert_eq!(session["token"], "saved");
         assert_eq!(session["auth"]["refreshExpiresAt"], now+7200000);
         assert_eq!(session["auth"]["lastRefreshTime"], now-60000);
         assert_eq!(session["account"]["type"], "enterprise");
         assert_eq!(session["accounts"][0]["uid"], "user");
         assert!(parse_client_session(r#"{"account":{"uid":"user"}}"#).is_err());
-    }
-
-    #[test]
-    fn desktop_session_injection_preserves_native_snapshot_fields() {
-        // 掉线回归：原生 CodeBuddy CN 登录态是完整桌面快照，切号注入必须保留
-        // sessionState / scope / allAccounts 等官方字段，不能退化成 converted 扁平结构。
-        let mut account = fixture();
-        account.auth_raw = Some(serde_json::json!({
-            "accessToken": "stale",
-            "refreshToken": "stale-refresh",
-            "sessionState": "session-123",
-            "scope": "openid profile offline_access email",
-            "tokenType": "Bearer",
-            "account": {"uid": "user", "enterpriseId": "team", "type": "enterprise"},
-            "accounts": [{"uid": "user", "enterpriseId": "team", "type": "enterprise"}],
-            "allAccounts": [{"uid": "user", "enterpriseId": "team", "type": "enterprise"}],
-            "auth": {
-                "accessToken": "stale",
-                "refreshToken": "stale-refresh",
-                "sessionState": "session-123",
-                "scope": "openid profile offline_access email",
-                "tokenType": "Bearer",
-                "lastRefreshTime": 1000
-            }
-        }));
-        let session: Value = serde_json::from_str(&build_default_client_session_json(&account)).unwrap();
-        assert_eq!(session["sessionState"], "session-123");
-        assert_eq!(session["scope"], "openid profile offline_access email");
-        assert_eq!(session["auth"]["sessionState"], "session-123");
-        assert_eq!(session["auth"]["scope"], "openid profile offline_access email");
-        assert_eq!(session["allAccounts"].as_array().map(Vec::len), Some(1));
-        assert!(session.get("converted").is_none());
-        assert!(session.get("token").is_none());
-        assert_eq!(session["accessToken"], "saved");
-        assert_eq!(session["auth"]["accessToken"], "saved");
-        assert_eq!(parse_client_session(&session.to_string()).unwrap().access_token, "saved");
     }
 
     #[tokio::test]

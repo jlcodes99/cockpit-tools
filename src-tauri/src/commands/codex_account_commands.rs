@@ -12,7 +12,6 @@ const CODEX_AUTO_SWITCH_RECHECK_INTERVAL: Duration = Duration::from_secs(10);
 const CODEX_AUTO_SWITCH_WAITING_FOR_IDLE: &str = "CODEX_AUTO_SWITCH_WAITING_FOR_IDLE";
 const CODEX_AUTO_SWITCH_SELECTION_CHANGED: &str = "CODEX_AUTO_SWITCH_SELECTION_CHANGED";
 
-
 struct CodexPostRefreshRun<'a> {
     state: &'a AtomicU8,
     owns_worker: bool,
@@ -2432,8 +2431,15 @@ pub async fn import_codex_from_json(
 
 /// 导出 Codex 账号
 #[tauri::command]
-pub fn export_codex_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    codex_account::export_accounts(&account_ids)
+pub async fn export_codex_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        codex_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// 从本地文件导入 Codex 账号。
@@ -2864,6 +2870,7 @@ pub fn add_codex_account_with_api_key(
     account_name: Option<String>,
     api_model_context_windows: Option<std::collections::HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
+    api_responses_tools: Option<String>,
 ) -> Result<CodexAccount, String> {
     let account = codex_account::upsert_api_key_account(
         api_key,
@@ -2881,6 +2888,7 @@ pub fn add_codex_account_with_api_key(
         account_name,
         api_model_context_windows,
         api_auth_scheme.clone(),
+        api_responses_tools.clone(),
     )?;
     codex_account::load_account(&account.id).ok_or_else(|| "账号保存后无法读取".to_string())
 }
@@ -3022,6 +3030,7 @@ pub async fn update_codex_api_key_credentials(
     account_name: Option<String>,
     api_model_context_windows: Option<std::collections::HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
+    api_responses_tools: Option<String>,
 ) -> Result<CodexAccount, String> {
     tauri::async_runtime::spawn_blocking(move || codex_account::update_api_key_credentials(
         &account_id,
@@ -3040,6 +3049,7 @@ pub async fn update_codex_api_key_credentials(
         account_name,
         api_model_context_windows,
         api_auth_scheme.clone(),
+        api_responses_tools.clone(),
     ))
     .await.map_err(|error| format!("更新 API Key 任务失败: {}", error))?
 }
@@ -3059,6 +3069,7 @@ pub async fn sync_codex_api_key_provider_accounts(
     api_vision_routing_model: Option<String>,
     api_model_context_windows: Option<std::collections::HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
+    api_responses_tools: Option<String>,
 ) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
         codex_account::sync_api_key_provider_accounts(
@@ -3075,6 +3086,7 @@ pub async fn sync_codex_api_key_provider_accounts(
             api_vision_routing_model,
             api_model_context_windows,
             api_auth_scheme.clone(),
+            api_responses_tools.clone(),
         )
     })
     .await
@@ -3096,7 +3108,6 @@ pub async fn update_codex_account_tags(
 ) -> Result<CodexAccount, String> {
     codex_account::update_account_tags(&account_id, tags)
 }
-
 
 #[tauri::command]
 pub async fn update_codex_account_instance_access(

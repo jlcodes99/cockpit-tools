@@ -19,7 +19,7 @@ import { useWorkbuddyProbeAutoRecheck } from '../hooks/useWorkbuddyProbeAutoRech
 import { WorkbuddyCheckinModal } from '../components/codebuddy-suite/CodebuddySuiteCheckinModal';
 import { CodebuddySessionManager } from '../components/codebuddy/CodebuddySessionManager';
 import { CodebuddySuiteAccountsSharedView, type CodebuddySuiteAccountsPlatformConfig } from '../components/codebuddy-suite/CodebuddySuiteAccountsSharedView';
-import { compareCurrentAccountFirst } from '../utils/currentAccountSort';
+import { useWorkbuddySort, workbuddyDefaultSort } from '../components/workbuddy/WorkbuddyAccountSort';
 import { WorkbuddyCreditsDialog, WorkbuddyCreditsSummary } from '../components/codebuddy-suite/WorkbuddyCredits';
 import { getWorkbuddyCredits, getWorkbuddyExpiringCredits, hasWorkbuddyExpiringCredits } from '../utils/workbuddyCredits';
 import {
@@ -124,6 +124,7 @@ export function WorkbuddyAccountsPage() {
 
   const page = useProviderAccountsPage<WorkbuddyAccount>({
     platformKey: 'WorkBuddy',
+    defaultSortBy: workbuddyDefaultSort(),
     oauthLogPrefix: 'WorkbuddyOAuth',
     flowNoticeCollapsedKey: WORKBUDDY_FLOW_NOTICE_COLLAPSED_KEY,
     exportFilePrefix: 'workbuddy_accounts',
@@ -162,18 +163,7 @@ export function WorkbuddyAccountsPage() {
     if (!page.showAddModal) setReauthTarget(null);
   }, [page.showAddModal]);
 
-  const accountsForInstances = useMemo(
-    () =>
-      [...store.accounts].sort((a, b) => {
-        const currentFirstDiff = compareCurrentAccountFirst(a.id, b.id, store.currentAccountId);
-        if (currentFirstDiff !== 0) {
-          return currentFirstDiff;
-        }
-        const diff = b.created_at - a.created_at;
-        return page.sortDirection === 'desc' ? diff : -diff;
-      }),
-    [page.sortDirection, store.accounts, store.currentAccountId],
-  );
+  const sorting = useWorkbuddySort(page, store.accounts, store.currentAccountId);
 
   const platformConfig = useMemo<CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount>>(() => ({
     ...workbuddyPlatformConfig,
@@ -184,13 +174,14 @@ export function WorkbuddyAccountsPage() {
       setReauthTarget(account);
       page.openAddModal('oauth');
     },
-    renderQuotaSummary: (account) => {
+    renderQuotaSummary: (account, variant) => {
       if (account.enterprise_id) return null;
       const credits = getWorkbuddyCredits(account);
       return credits.left == null ? null : (
         <WorkbuddyCreditsSummary
           credits={credits}
           account={account}
+          table={variant === 'table'}
           onDetails={() => setCreditAccountId(account.id)}
         />
       );
@@ -253,10 +244,11 @@ export function WorkbuddyAccountsPage() {
       {activeTab === 'sessions' ? (
         <CodebuddySessionManager platform="workbuddy" accounts={store.accounts as any} />
       ) : activeTab === 'instances' ? (
-        <WorkbuddyInstancesContent accountsForSelect={accountsForInstances} />
+        <WorkbuddyInstancesContent accountsForSelect={sorting.accounts} />
       ) : (
         <CodebuddySuiteAccountsSharedView
           accounts={store.accounts}
+          sorting={sorting}
           loading={store.loading}
           page={page}
           platformConfig={platformConfig}
@@ -268,6 +260,7 @@ export function WorkbuddyAccountsPage() {
         />
 
       )}
+      {sorting.dialog}
       {creditAccount && (
         <WorkbuddyCreditsDialog
           key={creditAccount.id}

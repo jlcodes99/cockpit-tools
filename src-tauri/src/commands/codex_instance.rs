@@ -278,7 +278,6 @@ async fn finish_desktop_launch(
     port: Option<u16>,
     settings: Option<modules::codex_session_resume::ResumeSettings>,
     switched: Option<SwitchDesktopSelection>,
-    switched_desktop: bool,
 ) {
     use modules::codex_app_injection as injection;
     let (automatic_anchor, active_recovery) = switched
@@ -372,10 +371,10 @@ async fn finish_desktop_launch(
                 app, true, target, "startClient", "running", 96,
                 serde_json::json!({ "pid": pid, "desktopResumeStatus": "waiting" }),
             );
-            Some(injection::run_desktop_resume(&target.instance_id, pid, port, settings, automatic_anchor, switched_desktop).await)
+            Some(injection::run_desktop_resume(&target.instance_id, pid, port, settings, automatic_anchor).await)
         }
         (Some(settings), Some(port)) => {
-            injection::schedule_desktop_resume(target.instance_id.clone(), pid, port, settings, automatic_anchor, switched_desktop);
+            injection::schedule_desktop_resume(target.instance_id.clone(), pid, port, settings, automatic_anchor);
             None
         }
         (Some(_), None) => Some("unavailable"),
@@ -2933,7 +2932,7 @@ async fn codex_start_instance_internal(
         ));
         finish_desktop_launch(
             &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings,
-            switched_desktop_selection, switched_desktop,
+            switched_desktop_selection,
         ).await;
         if let Some(thread) = repaired_thread.filter(|_| running && !codex_instance_start_cancelled(&instance_id)) {
             tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));
@@ -3282,7 +3281,7 @@ async fn codex_start_instance_internal(
         flow_started.elapsed().as_millis()
     ));
     finish_desktop_launch(
-        &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings, None, switched_desktop,
+        &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings, None,
     ).await;
     if let Some(thread) = repaired_thread.filter(|_| running && !codex_instance_start_cancelled(&instance_id)) {
         tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));

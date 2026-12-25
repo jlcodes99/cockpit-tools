@@ -69,6 +69,11 @@ pub fn prepare_codex_config_file_for_write(path: &Path) -> Result<(), String> {
 }
 
 pub fn normalize_config_toml_spacing(content: &str) -> String {
+    // Line-based formatting cannot distinguish TOML whitespace from the
+    // contents of a multiline value. Keep the editor's original formatting.
+    if content.contains("\"\"\"") || content.contains("'''") {
+        return content.to_owned();
+    }
     let mut normalized = String::with_capacity(content.len());
     let mut blank_line_count = 0usize;
 
@@ -406,4 +411,25 @@ fn inspect_codex_config_file(path: &Path) -> Result<String, String> {
 
 fn sanitize_codex_config_toml_file_once(path: &Path) -> Result<bool, String> {
     Ok(repair_codex_config_toml_file(path)?.1)
+}
+
+#[cfg(test)]
+#[test]
+fn spacing_keeps_multiline_toml_values_intact() {
+    for delimiter in ["\"\"\"", "'''"] {
+        let original =
+            format!("model = 'old'\n\n\nprompt = {delimiter}\nstart\n\n \t \n\nend{delimiter}\n");
+        let mut doc = original.parse::<Document>().unwrap();
+        let expected = doc["prompt"].as_str().unwrap().to_owned();
+        doc["model"] = toml_edit::value("new");
+        let updated = codex_config_doc_to_string(&mut doc)
+            .parse::<Document>()
+            .unwrap();
+        assert_eq!(updated["prompt"].as_str(), Some(expected.as_str()));
+        assert_eq!(updated["model"].as_str(), Some("new"));
+    }
+    assert_eq!(
+        normalize_config_toml_spacing("x = 1\n\n\n\ny = 2\n"),
+        "x = 1\n\ny = 2\n"
+    );
 }

@@ -376,7 +376,6 @@ pub fn close_codex_default_fast_by_pid(
 ) -> Result<bool, String> {
     #[cfg(target_os = "windows")]
     {
-        let _cleanup = crate::codex_cua_proxy::Cleanup;
         let Some(pid) = last_pid.filter(|pid| *pid != 0 && is_pid_running(*pid)) else {
             return Ok(false);
         };
@@ -698,8 +697,6 @@ fn close_codex_default_windows(timeout_secs: u64) -> Result<(), String> {
 }
 
 pub fn close_codex_default(timeout_secs: u64) -> Result<(), String> {
-    #[cfg(windows)]
-    let _cleanup = crate::codex_cua_proxy::Cleanup;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let default_home = crate::modules::codex_account::get_codex_home()
@@ -820,8 +817,6 @@ pub(crate) fn default_codex_desktop_pids() -> Result<Vec<u32>, String> {
 
 /// 关闭受管 Codex 实例（按 CODEX_HOME 匹配，包含默认实例目录）
 pub fn close_codex_instances(codex_homes: &[String], timeout_secs: u64) -> Result<(), String> {
-    #[cfg(windows)]
-    let _cleanup = crate::codex_cua_proxy::Cleanup;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         crate::modules::logger::log_info("正在关闭受管 Codex 实例...");

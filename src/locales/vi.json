@@ -831,7 +831,8 @@
         "empty": "Dữ liệu nhập trống.",
         "sizeLimit": "Tệp không được vượt quá {{limit}} MiB.",
         "countLimit": "Mỗi lần chỉ được nhập tối đa {{count}} tài khoản.",
-        "itemFailed": "Mục {{index}}: {{error}}"
+        "itemFailed": "Mục {{index}}: {{error}}",
+        "invalidJsonAt": "JSON không hợp lệ. Kiểm tra dòng {{line}}, cột {{column}}."
       },
       "externalImport": {
         "bundleInvalidJson": "Gói nhập không phải JSON hợp lệ",
@@ -1122,7 +1123,17 @@
       "failed": "Không thể hoàn tất thao tác. Trạng thái gần nhất được giữ lại. Vui lòng thử lại.",
       "loginAttempt": "Lần đăng nhập chưa xác định tài khoản",
       "removed": "Tài khoản cục bộ đã xóa"
-    }
+    },
+    "scrollHorizontally": "Cuộn ngang để xem thêm",
+    "accountExport": {
+      "summary": "Đã chọn {{total}} · Đã xuất {{exported}} · Đã loại {{excluded}} · Lỗi {{failed}}",
+      "retry": "Thử lại mục lỗi",
+      "unreadable": "Không đọc được các tài khoản này. Tệp chỉ chứa những tài khoản đã xuất thành công.",
+      "excluded": "Không thể xuất các loại tài khoản sau",
+      "retryFailed": "Thử lại không thành công. Các tài khoản đã tải vẫn được giữ lại.",
+      "incomplete": "Bản xuất chưa đầy đủ. Không đọc được {{count}} tài khoản."
+    },
+    "accountDeletePending": "Đã xóa {{count}} tài khoản. Vẫn còn tệp tạm cần dọn dẹp. {{error}}"
   },
   "geminiDesktop": {
     "title": "Gemini cho máy tính",
@@ -2670,6 +2681,7 @@
       "desc": "Không có tài khoản nào phù hợp với bộ lọc hiện tại"
     },
     "view": {
+      "saveFailed": "Đã đổi chế độ xem nhưng không lưu được. Hãy chọn lại để thử lại.",
       "compact": "Chế độ thu gọn",
       "list": "Chế độ danh sách",
       "grid": "Chế độ lưới"
@@ -3486,6 +3498,12 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "Phóng to",
+      "zoomOut": "Thu nhỏ",
+      "spendable": "Ngoài phần dự phòng",
+      "nextRise": "Lần bổ sung tiếp theo",
+      "dailyCapacity": "Hạn mức ngày (giới hạn tuần ÷ 7)",
+      "observedDay": "Mức dùng đã ghi · 24 giờ",
       "projection": "Ước tính khi chu kỳ không đổi, không dùng thêm hay gia hạn",
       "pool": "Tổng quan nhóm",
       "reserve": "Dự phòng tuần",
@@ -3546,7 +3564,9 @@
       "intervalInvalid": "Nhập số nguyên từ 1 đến 1440.",
       "empty": "Không có mẫu hạn mức trong khoảng này.",
       "readFailed": "Không tải được lịch sử hạn mức.",
-      "noAccount": "Thêm tài khoản có gói Codex để xem lịch sử hạn mức."
+      "noAccount": "Thêm tài khoản có gói Codex để xem lịch sử hạn mức.",
+      "included": "Tài khoản Codex trong kỳ này",
+      "incomplete": "Thiếu lịch sử của {{failed}} trong số {{total}} tài khoản ở kỳ này. Tổng số tạm ẩn."
     },
     "quotaRecovery": {
       "title": "Nhắc khi hạn mức phục hồi",
@@ -3770,7 +3790,9 @@
           "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"​",
           "commandWin": "Windows: taskkill /F /PID <pid> (khớp với CODEX_HOME)"
         }
-      }
+      },
+      "followingLocal": "Tài khoản được phiên bản mặc định theo dõi",
+      "localSignIn": "Đăng nhập Codex trên máy này"
     },
     "refreshSuccess": "Đã làm mới quota",
     "refreshFailed": "Làm mới quota thất bại: {{error}}",
@@ -4309,6 +4331,7 @@
       "accountPoolHealth": {
         "title": "Trạng thái tài khoản",
         "allAvailable": "Tất cả OK {{count}}",
+        "unconfirmed": "Chờ xác nhận {{count}}",
         "availableRatio": "Tốt {{available}}/{{total}}",
         "issueSummary": "Lỗi {{abnormal}} · Chờ {{cooldown}}",
         "detail": "OK {{available}}/{{total}}, lỗi {{abnormal}}, chờ {{cooldown}}, thiếu {{missing}}, auth {{authError}}, hạn mức {{quotaLimited}}",
@@ -4318,6 +4341,7 @@
         "dialog": {
           "title": "Lỗi tài khoản",
           "description": "Hiển thị sự cố của nhóm tài khoản và từng tài khoản. Chỉ cung cấp thao tác tài khoản khi lỗi được xác định thuộc tài khoản đó.",
+          "unconfirmedDetail": "Có {{count}} tài khoản chưa có thông tin tài khoản hoặc hạn mức mới nhất. Các tài khoản này chưa được tính vào số tài khoản khả dụng hoặc gặp lỗi.",
           "noIssues": "Không có vấn đề cần hiển thị",
           "unscopedApiKey": "API Key hiện tại",
           "poolUnavailable": "Không có tài khoản khả dụng trong nhóm",
@@ -4481,7 +4505,8 @@
       "resetCreditExpiryMinutes": "{{minutes}} phút",
       "resetCreditExpiryExpired": "Đã hết hạn · chi tiết",
       "resetCreditExpiryUrgent": "Sắp hết hạn: {{time}} · {{duration}}",
-      "resetCreditExpiryNormal": "Hết hạn {{time}} · {{duration}}"
+      "resetCreditExpiryNormal": "Hết hạn {{time}} · {{duration}}",
+      "resetCreditReported": "Dịch vụ báo có {{count}} thẻ. Không có thẻ nào trong danh sách dùng được."
     },
     "quotaError": {
       "badge": "Lỗi quota",
@@ -5640,6 +5665,13 @@
         "customMoveUp": "Chuyển lên",
         "customMoveDown": "Chuyển xuống",
         "customReset": "Đặt lại thứ tự"
+      },
+      "responsesTools": {
+        "title": "Công cụ Responses",
+        "auto": "Tự động",
+        "search": "Tìm công cụ",
+        "code_mode_only": "Tìm kiếm và chế độ mã",
+        "hint": "Chế độ tự động dựa trên thông tin nhà cung cấp công bố. Chỉ bật thủ công khi được hỗ trợ. Chế độ mã chỉ áp dụng cho các mô hình tương thích."
       },
       "websockets": {
         "title": "Cho phép Codex dùng Responses qua WebSocket",
@@ -7628,7 +7660,9 @@
       "legacyReasonQuota": "Hạn mức thấp",
       "legacyReasonManual": "Đặt lại thủ công",
       "legacyReasonCheck": "Kiểm tra nền"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "Mở ứng dụng Cockpit Tools trên máy tính để áp dụng cài đặt phiên bản chạy của tài khoản này.",
+    "standaloneProfileMismatch": "Thiết bị đầu cuối và ứng dụng dùng hai thư mục Codex mặc định khác nhau. Hãy chuyển tài khoản trong đúng phiên bản đang chạy."
   },
   "githubCopilot": {
     "title": "Quản lý tài khoản GitHub Copilot",
@@ -7745,7 +7779,12 @@
     "switchTo": "Chuyển sang tài khoản này",
     "noRecommendation": "Không có đề xuất tốt hơn",
     "noData": "Không có dữ liệu",
-    "viewAllAccounts": "Xem tất cả tài khoản"
+    "viewAllAccounts": "Xem tất cả tài khoản",
+    "serviceMembers": "Thành viên",
+    "readUnavailable": "Tạm thời không thể tải tài khoản",
+    "readFailed": "Không tải được {{names}}. Dữ liệu hiện có vẫn được hiển thị.",
+    "readSlow": "Đang tải {{names}}. Dữ liệu hiện có có thể đã cũ.",
+    "readWaiting": "Đang chờ tải {{names}}"
   },
   "error": {
     "fileCorrupted": {
@@ -9149,6 +9188,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "Phiên bản đầu tiên chưa bảo đảm ràng buộc chính xác với bên thuê doanh nghiệp; chỉ hỗ trợ tài khoản WorkBuddy cá nhân.",
       "sourceUnavailable": "Tài khoản nguồn WorkBuddy này không khả dụng. Hãy kiểm tra trạng thái đăng nhập. Hệ thống sẽ không thử tài khoản khác."
+    },
+    "sort": {
+      "activationFailed": "Không lưu được tùy chọn bật sắp xếp tùy chỉnh.",
+      "orderFailed": "Không lưu được thứ tự tài khoản."
+    },
+    "recovery": {
+      "conflicts": "WorkBuddy đã giữ lại {{count}} thay đổi mới hơn. Nhật ký khôi phục nằm tại {{path}}.",
+      "failed": "Không thể khôi phục phiên WorkBuddy. {{error}}",
+      "loginChanged": "Trạng thái đăng nhập WorkBuddy đã thay đổi. Đã giữ lại trạng thái mới nhất. Hãy thử lại.",
+      "loginUnavailable": "Không thể đọc thông tin đăng nhập WorkBuddy."
     }
   },
   "minimaxCode": {
@@ -9629,7 +9678,9 @@
     "invalidCode": "Khóa không hợp lệ",
     "copyCode": "Sao chép mã",
     "copied": "Đã sao chép",
-    "refreshIn": "{{time}} giây"
+    "refreshIn": "{{time}} giây",
+    "show": "Hiện tài khoản đã chọn và mã xác minh",
+    "hide": "Ẩn tài khoản đã chọn và mã xác minh"
   },
   "relay": {
     "pageTitle": "Trạm chuyển riêng",
@@ -9934,6 +9985,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "Kiểm tra IP đầu ra",
+      "recheck": "Kiểm tra lại",
+      "scope": "Chỉ truy vấn claude.ai (Cloudflare) khi bạn nhấn nút. Không gửi thông tin tài khoản, cookie hay thông tin xác thực. IP đầu ra khi đăng nhập có thể khác.",
+      "failed": "Không thể kiểm tra IP đầu ra. Hãy thử lại hoặc đăng nhập trực tiếp."
+    },
     "officialCliLogin": {
       "tab": "Đăng nhập Claude Code",
       "description": "CLI Claude Code chính thức mở trình duyệt để đăng nhập. Sau đó, bạn có thể kiểm tra trạng thái tại đây.",
@@ -10538,6 +10595,8 @@
       "function": "Công cụ hàm",
       "custom": "Công cụ tùy chỉnh",
       "namespace": "Không gian tên",
+      "code_mode_only": "Tìm kiếm và chế độ mã",
+      "responses_tool_search": "Responses · Tìm công cụ",
       "tool_search_client": "Tìm công cụ phía máy khách",
       "tool_search": "Tìm công cụ lưu trữ",
       "web_search": "Tìm kiếm web",
@@ -10842,7 +10901,7 @@
         "windowDrop": "Giảm trong cửa sổ"
       },
       "smart": {
-        "subtitle": "Tự động ước tính giá trị API hàng tuần và token Gemini 4 Neon cho Pro / Ultra từ lịch sử hạn mức mà không cần chọn chu kỳ thủ công.",
+        "subtitle": "{{range}} · Dựa trên mức giảm hạn mức và lượng sử dụng cục bộ để ước tính chi phí API và số token Gemini 4 Neon tương đương hạn mức tuần của một tài khoản Pro hoặc Ultra.",
         "tierCardTitle": "Quy đổi hạn mức tuần {{tier}}",
         "accountCountShort": "{{count}} tài khoản",
         "carpoolBadge": "Dùng chung",
@@ -10855,7 +10914,7 @@
         "neonWeeklyTokens": "Token Gemini 4 Neon (100% tuần)",
         "neonH5Inline": "5g {{h5}} · {{rate}}/1M",
         "neonRateOnly": "Đơn giá {{rate}}/1M",
-        "cacheBasis": "Cache {{pct}}% · Tự hiệu chuẩn {{days}} ngày",
+        "cacheBasis": "{{range}} · Tỷ lệ trúng bộ nhớ đệm {{pct}}%",
         "remainingNeon": "Ước tính còn lại: {{tokens}} Neon",
         "carpoolSectionTitle": "Nhóm Ultra dùng chung · Mức dùng máy này",
         "carpoolSectionHint": "Tách riêng lượng tiêu thụ của máy này so với tổng mức dùng của cả nhóm gia đình",
@@ -11524,7 +11583,8 @@
       "onlineHint": "Từ khóa tìm kiếm được gửi đến skills.sh. Khi duyệt hoặc nhập kho công khai, ứng dụng sẽ kết nối với GitHub.",
       "pauseNote": "Khi tắt, Cockpit giữ bản sao cục bộ và xóa mục khỏi ứng dụng khách. Khi bật, mục được khôi phục.",
       "libraryNote": "Cấu hình và thông tin xác thực được lưu cục bộ. Dịch vụ được thêm hoặc bật mà vẫn giữ nguyên cấu hình hiện tại.",
-      "syncNote": "Đồng bộ hóa sẽ ghi lệnh, tham số và thông tin xác thực từ biến môi trường hoặc tiêu đề. Có thể cần khởi động lại ứng dụng khách."
+      "syncNote": "Đồng bộ hóa sẽ ghi lệnh, tham số và thông tin xác thực từ biến môi trường hoặc tiêu đề. Có thể cần khởi động lại ứng dụng khách.",
+      "diffFilter": "Khác"
     }
   },
   "accountGuide": {
@@ -11638,6 +11698,7 @@
     "fieldKeyPath": "Đường dẫn khóa riêng tư",
     "fieldCodexHome": "Thư mục Codex từ xa",
     "fieldClaudeHome": "Thư mục Claude Code từ xa",
-    "fieldAntigravityHome": "Thư mục Antigravity từ xa"
+    "fieldAntigravityHome": "Thư mục Antigravity từ xa",
+    "targetChanged": "Môi trường đích đã thay đổi. Hãy chọn lại tài khoản trong môi trường hiện tại."
   }
 }

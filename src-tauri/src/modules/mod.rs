@@ -11,8 +11,12 @@ pub(crate) mod legacy_json_input;
 pub(crate) mod antigravity_account_index_store;
 #[path = "../../../crates/cockpit-core/src/modules/codex_account_index_store.rs"]
 pub(crate) mod codex_account_index_store;
+#[path = "../../../crates/cockpit-core/src/modules/codex_client_policy.rs"]
+pub(crate) mod codex_client_policy;
 #[path = "../../../crates/cockpit-core/src/modules/provider_account_index.rs"]
 pub(crate) mod provider_account_index;
+pub(crate) mod provider_account_deletion;
+pub(crate) mod account_export;
 #[path = "../../../crates/cockpit-core/src/modules/provider_identity.rs"]
 pub(crate) mod provider_identity;
 pub(crate) mod provider_identity_maintenance;
@@ -360,3 +364,5 @@ pub mod qoder_usage;
 pub mod client_extensions;
 pub(crate) mod main_window_theme;
 pub mod remote_environment;
+#[cfg(test)]
+pub(crate) mod account_storage_tests;

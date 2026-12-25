@@ -390,6 +390,7 @@ impl Host for RetryHost {
                 installation_profile: None,
                 official_authorization_revision: None,
                 official_registration_id: None,
+                client_tool_search: None,
                 official_fallback_registration_id: None,
                 official_fallback_authorization_revision: None,
                 authorization_scope_fingerprint: None,

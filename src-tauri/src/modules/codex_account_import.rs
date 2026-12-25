@@ -82,6 +82,7 @@ fn import_from_local_at_inner(codex_home: &Path) -> Result<CodexAccount, String>
             None,
             None,
             None,
+            None,
         );
     }
 
@@ -125,6 +126,7 @@ fn import_from_local_at_inner(codex_home: &Path) -> Result<CodexAccount, String>
             false,
             false,
             std::collections::HashMap::new(),
+            None,
             None,
             None,
             None,
@@ -187,6 +189,7 @@ fn import_account_struct(account: CodexAccount) -> Result<CodexAccount, String> 
             account.account_name.clone(),
             Some(account.api_model_context_windows.clone()),
             account.api_auth_scheme.clone(),
+            account.api_responses_tools.clone(),
         )?;
         let mut changed = false;
         if !account.api_image_generation_account_ids.is_empty()
@@ -1594,6 +1597,7 @@ async fn import_account_core_from_json_value(
                 None,
                 None,
                 None,
+                None,
             )?;
             apply_api_key_import_metadata(&mut account, &value);
             save_account(&account)?;
@@ -1711,6 +1715,7 @@ pub async fn import_from_json(json_content: &str) -> Result<Vec<CodexAccount>, S
                 None,
                 None,
                 None,
+                None,
             )?;
             if let Some(value) = raw_value.as_ref() {
                 apply_api_key_import_metadata(&mut account, value);
@@ -1748,6 +1753,7 @@ pub async fn import_from_json(json_content: &str) -> Result<Vec<CodexAccount>, S
                 false,
                 false,
                 std::collections::HashMap::new(),
+                None,
                 None,
                 None,
                 None,
@@ -1819,13 +1825,12 @@ pub async fn import_from_json(json_content: &str) -> Result<Vec<CodexAccount>, S
 }
 
 /// 导出账号为 JSON
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts: Vec<CodexAccount> = account_ids
-        .iter()
-        .filter_map(|id| load_account(id))
-        .collect();
-
-    serialize_accounts_for_export(&accounts)
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    crate::modules::account_export::collect(account_ids, load_account, |account| {
+        (&account.id, !is_chatgpt_plan_account(account))
+    })
 }
 
 fn serialize_accounts_for_export(accounts: &[CodexAccount]) -> Result<String, String> {

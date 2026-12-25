@@ -35,38 +35,107 @@ pub(crate) fn observe_desktop_usage() -> Vec<(String, String, u32)> {
 }
 
 #[cfg(any(not(target_os = "windows"), test))]
-fn select_primary_desktop_pid(
-    ide_entries: &[(u32, Option<String>)],
-    desktop_entries: &[(u32, Option<String>)],
-) -> Option<u32> {
-    desktop_entries
-        .iter()
-        .chain(ide_entries.iter())
-        .map(|(pid, _)| *pid)
-        .filter(|pid| *pid > 0)
-        .min()
+use crate::modules::instance_registry::AccountBindings;
+
+#[cfg(any(not(target_os = "windows"), test))]
+struct RunningClient<'a> {
+    entries: &'a [(u32, Option<String>)],
+    bindings: AccountBindings,
+    default_dir: Option<std::path::PathBuf>,
+}
+
+#[cfg(not(target_os = "windows"))]
+fn running_client<'a>(
+    entries: &'a [(u32, Option<String>)],
+    path: fn() -> Result<std::path::PathBuf, String>,
+    default_dir: fn() -> Result<std::path::PathBuf, String>,
+) -> Result<RunningClient<'a>, String> {
+    let default_dir = default_dir().ok();
+    let bindings = if entries.is_empty() {
+        AccountBindings::default()
+    } else {
+        let named = entries
+            .iter()
+            .filter_map(|(_, dir)| dir.as_deref())
+            .any(|dir| Some(std::path::Path::new(dir)) != default_dir.as_deref());
+        crate::modules::instance_registry::account_bindings(&path()?, named)?
+    };
+    Ok(RunningClient {
+        entries,
+        bindings,
+        default_dir,
+    })
+}
+
+// The IDE and Desktop have independent bindings, but this usage directory
+// has one timeline. A global "last account" or the lowest PID alone cannot
+// tell which client owns a turn when different accounts are running.
+#[cfg(any(not(target_os = "windows"), test))]
+fn desktop_owner(current: Option<&str>, clients: [RunningClient<'_>; 2]) -> Option<(String, u32)> {
+    let mut observed: Option<(String, u32)> = None;
+    for RunningClient {
+        entries,
+        bindings,
+        default_dir,
+    } in clients
+    {
+        let settings = bindings.default;
+        let default_owner = if settings.follow_local_account {
+            current
+        } else {
+            settings.bind_account_id.as_deref().or(current)
+        };
+        for (pid, path) in entries.iter().filter(|(pid, _)| *pid > 0) {
+            let owner = match path.as_deref().map(std::path::Path::new) {
+                None => default_owner,
+                Some(dir) if Some(dir) == default_dir.as_deref() => default_owner,
+                Some(dir) => bindings.named.get(dir).and_then(Option::as_deref),
+            }
+            .filter(|id| !id.trim().is_empty())?;
+            match &mut observed {
+                Some((previous, _)) if previous != owner => return None,
+                Some((_, primary)) => *primary = (*primary).min(*pid),
+                None => observed = Some((owner.to_owned(), *pid)),
+            }
+        }
+    }
+    observed
 }
 
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn observe_desktop_usage() -> Vec<(String, String, u32)> {
+    use crate::modules::{antigravity_legacy_instance as desktop, instance as ide};
     if !crate::modules::tray_layout::is_platform_enabled(PLATFORM) {
         return Vec::new();
     }
     let ide_entries = crate::modules::process::collect_antigravity_process_entries();
     let desktop_entries = crate::modules::process::collect_antigravity_legacy_process_entries();
-    let Some(pid) = select_primary_desktop_pid(&ide_entries, &desktop_entries) else {
+    if ide_entries.is_empty() && desktop_entries.is_empty() {
         return Vec::new();
+    }
+    let ide = running_client(
+        &ide_entries,
+        ide::instances_path,
+        ide::get_default_user_data_dir,
+    );
+    let desktop = running_client(
+        &desktop_entries,
+        desktop::instances_path,
+        desktop::get_default_user_data_dir,
+    );
+    let (ide, desktop) = match (ide, desktop) {
+        (Ok(ide), Ok(desktop)) => (ide, desktop),
+        (Err(reason), _) | (_, Err(reason)) => {
+            crate::modules::logger::log_warn(&format!(
+                "[Antigravity] usage bindings unavailable: {reason}"
+            ));
+            return Vec::new();
+        }
     };
-    let account_id = crate::modules::account::get_current_account_id()
+    let current = crate::modules::account::get_current_account_id()
         .ok()
-        .flatten()
-        .or_else(|| {
-            crate::modules::account::get_current_account()
-                .ok()
-                .flatten()
-                .map(|acc| acc.id)
-        });
-    let Some(account_id) = account_id else {
+        .flatten();
+    let Some((account_id, pid)) = desktop_owner(current.as_deref(), [ide, desktop]) else {
         return Vec::new();
     };
     let root = super::scanner::get_default_antigravity_data_dir();
@@ -226,20 +295,44 @@ fn account_window_usage_respects_antigravity_quota_pools() {
 
 #[cfg(test)]
 #[test]
-fn select_primary_desktop_pid_supports_desktop_and_ide_deterministically() {
-    assert_eq!(select_primary_desktop_pid(&[], &[]), None);
+fn desktop_usage_observes_only_a_unique_live_binding() {
+    fn client<'a>(entries: &'a [(u32, Option<String>)], id: Option<&str>) -> RunningClient<'a> {
+        let mut bindings = AccountBindings::default();
+        bindings.default.follow_local_account = id.is_none();
+        bindings.default.bind_account_id = id.map(str::to_owned);
+        RunningClient {
+            entries,
+            bindings,
+            default_dir: Some("/app/default".into()),
+        }
+    }
+    let inactive = || client(&[], None);
+    let owner = |clients| desktop_owner(Some("global"), clients);
+    assert_eq!(owner([inactive(), inactive()]), None);
     assert_eq!(
-        select_primary_desktop_pid(&[], &[(94255, None)]),
-        Some(94255)
+        owner([inactive(), client(&[(94255, None)], Some("desktop"))]),
+        Some(("desktop".into(), 94255))
     );
     assert_eq!(
-        select_primary_desktop_pid(&[(12000, None)], &[]),
-        Some(12000)
+        owner([client(&[(12000, None)], None), inactive()]),
+        Some(("global".into(), 12000))
     );
-    assert_eq!(
-        select_primary_desktop_pid(&[(42000, None), (18000, None)], &[(94255, None), (0, None)]),
-        Some(18000)
-    );
+    let desktop_entries = [(94255, Some("/app/default".into())), (0, None)];
+    for other in ["desktop", "ide"] {
+        let selected = owner([
+            client(&[(42000, None), (18000, None)], Some("ide")),
+            client(&desktop_entries, Some(other)),
+        ]);
+        assert_eq!(selected, (other == "ide").then_some(("ide".into(), 18000)));
+    }
+    let named = [(9, Some("/app/child".into()))];
+    let mut child = client(&named, Some("desktop"));
+    child
+        .bindings
+        .named
+        .insert("/app/child".into(), Some("named".into()));
+    assert_eq!(owner([inactive(), child]), Some(("named".into(), 9)));
+    assert_eq!(owner([inactive(), client(&named, Some("desktop"))]), None);
 }
 
 fn schedule_scan(storage_dir: std::path::PathBuf) {

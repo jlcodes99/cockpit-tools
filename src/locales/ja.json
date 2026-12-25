@@ -836,7 +836,8 @@
         "empty": "インポート内容が空です。",
         "sizeLimit": "ファイルは {{limit}} MiB 以下にしてください。",
         "countLimit": "一度にインポートできるのは {{count}} アカウントまでです。",
-        "itemFailed": "項目 {{index}}：{{error}}"
+        "itemFailed": "項目 {{index}}：{{error}}",
+        "invalidJsonAt": "JSON の形式が正しくありません。{{line}} 行 {{column}} 列を確認してください。"
       },
       "externalImport": {
         "bundleInvalidJson": "インポートパッケージは有効な JSON ではありません",
@@ -1122,7 +1123,17 @@
       "failed": "操作を完了できませんでした。直近の状態を保持しています。再試行してください。",
       "loginAttempt": "アカウント未確認の認証",
       "removed": "削除済みローカルアカウント"
-    }
+    },
+    "scrollHorizontally": "横にスクロールして続きを表示",
+    "accountExport": {
+      "summary": "選択 {{total}} 件 · 出力 {{exported}} 件 · 除外 {{excluded}} 件 · 失敗 {{failed}} 件",
+      "retry": "失敗分を再試行",
+      "unreadable": "次のアカウントは読み込めませんでした。ファイルには成功分のみ含まれます。",
+      "excluded": "次の種類のアカウントはエクスポートできません",
+      "retryFailed": "再試行に失敗しました。読み込み済みのアカウントは保持されています。",
+      "incomplete": "{{count}} 件のアカウントを読み取れず、エクスポートは一部のみです。"
+    },
+    "accountDeletePending": "{{count}} 件のアカウントを削除しました。一時ファイルはまだ残っています。{{error}}"
   },
   "geminiDesktop": {
     "title": "Gemini デスクトップ版",
@@ -2670,6 +2681,7 @@
       "desc": "フィルター条件に一致するアカウントが見つかりません"
     },
     "view": {
+      "saveFailed": "表示を切り替えましたが、保存できませんでした。もう一度選択してください。",
       "compact": "コンパクト表示",
       "list": "リスト表示",
       "grid": "カード表示"
@@ -3486,6 +3498,12 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "拡大",
+      "zoomOut": "縮小",
+      "spendable": "推奨残量を除く利用可能分",
+      "nextRise": "次の回復",
+      "dailyCapacity": "1 日あたりの枠（週間上限 ÷ 7）",
+      "observedDay": "24 時間の記録使用量",
       "projection": "周期が変わらず、追加利用・契約更新がない場合の予測",
       "pool": "プール概要",
       "reserve": "週間の推奨予備量",
@@ -3546,7 +3564,9 @@
       "intervalInvalid": "1～1440 の整数を入力してください。",
       "empty": "この期間の利用枠データはありません。",
       "readFailed": "利用枠の履歴を読み込めませんでした。",
-      "noAccount": "Codex のサブスクリプションアカウントを追加すると、利用枠の履歴を表示できます。"
+      "noAccount": "Codex のサブスクリプションアカウントを追加すると、利用枠の履歴を表示できます。",
+      "included": "この期間の Codex アカウント",
+      "incomplete": "この期間の {{total}} 件中 {{failed}} 件の履歴を取得できないため、合計を非表示にしています。"
     },
     "quotaRecovery": {
       "title": "利用枠の回復通知",
@@ -3770,7 +3790,9 @@
           "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"​",
           "commandWin": "Windows: taskkill /F /PID <pid> (CODEX_HOME に一致するもの)"
         }
-      }
+      },
+      "followingLocal": "既定のインスタンスの連携先",
+      "localSignIn": "この端末の Codex アカウント"
     },
     "refreshSuccess": "クォータを更新しました",
     "refreshFailed": "クォータの更新に失敗しました: {{error}}",
@@ -4309,6 +4331,7 @@
       "accountPoolHealth": {
         "title": "アカウント状態",
         "allAvailable": "すべて正常 {{count}}",
+        "unconfirmed": "確認待ち {{count}}",
         "availableRatio": "正常 {{available}}/{{total}}",
         "issueSummary": "異常 {{abnormal}} · 冷却 {{cooldown}}",
         "detail": "正常 {{available}}/{{total}}、異常 {{abnormal}}、冷却 {{cooldown}}、欠落 {{missing}}、認証 {{authError}}、クォータ {{quotaLimited}}",
@@ -4318,6 +4341,7 @@
         "dialog": {
           "title": "アカウントの異常",
           "description": "アカウントプールと各アカウントの問題を表示します。アカウントの操作は、そのアカウントに原因が特定された場合のみ表示されます。",
+          "unconfirmedDetail": "{{count}} 件のアカウントで最新のアカウント情報または割り当て情報を取得できていません。利用可能数にもエラー数にも含まれません。",
           "noIssues": "表示する問題はありません",
           "unscopedApiKey": "現在の API Key",
           "poolUnavailable": "プールに利用可能なアカウントがありません",
@@ -4481,7 +4505,8 @@
       "resetCreditExpiryMinutes": "{{minutes}}分",
       "resetCreditExpiryExpired": "期限切れ · 詳細",
       "resetCreditExpiryUrgent": "まもなく失効 {{time}} · {{duration}}",
-      "resetCreditExpiryNormal": "有効期限 {{time}} · {{duration}}"
+      "resetCreditExpiryNormal": "有効期限 {{time}} · {{duration}}",
+      "resetCreditReported": "サービスの報告は {{count}} 枚ですが、明細に利用可能なカードはありません。"
     },
     "quotaError": {
       "badge": "クォータエラー",
@@ -5640,6 +5665,13 @@
         "customMoveUp": "上へ",
         "customMoveDown": "下へ",
         "customReset": "順序をリセット"
+      },
+      "responsesTools": {
+        "title": "Responses のツール",
+        "auto": "自動判定",
+        "search": "ツール検索",
+        "code_mode_only": "検索とコードモード",
+        "hint": "通常はプロバイダーの申告に従います。対応を確認した場合のみ手動で有効にしてください。コードモードは対応モデルにのみ適用されます。"
       },
       "websockets": {
         "title": "Codex に Responses WebSocket の使用を許可",
@@ -7628,7 +7660,9 @@
       "legacyReasonQuota": "残量低下",
       "legacyReasonManual": "手動リセット",
       "legacyReasonCheck": "バックグラウンド確認"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "このアカウントのインスタンス設定を適用するには、Cockpit Tools のデスクトップ版を起動してください。",
+    "standaloneProfileMismatch": "ターミナルとデスクトップ版で既定の Codex フォルダーが異なります。対象のインスタンスで切り替えてください。"
   },
   "githubCopilot": {
     "title": "GitHub Copilot アカウント管理",
@@ -7745,7 +7779,12 @@
     "switchTo": "このアカウントに切り替え",
     "noRecommendation": "より良いおすすめがありません",
     "noData": "データなし",
-    "viewAllAccounts": "すべてのアカウントを見る"
+    "viewAllAccounts": "すべてのアカウントを見る",
+    "serviceMembers": "メンバー",
+    "readUnavailable": "現在アカウントを読み込めません",
+    "readFailed": "{{names}} の読み込みに失敗しました。既存のデータを表示しています。",
+    "readSlow": "{{names}} を読み込み中です。表示中のデータは古い可能性があります。",
+    "readWaiting": "{{names}} の読み込み待ちです"
   },
   "error": {
     "fileCorrupted": {
@@ -9149,6 +9188,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "初期バージョンでは企業テナントを厳密に固定できないため、個人用の WorkBuddy ソースのみ対応しています。",
       "sourceUnavailable": "この WorkBuddy ソースは利用できません。ログイン状態を確認してください。他のアカウントは試行しません。"
+    },
+    "sort": {
+      "activationFailed": "カスタム並べ替えの有効設定を保存できませんでした。",
+      "orderFailed": "アカウントの順序を保存できませんでした。"
+    },
+    "recovery": {
+      "conflicts": "WorkBuddy は新しい変更を {{count}} 件保持しました。復元記録は {{path}} にあります。",
+      "failed": "WorkBuddy のセッションを復元できませんでした。{{error}}",
+      "loginChanged": "WorkBuddy のログイン状態が変わりました。最新の状態を保持しました。もう一度お試しください。",
+      "loginUnavailable": "WorkBuddy のログイン情報を読み取れません。"
     }
   },
   "minimaxCode": {
@@ -9629,7 +9678,9 @@
     "invalidCode": "無効なキー",
     "copyCode": "コードをコピー",
     "copied": "コピー済み",
-    "refreshIn": "{{time}}秒"
+    "refreshIn": "{{time}}秒",
+    "show": "選択中のアカウントと確認コードを表示",
+    "hide": "選択中のアカウントと確認コードを隠す"
   },
   "relay": {
     "pageTitle": "専用リレー",
@@ -9934,6 +9985,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "出口 IP を確認",
+      "recheck": "再確認",
+      "scope": "クリック時のみ claude.ai（Cloudflare）に問い合わせます。アカウント情報、Cookie、認証情報は送信しません。ログイン時の出口 IP は今回の結果と異なる場合があります。",
+      "failed": "出口 IP を確認できませんでした。再試行するか、そのままログインしてください。"
+    },
     "officialCliLogin": {
       "tab": "Claude Code ログイン",
       "description": "公式の Claude Code CLI がブラウザーを開いてログインします。その後、ここでログイン状態を確認できます。",
@@ -10538,6 +10595,8 @@
       "function": "関数ツール",
       "custom": "カスタムツール",
       "namespace": "ツール名前空間",
+      "code_mode_only": "検索とコードモード",
+      "responses_tool_search": "Responses · ツール検索",
       "tool_search_client": "クライアント検索",
       "tool_search": "ホスト型ツール検索",
       "web_search": "ウェブ検索",
@@ -10842,7 +10901,7 @@
         "windowDrop": "期間内減少"
       },
       "smart": {
-        "subtitle": "直近のクォータ消費とローカル利用量から Pro / Ultra の週間 API 換算額と Gemini 4 Neon トークン数を自動推定します。",
+        "subtitle": "{{range}}の割り当て消費量とローカル使用量から、Pro または Ultra の 1 アカウント分の週間枠に相当する API 料金と Gemini 4 Neon のトークン数を推定します。",
         "tierCardTitle": "{{tier}} 週間クォータ換算",
         "accountCountShort": "{{count}} 件",
         "carpoolBadge": "共有プール",
@@ -10855,7 +10914,7 @@
         "neonWeeklyTokens": "Gemini 4 Neon 換算トークン（100% 週）",
         "neonH5Inline": "5h {{h5}} · 加重 {{rate}}/1M",
         "neonRateOnly": "加重単価 {{rate}}/1M",
-        "cacheBasis": "キャッシュ率 {{pct}}% · 直近 {{days}} 日で自動校正",
+        "cacheBasis": "{{range}} · キャッシュヒット率 {{pct}}%",
         "remainingNeon": "推定残量：{{tokens}} Neon",
         "carpoolSectionTitle": "Ultra 共有プール · この端末の使用量",
         "carpoolSectionHint": "共有メンバー全体の消費と、この端末分の週間・5時間枠使用量を分離表示します",
@@ -11524,7 +11583,8 @@
       "onlineHint": "検索語は skills.sh に送信されます。公開リポジトリの閲覧と取り込みには GitHub に接続します。",
       "pauseNote": "無効にすると、Cockpit はローカルにコピーを保存してクライアントから削除します。有効にすると復元します。",
       "libraryNote": "設定と認証情報はローカルに保存されます。選択したプラットフォームでは既存設定を保ったまま追加または有効化します。",
-      "syncNote": "同期するとコマンド、引数、環境変数やヘッダー内の認証情報が書き込まれます。クライアントの再起動が必要な場合があります。"
+      "syncNote": "同期するとコマンド、引数、環境変数やヘッダー内の認証情報が書き込まれます。クライアントの再起動が必要な場合があります。",
+      "diffFilter": "差分"
     }
   },
   "accountGuide": {
@@ -11638,6 +11698,7 @@
     "fieldKeyPath": "秘密鍵パス",
     "fieldCodexHome": "リモート Codex ディレクトリ",
     "fieldClaudeHome": "リモート Claude Code ディレクトリ",
-    "fieldAntigravityHome": "リモート Antigravity ディレクトリ"
+    "fieldAntigravityHome": "リモート Antigravity ディレクトリ",
+    "targetChanged": "対象の環境が変わりました。現在の環境でアカウントを選び直してください。"
   }
 }

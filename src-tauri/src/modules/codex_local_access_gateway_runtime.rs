@@ -1077,6 +1077,58 @@ pub async fn get_local_access_state() -> Result<CodexLocalAccessState, String> {
     snapshot_state().await
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexServiceOverview {
+    access_scope: CodexLocalAccessScope,
+    enabled: bool,
+    running: bool,
+    member_count: usize,
+}
+
+// The dashboard reads the same configured members as the service page, including
+// paused accounts. No profile inspection, model discovery or usage snapshot.
+fn service_overview(runtime: &GatewayRuntime) -> CodexServiceOverview {
+    let collection = runtime.collection.as_ref();
+    CodexServiceOverview {
+        access_scope: collection.map_or(CodexLocalAccessScope::Localhost, |item| item.access_scope),
+        enabled: collection.is_some_and(|item| item.enabled),
+        running: runtime.running && !runtime.native_handle.as_ref().is_some_and(|handle| handle.is_finished()),
+        member_count: collection.map_or(0, |item| item.account_ids.len()),
+    }
+}
+
+pub async fn get_service_overview() -> Result<CodexServiceOverview, String> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        ensure_runtime_loaded_without_start().await?;
+        let runtime = gateway_runtime().lock().await;
+        Ok(service_overview(&runtime))
+    })
+    .await
+    .map_err(|_| "CODEX_SERVICE_OVERVIEW_TIMEOUT".to_owned())?
+}
+
+#[cfg(test)]
+#[test]
+fn dashboard_service_overview_counts_mixed_and_paused_members_without_exposing_accounts() {
+    let mut runtime = GatewayRuntime::default();
+    assert_eq!(service_overview(&runtime).member_count, 0);
+    runtime.collection = Some(serde_json::from_value(json!({
+        "enabled": true, "port": 1455, "apiKey": "fixture", "accountIds": ["codex-a", "acp:antigravity:b"],
+        "pausedAccountIds": ["codex-a"], "createdAt": 1, "updatedAt": 1,
+    })).unwrap());
+    runtime.running = true;
+    // Legacy settings without accessScope retain the original LAN mode.
+    assert_eq!(serde_json::to_value(service_overview(&runtime)).unwrap(),
+        json!({"enabled": true, "running": true, "memberCount": 2, "accessScope":"lan"}));
+    runtime.collection.as_mut().unwrap().access_scope = CodexLocalAccessScope::Localhost;
+    assert_eq!(service_overview(&runtime).access_scope, CodexLocalAccessScope::Localhost);
+    runtime.running = false;
+    runtime.collection.as_mut().unwrap().enabled = false;
+    assert_eq!(serde_json::to_value(service_overview(&runtime)).unwrap(),
+        json!({"enabled": false, "running": false, "memberCount": 2, "accessScope":"localhost"}));
+}
+
 /// Read plan activation without starting a listener or refreshing any account.
 pub(crate) async fn chatgpt_plan_pool_snapshot() -> Result<(CodexLocalAccessGatewayMode, Vec<String>), String> {
     ensure_runtime_loaded_without_start().await?;

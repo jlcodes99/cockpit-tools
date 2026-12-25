@@ -49,6 +49,7 @@ function preview(target: 'oauth' | 'apikey' | 'apiService', edited = false, inst
   const ctx: Record<string, unknown> = {
     ...binding, ...routing, isStandardCodexOAuthAccount, accounts, selectedInstance, instanceId,
     mode: target === 'apiService' ? target : 'account', currentAccount: accounts[0],
+    remoteLabel: undefined, launchBlockedReason: undefined,
     account: target === 'apiService' ? null : accounts[target === 'oauth' ? 1 : 2],
     useMemo: (fn: () => unknown) => fn(), useCallback: (fn: unknown) => fn,
     routingEnabled: true, routingRoutes: edited ? [{ ...routes[0], namespace: 'changed' }] : routes,
@@ -196,4 +197,17 @@ test('removing the last prefixed model in API Service is a real edit, not a rout
   assert.equal(await dialog.persistDraft('save', { enabled: true, reportError: () => {} }), true);
   assert.deepEqual(writes, [models]);
   assert.deepEqual(dialog.events, []);
+});
+
+test('remote previews switch the target without persisting a local instance draft', async () => {
+  for (const start of [false,true]) {
+    const argumentsSeen: unknown[][] = [];
+    const dialog = preview('oauth', true, 'managed', {
+      remoteLabel: 'SSH-A', configBusy: true,
+      onExecute: async (...args: unknown[]) => { argumentsSeen.push(args); return true; },
+    });
+    await dialog.handleExecute(start);
+    assert.deepEqual(argumentsSeen, [[false]]);
+    assert.deepEqual(dialog.events, []);
+  }
 });

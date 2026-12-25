@@ -153,7 +153,7 @@ pub struct SmartTierEstimate {
     pub neon_remaining_weekly_tokens: Option<f64>,
     pub neon_blended_usd_per_million: f64,
     pub model_capacities: Vec<QuotaModelCapacity>,
-    pub cache_hit_pct: f64,
+    pub cache_hit_pct: Option<f64>,
     pub mix_is_observed: bool,
     pub sample_spend_usd: f64,
     pub sample_weekly_drop: i64,
@@ -966,10 +966,8 @@ pub(crate) struct DropSession {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct AccountFallbackAttribution {
     sessions_by_acc: HashMap<String, Vec<DropSession>>,
-    acc_is_carpool: HashMap<String, bool>,
     active_hint: Option<ActiveAccountHint>,
-    active_h5_start_ms: Option<i64>,
-    active_has_usage: bool,
+    startup_gap: Option<std::ops::Range<i64>>,
 }
 
 impl AccountFallbackAttribution {
@@ -977,10 +975,8 @@ impl AccountFallbackAttribution {
         resolve_fallback_turn_owner(
             ts_ms,
             &self.sessions_by_acc,
-            &self.acc_is_carpool,
             self.active_hint.as_ref(),
-            self.active_h5_start_ms,
-            self.active_has_usage,
+            self.startup_gap.as_ref(),
         )
     }
 }
@@ -1025,11 +1021,11 @@ fn load_active_account_hint(
     }
 
     let (email, since_ms) = file_info?;
-    let aid = accounts_meta
-        .iter()
-        .find(|m| m.email.eq_ignore_ascii_case(&email))?
-        .account_id
-        .clone();
+    let mut candidates = accounts_meta.iter().filter(|m| m.email.eq_ignore_ascii_case(&email));
+    let aid = candidates.next()?.account_id.clone();
+    if candidates.next().is_some() {
+        return None;
+    }
     Some(ActiveAccountHint {
         account_id: aid,
         since_ms,
@@ -1073,104 +1069,80 @@ fn has_other_real_drop_near(
             continue;
         }
         let idx = sess.partition_point(|s| s.end_ms.saturating_add(margin_ms) < ts_ms);
-        if let Some(s) = sess.get(idx) {
-            if !s.is_ceiling_jitter
-                && ts_ms >= s.start_ms.saturating_sub(margin_ms)
-                && ts_ms <= s.end_ms.saturating_add(margin_ms)
-            {
-                return true;
-            }
+        if sess[idx..].iter()
+            .take_while(|s| s.start_ms.saturating_sub(margin_ms) <= ts_ms)
+            .any(|s| !s.is_ceiling_jitter)
+        {
+            return true;
         }
     }
     false
 }
 
+// Only a first sample below full in the current 5h cycle is evidence of a
+// startup gap. An older weekly debit says nothing about this cycle.
+fn startup_gap(
+    hint: Option<&ActiveAccountHint>,
+    observations: &HashMap<String, AccountObservationSeries>,
+    now_ms: i64,
+) -> Option<std::ops::Range<i64>> {
+    let hint = hint?;
+    let points = &observations.get(&hint.account_id)?.h5;
+    let reset = points.last()?.2?;
+    let start = reset.checked_sub(5 * 3_600_000)?;
+    if !(start..reset).contains(&now_ms) {
+        return None;
+    }
+    let first = points.get(points.partition_point(|p| p.0 < start))?;
+    let from = start.max(hint.since_ms?);
+    (first.2 == Some(reset) && first.1 < 100 && from < first.0 && first.0 <= now_ms)
+        .then_some(from..first.0)
+}
+
 fn resolve_fallback_turn_owner<'a>(
     ts_ms: i64,
     sessions_by_acc: &'a HashMap<String, Vec<DropSession>>,
-    acc_is_carpool: &HashMap<String, bool>,
     active_hint: Option<&'a ActiveAccountHint>,
-    active_h5_start_ms: Option<i64>,
-    active_has_usage: bool,
+    startup_gap: Option<&std::ops::Range<i64>>,
 ) -> Option<&'a str> {
     const SESSION_PAD_MS: i64 = 60_000;
     const OTHER_REAL_DROP_MARGIN_MS: i64 = 30 * 60_000;
 
-    let mut real_candidates: Vec<(&'a str, DropSession)> = Vec::new();
-    let mut jitter_candidates: Vec<(&'a str, DropSession)> = Vec::new();
-
-    for (aid, sess) in sessions_by_acc {
-        let idx = sess.partition_point(|s| s.end_ms.saturating_add(SESSION_PAD_MS) < ts_ms);
-        if let Some(&s) = sess.get(idx) {
-            if ts_ms >= s.start_ms.saturating_sub(SESSION_PAD_MS)
-                && ts_ms <= s.end_ms.saturating_add(SESSION_PAD_MS)
-            {
-                if s.is_ceiling_jitter {
-                    jitter_candidates.push((aid.as_str(), s));
-                } else {
-                    real_candidates.push((aid.as_str(), s));
-                }
-            }
+    // Subscription tier alone cannot establish that a pool is shared. Use the
+    // same observed drop evidence on both screens, without allocating per turn.
+    let mut best = None;
+    let mut largest = 0;
+    let mut jitter = None;
+    let mut jitter_count = 0;
+    for (aid, sessions) in sessions_by_acc {
+        let idx = sessions.partition_point(|s| s.end_ms.saturating_add(SESSION_PAD_MS) < ts_ms);
+        let Some(s) = sessions.get(idx) else { continue };
+        if ts_ms < s.start_ms.saturating_sub(SESSION_PAD_MS) {
+            continue;
+        }
+        if s.is_ceiling_jitter {
+            jitter = Some(aid.as_str());
+            jitter_count += 1;
+        } else if active_hint.is_some_and(|h| h.account_id == *aid && h.since_ms.is_some_and(|t| t <= ts_ms)) {
+            return Some(aid.as_str());
+        } else if s.drop_pct > largest {
+            largest = s.drop_pct;
+            best = Some(aid.as_str());
+        } else if s.drop_pct == largest {
+            best = None;
         }
     }
-
-    if !real_candidates.is_empty() {
-        if let Some(hint) = active_hint {
-            if hint.since_ms.is_some_and(|since| ts_ms >= since)
-                && real_candidates.iter().any(|(aid, _)| *aid == hint.account_id)
-            {
-                let other_major_non_carpool = real_candidates.iter().any(|(aid, s)| {
-                    *aid != hint.account_id
-                        && !acc_is_carpool.get(*aid).copied().unwrap_or(false)
-                        && s.drop_pct >= 10
-                });
-                if !other_major_non_carpool {
-                    return Some(hint.account_id.as_str());
-                }
-            }
-        }
-
-        let mut best: Option<(&'a str, i64, bool)> = None;
-        for (aid, s) in real_candidates {
-            let is_cp = acc_is_carpool.get(aid).copied().unwrap_or(false);
-            let score = if is_cp {
-                s.drop_pct
-            } else {
-                s.drop_pct.saturating_mul(2).max(1)
-            };
-            if best.is_none_or(|(_, best_s, best_cp)| {
-                score > best_s || (score == best_s && !is_cp && best_cp)
-            }) {
-                best = Some((aid, score, is_cp));
-            }
-        }
-        return best.map(|(aid, _, _)| aid);
+    if largest > 0 {
+        return best;
     }
-
-    // No non-jitter drop session covered this turn (e.g. Cockpit was closed during an
-    // unpolled gap at the start of the active 5h window). If the turn occurred inside the
-    // currently active account's 5h window after switching to it, and that account shows
-    // actual consumption with no competing non-jitter drops nearby, attribute to it.
-    if let (Some(hint), Some(h5_start)) = (active_hint, active_h5_start_ms) {
-        if active_has_usage
-            && hint.since_ms.is_some_and(|since| ts_ms >= since)
-            && ts_ms >= h5_start
-            && !has_other_real_drop_near(
-                sessions_by_acc,
-                &hint.account_id,
-                ts_ms,
-                OTHER_REAL_DROP_MARGIN_MS,
-            )
+    if let (Some(hint), Some(gap)) = (active_hint, startup_gap) {
+        if gap.contains(&ts_ms)
+            && !has_other_real_drop_near(sessions_by_acc, &hint.account_id, ts_ms, OTHER_REAL_DROP_MARGIN_MS)
         {
             return Some(hint.account_id.as_str());
         }
     }
-
-    if jitter_candidates.len() == 1 {
-        return Some(jitter_candidates[0].0);
-    }
-
-    None
+    jitter.filter(|_| jitter_count == 1)
 }
 
 fn resolve_effective_weekly_start_ms(
@@ -1453,11 +1425,9 @@ fn compute_tier_smart_estimates_and_breakdowns(
             (0.09, 0.01, 0.90, 0.0, false)
         };
     let cache_denom = global_cr.saturating_add(global_inp);
-    let global_cache_hit_pct = if cache_denom > 0 {
-        round_ratio_2(global_cr as f64 / cache_denom as f64 * 100.0)
-    } else {
-        90.0
-    };
+    // The pricing mix above may use a reference ratio. Only report a measured rate here.
+    let global_cache_hit_pct = (cache_denom > 0)
+        .then(|| round_ratio_2(global_cr as f64 / cache_denom as f64 * 100.0));
 
     // 3. Detect remote/shared carpool behavior per account:
     //    If an account drops quota in 1h buckets where local Gemini spend is ~$0 (< $0.05)
@@ -1960,15 +1930,7 @@ fn compute_tier_smart_estimates_and_breakdowns(
         acc_windows.insert(acc.account_id.clone(), (wk_start, h5_start));
     }
 
-    let active_h5_start_ms = active_account_hint
-        .and_then(|hint| acc_windows.get(&hint.account_id))
-        .map(|&(_, h5_start)| h5_start);
-    let active_has_usage = active_account_hint
-        .and_then(|hint| all_accounts.iter().find(|a| a.account_id == hint.account_id))
-        .is_some_and(|acc| {
-            acc.h5_remaining.is_some_and(|r| r < 100)
-                || acc.weekly_remaining.is_some_and(|r| r < 100)
-        });
+    let gap = startup_gap(active_account_hint, obs_by_acc, now_ms);
 
     #[derive(Default)]
     struct AccLocalUsage {
@@ -2021,10 +1983,8 @@ fn compute_tier_smart_estimates_and_breakdowns(
             if let Some(aid) = resolve_fallback_turn_owner(
                 to,
                 &sessions_by_acc,
-                &acc_is_carpool,
                 active_account_hint,
-                active_h5_start_ms,
-                active_has_usage,
+                gap.as_ref(),
             ) {
                 owner = Some(aid.to_string());
             }
@@ -2168,15 +2128,11 @@ pub(crate) fn load_account_fallback_attribution(now_ms: i64) -> AccountFallbackA
 
     let active_hint = load_active_account_hint(&metas);
     let mut sessions_by_acc: HashMap<String, Vec<DropSession>> = HashMap::new();
-    let mut acc_is_carpool: HashMap<String, bool> = HashMap::new();
 
     for meta in &metas {
         let Some(series) = obs_by_acc.get(&meta.account_id) else {
             continue;
         };
-        if classify_account_tier(meta) == "ultra" {
-            acc_is_carpool.insert(meta.account_id.clone(), true);
-        }
         let mut raw: Vec<(i64, i64, i64, i32, i32)> = Vec::new();
         let src = if !series.h5.is_empty() {
             (&series.h5, H5_BUCKET_SEC)
@@ -2217,28 +2173,10 @@ pub(crate) fn load_account_fallback_attribution(now_ms: i64) -> AccountFallbackA
         );
     }
 
-    let (active_h5_start_ms, active_has_usage) = active_hint
-        .as_ref()
-        .and_then(|hint| obs_by_acc.get(&hint.account_id))
-        .map(|series| {
-            let h5_last = series.h5.last();
-            let wk_last = series.weekly.last();
-            let h5_start = h5_last
-                .and_then(|p| p.2)
-                .map(|rst| rst.saturating_sub(5 * 3_600_000))
-                .unwrap_or_else(|| now_ms.saturating_sub(5 * 3_600_000));
-            let has_usage = h5_last.is_some_and(|p| p.1 < 100)
-                || wk_last.is_some_and(|p| p.1 < 100);
-            (Some(h5_start), has_usage)
-        })
-        .unwrap_or((None, false));
-
     AccountFallbackAttribution {
         sessions_by_acc,
-        acc_is_carpool,
+        startup_gap: startup_gap(active_hint.as_ref(), &obs_by_acc, now_ms),
         active_hint,
-        active_h5_start_ms,
-        active_has_usage,
     }
 }
 
@@ -3044,6 +2982,37 @@ mod tests {
     }
 
     #[test]
+    fn smart_cache_rate_distinguishes_no_sample_from_measured_zero_and_ninety() {
+        let now = TS_DEC_1_2026_MS + 86_400_000;
+        let account = CalibrationAccountMeta {
+            account_id: "pro".into(),
+            email: "pro@example.com".into(),
+            created_at: 1,
+            tier_hint: Some("pro".into()),
+            subscription_tier: Some("g1-pro-tier".into()),
+        };
+        for (input, cached, expected) in [(0, 0, None), (100, 0, Some(0.0)), (10, 90, Some(90.0))] {
+            let group = make_group(now - 1000, "gemini-4-neon-high", input, 20, 0, cached);
+            let turn = CalibrationTurnItem {
+                root_dir: Path::new("/tmp"),
+                group: &group,
+            };
+            let response = compute_quota_calibration(
+                std::slice::from_ref(&account),
+                &HashMap::new(),
+                &[turn],
+                None,
+                &QuotaCalibrationRequest::default(),
+                now,
+                true,
+            );
+            let estimate = &response.tier_estimates[0];
+            assert_eq!(estimate.cache_hit_pct, expected);
+            assert!(!estimate.mix_is_observed);
+        }
+    }
+
+    #[test]
     fn smart_tier_estimates_separate_pro_and_shared_ultra_carpool_usage() {
         // Construct 10 hours of real-like activity:
         // - Hours 0..5: Pro account drops -10% 5h and -2.5% weekly per hour while local spends $3/h
@@ -3415,5 +3384,32 @@ mod tests {
                 .expect("pro breakdown");
             assert_eq!(pro_acc.current_h5_local_spend_usd, 0.0);
         }
+    }
+
+    #[test]
+    fn estimate_requires_current_cycle_evidence_and_a_unique_owner() {
+        let hint = ActiveAccountHint { account_id: "a".into(), since_ms: Some(20) };
+        let mut obs = HashMap::from([("a".into(), AccountObservationSeries {
+            weekly: vec![(10, 30, None)],
+            h5: vec![(100, 100, Some(18_000_000)), (120, 93, Some(18_000_000))],
+            third_party: vec![],
+        })]);
+        assert_eq!(startup_gap(Some(&hint), &obs, 130), None);
+        obs.get_mut("a").unwrap().h5[0].1 = 94;
+        let gap = startup_gap(Some(&hint), &obs, 130);
+        assert_eq!(gap, Some(20..100));
+        assert_eq!(startup_gap(Some(&hint), &obs, 18_000_000), None);
+        let mut attribution = AccountFallbackAttribution {
+            active_hint: Some(hint), startup_gap: gap, ..Default::default()
+        };
+        assert_eq!(attribution.resolve_owner(10), None);
+        assert_eq!(attribution.resolve_owner(40), Some("a"));
+        assert_eq!(attribution.resolve_owner(101), None);
+        for (id, drop) in [("b", 5), ("c", 3)] {
+            attribution.sessions_by_acc.insert(id.into(), merge_drop_sessions(vec![(20, 60, drop, 90, 85)], 0));
+        }
+        assert_eq!(attribution.resolve_owner(40), Some("b"));
+        attribution.sessions_by_acc.get_mut("c").unwrap()[0].drop_pct = 5;
+        assert_eq!(attribution.resolve_owner(40), None);
     }
 }

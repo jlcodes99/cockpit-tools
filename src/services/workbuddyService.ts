@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invokeProviderJsonImport, type ProviderImportProgress } from './providerJsonImport';
 import { invoke } from '@tauri-apps/api/core';
 import i18n from '../i18n';
@@ -86,9 +87,7 @@ export async function importWorkbuddyFromLocal(): Promise<WorkbuddyAccount[]> {
   return await invoke('import_workbuddy_from_local');
 }
 
-export async function exportWorkbuddyAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_workbuddy_accounts', { accountIds });
-}
+export const exportWorkbuddyAccounts = accountExporter('export_workbuddy_accounts');
 
 export async function refreshWorkbuddyToken(accountId: string): Promise<WorkbuddyAccount> {
   const account = await invoke<WorkbuddyAccount>('refresh_workbuddy_token', { accountId });

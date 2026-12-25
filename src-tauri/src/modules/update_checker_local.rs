@@ -1,4 +1,4 @@
-use super::{parse_release_header, parse_release_history_markdown, ReleaseHistoryItem};
+use super::{release_entries, ReleaseHistoryItem};
 
 use serde::{Deserialize, Serialize};
 
@@ -75,19 +75,10 @@ const EN: &str = include_str!("../../../CHANGELOG.md");
 const ZH: &str = include_str!("../../../CHANGELOG.zh-CN.md");
 
 fn version_notes(markdown: &str, version: &str) -> String {
-    let mut found = false;
-    let mut lines = Vec::new();
-    for line in markdown.lines() {
-        if let Some((entry_version, _)) = parse_release_header(line.trim()) {
-            if found {
-                break;
-            }
-            found = entry_version == version;
-        } else if found {
-            lines.push(line);
-        }
-    }
-    lines.join("\n").trim().to_string()
+    release_entries(markdown)
+        .find(|entry| entry.version == version)
+        .map(|entry| entry.markdown)
+        .unwrap_or_default()
 }
 
 pub fn get_pending_release_notes(version: &str) -> Option<ReleaseNotes> {
@@ -115,8 +106,7 @@ pub fn get_local_release_history(
         EN
     };
     // Unreleased is a development entry, never a published version.
-    parse_release_history_markdown(markdown, usize::MAX)
-        .into_iter()
+    release_entries(markdown)
         .filter(|item| item.version != "Unreleased")
         .take(limit.unwrap_or(30).clamp(1, 100))
         .collect()

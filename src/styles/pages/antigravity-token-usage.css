@@ -617,6 +617,13 @@
   background: transparent;
 }
 
+/* WebKit can keep the old table height and lay out the next tab at 0 × 0
+   if the native horizontal gutter disappears when the overlay attaches.
+   Match its final height from the first layout without changing overflow. */
+body:has(> .app-scrollbars) .ag-token-usage-panel .ag-token-table-wrap::-webkit-scrollbar {
+  height: 0;
+}
+
 .ag-token-table {
   width: 100%;
   border-collapse: collapse;

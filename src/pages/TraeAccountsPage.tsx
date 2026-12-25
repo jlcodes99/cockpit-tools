@@ -356,7 +356,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
     handleExport,
     handleExportByIds,
     getScopedSelectedCount,
-    showExportModal,
+    showExportModal, exportBatch,
     closeExportModal,
     exportJsonContent,
     exportJsonHidden,
@@ -1983,6 +1983,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
 
           <ExportJsonModal
             isOpen={showExportModal}
+            batch={exportBatch}
             title={`${t('common.shared.export.title', '导出')} JSON`}
             jsonContent={exportJsonContent}
             hidden={exportJsonHidden}

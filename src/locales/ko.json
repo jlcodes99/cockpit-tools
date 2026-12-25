@@ -836,7 +836,8 @@
         "empty": "가져올 데이터가 없습니다.",
         "sizeLimit": "파일은 {{limit}} MiB 이하여야 합니다.",
         "countLimit": "한 번에 최대 {{count}}개 계정을 가져올 수 있습니다.",
-        "itemFailed": "항목 {{index}}: {{error}}"
+        "itemFailed": "항목 {{index}}: {{error}}",
+        "invalidJsonAt": "JSON 형식이 올바르지 않습니다. {{line}}행 {{column}}열을 확인하세요."
       },
       "externalImport": {
         "bundleInvalidJson": "가져오기 패키지가 유효한 JSON이 아닙니다",
@@ -1122,7 +1123,17 @@
       "failed": "작업을 완료하지 못했습니다. 마지막 상태를 유지합니다. 다시 시도하세요.",
       "loginAttempt": "계정 미확인 로그인",
       "removed": "삭제된 로컬 계정"
-    }
+    },
+    "scrollHorizontally": "옆으로 스크롤하여 더 보기",
+    "accountExport": {
+      "summary": "선택 {{total}}개 · 내보냄 {{exported}}개 · 제외 {{excluded}}개 · 실패 {{failed}}개",
+      "retry": "실패 항목 재시도",
+      "unreadable": "다음 계정을 읽지 못했습니다. 파일에는 성공한 계정만 포함됩니다.",
+      "excluded": "다음 유형의 계정은 내보낼 수 없습니다",
+      "retryFailed": "재시도하지 못했습니다. 이미 불러온 계정은 유지됩니다.",
+      "incomplete": "계정 {{count}}개를 읽지 못해 내보내기가 완료되지 않았습니다."
+    },
+    "accountDeletePending": "계정 {{count}}개를 삭제했습니다. 임시 파일 정리가 남아 있습니다. {{error}}"
   },
   "geminiDesktop": {
     "title": "Gemini 데스크톱",
@@ -2670,6 +2681,7 @@
       "desc": "현재 필터와 일치하는 계정이 없습니다"
     },
     "view": {
+      "saveFailed": "보기를 변경했지만 저장하지 못했습니다. 다시 선택해 주세요.",
       "compact": "간결 보기",
       "list": "목록 보기",
       "grid": "카드 보기"
@@ -3486,6 +3498,12 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "확대",
+      "zoomOut": "축소",
+      "spendable": "예비량 제외 잔여량",
+      "nextRise": "다음 회복",
+      "dailyCapacity": "일일 용량(주간 한도 ÷ 7)",
+      "observedDay": "24시간 기록 사용량",
       "projection": "주기 유지 및 추가 사용과 구독 갱신이 없는 경우의 예상치",
       "pool": "계정 풀 개요",
       "reserve": "주간 권장 예비량",
@@ -3546,7 +3564,9 @@
       "intervalInvalid": "1에서 1440 사이의 정수를 입력하세요.",
       "empty": "이 기간에 기록된 할당량이 없습니다.",
       "readFailed": "할당량 기록을 불러오지 못했습니다.",
-      "noAccount": "Codex 구독 계정을 추가하면 할당량 기록을 볼 수 있습니다."
+      "noAccount": "Codex 구독 계정을 추가하면 할당량 기록을 볼 수 있습니다.",
+      "included": "이 기간의 Codex 계정",
+      "incomplete": "이 기간의 계정 {{total}}개 중 {{failed}}개의 기록이 없어 합계를 표시하지 않습니다."
     },
     "quotaRecovery": {
       "title": "할당량 회복 알림",
@@ -3770,7 +3790,9 @@
           "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"​",
           "commandWin": "Windows: taskkill /F /PID <pid> (CODEX_HOME 일치 항목)"
         }
-      }
+      },
+      "followingLocal": "기본 인스턴스의 연동 계정",
+      "localSignIn": "로컬 Codex 로그인"
     },
     "refreshSuccess": "할당량이 새로고침되었습니다",
     "refreshFailed": "할당량 새로고침 실패: {{error}}",
@@ -4309,6 +4331,7 @@
       "accountPoolHealth": {
         "title": "계정 상태",
         "allAvailable": "모두 정상 {{count}}",
+        "unconfirmed": "확인 대기 {{count}}",
         "availableRatio": "정상 {{available}}/{{total}}",
         "issueSummary": "이상 {{abnormal}} · 쿨다운 {{cooldown}}",
         "detail": "정상 {{available}}/{{total}}, 이상 {{abnormal}}, 쿨다운 {{cooldown}}, 누락 {{missing}}, 인증 {{authError}}, 할당량 {{quotaLimited}}",
@@ -4318,6 +4341,7 @@
         "dialog": {
           "title": "계정 이상",
           "description": "계정 풀과 개별 계정의 문제를 표시합니다. 특정 계정에 귀속된 오류에만 해당 계정 작업을 제공합니다.",
+          "unconfirmedDetail": "계정 {{count}}개의 최신 계정 또는 할당량 정보를 아직 가져오지 못했습니다. 사용 가능 및 오류 계정 수에서 제외됩니다.",
           "noIssues": "표시할 문제가 없습니다",
           "unscopedApiKey": "현재 API Key",
           "poolUnavailable": "풀에 사용 가능한 계정이 없습니다",
@@ -4481,7 +4505,8 @@
       "resetCreditExpiryMinutes": "{{minutes}}분",
       "resetCreditExpiryExpired": "만료됨 · 상세 보기",
       "resetCreditExpiryUrgent": "곧 만료: {{time}} · {{duration}}",
-      "resetCreditExpiryNormal": "만료 {{time}} · {{duration}}"
+      "resetCreditExpiryNormal": "만료 {{time}} · {{duration}}",
+      "resetCreditReported": "서비스에서 {{count}}개를 보고했으나 세부 목록에 사용 가능한 카드가 없습니다."
     },
     "quotaError": {
       "badge": "할당량 오류",
@@ -5640,6 +5665,13 @@
         "customMoveUp": "위로",
         "customMoveDown": "아래로",
         "customReset": "순서 초기화"
+      },
+      "responsesTools": {
+        "title": "Responses 도구",
+        "auto": "자동 감지",
+        "search": "도구 검색",
+        "code_mode_only": "검색 및 코드 모드",
+        "hint": "자동 감지는 공급자 정보를 따릅니다. 지원하는 경우에만 직접 켜세요. 코드 모드는 해당 기능을 제공하는 모델에만 적용됩니다."
       },
       "websockets": {
         "title": "Codex가 WebSocket을 통해 Responses를 사용하도록 허용",
@@ -7628,7 +7660,9 @@
       "legacyReasonQuota": "잔여량 부족",
       "legacyReasonManual": "수동 초기화",
       "legacyReasonCheck": "백그라운드 확인"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "이 계정의 인스턴스 설정을 적용하려면 Cockpit Tools 데스크톱 앱을 실행하세요.",
+    "standaloneProfileMismatch": "터미널과 데스크톱 앱의 기본 Codex 폴더가 다릅니다. 대상 인스턴스에서 계정을 전환하세요."
   },
   "githubCopilot": {
     "title": "GitHub Copilot 계정 관리",
@@ -7745,7 +7779,12 @@
     "switchTo": "이 계정으로 전환",
     "noRecommendation": "더 나은 추천 없음",
     "noData": "데이터 없음",
-    "viewAllAccounts": "모든 계정 보기"
+    "viewAllAccounts": "모든 계정 보기",
+    "serviceMembers": "구성원",
+    "readUnavailable": "계정을 일시적으로 불러올 수 없습니다",
+    "readFailed": "{{names}} 불러오기 실패. 기존 데이터를 표시합니다.",
+    "readSlow": "{{names}} 불러오는 중. 기존 데이터가 최신이 아닐 수 있습니다.",
+    "readWaiting": "{{names}} 불러오기 대기 중"
   },
   "error": {
     "fileCorrupted": {
@@ -9149,6 +9188,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "첫 버전에서는 기업 테넌트를 확실하게 고정할 수 없어 개인 WorkBuddy 계정만 지원합니다.",
       "sourceUnavailable": "이 WorkBuddy 계정을 사용할 수 없습니다. 로그인 상태를 확인하세요. 다른 계정으로 재시도하지 않습니다."
+    },
+    "sort": {
+      "activationFailed": "사용자 지정 정렬 사용 여부를 저장하지 못했습니다.",
+      "orderFailed": "계정 순서를 저장하지 못했습니다."
+    },
+    "recovery": {
+      "conflicts": "WorkBuddy에서 최근 변경 사항 {{count}}개를 유지했습니다. 복구 기록은 {{path}}에 있습니다.",
+      "failed": "WorkBuddy 세션을 복구하지 못했습니다. {{error}}",
+      "loginChanged": "WorkBuddy 로그인 상태가 변경되어 최신 상태를 유지했습니다. 다시 시도하세요.",
+      "loginUnavailable": "WorkBuddy 로그인 정보를 읽을 수 없습니다."
     }
   },
   "minimaxCode": {
@@ -9629,7 +9678,9 @@
     "invalidCode": "유효하지 않은 키",
     "copyCode": "코드 복사",
     "copied": "복사됨",
-    "refreshIn": "{{time}}초"
+    "refreshIn": "{{time}}초",
+    "show": "선택한 계정과 인증 코드 표시",
+    "hide": "선택한 계정과 인증 코드 숨기기"
   },
   "relay": {
     "pageTitle": "전용 중계소",
@@ -9934,6 +9985,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "출구 IP 확인",
+      "recheck": "다시 확인",
+      "scope": "클릭할 때만 claude.ai(Cloudflare)에 요청하며 계정 정보, 쿠키, 인증 정보는 전송하지 않습니다. 로그인할 때의 출구 IP는 이번 결과와 다를 수 있습니다.",
+      "failed": "출구 IP를 확인할 수 없습니다. 다시 시도하거나 바로 로그인하세요."
+    },
     "officialCliLogin": {
       "tab": "Claude Code 로그인",
       "description": "공식 Claude Code CLI가 브라우저를 열어 로그인을 완료합니다. 이후 여기에서 로그인 상태를 확인하세요.",
@@ -10538,6 +10595,8 @@
       "function": "함수 도구",
       "custom": "사용자 도구",
       "namespace": "도구 네임스페이스",
+      "code_mode_only": "검색 및 코드 모드",
+      "responses_tool_search": "Responses · 도구 검색",
       "tool_search_client": "클라이언트 도구 검색",
       "tool_search": "호스팅 도구 검색",
       "web_search": "웹 검색",
@@ -10842,7 +10901,7 @@
         "windowDrop": "구간 감소"
       },
       "smart": {
-        "subtitle": "최근 할당량 차감과 로컬 사용량을 자동 결합해 Pro / Ultra 100% 주간 API 환산 가치와 Gemini 4 Neon 토큰을 계산합니다.",
+        "subtitle": "{{range}} 동안의 할당량 차감 내역과 로컬 사용량을 바탕으로 Pro 또는 Ultra 계정 하나의 주간 할당량에 해당하는 API 비용과 Gemini 4 Neon 토큰 수를 추정합니다.",
         "tierCardTitle": "{{tier}} 주간 할당량 환산",
         "accountCountShort": "{{count}}개 계정",
         "carpoolBadge": "공유 풀",
@@ -10855,7 +10914,7 @@
         "neonWeeklyTokens": "Gemini 4 Neon 환산 토큰 (100% 주간)",
         "neonH5Inline": "5h {{h5}} · 가중 {{rate}}/1M",
         "neonRateOnly": "가중 단가 {{rate}}/1M",
-        "cacheBasis": "캐시 적중 {{pct}}% · 최근 {{days}}일 자동 보정",
+        "cacheBasis": "{{range}} · 캐시 적중률 {{pct}}%",
         "remainingNeon": "예상 잔여: {{tokens}} Neon",
         "carpoolSectionTitle": "Ultra 공유 풀 · 이 기기 사용량",
         "carpoolSectionHint": "현재 주기에서 공유 풀 전체 소모량과 이 기기의 사용 비중을 분리해 표시합니다",
@@ -11524,7 +11583,8 @@
       "onlineHint": "검색어는 skills.sh로 전송됩니다. 공개 저장소를 탐색하거나 가져올 때 GitHub에 접속합니다.",
       "pauseNote": "비활성화하면 Cockpit이 로컬에 사본을 저장하고 클라이언트에서 항목을 제거합니다. 활성화하면 복원합니다.",
       "libraryNote": "설정과 자격 증명은 로컬에 저장됩니다. 선택한 플랫폼에서 기존 설정을 유지하며 추가하거나 활성화합니다.",
-      "syncNote": "동기화하면 명령, 인수, 환경 변수와 헤더의 자격 증명이 기록됩니다. 클라이언트를 다시 시작해야 할 수 있습니다."
+      "syncNote": "동기화하면 명령, 인수, 환경 변수와 헤더의 자격 증명이 기록됩니다. 클라이언트를 다시 시작해야 할 수 있습니다.",
+      "diffFilter": "차이"
     }
   },
   "accountGuide": {
@@ -11638,6 +11698,7 @@
     "fieldKeyPath": "개인 키 경로",
     "fieldCodexHome": "원격 Codex 디렉터리",
     "fieldClaudeHome": "원격 Claude Code 디렉터리",
-    "fieldAntigravityHome": "원격 Antigravity 디렉터리"
+    "fieldAntigravityHome": "원격 Antigravity 디렉터리",
+    "targetChanged": "대상 환경이 변경되었습니다. 현재 환경에서 계정을 다시 선택하세요."
   }
 }

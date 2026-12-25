@@ -2331,13 +2331,15 @@ fn apply_desktop_web_profile(account: &mut ClaudeAccount, profile: &Value) -> bo
     applied
 }
 
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts: Vec<ClaudeAccount> = account_ids
-        .iter()
-        .filter_map(|id| load_account_file(id))
-        .filter(|account| account.auth_mode != ClaudeAuthMode::DesktopOAuth)
-        .collect();
-    serde_json::to_string_pretty(&accounts).map_err(|e| format!("序列化导出 JSON 失败: {}", e))
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    crate::modules::account_export::collect(account_ids, load_account_file, |account| {
+        (
+            &account.id,
+            account.auth_mode != ClaudeAuthMode::DesktopOAuth,
+        )
+    })
 }
 
 pub fn read_config_file(path: &Path) -> Result<Option<Value>, String> {

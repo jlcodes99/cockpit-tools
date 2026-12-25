@@ -66,6 +66,21 @@ pub struct CodexAccount {
     pub api_provider_name: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub api_supports_websockets: bool,
+    // Read the projection requirements without granting this CLI ownership of them.
+    #[serde(default, skip_serializing)]
+    pub(crate) api_wire_api: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(crate) api_instance_access_mode: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(crate) bound_oauth_account_id: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(crate) api_credential_ref: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(crate) api_credential_kind: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(crate) upstream_grok_account_id: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(crate) api_image_generation_account_ids: Vec<String>,
     #[serde(default)]
     pub bound_oauth_use_local_gateway: bool,
     pub user_id: Option<String>,
@@ -196,13 +211,19 @@ pub struct CodexAuthFile {
         skip_serializing_if = "Option::is_none"
     )]
     pub agent_identity: Option<CodexAgentIdentity>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_access_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_refresh: Option<serde_json::Value>, // 可以是字符串或数字
 }
 
 /// auth.json 中的 tokens 字段
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodexAuthTokens {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_provenance: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_owner_id: Option<serde_json::Value>,
     pub id_token: String,
     pub access_token: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -290,6 +311,13 @@ impl CodexAccount {
             api_provider_id: None,
             api_provider_name: None,
             api_supports_websockets: false,
+            api_wire_api: None,
+            api_instance_access_mode: None,
+            bound_oauth_account_id: None,
+            api_credential_ref: None,
+            api_credential_kind: None,
+            upstream_grok_account_id: None,
+            api_image_generation_account_ids: Vec::new(),
             bound_oauth_use_local_gateway: false,
             user_id: None,
             plan_type: None,

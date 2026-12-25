@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { withCliLaunchPath } from '../utils/cliLaunchPath';
 import { invoke } from '@tauri-apps/api/core';
 import { withClaudeProfileErrors } from './claudeProfileErrors';
@@ -190,6 +191,16 @@ export async function importClaudeCliFromLocal(): Promise<ClaudeAccount> {
   return await invoke('import_claude_cli_from_local');
 }
 
+export interface ClaudeLoginIpReport {
+  ip: string;
+  country: string;
+  checkedAt: number;
+}
+
+export function checkClaudeLoginIp(): Promise<ClaudeLoginIpReport> {
+  return invoke('claude_login_ip');
+}
+
 export async function claudeDesktopLoginStart(progressId?: string): Promise<ClaudeDesktopLoginStartResponse> {
   const raw = await invoke<ClaudeDesktopLoginStartResponseRaw>('claude_desktop_login_start', {
     progressId: progressId || null,
@@ -219,9 +230,7 @@ export function getClaudeCliLoginStatus(): Promise<boolean> {
   return withCliLaunchPath('claude_cli', () => invoke('claude_cli_login_status'));
 }
 
-export async function exportClaudeAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_claude_accounts', { accountIds });
-}
+export const exportClaudeAccounts = accountExporter('export_claude_accounts');
 
 export async function refreshClaudeQuota(accountId: string): Promise<ClaudeAccount> {
   return await invoke('refresh_claude_quota', { accountId });

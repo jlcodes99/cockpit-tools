@@ -360,7 +360,7 @@ fn read_history(
     to: i64,
     interval: i64,
 ) -> rusqlite::Result<QuotaHistory> {
-    let mut query = conn.prepare(
+    let mut query = conn.prepare_cached(
         "SELECT observed_at, short_remaining, weekly_remaining
          FROM quota_samples WHERE account_id=?1 AND identity=?2
            AND observed_at>=?3 AND observed_at<?4 ORDER BY observed_at",
@@ -396,6 +396,25 @@ fn read_history(
     })
 }
 
+fn open_reader() -> Result<Option<Connection>, String> {
+    let path = history_path()?;
+    if !path.try_exists().map_err(|error| error.to_string())? {
+        return Ok(None);
+    }
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|error| error.to_string())?;
+    conn.busy_timeout(Duration::from_millis(500))
+        .map_err(|error| error.to_string())?;
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if version == 0 {
+        // A newly opened file may still be waiting on its first schema commit.
+        return Ok(None);
+    }
+    Ok(Some(conn))
+}
+
 #[tauri::command]
 pub(crate) async fn get_codex_quota_history(
     account_id: String,
@@ -415,21 +434,9 @@ pub(crate) async fn get_codex_quota_history(
     tokio::task::spawn_blocking(move || {
         let account = codex_account::load_account_checked(&account_id)?
             .ok_or("CODEX_QUOTA_HISTORY_ACCOUNT_NOT_FOUND")?;
-        let path = history_path()?;
-        if !path.try_exists().map_err(|error| error.to_string())? {
+        let Some(conn) = open_reader()? else {
             return Ok(empty());
-        }
-        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|error| error.to_string())?;
-        conn.busy_timeout(Duration::from_millis(500))
-            .map_err(|error| error.to_string())?;
-        let version: i64 = conn
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .map_err(|error| error.to_string())?;
-        if version == 0 {
-            // A newly opened file may still be waiting on its first schema commit.
-            return Ok(empty());
-        }
+        };
         read_history(
             &conn,
             &account_id,
@@ -442,4 +449,140 @@ pub(crate) async fn get_codex_quota_history(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PoolMember {
+    id: String,
+    created_at: i64,
+    user_id: Option<String>,
+    account_id: Option<String>,
+    organization_id: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct MemberHistory {
+    id: String,
+    history: Option<QuotaHistory>,
+}
+
+fn query_members(
+    members: Vec<PoolMember>,
+    from: i64,
+    to: i64,
+    conn: Option<&Connection>,
+    accounts: impl Iterator<Item = CodexAccount>,
+) -> Vec<MemberHistory> {
+    let current: std::collections::HashMap<_, _> = accounts.map(|a| (a.id.clone(), a)).collect();
+    members
+        .into_iter()
+        .map(|m| {
+            let history = current
+                .get(&m.id)
+                .filter(|a| {
+                    a.created_at == m.created_at
+                        && a.user_id == m.user_id
+                        && a.account_id == m.account_id
+                        && a.organization_id == m.organization_id
+                })
+                .and_then(|account| match conn {
+                    Some(conn) => read_history(
+                        conn,
+                        &m.id,
+                        &account_identity(account),
+                        from,
+                        to,
+                        15 * MINUTE,
+                    )
+                    .map_err(|e| {
+                        logger::log_warn(&format!("[Codex quota history] Member unavailable: {e}"))
+                    })
+                    .ok(),
+                    None => Some(QuotaHistory {
+                        interval_minutes: 15,
+                        ..Default::default()
+                    }),
+                });
+            MemberHistory { id: m.id, history }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub(crate) async fn get_codex_pool_quota_history(
+    members: Vec<PoolMember>,
+    from: i64,
+    to: i64,
+) -> Result<Vec<MemberHistory>, String> {
+    if from < 0 || to <= from || to - from > DAY || members.len() > BATCH_SIZE {
+        return Err("CODEX_QUOTA_HISTORY_INVALID_RANGE".into());
+    }
+    tokio::task::spawn_blocking(move || {
+        let ids: Vec<_> = members.iter().map(|m| m.id.clone()).collect();
+        let conn = open_reader()?;
+        let result = query_members(
+            members,
+            from,
+            to,
+            conn.as_ref(),
+            codex_account::load_accounts_for_routing(&ids),
+        );
+        Ok(result)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+#[test]
+fn pool_history_is_indexed_and_isolates_missing_or_changed_identity() {
+    let db = Connection::open_in_memory().unwrap();
+    initialize(&db).unwrap();
+    let owner = |id: &str| {
+        let mut value = CodexAccount::new(
+            id.to_string(),
+            "fixture@invalid".into(),
+            crate::models::codex::CodexTokens {
+                access_token: String::new(),
+                id_token: String::new(),
+                refresh_token: None,
+            },
+        );
+        value.created_at = 42;
+        value.organization_id = Some("org".into());
+        value
+    };
+    let row = |id: &str| PoolMember {
+        id: id.to_string(),
+        created_at: 42,
+        user_id: None,
+        account_id: None,
+        organization_id: Some("org".into()),
+    };
+    for (id, remaining) in [("one", 10), ("second", 20)] {
+        db.execute("INSERT INTO quota_samples(account_id,identity,minute,observed_at,short_remaining,weekly_remaining)
+            VALUES(?1,?2,1,60000,?3,NULL)",params![id,account_identity(&owner(id)),remaining]).unwrap();
+    }
+    let mut wrong = row("one");
+    wrong.organization_id = Some("old".into());
+    let results = query_members(
+        vec![row("one"), row("missing"), wrong, row("second")],
+        0,
+        DAY,
+        Some(&db),
+        [owner("one"), owner("second")].into_iter(),
+    );
+    assert_eq!(
+        results[0].history.as_ref().unwrap().points[0].short_remaining,
+        Some(10)
+    );
+    assert!(results[1].history.is_none() && results[2].history.is_none());
+    assert_eq!(
+        results[3].history.as_ref().unwrap().points[0].short_remaining,
+        Some(20)
+    );
+    let plan:String=db.query_row("EXPLAIN QUERY PLAN SELECT observed_at, short_remaining, weekly_remaining
+        FROM quota_samples WHERE account_id=?1 AND identity=?2 AND observed_at>=?3 AND observed_at<?4 ORDER BY observed_at",
+        params!["one","org",0,DAY],|r|r.get(3)).unwrap();
+    assert!(plan.contains("quota_samples_observation"), "{plan}");
 }

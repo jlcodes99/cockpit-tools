@@ -1,9 +1,9 @@
 import { CodexAccountAliasEditor } from "../components/codex/CodexAccountAliasEditor";
-import { CODEX_ALIAS_CHANGED } from "../utils/codexAccountAlias";
+import { subscribeCodexAccountAliases } from "../utils/codexAccountAlias";
 import { invoke } from "@tauri-apps/api/core";
 import type { CodexServiceModelScope } from "../utils/codexModelRoutingValue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Play, RefreshCw, Settings, X } from "lucide-react";
+import { Pencil, Play, RefreshCw, Settings, X } from "lucide-react";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { useTranslation } from "react-i18next";
 import { PlatformInstancesContent } from "../components/platform/PlatformInstancesContent";
@@ -108,18 +108,10 @@ export function CodexInstancesContent({
   localAccessLaunchPreviewSummary,
   localAccessLaunchPreviewActions,
 }: CodexInstancesContentProps = {}) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const instanceStore = useCodexInstanceStore();
   const [aliasRevision, setAliasRevision] = useState(0);
-  useEffect(() => {
-    const refresh = () => setAliasRevision((value) => value + 1);
-    window.addEventListener(CODEX_ALIAS_CHANGED, refresh);
-    window.addEventListener("storage", refresh);
-    return () => {
-      window.removeEventListener(CODEX_ALIAS_CHANGED, refresh);
-      window.removeEventListener("storage", refresh);
-    };
-  }, []);
+  useEffect(() => subscribeCodexAccountAliases(() => setAliasRevision(value => value + 1)), []);
   const {
     accounts: storeAccounts,
     currentAccount,
@@ -161,6 +153,7 @@ export function CodexInstancesContent({
     null,
   );
   const [syncingAllRecords, setSyncingAllRecords] = useState(false);
+  const [editingAlias, setEditingAlias] = useState(false);
   const [showResumeSettings, setShowResumeSettings] = useState(false);
   const [autoSyncUpdating, setAutoSyncUpdating] = useState(false);
   const [showSyncSettingsModal, setShowSyncSettingsModal] = useState(false);
@@ -653,6 +646,13 @@ export function CodexInstancesContent({
 
   const syncAllRecordsSettingsButton = (
     <div className="codex-sync-records-actions">
+      {storeAccounts.length > 0 && (
+        <button type="button" className="btn btn-secondary icon-only"
+          title={t("codex.accountAlias.edit")} aria-label={t("codex.accountAlias.edit")}
+          aria-expanded={editingAlias} onClick={() => setEditingAlias(open => !open)}>
+          <Pencil size={16} />
+        </button>
+      )}
       <button type="button" className="btn btn-secondary icon-only"
         disabled={!instanceStore.instances.length}
         onClick={() => setShowResumeSettings(true)}
@@ -686,6 +686,10 @@ export function CodexInstancesContent({
     ? storeAccounts.find((account) => account.id === localDisplayId)
     : null) ?? (defaultInstance?.followLocalAccount ? currentAccount : null);
 
+  const localName = localDisplayAccount && showLocalDefaultAccount
+    ? maskSensitiveValue(resolvePresentation(localDisplayAccount).displayName || localDisplayAccount.email, isPrivacyModeEnabledByDefault())
+    : null;
+
   const cliLaunchAccount = launchModal?.accountId ? accountMap.get(launchModal.accountId) : undefined;
   const cliLaunchAccountLabel = cliLaunchAccount
     ? maskSensitiveValue(
@@ -713,23 +717,22 @@ export function CodexInstancesContent({
             </button>
           </div>
         )}
-        <div className="codex-alias-toolbar">
-          <CodexAccountAliasEditor accounts={storeAccounts} renderBadge={renderCodexPlanBadge} mask={(value) =>
-            maskSensitiveValue(value, isPrivacyModeEnabledByDefault())
-          } />
-          {localDisplayAccount && showLocalDefaultAccount && (
-            <span>
-              {defaultInstance.followLocalAccount
-                ? (i18n.language.toLowerCase().startsWith('zh') ? '默认实例跟随：' : 'Default instance follows: ')
-                : (i18n.language.toLowerCase().startsWith('zh') ? '本机 Codex 当前登录：' : 'Local Codex sign-in: ')}
-              {(() => {
-                const account = localDisplayAccount;
-                const name = resolvePresentation(account).displayName || account.email;
-                return maskSensitiveValue(name, isPrivacyModeEnabledByDefault() && name.includes("@"));
-              })()}
-            </span>
-          )}
-        </div>
+        {(editingAlias || localName) && (
+          <div className="codex-alias-toolbar">
+            {editingAlias && (
+              <CodexAccountAliasEditor accounts={storeAccounts} renderBadge={renderCodexPlanBadge}
+                onClose={() => setEditingAlias(false)}
+                mask={value => maskSensitiveValue(value, isPrivacyModeEnabledByDefault())} />
+            )}
+            {localName && localDisplayAccount && (
+              <div className="codex-instance-signin">
+                <span>{t(defaultInstance?.followLocalAccount ? 'codex.instances.followingLocal' : 'codex.instances.localSignIn')}</span>
+                <strong title={localName}>{localName}</strong>
+                {renderCodexPlanBadge(localDisplayAccount)}
+              </div>
+            )}
+          </div>
+        )}
         <PlatformInstancesContent
           instanceStore={instanceStore}
           accounts={accountsWithDisplayName}

@@ -36,7 +36,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: dist
-          key: frontend-v1-${{ hashFiles('package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'tsconfig*.json', 'src/**', 'public/**', 'announcements.json', 'remote-config.json', 'scripts/check_locales.cjs', 'scripts/sync-version.js', '.github/workflows/build-matrix.yml') }}
+          key: frontend-v2-${{ hashFiles('package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'tsconfig*.json', 'src/**', 'public/**', 'announcements.json', 'remote-config.json', 'resources/codex/codex_client_models.json', 'resources/codex/models.json', 'scripts/codex-model-projection.ts', 'scripts/react-singleton.ts', 'scripts/sync-version.js', '.github/workflows/build-matrix.yml') }}
 
       - name: "🟢 Set up Node.js"
         if: steps.frontend-cache.outputs.cache-hit != 'true'
@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .ci-cache/frontend.tsbuildinfo
-          key: typescript-v1-${{ hashFiles('package-lock.json', 'tsconfig*.json') }}-${{ hashFiles('src/**', 'vite.config.ts') }}
+          key: typescript-v1-${{ hashFiles('package-lock.json', 'tsconfig*.json') }}-${{ hashFiles('src/**', 'vite.config.ts', 'resources/codex/codex_client_models.json', 'resources/codex/models.json', 'scripts/codex-model-projection.ts', 'scripts/react-singleton.ts') }}
           restore-keys: |
             typescript-v1-${{ hashFiles('package-lock.json', 'tsconfig*.json') }}-
 
@@ -64,7 +64,6 @@ jobs:
         run: |
           mkdir -p .ci-cache
           npm run sync-version
-          node scripts/check_locales.cjs
           npx tsc --incremental --tsBuildInfoFile .ci-cache/frontend.tsbuildinfo --noEmit
           npx vite build
 
@@ -115,6 +114,10 @@ jobs:
 
       - name: 📦 Install frontend dependencies
         run: npm ci
+
+      # Locale references also come from Rust sources outside the dist cache.
+      - name: 🧪 Check translations and source references
+        run: node scripts/check_locales.cjs
 
       - name: 🧪 TypeScript regression tests
         run: npm test
@@ -219,10 +222,29 @@ jobs:
           name: build-inputs
           path: .
 
+      - name: "🧪 Standalone account profile regression tests"
+        if: matrix.cache_target == 'linux-x86_64' || matrix.cache_target == 'windows' || matrix.cache_target == 'macos-aarch64'
+        shell: bash
+        run: |
+          cargo test --locked --package cockpit-cli --test codex_local
+          cargo test --locked --package cockpit-core --no-default-features --lib -- \
+            profile_commit::tests switch_write_tests --test-threads=2
+
+      - name: "🧪 Windows profile handoff and recovery"
+        if: matrix.cache_target == 'windows'
+        shell: bash
+        run: |
+          cargo test --locked --package cockpit-tools --lib -- \
+            wsl_service account_storage_tests interrupted_detail_delete --test-threads=2
+
       - name: "🧪 Test account, proxy, usage and gateway regressions"
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           cargo test --locked --package cockpit-tools --lib -- \
+            account_storage_tests account_export:: provider_account_deletion:: codex_account::discovery:: \
+            delete_recovery_keeps_terminal_selection workbuddy_session_transfer:: workbuddy_account::switch_source_tests wsl_service \
+            pool_history_is_indexed budget_storage:: reset_credit_details_match \
+            spacing_keeps_multiline path_lock_registry \
             codebuddy_session_transfer antigravity_token_usage:: \
             antigravity_oauth_tests account_auto_switch_groups:: new_antigravity_model_tests:: \
             native_antigravity_refresh managed_speed_tests speed_catalog_tests official_model_sync_tests \

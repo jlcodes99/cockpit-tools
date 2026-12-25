@@ -3,9 +3,11 @@ import { countVisibleAccountActions } from '../utils/accountToolbarLayout';
 
 export const AccountToolbarActionLimit = createContext<number | null>(null);
 
-export function AccountOverviewToolbar({ children, className = '' }: {
+export function AccountOverviewToolbar({ children, className = '', compactBelow = 0, onCompactChange }: {
   children: ReactNode;
   className?: string;
+  compactBelow?: number;
+  onCompactChange?: (compact: boolean) => void;
 }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [actionLimit, setActionLimit] = useState(Infinity);
@@ -48,6 +50,12 @@ export function AccountOverviewToolbar({ children, className = '' }: {
       const style = getComputedStyle(container);
       const availableWidth = container.clientWidth
         - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const compact = availableWidth < compactBelow;
+      onCompactChange?.(compact);
+      if (compact) {
+        setActionLimit(0);
+        return;
+      }
       const controlSize = parseFloat(style.getPropertyValue('--account-control-size'));
       const searchBasis = parseFloat(style.getPropertyValue('--account-search-basis'));
       const fixedWidths = fixed.map(element => element.classList.contains('search-box')
@@ -75,7 +83,7 @@ export function AccountOverviewToolbar({ children, className = '' }: {
       resize.disconnect();
       mutations.disconnect();
     };
-  }, []);
+  }, [compactBelow, onCompactChange]);
 
   return (
     <AccountToolbarActionLimit.Provider value={actionLimit}>

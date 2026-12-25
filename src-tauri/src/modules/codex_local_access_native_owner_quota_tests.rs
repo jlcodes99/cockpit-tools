@@ -2272,12 +2272,20 @@ async fn provider_search_responses_http_preserves_only_negotiated_discovery_and_
             .unwrap()
             .api_base_url = Some(base.clone());
     }
-    for enabled in [true, false] {
+    for (advertised, declaration, enabled) in [
+        (true, None, true),
+        (false, None, false),
+        (false, Some("search"), true),
+        (false, Some("code_mode_only"), true),
+        (false, None, false),
+    ] {
+        gateway.host.bridge.lock().await.account_overrides.get_mut("pool-b")
+            .unwrap().api_responses_tools = declaration.map(str::to_owned);
         crate::modules::codex_provider_tool_search::fixture(
             &base,
             "fixture-unused-api-key",
             "responses",
-            json!({"data":[{"id":model,"supports_search_tool":enabled}]}),
+            json!({"data":[{"id":model,"supports_search_tool":advertised}]}),
         );
         let models: Value = gateway
             .client
@@ -2296,6 +2304,7 @@ async fn provider_search_responses_http_preserves_only_negotiated_discovery_and_
             .find(|row| row["slug"] == model)
             .unwrap();
         assert_eq!(astra["supports_search_tool"], enabled);
+        assert_eq!(astra["tool_mode"] == "code_mode_only", declaration == Some("code_mode_only"));
         let thread = uuid::Uuid::new_v4().to_string();
         let response = gateway.client.post(format!("http://{}/v1/responses",gateway.service.addr))
             .bearer_auth("fixture-primary-key").header("session-id",&thread).header("thread-id",&thread)

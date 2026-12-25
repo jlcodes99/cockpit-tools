@@ -56,19 +56,27 @@ pub async fn import_from_files(
 }
 
 #[tauri::command]
-pub async fn export_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    let mut accounts_to_export = Vec::new();
-
-    if account_ids.is_empty() {
-        // 导出全部
-        accounts_to_export = modules::list_accounts()?;
-    } else {
-        for id in &account_ids {
-            if let Ok(account) = modules::load_account(id) {
-                accounts_to_export.push(account);
-            }
-        }
-    }
-
-    modules::import::serialize_accounts_for_export(accounts_to_export)
+pub async fn export_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        let accounts = if account_ids.is_empty() {
+            modules::list_accounts()?
+        } else {
+            account_ids
+                .iter()
+                .filter_map(|id| modules::load_account(id).ok())
+                .collect()
+        };
+        modules::account_export::indexed_with(
+            &account_ids,
+            accounts,
+            |row| &row.id,
+            modules::import::serialize_accounts_for_export,
+        )?
+        .response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

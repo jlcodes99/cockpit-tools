@@ -33,3 +33,29 @@ test('saving only affects the alias store and not other accounts', { concurrency
   saveCodexAccountAlias('a', '  ');
   assert.equal(getCodexAccountAlias(a), '');
 });
+
+test('a large alias table is read once per version and invalidated across windows', { concurrency: false }, () => {
+  let raw: string | null = JSON.stringify(Object.fromEntries(Array.from({ length: 1000 }, (_, id) => [id, String(id)])));
+  let reads = 0;
+  const preferences = { getItem: () => { reads++; return raw; } };
+  const browser = new EventTarget();
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: browser });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: preferences });
+  for (let page = 0; page < 4; page++) {
+    for (let i = 0; i < 1000; i++) assert.equal(getCodexAccountAlias({id: String(i)}), String(i));
+  }
+  assert.equal(reads, 1);
+  const notify = (eventKey: string | null) => browser.dispatchEvent(Object.assign(new Event('storage'), { key: eventKey }));
+  raw = '{"a":"Changed"}';
+  notify(key);
+  assert.equal(getCodexAccountAlias(a), 'Changed');
+  raw = 'not JSON';
+  notify(key);
+  assert.equal(getCodexAccountAlias(a), a.tags[1]);
+  assert.equal(getCodexAccountAlias(b), b.tags[0]);
+  assert.equal(reads, 3);
+  raw = null;
+  notify(null);
+  assert.equal(getCodexAccountAlias(a), a.tags[1]);
+  assert.equal(reads, 4);
+});

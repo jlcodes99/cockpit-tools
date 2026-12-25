@@ -119,6 +119,9 @@ pub(super) fn stream_bootstrap_can_retry(
 }
 
 fn responses_upstream_supports_search(route: &Route) -> bool {
+    if let Some(declared) = route.client_tool_search {
+        return declared;
+    }
     let Some(value) = route
         .headers
         .get("authorization")

@@ -14,13 +14,17 @@ pub async fn list_cursor_accounts() -> Result<Vec<CursorAccount>, String> {
 }
 
 #[tauri::command]
-pub fn delete_cursor_account(account_id: String) -> Result<(), String> {
-    cursor_account::remove_account(&account_id)
+pub async fn delete_cursor_account(account_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || cursor_account::remove_account(&account_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub fn delete_cursor_accounts(account_ids: Vec<String>) -> Result<(), String> {
-    cursor_account::remove_accounts(&account_ids)
+pub async fn delete_cursor_accounts(account_ids: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || cursor_account::remove_accounts(&account_ids))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -40,8 +44,15 @@ pub fn import_cursor_from_local(app: AppHandle) -> Result<Vec<CursorAccount>, St
 }
 
 #[tauri::command]
-pub fn export_cursor_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    cursor_account::export_accounts(&account_ids)
+pub async fn export_cursor_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        cursor_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

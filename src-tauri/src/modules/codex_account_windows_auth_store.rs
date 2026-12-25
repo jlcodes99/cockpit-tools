@@ -30,7 +30,7 @@ mod windows_auth_store {
         fs::read_to_string(get_config_toml_path(base_dir))
             .ok()
             .and_then(|s| {
-                crate::modules::codex_config_format::read_codex_config_doc_from_str(&s).ok()
+                parse_windows_credentials_config(&s).ok()
             })
             .is_some_and(|doc| {
                 doc.get("features")
@@ -151,15 +151,49 @@ mod windows_auth_store {
         };
         doc["secrets"][AUTH_SECRET] = serde_json::Value::String(serialized);
         let ciphertext = encode(&doc, passphrase)?;
+        persist(&file, &ciphertext)
+    }
+
+    fn persist(file: &Path, ciphertext: &[u8]) -> Result<(), String> {
         fs::create_dir_all(file.parent().ok_or("CODEX_AUTH_SECRETS_INVALID")?)
             .map_err(|e| e.to_string())?;
         // tempfile::persist uses replacement semantics on Windows; no delete-before-write gap.
         let mut temporary =
             tempfile::NamedTempFile::new_in(file.parent().unwrap()).map_err(|e| e.to_string())?;
-        std::io::Write::write_all(&mut temporary, &ciphertext).map_err(|e| e.to_string())?;
+        std::io::Write::write_all(&mut temporary, ciphertext).map_err(|e| e.to_string())?;
         temporary.as_file().sync_all().map_err(|e| e.to_string())?;
         temporary.persist(&file).map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    // Undo only a newly written login. Other secret files can share the
+    // user's key, so profile deletion is deliberately a separate operation.
+    #[allow(dead_code)]
+    pub(super) fn clear_login(base_dir: &Path) -> Result<(), String> {
+        if direct(base_dir) {
+            return match entry(base_dir, "Codex Auth", "cli")?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(_) => Err("CODEX_AUTH_KEYRING_DELETE_FAILED".to_string()),
+            };
+        }
+        let file = path(base_dir);
+        if !file.try_exists().map_err(|e| e.to_string())? {
+            return Ok(());
+        }
+        let passphrase = load_secret(&entry(base_dir, "codex", "secrets")?)?
+            .ok_or("CODEX_AUTH_SECRETS_KEY_MISSING")?;
+        let mut doc = decode(
+            &fs::read(&file).map_err(|e| e.to_string())?,
+            passphrase.clone(),
+        )?;
+        let secrets = doc["secrets"]
+            .as_object_mut()
+            .ok_or("CODEX_AUTH_SECRETS_INVALID")?;
+        secrets.remove(AUTH_SECRET);
+        if secrets.is_empty() {
+            return fs::remove_file(file).map_err(|e| e.to_string());
+        }
+        persist(&file, &encode(&doc, passphrase)?)
     }
 
     pub(super) fn delete(base_dir: &Path) -> Result<bool, String> {

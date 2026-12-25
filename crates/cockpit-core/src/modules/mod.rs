@@ -17,6 +17,7 @@ pub mod codebuddy_ext_session;
 pub mod codebuddy_instance;
 pub mod codebuddy_oauth;
 pub mod codex_account;
+pub(crate) mod codex_client_policy;
 pub mod codex_instance;
 pub mod codex_oauth;
 pub mod codex_quota;

@@ -2480,6 +2480,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
       )}
 
       <ExportJsonModal
+        batch={exportModal.batch}
         isOpen={exportModal.showModal}
         title={t('accounts.exportModal.title', '导出 JSON')}
         jsonContent={exportModal.jsonContent}

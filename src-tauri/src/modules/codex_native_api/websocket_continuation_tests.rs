@@ -1458,3 +1458,46 @@ async fn unrecoverable_new_socket_rejection_does_not_duplicate_continuation_atte
     }
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn completed_plugin_history_survives_a_switch_without_running_tools_again() {
+    for manual in [true, false] {
+        let fixture = Fixture::start(
+            Behavior::Continuation { error: exhausted(60), delayed: false, business: None, always: false },
+            ExecutionPolicy { account_switch_rebuild: true, ..policy() }, false,
+        ).await;
+        let thread = uuid::Uuid::new_v4().to_string();
+        let mut socket = connect(&fixture).await;
+        let mut initial = root();
+        let completed = json!({
+            "type":"mcp_call","id":"mcp_history","server_label":"design",
+            "name":"read_node","arguments":"{\"node\":\"fixture\"}",
+            "status":"completed","output":"design result","error":null
+        });
+        initial["input"].as_array_mut().unwrap().extend([
+            json!({"type":"mcp_list_tools","id":"mcpl_history","server_label":"design",
+                   "tools":[{"name":"read_node","input_schema":{"type":"object",
+                        "properties":{"file_id":{"type":"string"}}}}]}),
+            completed.clone(),
+        ]);
+        for (i, mut body) in [initial, next()].into_iter().enumerate() {
+            if i == 1 && manual {
+                select_for_thread(&fixture, &thread, "b");
+            }
+            body["client_metadata"] = json!({"session_id":thread,"thread_id":thread});
+            socket.send(ClientMessage::Text(body.to_string().into())).await.unwrap();
+            let events = terminal(&mut socket).await;
+            assert_eq!(events.last().unwrap()["type"], "response.completed", "manual={manual} turn={i} {events:?}");
+        }
+        {
+            let sent = fixture.second.requests.lock().unwrap();
+            assert_eq!(sent.len(), 1);
+            let body = &sent[0].1;
+            assert!(body.get("previous_response_id").is_none());
+            assert_eq!(body["input"].as_array().unwrap().iter().filter(|item| item["type"] == "mcp_call").count(), 1);
+            assert!(body["input"].to_string().contains("design result"));
+        }
+        let _ = socket.close(None).await;
+        fixture.finish().await;
+    }
+}

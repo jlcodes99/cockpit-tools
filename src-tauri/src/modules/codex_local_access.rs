@@ -3,7 +3,9 @@
 // 调用方、网关生命周期、请求转换和账号池行为均与拆分前一致。
 include!("codex_local_access_foundation.rs");
 include!("codex_local_access_budget.rs");
-include!("codex_local_access_budget_storage.rs");
+#[path = "codex_local_access_budget_storage.rs"]
+mod budget_storage;
+use budget_storage::{persist_key_budget, save_collection_key_usage_to_path};
 include!("codex_local_access_quota_reserve.rs");
 include!("codex_local_access_quota_cooldown.rs");
 include!("codex_local_access_request_transform.rs");
@@ -15,6 +17,8 @@ include!("codex_local_access_request_diagnostics.rs");
 include!("codex_local_access_overload.rs");
 include!("codex_local_access_request_diagnostics_poll.rs");
 include!("codex_local_access_profile_takeover.rs");
+#[path = "codex_local_access_wsl.rs"]
+pub(super) mod wsl;
 include!("codex_local_access_compaction.rs");
 include!("codex_local_access_takeover_maintenance.rs");
 include!("codex_local_access_sidecar_config.rs");

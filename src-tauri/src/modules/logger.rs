@@ -379,9 +379,13 @@ fn is_cdp_diagnostic_message(message: &str) -> bool {
     message.starts_with("[Codex Auth CDP]") || message.starts_with("[Codex Auth Network]")
 }
 
+#[path = "../../../crates/cockpit-core/src/modules/log_credentials.rs"]
+mod log_credentials;
+
 fn sanitize_message(message: &str) -> String {
+    let safe = log_credentials::redact(message);
     EMAIL_REGEX
-        .replace_all(message, |caps: &Captures| mask_email(&caps[0]))
+        .replace_all(&safe, |caps: &Captures| mask_email(&caps[0]))
         .to_string()
 }
 

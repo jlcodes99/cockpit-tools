@@ -170,15 +170,6 @@ pub fn touch_last_used(account_id: &str) -> Result<(), String> {
     save_account_file_indexed(&account, &mut index)
 }
 
-fn delete_account_file(account_id: &str) -> Result<(), String> {
-    let path = resolve_account_file_path(account_id)?;
-    if path.exists() {
-        crate::modules::atomic_write::remove_file_locked(&path)
-            .map_err(|e| format!("删除账号文件失败: {}", e))?;
-    }
-    Ok(())
-}
-
 fn index_store() -> Result<crate::modules::antigravity_account_index_store::IndexStore<KiroAccountIndex>, String> {
     crate::modules::provider_account_index::store(&get_accounts_index_path()?)
 }
@@ -804,33 +795,48 @@ pub async fn refresh_all_tokens() -> Result<Vec<(String, Result<KiroAccount, Str
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {
-    let _lock = KIRO_ACCOUNT_INDEX_LOCK
-        .lock()
-        .map_err(|_| "获取 Kiro 账号锁失败".to_string())?;
-    let _storage_lock = index_store()?.lock_writes()?;
-    let mut index = load_account_index_checked()?;
-    index.accounts.retain(|item| item.id != account_id);
-    index.identity_revision = index.identity_revision.wrapping_add(1);
-    index.identity_maintenance_version = 0;
-    save_account_index(&index)?;
-    delete_account_file(account_id)?;
-    Ok(())
+    remove_accounts(&[account_id.to_string()])
 }
 
 pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
-    for id in account_ids {
-        remove_account(id)?;
-    }
-    Ok(())
+    let account_ids = account_ids
+        .iter()
+        .map(|id| normalize_account_id(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    crate::modules::provider_account_deletion::remove(
+        &KIRO_ACCOUNT_INDEX_LOCK,
+        index_store()?,
+        &account_ids,
+        |ids| {
+            let mut index = load_account_index_checked()?;
+            index
+                .accounts
+                .retain(|item| !ids.contains(item.id.as_str()));
+            index.identity_revision = index.identity_revision.wrapping_add(1);
+            index.identity_maintenance_version = 0;
+            Ok(index)
+        },
+    )
 }
 
 pub fn update_account_tags(account_id: &str, tags: Vec<String>) -> Result<KiroAccount, String> {
-    let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    account.tags = Some(tags);
-    account.last_used = now_ts();
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    Ok(updated)
+    let _lock = KIRO_ACCOUNT_INDEX_LOCK
+        .lock()
+        .map_err(|_| "获取账号写入锁失败")?;
+    let _storage_lock = index_store()?.lock_writes()?;
+    let mut index = load_account_index_checked()?;
+    if !index.accounts.iter().any(|row| row.id == account_id) {
+        return Err("账号不存在".into());
+    }
+    let account: KiroAccount = crate::modules::secure_account_storage::update_stored_tags(
+        &resolve_account_file_path(account_id)?,
+        "kiro",
+        account_id,
+        Some(tags),
+    )?;
+    refresh_summary(&mut index, &account);
+    save_account_index(&index)?;
+    Ok(account)
 }
 
 fn clone_object_value(value: Option<&Value>) -> Option<Value> {
@@ -989,12 +995,12 @@ pub fn import_from_json(json_content: &str) -> Result<Vec<KiroAccount>, String> 
     Ok(result)
 }
 
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts: Vec<KiroAccount> = account_ids
-        .iter()
-        .filter_map(|id| load_account(id))
-        .collect();
-    serde_json::to_string_pretty(&accounts).map_err(|e| format!("序列化失败: {}", e))
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    crate::modules::account_export::collect(account_ids, load_account, |account| {
+        (&account.id, true)
+    })
 }
 
 fn normalize_quota_alert_threshold(raw: i32) -> i32 {

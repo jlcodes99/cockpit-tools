@@ -1,24 +1,55 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-static PATH_WRITE_LOCKS: LazyLock<Mutex<std::collections::HashMap<PathBuf, Arc<Mutex<()>>>>> =
+static PATH_WRITE_LOCKS: LazyLock<Mutex<std::collections::HashMap<PathBuf, Weak<PathWriteLock>>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 
-fn path_write_lock(path: &Path) -> Result<Arc<Mutex<()>>, String> {
-    let normalized = path.to_path_buf();
+struct PathWriteLock {
+    path: PathBuf,
+    mutex: Mutex<()>,
+}
+
+impl std::ops::Deref for PathWriteLock {
+    type Target = Mutex<()>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.mutex
+    }
+}
+
+impl Drop for PathWriteLock {
+    fn drop(&mut self) {
+        if let Ok(mut locks) = PATH_WRITE_LOCKS.lock() {
+            // Another writer may already have installed a new lock for this path.
+            if locks
+                .get(&self.path)
+                .is_some_and(|entry| std::ptr::eq(entry.as_ptr(), self))
+            {
+                locks.remove(&self.path);
+            }
+        }
+    }
+}
+
+fn path_write_lock(path: &Path) -> Result<Arc<PathWriteLock>, String> {
     let mut locks = PATH_WRITE_LOCKS
         .lock()
         .map_err(|_| "文件写入锁表已损坏".to_string())?;
-    Ok(locks
-        .entry(normalized)
-        .or_insert_with(|| Arc::new(Mutex::new(())))
-        .clone())
+    if let Some(lock) = locks.get(path).and_then(Weak::upgrade) {
+        return Ok(lock);
+    }
+    let lock = Arc::new(PathWriteLock {
+        path: path.to_owned(),
+        mutex: Mutex::new(()),
+    });
+    locks.insert(path.to_owned(), Arc::downgrade(&lock));
+    Ok(lock)
 }
 
 /// Hold a file stable while validating it and committing a change to another file.
@@ -699,4 +730,27 @@ pub fn parse_json_with_auto_restore<T: DeserializeOwned>(
             Err(original_err)
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn path_lock_registry_releases_idle_entries_without_splitting_live_locks() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path().join("live");
+    let a = path_write_lock(&p).unwrap();
+    let held = a.lock().unwrap();
+    for i in 0..2000 {
+        drop(path_write_lock(&temp.path().join(i.to_string())).unwrap());
+    }
+    let b = path_write_lock(&p).unwrap();
+    assert!(b.try_lock().is_err());
+    drop(held);
+    assert!(b.try_lock().is_ok());
+    let count = PATH_WRITE_LOCKS
+        .lock()
+        .unwrap()
+        .keys()
+        .filter(|k| k.starts_with(temp.path()))
+        .count();
+    assert_eq!(count, 1);
 }

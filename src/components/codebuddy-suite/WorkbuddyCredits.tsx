@@ -43,6 +43,7 @@ export function WorkbuddyCreditsSummary({
   onGroup,
   onDetails,
   international = false,
+  table = false,
   showBreakdown = false,
   showGroupTimes = false,
 }: {
@@ -50,12 +51,25 @@ export function WorkbuddyCreditsSummary({
   account?: WorkbuddyAccount;
   onDetails?: () => void;
   international?: boolean;
+  table?: boolean;
   showBreakdown?: boolean;
   showGroupTimes?: boolean;
   onGroup?: (group: WorkbuddyCreditGroup) => void;
 }) {
   const { t } = useTranslation();
   const { number, date } = useCreditFormat();
+  if (table && credits.left != null) {
+    return (
+      <div className="workbuddy-credit-table-summary">
+        <span>{t('workbuddy.credits.total')}</span>
+        <strong>{number.format(credits.left)}</strong>
+        {account && <WorkbuddyExpiringCreditsBadge account={account} onClick={onDetails} />}
+        <button type="button" className="btn btn-sm workbuddy-credit-link" onClick={onDetails}>
+          {t('workbuddy.credits.details')} <ChevronRight size={13} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
   return (
     <div className={`workbuddy-credits-summary${onDetails ? ' workbuddy-credits-compact' : ''}`}>
       {credits.left != null && (

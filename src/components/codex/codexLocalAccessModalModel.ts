@@ -367,6 +367,13 @@ export function summarizeAccountPoolHealth(
   return summary;
 }
 
+export function formatAccountPoolHealthDetail(t: TFunction, summary: AccountPoolHealthSummary) {
+  const detail = t("codex.localAccess.accountPoolHealth.detail", { ...summary });
+  if (!summary.unconfirmed) return detail;
+  const pending = t("codex.localAccess.accountPoolHealth.unconfirmed", { count: summary.unconfirmed });
+  return `${detail} · ${pending}`;
+}
+
 export function buildLocalAccessRoutingStrategyOptions(t: TFunction) {
   return [
     {

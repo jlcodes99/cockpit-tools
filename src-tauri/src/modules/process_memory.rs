@@ -306,11 +306,9 @@ mod macos_visibility {
 
 /// Defer optional work before Windows exhausts system-wide commit capacity.
 #[cfg(target_os = "windows")]
-pub(crate) fn background_work_allowed() -> bool {
-    use std::sync::atomic::{AtomicBool, Ordering};
+pub(super) fn remaining_commit_bytes() -> Option<usize> {
     use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
 
-    static PAUSED: AtomicBool = AtomicBool::new(false);
     let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
     let mut info = PERFORMANCE_INFORMATION {
         cb: size,
@@ -318,12 +316,24 @@ pub(crate) fn background_work_allowed() -> bool {
     };
     // SAFETY: info is writable and size is the exact size of the Win32 structure.
     if unsafe { GetPerformanceInfo(&mut info, size) }.is_err() || info.PageSize == 0 {
-        return !PAUSED.load(Ordering::Relaxed);
+        return None;
     }
-    let remaining = info
-        .CommitLimit
-        .saturating_sub(info.CommitTotal)
-        .saturating_mul(info.PageSize);
+    Some(
+        info.CommitLimit
+            .saturating_sub(info.CommitTotal)
+            .saturating_mul(info.PageSize),
+    )
+}
+
+/// Defer optional work before Windows exhausts system-wide commit capacity.
+#[cfg(target_os = "windows")]
+pub(crate) fn background_work_allowed() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static PAUSED: AtomicBool = AtomicBool::new(false);
+    let Some(remaining) = remaining_commit_bytes() else {
+        return !PAUSED.load(Ordering::Relaxed);
+    };
     let changed = PAUSED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |paused| {
         let next = pause_for_commit(remaining, paused);
         (next != paused).then_some(next)

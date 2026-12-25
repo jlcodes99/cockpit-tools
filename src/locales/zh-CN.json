@@ -843,7 +843,8 @@
         "empty": "导入内容为空。",
         "sizeLimit": "导入文件不能超过 {{limit}} MiB。",
         "countLimit": "每次最多导入 {{count}} 个账号。",
-        "itemFailed": "第 {{index}} 条：{{error}}"
+        "itemFailed": "第 {{index}} 条：{{error}}",
+        "invalidJsonAt": "JSON 格式无效，请检查第 {{line}} 行第 {{column}} 列。"
       },
       "externalImport": {
         "bundleInvalidJson": "导入包不是有效 JSON",
@@ -1122,7 +1123,17 @@
       "failed": "操作未完成，已保留最近状态，请重试。",
       "loginAttempt": "尚未确认账号的登录",
       "removed": "已移除的本地账号"
-    }
+    },
+    "scrollHorizontally": "左右滚动查看更多",
+    "accountExport": {
+      "summary": "选中 {{total}} 个，已导出 {{exported}} 个，排除 {{excluded}} 个，读取失败 {{failed}} 个",
+      "retry": "重试失败项",
+      "unreadable": "这些账号无法读取，导出文件只包含成功项",
+      "excluded": "以下账号类型不支持导出",
+      "retryFailed": "重试失败，已保留之前读出的账号。",
+      "incomplete": "有 {{count}} 个账号无法读取，导出不完整。"
+    },
+    "accountDeletePending": "已删除 {{count}} 个账号，暂存文件尚未清理。{{error}}"
   },
   "floatingCard": {
     "selectPlatform": "切换平台",
@@ -2932,6 +2943,7 @@
       "desc": "没有找到符合筛选条件的账号"
     },
     "view": {
+      "saveFailed": "视图已切换，但未能保存。请重新选择以重试。",
       "compact": "紧凑视图",
       "list": "列表视图",
       "grid": "卡片视图"
@@ -3738,6 +3750,12 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "放大",
+      "zoomOut": "缩小",
+      "spendable": "扣除建议保留量后可用",
+      "nextRise": "下次回涨",
+      "dailyCapacity": "预计日均额度（周上限 ÷ 7）",
+      "observedDay": "24 小时记录消耗",
       "projection": "按周期不变、无新增消耗、到期不续订估算",
       "pool": "账号池总览",
       "reserve": "建议周保留量",
@@ -3798,7 +3816,9 @@
       "intervalInvalid": "请输入 1 至 1440 的整数。",
       "empty": "此时段暂无额度采样。",
       "readFailed": "无法读取额度历史。",
-      "noAccount": "添加 Codex 订阅账号后可查看额度历史。"
+      "noAccount": "添加 Codex 订阅账号后可查看额度历史。",
+      "included": "计入当前窗口的 Codex 账号",
+      "incomplete": "本周期有 {{failed}} 个账号的历史未读到，共 {{total}} 个。暂不显示合计。"
     },
     "quotaRecovery": {
       "title": "额度恢复提醒",
@@ -4022,7 +4042,9 @@
           "commandMac": "macOS：pkill -9 -f“CODEX_HOME=<dir>”",
           "commandWin": "Windows: taskkill /F /PID <pid> （匹配 CODEX_HOME）"
         }
-      }
+      },
+      "followingLocal": "默认实例跟随",
+      "localSignIn": "本机 Codex 当前登录"
     },
     "refreshSuccess": "刷新配额成功",
     "refreshFailed": "刷新配额失败: {{error}}",
@@ -4548,6 +4570,7 @@
       "accountPoolHealth": {
         "title": "账号状态",
         "allAvailable": "全部可用 {{count}}",
+        "unconfirmed": "待确认 {{count}}",
         "availableRatio": "可用 {{available}}/{{total}}",
         "issueSummary": "异常 {{abnormal}} · 冷却 {{cooldown}}",
         "detail": "可用 {{available}}/{{total}}，异常 {{abnormal}}，冷却 {{cooldown}}，缺失 {{missing}}，鉴权 {{authError}}，额度 {{quotaLimited}}",
@@ -4557,6 +4580,7 @@
         "dialog": {
           "title": "账号异常",
           "description": "显示账号池与账号异常；只有明确归属账号的故障才提供相应操作。",
+          "unconfirmedDetail": "有 {{count}} 个账号尚未取得最新账号或额度信息，暂不计入可用或异常。",
           "noIssues": "当前没有待展示的异常",
           "unscopedApiKey": "当前 API Key",
           "poolUnavailable": "账号池无可用账号",
@@ -5269,6 +5293,13 @@
         "customMoveDown": "下移",
         "customReset": "重置自定义顺序"
       },
+      "responsesTools": {
+        "title": "Responses 工具能力",
+        "auto": "自动识别",
+        "search": "工具搜索",
+        "code_mode_only": "搜索与代码模式",
+        "hint": "默认按上游声明识别。仅在上游支持时手动启用。代码模式仅对具有该模式的模型生效。"
+      },
       "websockets": {
         "title": "允许 Codex 使用 Responses WebSocket",
         "help": "仅在供应商明确支持 Responses WebSocket 时开启；连接方式可通过 Codex 或代理服务日志确认。",
@@ -5416,7 +5447,8 @@
       "codeReview": "代码审查",
       "codeReviewShort": "审阅",
       "monthlyCreditsHint": "本月 credits 剩余",
-      "monthlyCreditsInline": "Credits：{{value}}"
+      "monthlyCreditsInline": "Credits：{{value}}",
+      "resetCreditReported": "服务端报告 {{count}} 张，当前明细中没有可用卡。"
     },
     "usage": {
       "open": "查看 OpenAI 用量",
@@ -7880,7 +7912,9 @@
       "legacyReasonQuota": "低额度使用",
       "legacyReasonManual": "手动重置",
       "legacyReasonCheck": "后台检查"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "该账号需要 Cockpit Tools 桌面端写入实例配置，请先启动桌面端。",
+    "standaloneProfileMismatch": "终端与桌面端的默认 Codex 目录不同，请在目标实例中切换账号。"
   },
   "codebuddy": {
     "sessionManager": {
@@ -8122,7 +8156,12 @@
     "switchTo": "切换到此账号",
     "noRecommendation": "暂无更好推荐",
     "noData": "暂无数据",
-    "viewAllAccounts": "查看所有账号"
+    "viewAllAccounts": "查看所有账号",
+    "serviceMembers": "成员",
+    "readUnavailable": "暂时无法读取账号",
+    "readFailed": "{{names}} 读取失败，已保留现有数据",
+    "readSlow": "{{names}} 仍在读取，现有数据可能不是最新的",
+    "readWaiting": "{{names}} 正在等待读取"
   },
   "error": {
     "fileCorrupted": {
@@ -9841,6 +9880,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "首版尚不能严格绑定企业租户，仅支持个人 WorkBuddy 来源。",
       "sourceUnavailable": "该 WorkBuddy 来源不可用，请检查登录状态。不会尝试其他账号。"
+    },
+    "sort": {
+      "activationFailed": "未能保存是否启用自定义排序。",
+      "orderFailed": "未能保存账号顺序。"
+    },
+    "recovery": {
+      "conflicts": "WorkBuddy 已保留 {{count}} 处较新的修改。恢复记录保存在 {{path}}。",
+      "failed": "WorkBuddy 会话恢复失败。{{error}}",
+      "loginChanged": "WorkBuddy 登录状态已更改，已保留最新状态。请重试。",
+      "loginUnavailable": "无法读取 WorkBuddy 登录信息。"
     }
   },
   "minimaxCode": {
@@ -10079,7 +10128,9 @@
     "invalidCode": "无效秘钥",
     "copyCode": "复制验证码",
     "copied": "已复制",
-    "refreshIn": "{{time}}s"
+    "refreshIn": "{{time}}s",
+    "show": "显示当前账号和验证码",
+    "hide": "隐藏当前账号和验证码"
   },
   "logViewer": {
     "previewTruncated": "日志过长，仅显示末尾 1 MiB。原文件完整保留。",
@@ -10240,6 +10291,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "查看出口 IP",
+      "recheck": "重新检测",
+      "scope": "点击后向 claude.ai（Cloudflare）查询，不发送账号信息、Cookie 或授权凭据。结果仅代表本次检测，登录时的出口可能不同。",
+      "failed": "未能检测出口 IP。可重试或直接登录。"
+    },
     "officialCliLogin": {
       "tab": "Claude Code 登录",
       "description": "由官方 Claude Code 在终端打开浏览器并完成登录。登录后可在这里检查 CLI 登录状态。",
@@ -10844,6 +10901,8 @@
       "function": "函数工具",
       "custom": "自定义工具",
       "namespace": "工具命名空间",
+      "code_mode_only": "搜索与代码模式",
+      "responses_tool_search": "Responses · 工具搜索",
       "tool_search_client": "客户端工具搜索",
       "tool_search": "托管工具搜索",
       "web_search": "网页搜索",
@@ -11148,7 +11207,7 @@
         "windowDrop": "窗口内扣减"
       },
       "smart": {
-        "subtitle": "自动结合近 14 天配额扣减与本机消耗，直接测算 Pro / Ultra 单号 100% 周额度等价 API 价格与 Gemini 4 Neon 等效 Token，无需手动切周期。",
+        "subtitle": "按{{range}}的配额扣减和本机用量，估算单个 Pro 或 Ultra 账号整周额度对应的 API 费用和 Gemini 4 Neon Token 数。",
         "tierCardTitle": "{{tier}} 周额度等效估算",
         "accountCountShort": "{{count}} 个账号",
         "carpoolBadge": "车队 / 共享",
@@ -11161,7 +11220,7 @@
         "neonWeeklyTokens": "Gemini 4 Neon 等效 Token（100% 周）",
         "neonH5Inline": "5h {{h5}} · 加权 {{rate}}/1M",
         "neonRateOnly": "加权单价 {{rate}}/1M",
-        "cacheBasis": "实测缓存命中 {{pct}}% · 基于近 {{days}} 天自动校准",
+        "cacheBasis": "{{range}} · 实测缓存命中率 {{pct}}%",
         "remainingNeon": "当前套餐预计剩余：{{tokens}} Neon",
         "carpoolSectionTitle": "Ultra 车队共享 · 本机已用额度",
         "carpoolSectionHint": "按本机实际归属消费拆分，直观区分本机用量与车队总消耗",
@@ -11524,7 +11583,8 @@
       "onlineHint": "搜索词会发送到 skills.sh。浏览和导入公开仓库会访问 GitHub。",
       "pauseNote": "停用时，Cockpit 在本机保留配置并从客户端移出，启用时恢复。",
       "libraryNote": "配置和凭据保存在本机库。勾选平台时只新增或启用，不替换已有配置。",
-      "syncNote": "同步会写入命令、参数、环境变量或请求头中的凭据。客户端可能需要重启。"
+      "syncNote": "同步会写入命令、参数、环境变量或请求头中的凭据。客户端可能需要重启。",
+      "diffFilter": "差异"
     }
   },
   "accountGuide": {
@@ -11638,6 +11698,7 @@
     "fieldKeyPath": "私钥路径",
     "fieldCodexHome": "远端 Codex 目录",
     "fieldClaudeHome": "远端 Claude Code 目录",
-    "fieldAntigravityHome": "远端 Antigravity 凭据目录"
+    "fieldAntigravityHome": "远端 Antigravity 凭据目录",
+    "targetChanged": "目标环境已更改，请在当前环境重新选择账号。"
   }
 }

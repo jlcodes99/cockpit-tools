@@ -14,6 +14,9 @@ import { mergePelicanSnapshot } from '../components/codex/pelican/pelicanState';
 type View = 'setup' | 'results' | 'history';
 interface PelicanState {
   visible: boolean;
+  pendingAccountPreviewId: string | null;
+  openAccountPreview: (id: string) => void;
+  takeAccountPreview: () => string | null;
   view: View;
   testMode: CodexPelicanTestMode;
   active: CodexPelicanBatch | null;
@@ -49,6 +52,17 @@ interface PelicanState {
 
 export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   visible: false,
+  pendingAccountPreviewId: null,
+  openAccountPreview: id => {
+    // The account page can mount after the result dialog has been minimized.
+    set({ visible: false, pendingAccountPreviewId: id });
+    window.dispatchEvent(new CustomEvent('app-request-navigate', { detail: 'codex' }));
+  },
+  takeAccountPreview: () => {
+    const id = get().pendingAccountPreviewId;
+    if (id) set({ pendingAccountPreviewId: null });
+    return id;
+  },
   view: 'setup',
   testMode: 'benchmark',
   active: null,

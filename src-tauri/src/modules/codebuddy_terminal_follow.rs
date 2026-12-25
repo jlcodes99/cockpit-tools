@@ -45,6 +45,33 @@ pub(crate) fn sync_current_account(region: Region, account_id: Option<&str>) {
     }
 }
 
+/// Read the pointer once for a batch. Never discard a later selection.
+pub(super) fn clear_removed_pointer(data_dir: &Path, region: Region, ids: &[String]) {
+    use sha2::{Digest, Sha256};
+    let path = pointer_path(data_dir);
+    let Ok(raw) = std::fs::read(&path) else {
+        return;
+    };
+    let Ok(pointer) = serde_json::from_slice::<Pointer>(&raw) else {
+        return;
+    };
+    if pointer.region != region || !ids.contains(&pointer.account_id) {
+        return;
+    }
+    let detail = data_dir
+        .join(region.account_dir())
+        .join(format!("{}.json", pointer.account_id));
+    if !matches!(detail.try_exists(), Ok(false)) {
+        return;
+    }
+    if let Err(error) = atomic_write::remove_file_if_hash_matches(&path, Sha256::digest(raw).into())
+    {
+        super::logger::log_warn(&format!(
+            "[CodeBuddy CLI] Terminal follow pointer removal failed: {error}"
+        ));
+    }
+}
+
 /// True when the current pointer selects exactly this region + account id.
 /// Deletion paths use it so removing one region's current account cannot
 /// clear a pointer that tracks the other region.
@@ -499,6 +526,26 @@ mod terminal_follow_tests {
         std::fs::write(pointer_path(&dir), "not json at all").unwrap();
         assert!(!pointer_in_dir_points_to(&dir, Region::China, "fixture-cn-1"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_recovery_keeps_terminal_selection_after_reimport() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let details = dir.join("codebuddy_accounts");
+        std::fs::create_dir(&details).unwrap();
+        let ids = vec!["same".to_owned()];
+        let raw =
+            pointer_content(dir, Region::International, "same", &dir.join("cli"), "en").unwrap();
+        std::fs::write(pointer_path(dir), raw).unwrap();
+        std::fs::write(details.join("same.json"), "new login").unwrap();
+        clear_removed_pointer(dir, Region::International, &ids);
+        assert!(pointer_in_dir_points_to(dir, Region::International, "same"));
+        std::fs::remove_file(details.join("same.json")).unwrap();
+        clear_removed_pointer(dir, Region::China, &ids);
+        assert!(pointer_in_dir_points_to(dir, Region::International, "same"));
+        clear_removed_pointer(dir, Region::International, &ids);
+        assert!(!pointer_path(dir).exists());
     }
 
     #[test]

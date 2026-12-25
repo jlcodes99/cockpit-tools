@@ -518,8 +518,6 @@ pub fn run() {
             }
         }))
         .setup(move |app| {
-            #[cfg(windows)]
-            codex_cua_proxy::cleanup();
             modules::qoder_oauth::set_account_proxy_resolver(modules::platform_account_proxy::qoder_request_proxy);
             info!("Cockpit Tools 启动...");
             let current_exe = std::env::current_exe()
@@ -561,6 +559,7 @@ pub fn run() {
                     modules::codex_account::schedule_codex_index_migration(),
                     modules::instance_store::schedule_legacy_registries(),
                     modules::provider_index_maintenance::schedule_all(),
+                    modules::workbuddy_session_transfer::schedule_recovery(),
                     modules::cursor_account::schedule_index_migration(),
                     modules::provider_current_state::schedule_migration(),
                     modules::wakeup_verification::schedule_migration(),
@@ -629,25 +628,7 @@ pub fn run() {
             }
 
             // 启动时同步设置合并（移至后台线程，不阻塞窗口显示）
-            std::thread::spawn(|| {
-                let current_config = modules::config::get_user_config();
-                if let Some(merged_language) = modules::sync_settings::merge_setting_on_startup(
-                    "language",
-                    &current_config.language,
-                    None,
-                ) {
-                    info!(
-                        "[SyncSettings] 启动时合并语言设置: {} -> {}",
-                        current_config.language, merged_language
-                    );
-                    if let Err(e) = modules::config::patch_user_config(|config| {
-                        config.language = merged_language;
-                        Ok(())
-                    }) {
-                        logger::log_error(&format!("[SyncSettings] 保存合并后的配置失败: {}", e));
-                    }
-                }
-            });
+            std::thread::spawn(modules::sync_settings::sync_startup_language);
 
             tauri::async_runtime::spawn(modules::codex_proxy_catalog::auto_refresh_loop());
             tauri::async_runtime::spawn(commands::account::auto_refresh::run(app.handle().clone()));
@@ -1048,6 +1029,7 @@ pub fn run() {
             commands::claude::claude_desktop_gateway_list_models,
             commands::claude::claude_cli_login_open,
             commands::claude::claude_cli_login_status,
+            commands::claude::login_ip::claude_login_ip,
             commands::claude::import_claude_cli_from_local,
             commands::claude::claude_desktop_login_start,
             commands::claude::claude_desktop_login_complete,
@@ -1371,6 +1353,7 @@ pub fn run() {
             commands::codex::refresh_codex_quota,
             modules::codex_quota_sync::set_codex_quota_sync_disabled_emails,
             modules::codex_quota_history::get_codex_quota_history,
+            modules::codex_quota_history::get_codex_pool_quota_history,
             modules::codex_session_visibility::pin_restore::codex_restore_backup_pins,
             modules::codex_app_injection::quota_resume::codex_quota_resume_queue,
             modules::platform_quota_history::get_platform_quota_history,
@@ -1509,6 +1492,7 @@ pub fn run() {
             commands::codex::codex_query_model_provider_usage,
             commands::codex::codex_discover_remote_service,
             commands::codex::codex_query_remote_key_data,
+            commands::codex::codex_local_access_get_overview,
             commands::codex::codex_local_access_get_state,
             commands::codex::codex_local_access_refresh_model_data,
             commands::codex::codex_local_access_preview_claude_code_settings,
@@ -2282,12 +2266,15 @@ pub fn run() {
                         modules::t3code_app_injection::stop_all();
                         modules::antigravity_composer_status::stop_all();
                         modules::codex_proxy_engine::shutdown_all();
-                        if wait_for_native {
-                            let preview_app = app_handle.clone();
-                            tauri::async_runtime::spawn(async move {
+                        let app_to_exit = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let previews = async {
+                                if !wait_for_native {
+                                    return;
+                                }
                                 match tokio::time::timeout(
                                     std::time::Duration::from_secs(3),
-                                    modules::codex_pelican_preview::close_all(&preview_app),
+                                    modules::codex_pelican_preview::close_all(&app_to_exit),
                                 )
                                 .await
                                 {
@@ -2299,17 +2286,13 @@ pub fn run() {
                                         "[Window] Pelican preview exit cleanup timed out",
                                     ),
                                 }
-                            });
-                        }
-                        let app_to_exit = app_handle.clone();
-                        tauri::async_runtime::spawn(async move {
-                            if tokio::time::timeout(
+                            };
+                            let gateway = tokio::time::timeout(
                                 std::time::Duration::from_secs(20),
                                 modules::codex_local_access::shutdown_local_access_gateway_for_app_exit(),
-                            )
-                            .await
-                            .is_err()
-                            {
+                            );
+                            let (drained, ()) = tokio::join!(gateway, previews);
+                            if drained.is_err() {
                                 modules::logger::log_warn(
                                     "API service shutdown exceeded the exit deadline",
                                 );
@@ -2323,8 +2306,6 @@ pub fn run() {
                 }
             }
             RunEvent::Exit => {
-                #[cfg(windows)]
-                codex_cua_proxy::cleanup();
                 let first_shutdown = modules::app_lifecycle::begin_shutdown();
                 if first_shutdown {
                     commands::codex_instance::restore_mixed_model_profiles_for_app_exit();

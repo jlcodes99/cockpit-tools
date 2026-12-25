@@ -48,10 +48,11 @@ async fn refresh_managed_account_locked(
     .await
     {
         Ok(new_tokens) => {
-            account.tokens = new_tokens;
-            sync_identity_from_tokens(&mut account);
-            mark_token_chain_updated(&mut account);
-            save_account(&account)?;
+            let account = update_managed_auth(&account, |current| {
+                current.tokens = new_tokens;
+                sync_identity_from_tokens(current);
+                mark_token_chain_updated(current);
+            })?;
             write_managed_account_projections(&account);
             logger::log_info(&format!(
                 "Codex Token Authority 刷新成功: account_id={}, generation={}",
@@ -75,7 +76,12 @@ async fn refresh_managed_account_locked(
                 )
             {
                 let reason = format!("Codex refresh_token 已失效，请重新登录: {}", err);
-                let _ = mark_account_requires_reauth(&mut account, &reason);
+                if let Err(error) = update_managed_auth(&account, |current| {
+                    current.requires_reauth = true;
+                    current.reauth_reason = Some(reason.clone());
+                }) {
+                    logger::log_warn(&format!("[Codex Account] 保存重新授权状态失败: {error}"));
+                }
                 return Err(reason);
             }
             let transient_http = err.split_once("status=").is_some_and(|(_, status)| {
@@ -175,41 +181,53 @@ fn switch_account_with_prepared(
     account_for_write: CodexAccount,
 ) -> Result<CodexAccount, String> {
     let codex_home = get_codex_home();
-    let auth_path = codex_home.join("auth.json");
-    logger::log_info(&format!(
-        "[Codex切号] 开始切换账号: account_id={}, email={}, target_dir={}",
-        account_for_write.id,
-        account_for_write.email,
-        codex_home.display()
-    ));
-    write_account_bundle_to_dir(&codex_home, &account_for_write)?;
-    logger::log_info(&format!(
-        "[Codex切号] 已替换目录登录信息: target_dir={}, target_file={}",
-        codex_home.display(),
-        auth_path.display()
-    ));
-    sync_default_codex_account_to_wsl(&account_for_write);
+    let updated = profile_commit::write(&codex_home, &account_for_write, true, || {
+        let mut index = load_account_index_checked()?;
+        let position = index
+            .accounts
+            .iter()
+            .position(|row| row.id == account_id)
+            .ok_or("CODEX_ACCOUNT_DETAILS_UNAVAILABLE")?;
+        let mut next = account_for_write.clone();
+        next.update_last_used();
+        let path = get_accounts_dir().join(format!("{account_id}.json"));
+        super::secure_account_storage::touch_codex_switch(
+            &account::get_data_dir()?,
+            &path,
+            &next,
+            |saved| {
+                index.accounts[position].last_used = saved.last_used;
+                index.current_account_id = Some(account_id.to_owned());
+                save_account_index(&index)
+            },
+        )
+    })?;
+    sync_default_codex_account_to_wsl(&updated);
+    Ok(updated)
+}
 
-    // 更新索引中的 current_account_id
-    let mut index = load_account_index();
-    index.current_account_id = Some(account_id.to_string());
-    save_account_index(&index)?;
+pub fn profile_key(dir: &Path) -> String {
+    super::codex_client_policy::profile_key(dir)
+}
 
-    // 更新账号的 last_used
-    let mut updated_account = account_for_write.clone();
-    updated_account.update_last_used();
-    save_account(&updated_account)?;
-
-    logger::log_info(&format!("已切换到 Codex 账号: {}", updated_account.email));
-
-    Ok(updated_account)
+pub fn switch_requires_host(account_id: &str) -> Result<bool, String> {
+    let selected = load_account(account_id).ok_or("CODEX_ACCOUNT_DETAILS_UNAVAILABLE")?;
+    super::codex_client_policy::validate_switch(&selected)?;
+    Ok(profile_commit::requires_host(&selected))
 }
 
 pub async fn switch_account_managed(account_id: &str) -> Result<CodexAccount, String> {
     let lock = codex_token_lock_for(account_id);
     let _guard = lock.lock().await;
+    let selected = load_account(account_id).ok_or("CODEX_ACCOUNT_DETAILS_UNAVAILABLE")?;
+    super::codex_client_policy::validate_switch(&selected)?;
+    profile_commit::preflight(&get_codex_home(), &selected)?;
     let account = refresh_managed_account_locked(account_id, false, "switch").await?;
-    switch_account_with_prepared(account_id, account)
+    super::codex_client_policy::validate_switch(&account)?;
+    let id = account_id.to_owned();
+    tokio::task::spawn_blocking(move || switch_account_with_prepared(&id, account))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// 从本地 auth.json 导入账号

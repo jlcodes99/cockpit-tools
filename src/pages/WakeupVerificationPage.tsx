@@ -1,7 +1,7 @@
 import '../styles/pages/wakeup-verification.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { subscribeTauriEvent } from "../utils/tauriEventListener";
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import { AntigravityErrorActions } from '../components/antigravity/AntigravityErrorDialog';
 import { ShieldCheck, X } from 'lucide-react';
@@ -615,8 +615,7 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
   }, [partiallyVisibleAccountsSelected]);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
-    listen<WakeupVerificationProgressPayload>('wakeup://verification-progress', (event) => {
+    return subscribeTauriEvent<WakeupVerificationProgressPayload>('wakeup://verification-progress', (event) => {
       const payload = event.payload;
       if (!payload?.batchId) return;
 
@@ -639,15 +638,7 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
         if (detailMode !== 'running') return prev;
         return payload.batchId;
       });
-    }).then((fn) => {
-      unlisten = fn;
     });
-
-    return () => {
-      if (unlisten) {
-        unlisten();
-      }
-    };
   }, [detailMode]);
 
   const closeConfigModal = () => {

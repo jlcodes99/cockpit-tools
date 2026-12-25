@@ -843,7 +843,8 @@
         "empty": "Import data is empty.",
         "sizeLimit": "Import files must not exceed {{limit}} MiB.",
         "countLimit": "Import up to {{count}} accounts at a time.",
-        "itemFailed": "Item {{index}}: {{error}}"
+        "itemFailed": "Item {{index}}: {{error}}",
+        "invalidJsonAt": "Invalid JSON. Check line {{line}}, column {{column}}."
       },
       "externalImport": {
         "bundleInvalidJson": "The import bundle is not valid JSON",
@@ -1122,7 +1123,17 @@
       "failed": "Could not complete the operation. The last known state is preserved; please retry.",
       "loginAttempt": "Unidentified login attempt",
       "removed": "Removed local account"
-    }
+    },
+    "scrollHorizontally": "Scroll sideways for more",
+    "accountExport": {
+      "summary": "{{total}} selected · {{exported}} exported · {{excluded}} excluded · {{failed}} failed",
+      "retry": "Retry failed items",
+      "unreadable": "These accounts could not be read. The file only includes successful exports.",
+      "excluded": "These account types cannot be exported",
+      "retryFailed": "Retry failed. Previously loaded accounts are still available.",
+      "incomplete": "The export is incomplete. Could not read {{count}} accounts."
+    },
+    "accountDeletePending": "Deleted {{count}} accounts. Temporary files still need cleanup. {{error}}"
   },
   "floatingCard": {
     "selectPlatform": "Switch platform",
@@ -2932,6 +2943,7 @@
       "desc": "No accounts match the current filters"
     },
     "view": {
+      "saveFailed": "The view changed but couldn’t be saved. Select it again to retry.",
       "compact": "Compact view",
       "list": "List view",
       "grid": "Card view"
@@ -3738,6 +3750,12 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "spendable": "Above reserve",
+      "nextRise": "Next refill",
+      "dailyCapacity": "Daily capacity (weekly limit ÷ 7)",
+      "observedDay": "Recorded use · 24h",
       "projection": "Estimate with unchanged cycles, no further usage or renewals",
       "pool": "Pool overview",
       "reserve": "Weekly reserve",
@@ -3798,7 +3816,9 @@
       "intervalInvalid": "Enter a whole number from 1 to 1440.",
       "empty": "No quota samples in this period.",
       "readFailed": "Could not load quota history.",
-      "noAccount": "Add a Codex subscription account to see its quota history."
+      "noAccount": "Add a Codex subscription account to see its quota history.",
+      "included": "Codex accounts in this window",
+      "incomplete": "History is missing for {{failed}} of {{total}} accounts in this window. Totals are hidden."
     },
     "quotaRecovery": {
       "title": "Quota recovery reminder",
@@ -4022,7 +4042,9 @@
           "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"",
           "commandWin": "Windows: taskkill /F /PID <pid> (match CODEX_HOME)"
         }
-      }
+      },
+      "followingLocal": "Default instance follows",
+      "localSignIn": "Local Codex sign-in"
     },
     "refreshSuccess": "Quota refreshed",
     "refreshFailed": "Quota refresh failed: {{error}}",
@@ -4548,6 +4570,7 @@
       "accountPoolHealth": {
         "title": "Account Status",
         "allAvailable": "All OK {{count}}",
+        "unconfirmed": "Pending {{count}}",
         "availableRatio": "OK {{available}}/{{total}}",
         "issueSummary": "Bad {{abnormal}} · Cool {{cooldown}}",
         "detail": "OK {{available}}/{{total}}, bad {{abnormal}}, cooldown {{cooldown}}, missing {{missing}}, auth {{authError}}, quota {{quotaLimited}}",
@@ -4557,6 +4580,7 @@
         "dialog": {
           "title": "Account Issues",
           "description": "Shows pool and account issues. Account actions are offered only for failures attributed to that account.",
+          "unconfirmedDetail": "Pending {{count}}. Current account or quota details are unavailable. These accounts are excluded from both the available and error counts.",
           "noIssues": "No issues to display",
           "unscopedApiKey": "Current API Key",
           "poolUnavailable": "No available pool account",
@@ -5269,6 +5293,13 @@
         "customMoveDown": "Move down",
         "customReset": "Reset custom order"
       },
+      "responsesTools": {
+        "title": "Responses tools",
+        "auto": "Auto",
+        "search": "Tool search",
+        "code_mode_only": "Search and Code Mode",
+        "hint": "Auto uses the provider’s declarations. Enable manually only when supported. Code Mode applies only to models that offer it."
+      },
       "websockets": {
         "title": "Allow Codex to use Responses over WebSocket",
         "help": "Enable only when the provider explicitly supports Responses over WebSocket; confirm the transport in Codex or proxy service logs.",
@@ -5416,7 +5447,8 @@
       "codeReview": "Code Review",
       "codeReviewShort": "Review",
       "monthlyCreditsHint": "Monthly credits remaining",
-      "monthlyCreditsInline": "Credits: {{value}}"
+      "monthlyCreditsInline": "Credits: {{value}}",
+      "resetCreditReported": "The service reports {{count}} credits. None of the listed credits are available."
     },
     "usage": {
       "open": "Open OpenAI usage",
@@ -7880,7 +7912,9 @@
       "legacyReasonQuota": "Low quota",
       "legacyReasonManual": "Manual reset",
       "legacyReasonCheck": "Background check"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "Open the Cockpit Tools desktop app to apply this account’s instance settings.",
+    "standaloneProfileMismatch": "The terminal and desktop app use different default Codex folders. Switch accounts in the intended instance."
   },
   "codebuddy": {
     "sessionManager": {
@@ -8122,7 +8156,12 @@
     "switchTo": "Switch to this account",
     "noRecommendation": "No better recommendation",
     "noData": "No data",
-    "viewAllAccounts": "View all accounts"
+    "viewAllAccounts": "View all accounts",
+    "serviceMembers": "Members",
+    "readUnavailable": "Accounts are temporarily unavailable",
+    "readFailed": "Could not load {{names}}. Existing data is still shown.",
+    "readSlow": "Still loading {{names}}. Existing data may be out of date.",
+    "readWaiting": "Waiting to load {{names}}"
   },
   "error": {
     "fileCorrupted": {
@@ -9841,6 +9880,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "This first release cannot strictly pin an enterprise tenant; only personal WorkBuddy sources are supported.",
       "sourceUnavailable": "This WorkBuddy source is unavailable. Check its sign-in status. No other account will be tried."
+    },
+    "sort": {
+      "activationFailed": "Could not save the custom sort setting.",
+      "orderFailed": "Could not save the account order."
+    },
+    "recovery": {
+      "conflicts": "WorkBuddy kept {{count}} newer changes. The recovery record is in {{path}}.",
+      "failed": "WorkBuddy session recovery failed. {{error}}",
+      "loginChanged": "The WorkBuddy sign-in changed. The latest state was kept. Try again.",
+      "loginUnavailable": "Could not read the WorkBuddy sign-in details."
     }
   },
   "minimaxCode": {
@@ -10079,7 +10128,9 @@
     "invalidCode": "Invalid secret",
     "copyCode": "Copy code",
     "copied": "Copied",
-    "refreshIn": "{{time}}s"
+    "refreshIn": "{{time}}s",
+    "show": "Show selected account and code",
+    "hide": "Hide selected account and code"
   },
   "logViewer": {
     "previewTruncated": "Showing only the last 1 MiB of the log. The original file is unchanged.",
@@ -10240,6 +10291,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "Check exit IP",
+      "recheck": "Check again",
+      "scope": "Checks claude.ai (Cloudflare) only when clicked. No account details, cookies or credentials are sent. Sign-in traffic may use a different exit IP.",
+      "failed": "Could not check the exit IP. Retry or sign in directly."
+    },
     "officialCliLogin": {
       "tab": "Claude Code sign-in",
       "description": "The official Claude Code CLI opens the browser and completes sign-in. Check its sign-in status here afterward.",
@@ -10844,6 +10901,8 @@
       "function": "Function tools",
       "custom": "Custom tools",
       "namespace": "Tool namespaces",
+      "code_mode_only": "Search and Code Mode",
+      "responses_tool_search": "Responses · Tool search",
       "tool_search_client": "Client tool search",
       "tool_search": "Hosted tool search",
       "web_search": "Web search",
@@ -11148,7 +11207,7 @@
         "windowDrop": "Window Drop"
       },
       "smart": {
-        "subtitle": "Auto-estimates Pro / Ultra 100% weekly API-equivalent value and Gemini 4 Neon tokens from recent quota drops and local sessions — no manual cycle selection required.",
+        "subtitle": "{{range}} · Estimates the API cost and Gemini 4 Neon tokens equivalent to one Pro or Ultra account’s full weekly quota using quota changes and local usage.",
         "tierCardTitle": "{{tier}} Weekly Quota Equivalent",
         "accountCountShort": "{{count}} accts",
         "carpoolBadge": "Shared Pool",
@@ -11161,7 +11220,7 @@
         "neonWeeklyTokens": "Gemini 4 Neon Equiv. Tokens (100% Weekly)",
         "neonH5Inline": "5h {{h5}} · {{rate}}/1M",
         "neonRateOnly": "Blended {{rate}}/1M",
-        "cacheBasis": "Cache hit {{pct}}% · Auto-calibrated over {{days}}d",
+        "cacheBasis": "{{range}} · Cache hit rate {{pct}}%",
         "remainingNeon": "Est. Remaining: {{tokens}} Neon",
         "carpoolSectionTitle": "Ultra Shared Pool · This Device Usage",
         "carpoolSectionHint": "Separates this machine's attributed consumption from family / shared-pool total usage",
@@ -11524,7 +11583,8 @@
       "onlineHint": "Search sends your query to skills.sh. Browsing and importing public repositories contacts GitHub.",
       "pauseNote": "When disabled, Cockpit keeps a local copy and removes this entry from the client. Enabling restores it.",
       "libraryNote": "Settings and credentials are stored locally. Selected platforms keep existing configurations and only add or enable services.",
-      "syncNote": "Sync writes commands, arguments and any credentials in environment variables or headers. You may need to restart the client."
+      "syncNote": "Sync writes commands, arguments and any credentials in environment variables or headers. You may need to restart the client.",
+      "diffFilter": "Diff"
     }
   },
   "accountGuide": {
@@ -11638,6 +11698,7 @@
     "fieldKeyPath": "Private Key Path",
     "fieldCodexHome": "Remote Codex Directory",
     "fieldClaudeHome": "Remote Claude Code Directory",
-    "fieldAntigravityHome": "Remote Antigravity Directory"
+    "fieldAntigravityHome": "Remote Antigravity Directory",
+    "targetChanged": "The target environment changed. Select the account again in the current environment."
   }
 }

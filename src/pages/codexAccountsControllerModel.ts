@@ -1,4 +1,5 @@
 import { previewDurableUiSetting, readDurableUiSetting } from "../utils/durableUiSettings";
+import { getCodexAccountAlias } from "../utils/codexAccountAlias";
 import { isCodexPendingOAuthAccount, type CodexApiProviderMode, type CodexBatchDeleteJobStatus } from "../types/codex";
 import type { CodexAccount } from "../types/codex";
 import type { CodexLocalAccessAddressKind, CodexLocalAccessAccountHealth, CodexLocalAccessCollection, CodexLocalAccessOAuthQuotaReserve } from "../types/codexLocalAccess";
@@ -106,8 +107,6 @@ export function inferCodexAccountProviderMode(
   }
   return "custom";
 }
-export const CODEX_OVERVIEW_LAYOUT_MODE_KEY =
-  "agtools.codex.accounts.overview_layout_mode";
 export const CODEX_HIDE_RELAY_QUOTA_LEGACY_KEY =
   "agtools.codex.accounts.hide_relay_quota.v1";
 export const CODEX_LOCAL_ACCESS_EXPANDED_KEY =
@@ -126,13 +125,13 @@ export const EXPIRY_FILTER_FIELD = CODEX_OVERVIEW_FILTER_FIELDS.expiryFilter;
 export const GROUP_FILTER_FIELD = CODEX_OVERVIEW_FILTER_FIELDS.groupFilter;
 export const OAUTH_BINDING_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 
-export type CodexOverviewLayoutMode = "compact" | "list" | "grid";
 export type OAuthBindingTargetKind = "api_key_account" | "local_access";
 export type OAuthBindingQuotaReserveFieldErrors = {
   hourlyPercent?: string;
   weeklyPercent?: string;
 };
 export type CodexAccountNoteFormState = {
+  alias: string;
   switchThresholds?: [number, number];
   note: string;
   twoFactorSecret: string;
@@ -158,6 +157,7 @@ export type CodexAccountNoteFieldErrors = {
 };
 
 export const EMPTY_CODEX_ACCOUNT_NOTE_FORM: CodexAccountNoteFormState = {
+  alias: "",
   note: "",
   twoFactorSecret: "",
   accountPassword: "",
@@ -170,6 +170,7 @@ export function buildCodexAccountNoteForm(
   account?: CodexAccount | null,
 ): CodexAccountNoteFormState {
   return {
+    alias: account ? getCodexAccountAlias(account) : "",
     note: account?.account_note ?? "",
     twoFactorSecret: account?.two_factor_secret ?? "",
     accountPassword: account?.account_password ?? "",
@@ -414,13 +415,6 @@ export function resolveApiKeyUsageMode(
 export interface CodexOverviewGeneralConfig {
   codex_local_access_entry_visible?: boolean;
   codex_hide_relay_quota?: boolean;
-}
-
-export function normalizeCodexOverviewLayoutMode(
-  value: string | null,
-): CodexOverviewLayoutMode | null {
-  if (value === "compact" || value === "list" || value === "grid") return value;
-  return null;
 }
 
 export function isHttpLikeUrl(value: string): boolean {

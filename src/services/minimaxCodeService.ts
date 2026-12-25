@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invokeProviderJsonImport, type ProviderImportProgress } from './providerJsonImport';
 import { invoke } from '@tauri-apps/api/core';
 import type {
@@ -90,9 +91,7 @@ export async function importMinimaxCodeFromLocal(): Promise<MinimaxCodeAccount[]
   return await invoke('import_minimax_code_from_local');
 }
 
-export async function exportMinimaxCodeAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_minimax_code_accounts', { accountIds });
-}
+export const exportMinimaxCodeAccounts = accountExporter('export_minimax_code_accounts');
 
 export async function refreshMinimaxCodeToken(accountId: string): Promise<MinimaxCodeAccount> {
   return await invoke('refresh_minimax_code_token', { accountId });

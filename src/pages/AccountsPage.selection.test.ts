@@ -56,14 +56,10 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
         }
       },
     },
-    '@tauri-apps/api/event': {
-      listen: async (name: string, callback: typeof onRefresh) => {
-        if (name === 'accounts:refresh') onRefresh = callback;
-        return noop;
-      },
-    },
+    '@tauri-apps/api/event': { listen: async () => noop },
     '../utils/tauriEventListener': {
-      subscribeTauriEvent: (name: string, callback: typeof receiveCallback) => {
+      subscribeTauriEvent: (name: string, callback: typeof onRefresh) => {
+        if (name === 'accounts:refresh') onRefresh = callback;
         if (name === 'oauth-callback-received') {
           callbackSubscriptions++;
           receiveCallback = callback;
@@ -110,6 +106,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
         controllerModule.hooks.useState(initial),
     },
     '../hooks/useDurableUiSetting': { useDurableUiSetting: () => null },
+    '../hooks/useAccountsOverviewLayout': { useAccountsOverviewLayout: () => ['grid', noop] },
     '../hooks/useAntigravityRuntimeTarget': { useAntigravityRuntimeTarget: () => 'ide' },
     '../hooks/useLocalHistory': { useLocalHistory: () => history },
     '../hooks/useAntigravityRecycleJob': {
@@ -370,6 +367,37 @@ test('pasted tokens request background quota and JSON keeps saved rows visible t
   assert.doesNotMatch(fixture.flush().addMessage, /importSuccess/);
   assert.match(fixture.flush().addMessage, /messages.antigravityUnifiedLoginUnavailable/);
   assert.equal(fixture.assigned.length, 2);
+});
+
+test('tokens, delimited rows, pasted JSON and files all leave grant detection to the backend', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  const requests: unknown[] = [];
+  mockIPC((command, args) => {
+    requests.push([command, (args as { mode: string }).mode]);
+    if (command === 'add_account') throw new Error('invalid_grant');
+    return { imported: [], failed: [{ email: '#1', error: 'invalid_grant' }] };
+  });
+  fixture.overview.openAddModal('token');
+  fixture.flush().setTokenInput('1//fixture');
+  assert.equal(fixture.flush().tokenInput, '1//fixture');
+  await fixture.flush().handleTokenImport();
+  for (const input of ['a@example.org----password----notes----1//fixture', '{"refresh_token":"1//fixture"}']) {
+    fixture.flush().setTokenInput(input);
+    await fixture.flush().handleTokenImport();
+    assert.equal(fixture.flush().addStatus, 'error');
+  }
+  fixture.flush().changeAddTab('import');
+  await fixture.flush().handleImportFromFiles();
+  fixture.flush().openAddModal('token');
+  fixture.flush().setTokenInput('1//other');
+  await fixture.flush().handleTokenImport();
+  assert.deepEqual(requests, [
+    ['add_account', undefined], ['import_from_json', undefined], ['import_from_json', undefined],
+    ['import_from_files', undefined], ['add_account', undefined],
+  ]);
 });
 
 test('file import keeps successful rows grouped but reports unreadable files and never calls total failure a success', async (t) => {

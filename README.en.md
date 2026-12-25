@@ -76,7 +76,7 @@ A brand new visual dashboard providing a one-stop status overview:
 - **One account list**: Open the launch dialog from an account and choose Antigravity, Antigravity IDE, or the official CLI (`agy`). Switch accounts on its own or launch after switching. The CLI supports a working directory.
 - **Shared sign-in**: Starting with IDE 2.6, the default IDE, the App in system credential mode, and `agy` using Google sign-in can share credentials. Older IDE versions use a separate local sign-in.
 - **Separate CLI sign-in** — Choose an account → Antigravity CLI → **Use a separate CLI sign-in** → **Launch separately**. Keep account A on desktop while running B and C in separate official `agy` sessions (1.5.22 or newer). Each account has its own home folder, settings, history and local sign-in file. You can still choose the working directory. Moving an account to the recycle bin attempts to remove its sign-in file, leaving history and running processes alone. Shared sign-in remains the default.
-- **Multiple Import Methods**: OAuth, Refresh Token, Plugin Sync
+- **Import accounts** using OAuth, refresh tokens, or plugin sync. Cockpit detects the sign-in method for each pasted token, text row, or JSON entry. It uses the official `agy` CLI to refresh and verify each account. If the CLI is missing or outdated, Cockpit submits legacy or unmarked tokens to Google OAuth and retrieves the account email from Google after a successful refresh. Unified sign-in still requires `agy`.
 - **Wake-up Tasks**: Schedule AI model wake-ups to trigger quota reset cycles in advance
 
 > ![Antigravity IDE Accounts](docs/images/antigravity_list.png)
@@ -444,6 +444,24 @@ brew install --cask --force cockpit-tools
 #### Missing local projects after switching Codex accounts?
 
 Check the view selector at the top left of the desktop app. If it shows ChatGPT (Work), switch back to **Codex** and check the project list before adding folders again. The two views can show different projects.
+
+If a conversation title appears but the messages are missing, check which instance and `CODEX_HOME` were in use before and after the switch. Sidebar entries and project sections hold references. Check the original instance and its backups for the messages before replacing any directories.
+
+#### Why does Codex lose connectivity when I quit Cockpit?
+
+For a regular subscription account, choose **Use client settings** in its proxy settings and restart Codex to use its own network settings. If the instance connects to API Service or a local protocol gateway, keep that service running. Changing the account proxy leaves the client's API endpoint unchanged.
+
+#### Why can't I move an active conversation to a specific account?
+
+Return to automatic selection so the original account can finish pending tool calls. To switch accounts immediately, start a new conversation. When reporting an error, include the error code, time and whether a plugin was active. Omit messages and tokens.
+
+#### How can I check unexpected Codex quota usage?
+
+Compare **Quota history → Details**, provider usage and the API Service request log in the same time zone. Filter by account, instance and source. Check internal scheduling, wakeups and account tests. Session Usage and the gateway can record the same request, so adding their totals may double-count usage. The gateway only sees requests routed through it. Redact email addresses, IPs and keys before sharing times, models, statuses and usage.
+
+#### How does WSL sync differ from the isolated WSL command?
+
+With WSL sync enabled and a directory configured, starting the default Windows instance with API Service also syncs its connection settings to that directory in the background. WSL must be able to reach the local service. **Isolated WSL command** selects a separate directory for the CLI in that terminal. It requires a separate first login and leaves desktop WSL connections unchanged.
 
 #### Windows: Codex setup incomplete
 

@@ -85,7 +85,7 @@ pub async fn add_account(
     refresh_token: String,
     refresh_quota: Option<bool>,
 ) -> Result<models::Account, String> {
-    let (token, email) = modules::import::unified_import_token(refresh_token, None).await?;
+    let (token, email) = modules::import::import_token(refresh_token, None, None).await?;
     let account =
         tauri::async_runtime::spawn_blocking(move || modules::upsert_account(email, None, token))
             .await

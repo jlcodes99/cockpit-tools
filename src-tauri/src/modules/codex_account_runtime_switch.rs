@@ -935,12 +935,7 @@ async fn prepare_account_switch_locked(
 ) -> Result<PreparedCodexAccountSwitch, String> {
     let account = load_account_after_index_repair(account_id)
         .ok_or_else(|| format!("账号不存在: {}", account_id))?;
-    if account.is_agent_identity_auth() {
-        return Err("Agent Identity 账号仅支持 API 服务，无法作为普通账号切换".to_string());
-    }
-    if account.is_web_session_auth() {
-        return Err("Web Session 账号仅支持查看额度，无法作为普通账号切换或启动".to_string());
-    }
+    crate::modules::codex_client_policy::validate_switch(&account)?;
     if account.is_api_key_auth() {
         if normalize_optional_ref(account.bound_oauth_account_id.as_deref()).is_none() {
             return Ok(PreparedCodexAccountSwitch::Account(account));

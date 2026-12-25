@@ -52,6 +52,7 @@ export interface CodexModelProvider {
   modelCatalog?: string[];
   opencodeGoCatalogVersion?: number;
   modelContextWindows?: Record<string, number>;
+  responsesTools?: CodexProviderModelConfig['responsesTools'];
   supportsVision?: boolean;
   modelCapabilities?: Record<string, { supportsVision?: boolean }>;
   visionRoutingModel?: string;
@@ -85,6 +86,7 @@ interface UpsertFromCredentialInput {
   sourceTag?: string | null;
   modelCatalog?: string[];
   modelContextWindows?: Record<string, number>;
+  responsesTools?: CodexProviderModelConfig['responsesTools'];
   supportsVision?: boolean;
   modelCapabilities?: Record<string, { supportsVision?: boolean }>;
   visionRoutingModel?: string | null;
@@ -422,6 +424,9 @@ function normalizeApiKeyModelConfig(value: CodexProviderModelConfig): CodexProvi
   if (value.modelContextWindows !== undefined) {
     config.modelContextWindows = normalizeModelContextWindows(value.modelContextWindows, config.modelCatalog ?? []) ?? {};
   }
+  if (value.responsesTools === 'auto' || value.responsesTools === 'search' || value.responsesTools === 'code_mode_only') {
+    config.responsesTools = value.responsesTools;
+  }
   if (typeof value.supportsVision === 'boolean') config.supportsVision = value.supportsVision;
   if (value.modelCapabilities !== undefined) config.modelCapabilities = normalizeModelCapabilities(value.modelCapabilities) ?? {};
   if (value.visionRoutingModel !== undefined) config.visionRoutingModel = sanitizeName(value.visionRoutingModel ?? '') || null;
@@ -487,6 +492,7 @@ function toValidProviderList(raw: unknown): CodexModelProvider[] {
           presetModelCatalogForBaseUrl(baseUrl) ??
           [],
       ),
+      responsesTools: normalizeApiKeyModelConfig({ responsesTools: (item as CodexProviderModelConfig).responsesTools }).responsesTools,
       supportsVision: (item as { supportsVision?: unknown }).supportsVision === true,
       modelCapabilities: normalizeModelCapabilities(
         (item as { modelCapabilities?: unknown }).modelCapabilities,
@@ -666,6 +672,7 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
         supportsVision: account.api_supports_vision === true,
         modelCatalog: normalizeModelCatalog(account.api_model_catalog) ?? presetModelCatalogForBaseUrl(baseUrl),
         modelContextWindows: normalizeModelContextWindows(account.api_model_context_windows, account.api_model_catalog ?? []),
+        responsesTools: account.api_responses_tools ?? 'auto',
         modelCapabilities: account.api_model_vision_support ? Object.fromEntries(Object.entries(account.api_model_vision_support)
           .map(([model, supportsVision]) => [model, { supportsVision }])) : undefined,
         visionRoutingModel: account.api_vision_routing_model?.trim() || undefined,
@@ -695,6 +702,7 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
       ...normalizeApiKeyModelConfig({
         modelCatalog: account.api_model_catalog, modelContextWindows: account.api_model_context_windows,
         supportsVision: account.api_supports_vision,
+        responsesTools: account.api_responses_tools ?? 'auto',
         modelCapabilities: account.api_model_vision_support ? Object.fromEntries(Object.entries(account.api_model_vision_support)
           .map(([model, supportsVision]) => [model, { supportsVision }])) : undefined,
         visionRoutingModel: account.api_vision_routing_model,
@@ -779,6 +787,7 @@ export const createCodexModelProvider = serializedProviderMutation(async functio
   sourceTag?: string;
   modelCatalog?: string[];
   modelContextWindows?: Record<string, number>;
+  responsesTools?: CodexProviderModelConfig['responsesTools'];
   supportsVision?: boolean;
   modelCapabilities?: Record<string, { supportsVision?: boolean }>;
   visionRoutingModel?: string;
@@ -821,6 +830,7 @@ export const createCodexModelProvider = serializedProviderMutation(async functio
         [],
     ),
     supportsVision: input.supportsVision === true,
+    responsesTools: input.responsesTools,
     modelCapabilities: normalizeModelCapabilities(input.modelCapabilities),
     visionRoutingModel: sanitizeName(input.visionRoutingModel ?? '') || undefined,
     boundInstanceId: normalizeBoundInstanceId(input.boundInstanceId),
@@ -856,6 +866,7 @@ export const updateCodexModelProvider = serializedProviderMutation(async functio
     sourceTag?: string | null;
     modelCatalog?: string[] | null;
     modelContextWindows?: Record<string, number> | null;
+    responsesTools?: CodexProviderModelConfig['responsesTools'];
     supportsVision?: boolean;
     modelCapabilities?: Record<string, { supportsVision?: boolean }> | null;
     visionRoutingModel?: string | null;
@@ -889,6 +900,11 @@ export const updateCodexModelProvider = serializedProviderMutation(async functio
   if (!normalizedBaseUrl) throw new Error('PROVIDER_BASE_URL_INVALID');
 
   provider.name = nextName;
+  if (normalizeCodexModelProviderBaseUrl(provider.baseUrl) !== normalizeCodexModelProviderBaseUrl(nextBaseUrl)) {
+    // Declarations belong to the previous upstream, including per-key choices.
+    delete provider.responsesTools;
+    for (const key of provider.apiKeys) delete key.responsesTools;
+  }
   provider.baseUrl = nextBaseUrl;
   if (patch.sourceTag !== undefined) {
     provider.sourceTag =
@@ -913,6 +929,7 @@ export const updateCodexModelProvider = serializedProviderMutation(async functio
       provider.modelCatalog ?? [],
     );
   }
+  if (patch.responsesTools !== undefined) provider.responsesTools = patch.responsesTools;
   if (patch.supportsVision !== undefined) {
     provider.supportsVision = patch.supportsVision === true;
   }
@@ -1264,6 +1281,7 @@ export const upsertCodexModelProviderFromCredential = serializedProviderMutation
         normalizeModelCatalog(input.modelCatalog) ??
         presetModelCatalogForBaseUrl(apiBaseUrl),
       supportsVision: input.supportsVision === true,
+      responsesTools: input.responsesTools,
       modelCapabilities: normalizeModelCapabilities(input.modelCapabilities),
       visionRoutingModel: sanitizeName(input.visionRoutingModel ?? '') || undefined,
       integrationType: normalizeIntegrationType(input.integrationType),

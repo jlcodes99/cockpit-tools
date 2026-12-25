@@ -836,7 +836,8 @@
         "empty": "Os dados de importação estão vazios.",
         "sizeLimit": "O arquivo não pode exceder {{limit}} MiB.",
         "countLimit": "Importe no máximo {{count}} contas por vez.",
-        "itemFailed": "Entrada {{index}}: {{error}}"
+        "itemFailed": "Entrada {{index}}: {{error}}",
+        "invalidJsonAt": "JSON inválido. Confira a linha {{line}}, coluna {{column}}."
       },
       "externalImport": {
         "bundleInvalidJson": "O pacote de importação não é um JSON válido",
@@ -1122,7 +1123,17 @@
       "failed": "Não foi possível concluir a operação. O último estado foi preservado. Tente novamente.",
       "loginAttempt": "Login sem conta identificada",
       "removed": "Conta local removida"
-    }
+    },
+    "scrollHorizontally": "Role para os lados para ver mais",
+    "accountExport": {
+      "summary": "Seleção {{total}} · Exportados {{exported}} · Excluídos {{excluded}} · Falhas {{failed}}",
+      "retry": "Repetir com falha",
+      "unreadable": "Não foi possível ler estas contas. O arquivo contém apenas as contas exportadas com sucesso.",
+      "excluded": "Estes tipos de conta não podem ser exportados",
+      "retryFailed": "A nova tentativa falhou. As contas já carregadas foram mantidas.",
+      "incomplete": "A exportação está incompleta. Não foi possível ler {{count}} contas."
+    },
+    "accountDeletePending": "{{count}} contas excluídas. Ainda há arquivos temporários para remover. {{error}}"
   },
   "geminiDesktop": {
     "title": "Gemini para computador",
@@ -2670,6 +2681,7 @@
       "desc": "Nenhuma conta corresponde aos filtros"
     },
     "view": {
+      "saveFailed": "A visualização mudou, mas não foi salva. Selecione-a novamente para tentar de novo.",
       "compact": "Vista compacta",
       "list": "Vista em lista",
       "grid": "Vista em cartões"
@@ -3486,6 +3498,12 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "Ampliar",
+      "zoomOut": "Reduzir",
+      "spendable": "Acima da reserva",
+      "nextRise": "Próxima recarga",
+      "dailyCapacity": "Capacidade diária (limite semanal ÷ 7)",
+      "observedDay": "Uso registrado · 24 h",
       "projection": "Estimativa com ciclos constantes, sem consumo adicional ou renovação",
       "pool": "Resumo do grupo",
       "reserve": "Reserva semanal",
@@ -3546,7 +3564,9 @@
       "intervalInvalid": "Insira um número inteiro de 1 a 1440.",
       "empty": "Não há amostras de cota nesse período.",
       "readFailed": "Não foi possível carregar o histórico de cota.",
-      "noAccount": "Adicione uma conta com assinatura do Codex para ver o histórico de cota."
+      "noAccount": "Adicione uma conta com assinatura do Codex para ver o histórico de cota.",
+      "included": "Contas Codex no período",
+      "incomplete": "Falta o histórico de {{failed}} das {{total}} contas neste período. O total está oculto."
     },
     "quotaRecovery": {
       "title": "Aviso de recuperação da cota",
@@ -3770,7 +3790,9 @@
           "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"​",
           "commandWin": "Windows: taskkill /F /PID <pid> (correspondência com CODEX_HOME)"
         }
-      }
+      },
+      "followingLocal": "A instância padrão segue",
+      "localSignIn": "Login local do Codex"
     },
     "refreshSuccess": "Cota atualizada",
     "refreshFailed": "Falha ao atualizar a cota: {{error}}",
@@ -4309,6 +4331,7 @@
       "accountPoolHealth": {
         "title": "Status das contas",
         "allAvailable": "Tudo OK {{count}}",
+        "unconfirmed": "Pendentes {{count}}",
         "availableRatio": "Ativas {{available}}/{{total}}",
         "issueSummary": "Erro {{abnormal}} · Pausa {{cooldown}}",
         "detail": "OK {{available}}/{{total}}, erro {{abnormal}}, pausa {{cooldown}}, ausente {{missing}}, auth {{authError}}, cota {{quotaLimited}}",
@@ -4318,6 +4341,7 @@
         "dialog": {
           "title": "Problemas de contas",
           "description": "Mostra problemas do grupo e das contas. As ações de conta só são oferecidas para falhas atribuídas àquela conta.",
+          "unconfirmedDetail": "Pendentes {{count}}. Faltam dados atualizados da conta ou da cota. Essas contas ficam fora das contagens de contas disponíveis e com erro.",
           "noIssues": "Nenhum problema para exibir",
           "unscopedApiKey": "API Key atual",
           "poolUnavailable": "Nenhuma conta disponível no pool",
@@ -4481,7 +4505,8 @@
       "resetCreditExpiryMinutes": "{{minutes}} min",
       "resetCreditExpiryExpired": "Expirado · detalhes",
       "resetCreditExpiryUrgent": "Expira em breve: {{time}} · {{duration}}",
-      "resetCreditExpiryNormal": "Expira {{time}} · {{duration}}"
+      "resetCreditExpiryNormal": "Expira {{time}} · {{duration}}",
+      "resetCreditReported": "O serviço informa {{count}} créditos. Nenhum dos créditos listados está disponível."
     },
     "quotaError": {
       "badge": "Erro de cota",
@@ -5640,6 +5665,13 @@
         "customMoveUp": "Mover para cima",
         "customMoveDown": "Mover para baixo",
         "customReset": "Redefinir ordem"
+      },
+      "responsesTools": {
+        "title": "Ferramentas de Responses",
+        "auto": "Automático",
+        "search": "Buscar ferramentas",
+        "code_mode_only": "Busca e modo de código",
+        "hint": "A detecção automática usa os dados do provedor. Ative manualmente apenas funções compatíveis. O modo de código só se aplica a modelos que o oferecem."
       },
       "websockets": {
         "title": "Permitir que o Codex use Responses por WebSocket",
@@ -7628,7 +7660,9 @@
       "legacyReasonQuota": "Cota baixa",
       "legacyReasonManual": "Redefinição manual",
       "legacyReasonCheck": "Verificação em segundo plano"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "Abra o aplicativo de desktop Cockpit Tools para aplicar as configurações de instância desta conta.",
+    "standaloneProfileMismatch": "O terminal e o aplicativo usam pastas padrão diferentes do Codex. Troque a conta na instância desejada."
   },
   "githubCopilot": {
     "title": "Gerenciamento de contas do GitHub Copilot",
@@ -7745,7 +7779,12 @@
     "switchTo": "Alternar para esta conta",
     "noRecommendation": "Nenhuma recomendação melhor",
     "noData": "Sem dados",
-    "viewAllAccounts": "Ver todas as contas"
+    "viewAllAccounts": "Ver todas as contas",
+    "serviceMembers": "Membros",
+    "readUnavailable": "Contas temporariamente indisponíveis",
+    "readFailed": "Não foi possível carregar {{names}}. Os dados anteriores continuam visíveis.",
+    "readSlow": "Carregando {{names}}. Os dados exibidos podem estar desatualizados.",
+    "readWaiting": "Aguardando o carregamento de {{names}}"
   },
   "error": {
     "fileCorrupted": {
@@ -9149,6 +9188,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "A primeira versão ainda não garante a vinculação estrita a um locatário empresarial. Apenas contas pessoais do WorkBuddy são compatíveis.",
       "sourceUnavailable": "Esta conta de origem do WorkBuddy está indisponível. Confira o estado do login. Nenhuma outra conta será tentada."
+    },
+    "sort": {
+      "activationFailed": "Não foi possível salvar a ativação da ordem personalizada.",
+      "orderFailed": "Não foi possível salvar a ordem das contas."
+    },
+    "recovery": {
+      "conflicts": "O WorkBuddy preservou {{count}} alterações mais recentes. O registro de recuperação está em {{path}}.",
+      "failed": "Não foi possível recuperar a sessão do WorkBuddy. {{error}}",
+      "loginChanged": "O login no WorkBuddy mudou. O estado mais recente foi mantido. Tente novamente.",
+      "loginUnavailable": "Não foi possível ler os dados de login do WorkBuddy."
     }
   },
   "minimaxCode": {
@@ -9629,7 +9678,9 @@
     "invalidCode": "Chave inválida",
     "copyCode": "Copiar código",
     "copied": "Copiado",
-    "refreshIn": "{{time}} s"
+    "refreshIn": "{{time}} s",
+    "show": "Mostrar conta selecionada e código",
+    "hide": "Ocultar conta selecionada e código"
   },
   "relay": {
     "pageTitle": "Relay exclusivo",
@@ -9934,6 +9985,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "Ver IP de saída",
+      "recheck": "Verificar novamente",
+      "scope": "A consulta a claude.ai (Cloudflare) só ocorre ao clicar, sem enviar dados da conta, cookies ou credenciais. O login pode usar outro IP de saída.",
+      "failed": "Não foi possível verificar o IP de saída. Tente novamente ou entre diretamente."
+    },
     "officialCliLogin": {
       "tab": "Login no Claude Code",
       "description": "A CLI oficial do Claude Code abre o navegador para você entrar. Depois, confira aqui o status do login.",
@@ -10538,6 +10595,8 @@
       "function": "Ferramentas de função",
       "custom": "Ferramentas próprias",
       "namespace": "Espaços de nomes",
+      "code_mode_only": "Busca e modo de código",
+      "responses_tool_search": "Responses · Buscar ferramentas",
       "tool_search_client": "Busca no cliente",
       "tool_search": "Busca hospedada",
       "web_search": "Busca na web",
@@ -10842,7 +10901,7 @@
         "windowDrop": "Queda na janela"
       },
       "smart": {
-        "subtitle": "Estima automaticamente o valor equivalente de API semanal e os tokens Gemini 4 Neon para Pro / Ultra sem selecionar ciclos manualmente.",
+        "subtitle": "{{range}} · Com base na redução da cota e no uso local, estima o custo de API e os tokens do Gemini 4 Neon equivalentes à cota semanal de uma conta Pro ou Ultra.",
         "tierCardTitle": "Equivalente semanal {{tier}}",
         "accountCountShort": "{{count}} contas",
         "carpoolBadge": "Pool compartilhado",
@@ -10855,7 +10914,7 @@
         "neonWeeklyTokens": "Tokens Gemini 4 Neon (100% sem.)",
         "neonH5Inline": "5h {{h5}} · média {{rate}}/1M",
         "neonRateOnly": "Preço médio {{rate}}/1M",
-        "cacheBasis": "Cache {{pct}}% · Calibrado em {{days}}d",
+        "cacheBasis": "{{range}} · Acertos de cache {{pct}}%",
         "remainingNeon": "Restante est.: {{tokens}} Neon",
         "carpoolSectionTitle": "Ultra compartilhado · Uso deste dispositivo",
         "carpoolSectionHint": "Separa o consumo atribuído a esta máquina do total usado pelo grupo familiar",
@@ -11524,7 +11583,8 @@
       "onlineHint": "A pesquisa envia sua consulta ao skills.sh. A navegação e a importação de repositórios públicos acessam o GitHub.",
       "pauseNote": "Ao desativar, o Cockpit salva uma cópia local e remove a entrada do cliente. Ao ativar, ele a restaura.",
       "libraryNote": "Configurações e credenciais ficam na biblioteca local. Nas plataformas selecionadas, os serviços são adicionados ou ativados sem substituir as configurações existentes.",
-      "syncNote": "A sincronização grava comandos, argumentos e credenciais em variáveis de ambiente ou cabeçalhos. Talvez seja preciso reiniciar o cliente."
+      "syncNote": "A sincronização grava comandos, argumentos e credenciais em variáveis de ambiente ou cabeçalhos. Talvez seja preciso reiniciar o cliente.",
+      "diffFilter": "Dif."
     }
   },
   "accountGuide": {
@@ -11638,6 +11698,7 @@
     "fieldKeyPath": "Caminho da chave privada",
     "fieldCodexHome": "Diretório remoto do Codex",
     "fieldClaudeHome": "Diretório remoto do Claude Code",
-    "fieldAntigravityHome": "Diretório remoto do Antigravity"
+    "fieldAntigravityHome": "Diretório remoto do Antigravity",
+    "targetChanged": "O ambiente de destino mudou. Selecione a conta novamente no ambiente atual."
   }
 }

@@ -963,6 +963,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "aes-gcm",
+ "age",
  "anyhow",
  "base64 0.22.1",
  "cbc",
@@ -972,6 +973,7 @@ dependencies = [
  "futures",
  "futures-util",
  "junction",
+ "keyring",
  "lazy_static",
  "libc",
  "log",
@@ -986,6 +988,7 @@ dependencies = [
  "rsa",
  "rusqlite",
  "rustls",
+ "secret-service",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -1015,7 +1018,7 @@ dependencies = [
 
 [[package]]
 name = "cockpit-tools"
-version = "1.6.8"
+version = "1.6.9"
 dependencies = [
  "aes",
  "aes-gcm",

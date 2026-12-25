@@ -70,21 +70,7 @@ pub struct VersionJumpInfo {
 pub struct ReleaseHistoryItem {
     pub version: String,
     pub date: String,
-    pub highlights: Vec<String>,
-    pub added: Vec<String>,
-    pub changed: Vec<String>,
-    pub fixed: Vec<String>,
-    pub removed: Vec<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReleaseHistorySection {
-    Highlights,
-    Added,
-    Changed,
-    Fixed,
-    Removed,
-    Unknown,
+    pub markdown: String,
 }
 
 /// Compare two semantic versions (e.g., "0.2.0" vs "0.1.0")
@@ -165,83 +151,51 @@ fn parse_release_header(line: &str) -> Option<(String, String)> {
     Some((version.to_string(), date))
 }
 
-fn parse_release_section(line: &str) -> Option<ReleaseHistorySection> {
-    let heading = line.strip_prefix("### ")?.trim().to_lowercase();
-    match heading.as_str() {
-        "highlights" | "重要更新" => Some(ReleaseHistorySection::Highlights),
-        "added" | "新增" => Some(ReleaseHistorySection::Added),
-        "changed" | "变更" => Some(ReleaseHistorySection::Changed),
-        "fixed" | "修复" => Some(ReleaseHistorySection::Fixed),
-        "removed" | "移除" => Some(ReleaseHistorySection::Removed),
-        _ => Some(ReleaseHistorySection::Unknown),
-    }
+// Keep the original block structure for both history and post-update notes.
+fn release_entries(markdown: &str) -> impl Iterator<Item = ReleaseHistoryItem> + '_ {
+    let mut lines = markdown.lines().peekable();
+    std::iter::from_fn(move || {
+        let (version, date) = lines.find_map(parse_release_header)?;
+        let mut body = Vec::new();
+        let mut fence: Option<(char, usize)> = None;
+        while let Some(&line) = lines.peek() {
+            if fence.is_none() && line.starts_with("## [") && parse_release_header(line).is_some() {
+                break;
+            }
+            let trimmed = line.trim();
+            if let Some((marker, length)) = fence {
+                if trimmed.len() >= length && trimmed.trim_matches(marker).is_empty() {
+                    fence = None;
+                }
+            } else if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                let marker = trimmed.as_bytes()[0] as char;
+                fence = Some((
+                    marker,
+                    trimmed.len() - trimmed.trim_start_matches(marker).len(),
+                ));
+            }
+            body.push(line);
+            lines.next();
+        }
+        Some(ReleaseHistoryItem {
+            version,
+            date,
+            markdown: body.join("\n").trim_matches('\n').to_owned(),
+        })
+    })
 }
 
-fn parse_release_history_markdown(markdown: &str, limit: usize) -> Vec<ReleaseHistoryItem> {
-    let mut releases: Vec<ReleaseHistoryItem> = Vec::new();
-    let mut current_release: Option<ReleaseHistoryItem> = None;
-    let mut current_section = ReleaseHistorySection::Unknown;
-    let normalized = markdown.replace("\r\n", "\n");
-
-    for raw_line in normalized.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-
-        if let Some((version, date)) = parse_release_header(line) {
-            if let Some(release) = current_release.take() {
-                releases.push(release);
-            }
-            current_release = Some(ReleaseHistoryItem {
-                version,
-                date,
-                highlights: Vec::new(),
-                added: Vec::new(),
-                changed: Vec::new(),
-                fixed: Vec::new(),
-                removed: Vec::new(),
-            });
-            current_section = ReleaseHistorySection::Unknown;
-            continue;
-        }
-
-        if let Some(section) = parse_release_section(line) {
-            current_section = section;
-            continue;
-        }
-
-        if !line.starts_with("- ") {
-            continue;
-        }
-
-        let Some(release) = current_release.as_mut() else {
-            continue;
-        };
-        let content = line.trim_start_matches("- ").trim();
-        if content.is_empty() {
-            continue;
-        }
-
-        match current_section {
-            ReleaseHistorySection::Highlights => release.highlights.push(content.to_string()),
-            ReleaseHistorySection::Added => release.added.push(content.to_string()),
-            ReleaseHistorySection::Changed => release.changed.push(content.to_string()),
-            ReleaseHistorySection::Fixed => release.fixed.push(content.to_string()),
-            ReleaseHistorySection::Removed => release.removed.push(content.to_string()),
-            ReleaseHistorySection::Unknown => {}
-        }
-    }
-
-    if let Some(release) = current_release.take() {
-        releases.push(release);
-    }
-
-    if releases.len() > limit {
-        releases.truncate(limit);
-    }
-
-    releases
+#[test]
+fn release_entries_preserve_markdown_blocks() {
+    let text = "## [2.0] - 2026-12-23\r\n\r\n### Fixed\n- [#1](https://example.org)\n  - nested\n\n> note\n```md\n## [example]\n```\n\n## [1.0]\nPrevious";
+    let entries: Vec<_> = release_entries(text).collect();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].date, "2026-12-23");
+    assert_eq!(
+        entries[0].markdown,
+        "### Fixed\n- [#1](https://example.org)\n  - nested\n\n> note\n```md\n## [example]\n```"
+    );
+    assert_eq!(entries[1].markdown, "Previous");
 }
 
 /// Load update settings from config file

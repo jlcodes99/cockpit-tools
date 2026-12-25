@@ -1,4 +1,5 @@
 import { AccountCard } from '../components/platform/AccountAppearance';
+import { CodexOverviewAccountName } from '../components/codex/CodexOverviewAccountName';
 import { getCodexOverviewPlanBadge } from "../presentation/platformPlanBadge";
 import { CodexAcpPoolQuota } from "../components/codex/CodexAcpPoolQuota";
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
@@ -32,6 +33,7 @@ import {
 import { useCodexAccountStore } from "../stores/useCodexAccountStore";
 import { CodexQuotaMiniRows } from "../components/codex/CodexQuotaMiniRows";
 import { CodexAccountProxyButton } from "../components/codex/CodexAccountProxyButton";
+import { formatAccountPoolHealthDetail } from "../components/codex/codexLocalAccessModalModel";
 import { CodexServiceEmptyMembers } from "../components/codex/CodexServiceEmptyMembers";
 import { chatGptPlanSourceMemberIds } from "../utils/chatgptPlanOverview";
 import { apiServiceProxyAccount } from "../services/codexProxyTargetService";
@@ -538,11 +540,10 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   onChange={() => handleToggleOverviewAccount(account.id)}
                 />
               </div>
-              <span
-                className="codex-compact-email"
-                title={maskAccountText(presentation.displayName)}
-              >
-                {maskAccountText(presentation.displayName)}
+              <CodexOverviewAccountName className="codex-compact-email"
+                account={account} displayName={presentation.displayName} mask={maskAccountText} />
+              <span className={`tier-badge ${presentation.planClass || "unknown"}`}>
+                {presentation.planLabel}
               </span>
               {!isApiKeyAccount &&
                 !refreshTokenReusedState &&
@@ -833,13 +834,11 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   autoFocus
                 />
               ) : (
-                <span
+                <CodexOverviewAccountName
                   className={`account-email ${isApiKeyAccount ? "editable" : ""}`}
-                  title={maskAccountText(presentation.displayName)}
+                  account={account} displayName={presentation.displayName} mask={maskAccountText}
                   onDoubleClick={() => handleAccountNameDoubleClick(account)}
-                >
-                  {maskAccountText(presentation.displayName)}
-                </span>
+                />
               )}
               {isCurrent && (
                 <span className="current-tag">{t("codex.current", "当前")}</span>
@@ -1619,18 +1618,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   className={`codex-local-access-health-summary${
                     localAccessAccountPoolHealthHasIssue ? " has-issue" : ""
                   }`}
-                  title={t("codex.localAccess.accountPoolHealth.detail", {
-                    available: localAccessAccountPoolHealthSummary.available,
-                    total: localAccessAccountPoolHealthSummary.total,
-                    abnormal: localAccessAccountPoolHealthSummary.abnormal,
-                    cooldown: localAccessAccountPoolHealthSummary.cooldown,
-                    missing: localAccessAccountPoolHealthSummary.missing,
-                    authError: localAccessAccountPoolHealthSummary.authError,
-                    quotaLimited:
-                      localAccessAccountPoolHealthSummary.quotaLimited,
-                    defaultValue:
-                      "可用 {{available}}/{{total}}，异常 {{abnormal}}，冷却 {{cooldown}}，缺失 {{missing}}，鉴权 {{authError}}，额度 {{quotaLimited}}",
-                  })}
+                  title={formatAccountPoolHealthDetail(t, localAccessAccountPoolHealthSummary)}
                   onClick={() => setShowLocalAccessHealthModal(true)}
                   aria-label={t(
                     "codex.localAccess.accountPoolHealth.openDetails",
@@ -1656,6 +1644,13 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                           defaultValue: "可用 {{available}}/{{total}}",
                         })}
                   </span>
+                  {localAccessAccountPoolHealthSummary.unconfirmed > 0 && (
+                    <span className="codex-local-access-health-summary-value codex-local-access-health-pending">
+                      {t("codex.localAccess.accountPoolHealth.unconfirmed", {
+                        count: localAccessAccountPoolHealthSummary.unconfirmed,
+                      })}
+                    </span>
+                  )}
                   {(localAccessAccountPoolHealthSummary.abnormal > 0 ||
                     localAccessAccountPoolHealthSummary.cooldown > 0) && (
                     <span className="codex-local-access-health-summary-value">
@@ -2062,13 +2057,11 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       autoFocus
                     />
                   ) : (
-                    <span
+                    <CodexOverviewAccountName
                       className={`account-email-text ${isApiKeyAccount ? "editable" : ""}`}
-                      title={maskAccountText(presentation.displayName)}
+                      account={account} displayName={presentation.displayName} mask={maskAccountText}
                       onDoubleClick={() => handleAccountNameDoubleClick(account)}
-                    >
-                      {maskAccountText(presentation.displayName)}
-                    </span>
+                    />
                   )}
                   {isCurrent && (
                     <span className="mini-tag current">

@@ -41,18 +41,6 @@ function getUpdaterReleaseHighlights(version: string, language: string): string 
   return language.toLowerCase().startsWith('zh') ? highlights.zh : highlights.en;
 }
 
-export function getUpdaterReleaseHighlightLines(
-  version: string,
-  language: string,
-): string[] {
-  const highlights = getUpdaterReleaseHighlights(version, language);
-  return highlights
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith('- '))
-    .map((line) => line.slice(2));
-}
-
 export function parseUpdaterReleaseNotes(notes?: string): ParsedUpdaterReleaseNotes {
   const normalized = normalizeNotes(notes);
   if (!normalized) {

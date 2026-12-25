@@ -11,7 +11,7 @@ import { CodexApiServiceAccountLabel, CodexApiServiceKey } from "../components/c
 import { codexServiceDisplayRows } from "../utils/chatgptPlanOverview";
 import { countCodexServiceSourceAccounts } from "../utils/codexServiceMemberView";
 import { aggregateCodexServiceAccountStats, codexServiceAccountSources } from "../utils/codexServiceAccountStats";
-import { summarizeAccountPoolHealth } from "../components/codex/codexLocalAccessModalModel";
+import { formatAccountPoolHealthDetail, summarizeAccountPoolHealth } from "../components/codex/codexLocalAccessModalModel";
 import { CodexPoolAccountConcurrency } from "../components/codex/CodexPoolAccountConcurrency";
 import { CodexLargeUploadQueue } from "../components/codex/CodexLargeUploadQueue";
 import { CodexPoolQuotaFloor } from "../components/codex/CodexPoolQuotaFloor";
@@ -825,6 +825,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 <button
                   type="button"
                   className="codex-api-service-health-action"
+                  title={formatAccountPoolHealthDetail(t, displayPoolHealth)}
                   onClick={() => setHealthModalOpen(true)}
                   aria-label={t(
                     "codex.localAccess.accountPoolHealth.openDetails",
@@ -833,6 +834,11 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 >
                   <span>
                     {t("codex.apiService.health.availableAccounts", "可用账号")}
+                    {displayPoolHealth.unconfirmed > 0 && (
+                      <> · {t("codex.localAccess.accountPoolHealth.unconfirmed", {
+                        count: displayPoolHealth.unconfirmed,
+                      })}</>
+                    )}
                   </span>
                   <strong>
                     {displayPoolHealth.available}/{displayPoolHealth.total}
@@ -3721,6 +3727,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
       />
 
       <CodexAccountPoolHealthModal
+        unconfirmedCount={displayPoolHealth.unconfirmed}
         isOpen={healthModalOpen}
         accountIds={memberIds}
         pausedAccountIds={collection?.pausedAccountIds}

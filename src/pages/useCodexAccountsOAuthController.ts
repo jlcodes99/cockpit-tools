@@ -551,6 +551,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         apiModelCatalog?: string[];
         apiWireApi?: "responses" | "chat_completions" | "anthropic";
         apiSupportsWebsockets?: boolean;
+        apiResponsesTools?: CodexAccount["api_responses_tools"];
         apiSupportsVision?: boolean;
         apiModelVisionSupport?: Record<string, boolean>;
         apiVisionRoutingModel?: string;
@@ -615,6 +616,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             apiModelCatalog: effective.modelCatalog,
             apiWireApi: managedProvider.wireApi ?? undefined,
             apiSupportsWebsockets: managedProvider.supportsWebsockets,
+            apiResponsesTools: effective.responsesTools,
             apiSupportsVision: effective.supportsVision,
             apiModelVisionSupport: Object.fromEntries(
               Object.entries(effective.modelCapabilities ?? {}).map(

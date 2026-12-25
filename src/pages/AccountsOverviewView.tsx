@@ -15,7 +15,6 @@ import { useAccountStore } from '../stores/useAccountStore';
 import { emitAccountsChanged } from '../utils/accountSyncEvents';
 import { LOCAL_HISTORY_TIMEOUT } from '../hooks/useLocalHistory';
 import { Plus, RefreshCw, Upload, Trash2, Rocket, X, Globe, KeyRound, Database, Plug, Copy, Check, LayoutGrid, List, Search, CircleAlert, Info, RotateCw, History, ArrowDownWideNarrow, ArrowUp, ArrowDown, Wrench, Rows3, GripVertical, Eye, EyeOff, BookOpen, FileUp, FolderOpen, FolderPlus, FileText } from 'lucide-react';
-import * as accountService from '../services/accountService';
 import { getAntigravityQuotaRefreshError, getAntigravityTierBadge, getQuotaClass, formatResetTimeDisplay, formatAgyCliDiagnostic, isAntigravityQuotaUnsupported, isAntigravityUnifiedOAuth } from '../utils/account';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
@@ -103,11 +102,9 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     draggedCustomSortAccountId,
     editingAccountNoteId,
     retryAccountNoteRead,
-    exportAccountIdsRef,
     exporting,
     exportModal,
     exportSelectionCount,
-    exportSensitiveRefreshSeqRef,
     fetchAccountNoteMailPreviewForUrl,
     fileCorruptedError,
     filteredAccounts,
@@ -148,7 +145,6 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     hasVisibleAccountGroups,
     importing,
     includeExportSensitiveNotes,
-    includeExportSensitiveNotesRef,
     isCustomSortActive,
     loading,
     locale,
@@ -448,12 +444,12 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
             {apiService.available && (
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-secondary icon-only"
+                aria-label={t('antigravity.apiService.title')}
                 onClick={apiService.show}
                 title={t('antigravity.apiService.title')}
               >
                 <Plug size={14} />
-                {t('antigravity.apiService.entry')}
               </button>
             )}
             <button data-guide-add
@@ -995,6 +991,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
       )}
 
       <ExportJsonModal
+        batch={exportModal.batch}
         isOpen={exportModal.showModal}
         title={`${t('accounts.export')} JSON`}
         jsonContent={exportModal.jsonContent}
@@ -1007,37 +1004,9 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
         toolbarContent={
           <>
             <label className="export-json-sensitive-toggle" title={t('accounts.accountNote.exportSensitiveToggleHint', '控制导出 JSON 是否包含 2FA 秘钥、密码、手机号和邮件地址。')}>
-              <input type="checkbox" checked={includeExportSensitiveNotes} onChange={(event) => {
-                includeExportSensitiveNotesRef.current = event.target.checked
-                setIncludeExportSensitiveNotes(event.target.checked)
-                const includeSensitive = event.target.checked
-                const requestSeq = ++exportSensitiveRefreshSeqRef.current
-                void accountService.exportAccounts(exportAccountIdsRef.current).then((raw) => {
-                  if (exportSensitiveRefreshSeqRef.current !== requestSeq) return
-                  if (includeSensitive) {
-                    exportModal.replaceJsonContent(raw)
-                    return
-                  }
-                  try {
-                    const parsed = JSON.parse(raw) as Array<Record<string, unknown>>
-                    parsed.forEach((item) => {
-                      delete item.two_factor_secret
-                      delete item.account_password
-                      delete item.phone_number
-                      delete item.mail_url
-                    })
-                    exportModal.replaceJsonContent(JSON.stringify(parsed, null, 2))
-                  } catch {
-                    exportModal.replaceJsonContent(raw)
-                  }
-                }).catch((error) => {
-                  if (exportSensitiveRefreshSeqRef.current !== requestSeq) return
-                  setMessage({
-                    text: t('messages.exportFailed', { error: String(error) }),
-                    tone: 'error',
-                  })
-                })
-              }} />
+              <input type="checkbox" checked={includeExportSensitiveNotes}
+                disabled={exportModal.saving}
+                onChange={(event) => setIncludeExportSensitiveNotes(event.target.checked)} />
               <span className="export-json-sensitive-switch" />
               <span>{includeExportSensitiveNotes ? t('accounts.accountNote.exportSensitiveIncluded', '包含敏感备注') : t('accounts.accountNote.exportSensitiveExcluded', '已排除敏感备注')}</span>
               <Info size={14} />
@@ -1050,10 +1019,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
             ) : null}
           </>
         }
-        onClose={() => {
-          exportSensitiveRefreshSeqRef.current += 1
-          exportModal.closeModal()
-        }}
+        onClose={exportModal.closeModal}
         onToggleHidden={exportModal.toggleHidden}
         onCopyJson={exportModal.copyJson}
         onSaveJson={exportModal.saveJson}

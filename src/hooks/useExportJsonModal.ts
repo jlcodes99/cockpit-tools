@@ -1,16 +1,26 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import { openPath } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { presentWindowsOperationError } from '../utils/windowsOperationDialog';
 
+import { mergeAccountExport, type AccountExport, type AccountExportLoader } from '../services/accountExport';
+
+export interface AccountExportStatus extends Omit<AccountExport, 'json'> {
+  retry: () => Promise<void>;
+  retrying: boolean;
+  retryFailed: boolean;
+}
+
 interface UseExportJsonModalOptions {
   exportFilePrefix: string;
-  exportJsonByIds: (ids: string[]) => Promise<string>;
+  exportJsonByIds: AccountExportLoader;
+  formatJson?: (raw: string) => string;
   onError?: (error: unknown) => void;
 }
 
 interface UseExportJsonModalReturn {
+  batch?: AccountExportStatus;
   preparing: boolean;
   showModal: boolean;
   jsonContent: string;
@@ -30,7 +40,6 @@ interface UseExportJsonModalReturn {
   copySavedPath: () => Promise<void>;
   resolveDefaultExportPath: (fileName: string) => Promise<string>;
   saveJsonFile: (json: string, defaultFileName: string) => Promise<string | null>;
-  replaceJsonContent: (json: string) => void;
 }
 
 const JSON_EXTENSION_REGEX = /\.json$/i;
@@ -60,11 +69,12 @@ function getDirectoryPath(filePath: string): string {
 }
 
 export function useExportJsonModal(options: UseExportJsonModalOptions): UseExportJsonModalReturn {
-  const { exportFilePrefix, exportJsonByIds, onError } = options;
+  const { exportFilePrefix, exportJsonByIds, formatJson, onError } = options;
 
   const [preparing, setPreparing] = useState(false);
   const [showModal, setShowModal] = useState(false);
-  const [jsonContent, setJsonContent] = useState('');
+  const [rawJson, setJsonContent] = useState('');
+  const jsonContent = useMemo(() => formatJson ? formatJson(rawJson) : rawJson, [formatJson, rawJson]);
   const [hidden, setHidden] = useState(true);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -73,6 +83,25 @@ export function useExportJsonModal(options: UseExportJsonModalOptions): UseExpor
   const [pathCopied, setPathCopied] = useState(false);
   const [defaultFileName, setDefaultFileName] = useState(() => buildExportFileName(exportFilePrefix));
   const exportRequestRef = useRef(0);
+  const [report, setReport] = useState<Omit<AccountExport, 'json'>>();
+  const [retryFailed, setRetryFailed] = useState(false);
+  const retryingRequest = useRef<number | null>(null);
+
+  const acceptExport = useCallback((result: AccountExport | string) => {
+    if (typeof result === 'string') {
+      setReport(undefined);
+      setJsonContent(result);
+    } else {
+      const { json, ...status } = result;
+      setReport(status);
+      setJsonContent(status.exported ? json : '');
+    }
+    setHidden(true);
+    setCopied(false);
+    setSavedPath(null);
+    setPathCopied(false);
+  }, []);
+
 
   const resolveDefaultExportPath = useCallback(async (fileName: string) => {
     const userAgent = navigator.userAgent.toLowerCase();
@@ -146,15 +175,12 @@ export function useExportJsonModal(options: UseExportJsonModalOptions): UseExpor
           await loadDownloadsDir();
         }
         if (request !== exportRequestRef.current) return;
-        const json = await exportJsonByIds(ids);
+        const json = await exportJsonByIds(ids, true);
         if (request !== exportRequestRef.current) return;
         const safeBaseName = sanitizeFileBaseName(fileNameBase, exportFilePrefix);
         setDefaultFileName(buildExportFileName(safeBaseName));
-        setJsonContent(json);
-        setHidden(true);
-        setCopied(false);
-        setSavedPath(null);
-        setPathCopied(false);
+        acceptExport(json);
+        setRetryFailed(false);
         setShowModal(true);
       } catch (error) {
         if (request === exportRequestRef.current) onError?.(error);
@@ -162,24 +188,44 @@ export function useExportJsonModal(options: UseExportJsonModalOptions): UseExpor
         if (request === exportRequestRef.current) setPreparing(false);
       }
     },
-    [downloadsDir, exportFilePrefix, exportJsonByIds, loadDownloadsDir, onError],
+    [acceptExport, downloadsDir, exportFilePrefix, exportJsonByIds, loadDownloadsDir, onError],
   );
+
+  const retry = useCallback(async () => {
+    const request = exportRequestRef.current;
+    if (!report?.failedIds.length || preparing || saving || retryingRequest.current === request) return;
+    retryingRequest.current = request;
+    setRetryFailed(false);
+    setPreparing(true);
+    try {
+      const fresh = await exportJsonByIds(report.failedIds, true);
+      if (request !== exportRequestRef.current) return;
+      if (typeof fresh === 'string') throw new Error('EXPORT_INCOMPLETE_REPORT');
+      acceptExport(mergeAccountExport({ ...report, json: rawJson || '[]' }, fresh));
+    } catch {
+      if (request === exportRequestRef.current) setRetryFailed(true);
+    } finally {
+      if (retryingRequest.current === request) retryingRequest.current = null;
+      if (request === exportRequestRef.current) setPreparing(false);
+    }
+  }, [acceptExport, exportJsonByIds, rawJson, preparing, report, saving]);
 
   const closeModal = useCallback(() => {
     exportRequestRef.current += 1;
     setPreparing(false);
     setSaving(false);
     setShowModal(false);
+    setReport(undefined);
+    if (formatJson) setJsonContent('');
     setHidden(true);
     setCopied(false);
-  }, []);
+  }, [formatJson]);
 
-  const replaceJsonContent = useCallback((json: string) => {
-    setJsonContent(json);
+  useEffect(() => {
     setCopied(false);
     setSavedPath(null);
     setPathCopied(false);
-  }, []);
+  }, [formatJson]);
 
   const toggleHidden = useCallback(() => {
     setHidden((prev) => !prev);
@@ -250,6 +296,7 @@ export function useExportJsonModal(options: UseExportJsonModalOptions): UseExpor
   }, [onError, savedPath]);
 
   return {
+    batch: report && { ...report, retry, retrying: preparing, retryFailed },
     preparing,
     showModal,
     jsonContent,
@@ -269,6 +316,5 @@ export function useExportJsonModal(options: UseExportJsonModalOptions): UseExpor
     copySavedPath,
     resolveDefaultExportPath,
     saveJsonFile,
-    replaceJsonContent,
   };
 }

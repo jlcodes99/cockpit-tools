@@ -78,6 +78,7 @@ impl Host for FixtureHost {
                 installation_profile: None,
                 official_authorization_revision: None,
                 official_registration_id: None,
+                client_tool_search: None,
                 official_fallback_registration_id: None,
                 official_fallback_authorization_revision: None,
                 authorization_scope_fingerprint: None,
@@ -664,6 +665,110 @@ async fn reasoning_only_http_preserves_usage_and_never_replays() {
 }
 
 #[tokio::test]
+async fn chat_context_rebuild_recovers_evicted_checkpoint_only_on_its_live_socket() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::{connect_async, tungstenite::{client::IntoClientRequest, Message}};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = Arc::new(FixtureHost {
+        base: format!("http://{}", listener.local_addr().unwrap()),
+        policy: ExecutionPolicy { account_switch_rebuild: true, ..Default::default() },
+        failing: 0,
+        before_error: vec![],
+        recover_on_same: false,
+        delayed_opening: 0,
+        release_error: tokio::sync::Notify::new(),
+        calls: Default::default(),
+        requests: Mutex::new(vec![]),
+        failures: Mutex::new(vec![]),
+        reports: Mutex::new(vec![]),
+    });
+    let app = Router::new().route("/0/chat/completions", post(
+        |State(host): State<Arc<FixtureHost>>, headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+            let mut requests = host.requests.lock().unwrap();
+            requests.push((0, headers, body));
+            let seq = requests.len();
+            let choice = if seq == 1 {
+                json!({"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,
+                    "type":"function","id":"call_list","function":{"name":"list","arguments":"{}"}}]},
+                    "finish_reason":"tool_calls"})
+            } else {
+                json!({"index":0,"delta":{"role":"assistant","content":format!("reply {seq}")},"finish_reason":"stop"})
+            };
+            let chunk = json!({"id":format!("chatcmpl_evicted_{seq}"),"model":"chat-only","choices":[choice]});
+            Response::builder().header("content-type", "text/event-stream")
+                .body(Body::from(format!("data: {chunk}\n\ndata: [DONE]\n\n"))).unwrap()
+        },
+    )).with_state(host.clone());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("identity.sqlite");
+    let mut handle = start("127.0.0.1:0".parse().unwrap(), host.clone(), path.clone(), Options::default()).await.unwrap();
+    let connect = || {
+        let mut request = format!("ws://{}/v1/responses", handle.addr).into_client_request().unwrap();
+        for (name, value) in [("authorization", "Bearer fixture"), ("session-id", "chat-session"), ("thread-id", "chat-thread")] {
+            request.headers_mut().insert(name, value.parse().unwrap());
+        }
+        connect_async(request)
+    };
+    async fn turn(
+        socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+        body: Value,
+    ) -> Value {
+        socket.send(Message::Text(body.to_string().into())).await.unwrap();
+        loop {
+            let frame = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+            if let Message::Text(text) = frame {
+                let event: Value = serde_json::from_str(text.as_str()).unwrap();
+                if matches!(event["type"].as_str(), Some("response.completed" | "response.failed" | "error")) {
+                    return event;
+                }
+            }
+        }
+    }
+
+    let (mut socket, _) = connect().await.unwrap();
+    let first = turn(&mut socket, json!({"type":"response.create","model":"chat-only","store":false,
+        "tools":[{"type":"function","name":"list","parameters":{"type":"object"}}],
+        "input":[{"type":"message","role":"user","content":"list files"}]})).await;
+    assert_eq!(first["type"], "response.completed", "{first}");
+    let parent = first["response"]["id"].as_str().unwrap();
+    // Simulate the eviction performed by the bounded shared checkpoint cache.
+    assert_eq!(rusqlite::Connection::open(&path).unwrap().execute(
+        "DELETE FROM native_rebuild_checkpoints_v1 WHERE response=?1", [parent]).unwrap(), 1);
+    let continuation = json!({"type":"response.create","model":"chat-only","store":false,
+        "previous_response_id":parent,"input":[{"type":"function_call_output","call_id":"call_list","output":"README.md"}]});
+    let (mut other, _) = connect().await.unwrap();
+    let denied = turn(&mut other, continuation.clone()).await;
+    assert_eq!(denied["type"], "error", "{denied}");
+    assert_eq!(host.requests.lock().unwrap().len(), 1);
+    let second = turn(&mut socket, continuation).await;
+    assert_eq!(second["type"], "response.completed", "{second}");
+    socket.close(None).await.unwrap();
+
+    // The restored turn should publish a fresh checkpoint for a later reconnect.
+    let (mut reconnected, _) = connect().await.unwrap();
+    let third = turn(&mut reconnected, json!({"type":"response.create","model":"chat-only","store":false,
+        "previous_response_id":second["response"]["id"],"input":"summarize output"})).await;
+    assert_eq!(third["type"], "response.completed", "{third}");
+    {
+        let sent = host.requests.lock().unwrap();
+        assert_eq!(sent.len(), 3);
+        for (_, _, body) in &sent[1..] {
+            assert_eq!(body["tools"][0]["function"]["name"], "list");
+            let messages = body["messages"].to_string();
+            assert!(messages.contains("list files"), "{messages}");
+            assert_eq!(messages.matches("README.md").count(), 1, "{messages}");
+            assert_eq!(messages.matches("call_list").count(), 2, "{messages}");
+        }
+        assert!(sent[2].2["messages"].to_string().contains("reply 2"));
+    }
+    reconnected.close(None).await.unwrap();
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+    server.abort();
+}
+
+#[tokio::test]
 async fn chat_context_rebuild_allows_plain_history_and_rejects_encrypted() {
     struct RebuildChatHost {
         base: String,
@@ -737,6 +842,7 @@ async fn chat_context_rebuild_allows_plain_history_and_rejects_encrypted() {
                     installation_profile: None,
                     official_authorization_revision: None,
                     official_registration_id: None,
+                    client_tool_search: None,
                     official_fallback_registration_id: None,
                     official_fallback_authorization_revision: None,
                     authorization_scope_fingerprint: None,

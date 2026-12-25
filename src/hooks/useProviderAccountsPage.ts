@@ -36,6 +36,8 @@ import {
 } from '../utils/privacy';
 import { useModalErrorState } from '../components/ModalErrorMessage';
 import { useExportJsonModal } from './useExportJsonModal';
+import type { AccountExportStatus } from './useExportJsonModal';
+import type { AccountExportLoader } from '../services/accountExport';
 import { parseFileCorruptedError } from '../components/FileCorruptedModal';
 import {
   emitAccountsChanged,
@@ -130,7 +132,7 @@ export interface ProviderDataService {
   importFromFile?: (path: string) => Promise<unknown[]>;
   importFromLocal?: () => Promise<unknown[]>;
   addWithToken?: (token: string) => Promise<unknown>;
-  exportAccounts: (ids: string[]) => Promise<string>;
+  exportAccounts: AccountExportLoader;
   injectToVSCode?: (accountId: string) => Promise<unknown>;
   openWebview?: (accountId: string) => Promise<unknown>;
 }
@@ -584,6 +586,7 @@ export interface UseProviderAccountsPageReturn {
   showExportModal: boolean;
   closeExportModal: () => void;
   exportJsonContent: string;
+  exportBatch?: AccountExportStatus;
   exportJsonHidden: boolean;
   toggleExportJsonHidden: () => void;
   exportJsonCopied: boolean;
@@ -2531,6 +2534,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     showExportModal: exportModal.showModal,
     closeExportModal: exportModal.closeModal,
     exportJsonContent: exportModal.jsonContent,
+    exportBatch: exportModal.batch,
     exportJsonHidden: exportModal.hidden,
     toggleExportJsonHidden: exportModal.toggleHidden,
     exportJsonCopied: exportModal.copied,

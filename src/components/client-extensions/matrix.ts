@@ -303,6 +303,18 @@ export function errorLines(snapshot: Snapshot): string {
     .join('\n');
 }
 
+export function matrixColumnLimit(width: number, focused: boolean) {
+  const first = width <= 575 ? width * 0.46 : 250;
+  return Math.max(1, Math.floor((width - first) / (focused || width <= 790 ? 136 : 120)));
+}
+
+export function splitMatrixTitle(title: string) {
+  const chars = Array.from(title);
+  if (chars.length <= 12) return [title, ''] as const;
+  const tail = Math.min(10, Math.floor(chars.length / 2));
+  return [chars.slice(0, -tail).join(''), chars.slice(-tail).join('')] as const;
+}
+
 export function visibleWindow(cols: Column[], pins: string[], limit: number, start: number) {
   const pinned = cols.filter((c) => pins.includes(c.key)).slice(0, Math.max(0, limit - 1));
   const rest = cols.filter((c) => !pinned.includes(c));

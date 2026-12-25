@@ -12,7 +12,6 @@ import {
 } from '../utils/userMemory';
 
 export type AccountsFilterType = AccountFilterType | typeof VALID_ACCOUNTS_FILTER_VALUE;
-export type ViewMode = 'grid' | 'list' | 'compact';
 
 export interface VerificationDetailRecord {
   status: string;
@@ -69,7 +68,6 @@ export const ANTIGRAVITY_TOKEN_BATCH_EXAMPLE = `[
   {"refreshToken":"1//0gTokenB..."}
 ]`;
 export const ANTIGRAVITY_FILTER_PERSISTENCE_SCOPE = normalizeAccountsOverviewScope('antigravity');
-export const ANTIGRAVITY_FILTER_FIELD_VIEW_MODE = 'view_mode';
 export const ANTIGRAVITY_FILTER_FIELD_SORT_BY = 'sort_by';
 export const ANTIGRAVITY_FILTER_FIELD_SORT_DIRECTION = 'sort_direction';
 export const ANTIGRAVITY_FILTER_FIELD_FILTER_TYPES = 'filter_types';

@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import type {
   T3CodeAccount,
@@ -43,9 +44,7 @@ export async function importT3codeToken(
   });
 }
 
-export async function exportT3codeAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_t3code_accounts', { accountIds });
-}
+export const exportT3codeAccounts = accountExporter('export_t3code_accounts');
 
 export async function refreshT3codeAccount(accountId: string): Promise<T3CodeAccount> {
   return await invoke('refresh_t3code_account', { accountId });

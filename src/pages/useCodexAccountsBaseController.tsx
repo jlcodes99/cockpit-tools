@@ -2,7 +2,9 @@ import { listen as listenAccountImport } from '@tauri-apps/api/event';
 import { useActiveGroupTab } from "../hooks/useActiveGroupTab";
 import { useAccountGroupRevisionSync } from "../hooks/useAccountGroupRevisionSync";
 import { useDurableUiBooleanSetting, useDurableUiSetting } from "../hooks/useDurableUiSetting";
-import { previewDurableUiSetting } from "../utils/durableUiSettings";
+import { useAccountsOverviewLayout } from "../hooks/useAccountsOverviewLayout";
+import { saveCodexAccountAlias } from "../utils/codexAccountAlias";
+import { isAvailableResetCredit, resetCreditCount, resetCreditState } from "../utils/codexResetCreditExpiry";
 import { useAccountsOverviewFilterState } from "../hooks/useAccountsOverviewFilterState";
 import { useAccountFormLoad } from "../hooks/useAccountFormLoad";
 import { loadSavedMfaRecords, subscribeMfaVault, upsertSavedMfaRecord } from "../services/mfaRecoveryService";
@@ -52,7 +54,7 @@ import { buildCodexExportContent, buildCodexExportFileNameBase, hasCodexExportAg
 import { readAccountsOverviewFilterPersistenceEnabled, readAccountsOverviewFilterStringArray, resolveAccountSortMode } from "../utils/accountsOverviewFilterPersistence";
 import { getMfaOtpToken, parseMfaCredentialInput, type MfaRecord } from "../utils/mfaVault";
 import { findFirstMailVerificationCode } from "../utils/mailVerificationCode";
-import { buildCodexAccountNoteForm, buildExportFileName, CODEX_BATCH_IMPORT_SESSION_STORAGE_KEY, CODEX_FILTER_PERSISTENCE_SCOPE, CODEX_HIDE_RELAY_QUOTA_LEGACY_KEY, CODEX_LOCAL_ACCESS_ADDRESS_KIND_KEY, CODEX_LOCAL_ACCESS_EXPANDED_KEY, CODEX_OVERVIEW_LAYOUT_MODE_KEY, EMPTY_CODEX_ACCOUNT_NOTE_FORM, FILTER_TYPES_FIELD, getCodexAccountNoteTitle, getDirectoryPath, GROUP_FILTER_FIELD, hasCodexAccountNoteDetails, hasCodexAccountNoteFormDetails, isHttpLikeUrl, joinFilePath, normalizeCodexOverviewLayoutMode, normalizeHttpBaseUrl, normalizeLocalAccessAddressKind, persistLocalAccessAddressKind, SEARCH_QUERY_FIELD, shouldAutoHideBatchDeleteJob, type CodexAccountNoteFieldErrors, type CodexAccountNoteFormState, type CodexAccountNoteMailPreviewSnapshot, type CodexAccountNoteMailPreviewState, type CodexBatchImportFilter, type CodexCliLaunchModalState, type CodexOverviewGeneralConfig, type CodexOverviewLayoutMode } from "./codexAccountsControllerModel";
+import { buildCodexAccountNoteForm, buildExportFileName, CODEX_BATCH_IMPORT_SESSION_STORAGE_KEY, CODEX_FILTER_PERSISTENCE_SCOPE, CODEX_HIDE_RELAY_QUOTA_LEGACY_KEY, CODEX_LOCAL_ACCESS_ADDRESS_KIND_KEY, CODEX_LOCAL_ACCESS_EXPANDED_KEY, EMPTY_CODEX_ACCOUNT_NOTE_FORM, FILTER_TYPES_FIELD, getCodexAccountNoteTitle, getDirectoryPath, GROUP_FILTER_FIELD, hasCodexAccountNoteDetails, hasCodexAccountNoteFormDetails, isHttpLikeUrl, joinFilePath, normalizeHttpBaseUrl, normalizeLocalAccessAddressKind, persistLocalAccessAddressKind, SEARCH_QUERY_FIELD, shouldAutoHideBatchDeleteJob, type CodexAccountNoteFieldErrors, type CodexAccountNoteFormState, type CodexAccountNoteMailPreviewSnapshot, type CodexAccountNoteMailPreviewState, type CodexBatchImportFilter, type CodexCliLaunchModalState, type CodexOverviewGeneralConfig } from "./codexAccountsControllerModel";
 import { matchesCodexBatchImportQuota } from "../utils/codexBatchImportQueue";
 
 /** 封装 useCodexAccountsPageController 的 useCodexAccountsBaseController 业务域状态与动作。 */
@@ -331,8 +333,6 @@ export function useCodexAccountsBaseController() {
       });
     }, [codexGroups, codexGroupsReady]);
 
-    const overviewLayoutMode =
-      normalizeCodexOverviewLayoutMode(useDurableUiSetting(CODEX_OVERVIEW_LAYOUT_MODE_KEY)) ?? "grid";
     const [hideRelayQuota, setHideRelayQuota] = useState(true);
     const store = useCodexAccountStore();
     const codexInstanceStore = useCodexInstanceStore();
@@ -369,6 +369,7 @@ export function useCodexAccountsBaseController() {
     >(null);
     const [editingAccountNoteForm, setEditingAccountNoteForm] =
       useState<CodexAccountNoteFormState>(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
+    const accountNoteEdits = useRef({ alias: false, details: false });
     const [accountNoteFieldErrors, setAccountNoteFieldErrors] =
       useState<CodexAccountNoteFieldErrors>({});
     const [accountNoteSecretVisible, setAccountNoteSecretVisible] =
@@ -473,8 +474,6 @@ export function useCodexAccountsBaseController() {
       maskAccountText,
       privacyModeEnabled,
       togglePrivacyMode,
-      viewMode,
-      setViewMode,
       searchQuery,
       setSearchQuery,
       sortBy: rememberedSortBy,
@@ -520,7 +519,7 @@ export function useCodexAccountsBaseController() {
       handleExport: handleBaseExport,
       handleExportByIds: handleBaseExportByIds,
       getScopedSelectedCount,
-      showExportModal,
+      showExportModal, exportBatch,
       closeExportModal,
       exportJsonContent,
       exportJsonHidden,
@@ -1695,21 +1694,8 @@ export function useCodexAccountsBaseController() {
       handleToggleExportJsonHidden,
     ]);
 
-    const handleChangeOverviewLayoutMode = useCallback(
-      (mode: CodexOverviewLayoutMode) => {
-        previewDurableUiSetting(CODEX_OVERVIEW_LAYOUT_MODE_KEY, mode);
-        if (mode === "list" || mode === "grid") {
-          setViewMode(mode);
-        }
-      },
-      [setViewMode],
-    );
-
-    useEffect(() => {
-      if (overviewLayoutMode !== "compact" && viewMode !== overviewLayoutMode) {
-        setViewMode(overviewLayoutMode);
-      }
-    }, [overviewLayoutMode, setViewMode, viewMode]);
+    const [overviewLayoutMode, handleChangeOverviewLayoutMode] =
+      useAccountsOverviewLayout("codex", message, setMessage);
 
     const toggleFilterTypeValue = useCallback((value: string) => {
       setFilterTypes((prev) => {
@@ -1798,29 +1784,10 @@ export function useCodexAccountsBaseController() {
     } = store;
     const localAccessCollection = localAccessState?.collection ?? null;
 
-    const getResetCreditsAvailable = useCallback((account: CodexAccount) => {
-      const value = account.quota?.reset_credits_available;
-      return typeof value === "number" && Number.isFinite(value) ? value : null;
-    }, []);
-
-    const isAvailableResetCredit = useCallback((credit: CodexResetCredit) => {
-      const normalizedStatus = (credit.status || credit.raw_status || "available")
-        .trim()
-        .toLowerCase();
-      if (
-        normalizedStatus === "redeemed" ||
-        normalizedStatus === "used" ||
-        normalizedStatus === "consumed" ||
-        normalizedStatus === "expired"
-      ) {
-        return false;
-      }
-      return !(
-        typeof credit.expires_at === "number" &&
-        Number.isFinite(credit.expires_at) &&
-        credit.expires_at <= Math.floor(Date.now() / 1000)
-      );
-    }, []);
+    const getResetCreditsAvailable = useCallback(
+      (account: CodexAccount) => resetCreditCount(account.quota),
+      [],
+    );
 
     const getResetCreditDetails = useCallback((account: CodexAccount) => {
       return Array.isArray(account.quota?.reset_credits)
@@ -1845,7 +1812,7 @@ export function useCodexAccountsBaseController() {
           .sort((a, b) => a - b)[0];
         return next ?? null;
       },
-      [getResetCreditDetails, isAvailableResetCredit],
+      [getResetCreditDetails],
     );
 
     const formatResetCreditTime = useCallback(
@@ -1868,57 +1835,20 @@ export function useCodexAccountsBaseController() {
 
     const getResetCreditStatusLabel = useCallback(
       (credit: CodexResetCredit) => {
-        const normalizedStatus = (credit.status || credit.raw_status || "")
-          .trim()
-          .toLowerCase();
-        if (
-          normalizedStatus === "redeemed" ||
-          normalizedStatus === "used" ||
-          normalizedStatus === "consumed"
-        ) {
-          return t("codex.quota.resetCreditStatusRedeemed", "已使用");
+        switch (resetCreditState(credit)) {
+          case "redeemed": return t("codex.quota.resetCreditStatusRedeemed", "已使用");
+          case "available": return t("codex.quota.resetCreditStatusAvailable", "可用");
+          case "expired": return t("codex.quota.resetCreditStatusExpired", "已过期");
+          default: return credit.raw_status || credit.status || t("codex.quota.resetCreditStatusUnknown", "未知");
         }
-        if (normalizedStatus === "available") {
-          return isAvailableResetCredit(credit)
-            ? t("codex.quota.resetCreditStatusAvailable", "可用")
-            : t("codex.quota.resetCreditStatusExpired", "已过期");
-        }
-        if (normalizedStatus === "expired") {
-          return t("codex.quota.resetCreditStatusExpired", "已过期");
-        }
-        if (!isAvailableResetCredit(credit)) {
-          return t("codex.quota.resetCreditStatusExpired", "已过期");
-        }
-        return (
-          credit.raw_status ||
-          credit.status ||
-          t("codex.quota.resetCreditStatusUnknown", "未知")
-        );
       },
-      [isAvailableResetCredit, t],
+      [t],
     );
 
     const getResetCreditStatusTone = useCallback(
-      (credit: CodexResetCredit) => {
-        const normalizedStatus = (credit.status || credit.raw_status || "")
-          .trim()
-          .toLowerCase();
-        if (normalizedStatus === "available" && isAvailableResetCredit(credit)) {
-          return "is-available";
-        }
-        if (
-          normalizedStatus === "redeemed" ||
-          normalizedStatus === "used" ||
-          normalizedStatus === "consumed"
-        ) {
-          return "is-redeemed";
-        }
-        if (normalizedStatus === "expired" || !isAvailableResetCredit(credit)) {
-          return "is-expired";
-        }
-        return "is-unknown";
-      },
-      [isAvailableResetCredit],
+      (credit: CodexResetCredit) => ("is-" + resetCreditState(credit)) as
+        "is-redeemed" | "is-available" | "is-expired" | "is-unknown",
+      [],
     );
 
     const buildResetCreditsTitle = useCallback(
@@ -1956,9 +1886,7 @@ export function useCodexAccountsBaseController() {
 
     const resetCreditConfirmAvailableCount =
       resetCreditConfirmSnapshot?.snapshot?.available_count ??
-      (resetCreditConfirmAccount
-        ? getResetCreditsAvailable(resetCreditConfirmAccount)
-        : null);
+      resetCreditConfirmAccount?.quota?.reset_credits_available ?? null;
     const isResetCreditConfirmSubmitting = resetCreditConfirmAccount
       ? resettingResetCreditAccountId === resetCreditConfirmAccount.id
       : false;
@@ -2272,6 +2200,8 @@ export function useCodexAccountsBaseController() {
             twoFactorSecret: undefined,
           }));
         } else {
+          if (update.alias !== undefined) accountNoteEdits.current.alias = true;
+          if (Object.keys(update).some(key => key !== "alias")) accountNoteEdits.current.details = true;
           setEditingAccountNoteForm((prev) => ({ ...prev, ...update }));
         }
         setAccountNoteFieldErrors((prev) => ({
@@ -2294,6 +2224,7 @@ export function useCodexAccountsBaseController() {
           return;
         }
         setEditingAccountNoteId(snapshot.id);
+        accountNoteEdits.current = { alias: false, details: false };
         setEditingAccountNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
         setPendingOAuthNoteModalOpen(false);
         setAccountNoteFieldErrors({});
@@ -2375,7 +2306,10 @@ export function useCodexAccountsBaseController() {
       setAccountNoteError(null);
       setAccountNoteFieldErrors({});
       try {
-        const rawTwoFactorSecret = activeAccountNoteForm.twoFactorSecret.trim();
+        // A local display-name change doesn't resubmit credentials or change the MFA vault.
+        const edits = accountNoteEdits.current;
+        const aliasOnly = activeAccountNoteMode === "account" && edits.alias && !edits.details;
+        const rawTwoFactorSecret = aliasOnly ? "" : activeAccountNoteForm.twoFactorSecret.trim();
         const parsedTwoFactorSecret = rawTwoFactorSecret
           ? parseMfaCredentialInput(rawTwoFactorSecret)
           : null;
@@ -2423,12 +2357,27 @@ export function useCodexAccountsBaseController() {
             twoFactorSecret: undefined,
           }));
         } else if (editingAccountNoteId) {
-          await store.updateAccountNote(editingAccountNoteId, {
-            ...noteUpdate,
-            switchThresholds: activeAccountNoteForm.switchThresholds
-              ? { custom: activeAccountNoteForm.switchThresholds }
-              : "global",
-          });
+          if (!aliasOnly) {
+            await store.updateAccountNote(editingAccountNoteId, {
+              ...noteUpdate,
+              switchThresholds: activeAccountNoteForm.switchThresholds
+                ? { custom: activeAccountNoteForm.switchThresholds }
+                : "global",
+            });
+            edits.details = false;
+          }
+          if (edits.alias) {
+            if (!useCodexAccountStore.getState().accounts.some(item => item.id === editingAccountNoteId)) {
+              setAccountNoteError(t("instances.quota.accountMissing"));
+              return;
+            }
+            try {
+              saveCodexAccountAlias(editingAccountNoteId, activeAccountNoteForm.alias);
+            } catch {
+              setAccountNoteError(t("codex.accountAlias.error"));
+              return;
+            }
+          }
           setEditingAccountNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
         } else {
           return;
@@ -2860,7 +2809,7 @@ export function useCodexAccountsBaseController() {
     showAddModal,
     showAddToCodexGroupModal,
     showCodexGroupModal,
-    showExportModal,
+    showExportModal, exportBatch,
     showLocalAccessHealthModal,
     showLocalAccessHideConfirm,
     showLocalAccessModal,
@@ -2896,7 +2845,6 @@ export function useCodexAccountsBaseController() {
     updateApiKeyBoundOAuthAccount,
     updateApiKeyCredentials,
     validateApiKeyCredentialInputs,
-    viewMode,
     wakeupPresetManagerSignal,
   };
 }

@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import { QoderAccount } from '../types/qoder';
 import type { QoderSwitchOutcome } from '../types/qoder';
@@ -118,9 +119,7 @@ export async function qoderOauthLoginCancel(loginId?: string): Promise<void> {
   return await invoke('qoder_oauth_login_cancel', { loginId: loginId ?? null });
 }
 
-export async function exportQoderAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_qoder_accounts', { accountIds });
-}
+export const exportQoderAccounts = accountExporter('export_qoder_accounts');
 
 export async function refreshQoderToken(accountId: string): Promise<QoderAccount> {
   return await invoke('refresh_qoder_token', { accountId });

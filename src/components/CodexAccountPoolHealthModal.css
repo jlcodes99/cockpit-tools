@@ -69,6 +69,7 @@
 
 .codex-account-pool-health-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -235,6 +236,10 @@
 
 .codex-account-pool-health-empty svg {
   color: var(--success, #16a34a);
+}
+
+.codex-account-pool-health-modal svg.codex-account-pool-health-pending {
+  color: var(--text-secondary);
 }
 
 .codex-account-pool-health-footer {

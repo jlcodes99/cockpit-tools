@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invokeProviderJsonImport, type ProviderImportProgress } from './providerJsonImport';
 import { invoke } from '@tauri-apps/api/core';
 import { CodebuddyAccount } from '../types/codebuddy';
@@ -33,9 +34,7 @@ export async function importCodebuddyFromLocal(): Promise<CodebuddyAccount[]> {
   return await invoke('import_codebuddy_from_local');
 }
 
-export async function exportCodebuddyAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_codebuddy_accounts', { accountIds });
-}
+export const exportCodebuddyAccounts = accountExporter('export_codebuddy_accounts');
 
 export async function refreshCodebuddyToken(accountId: string): Promise<CodebuddyAccount> {
   return await invoke('refresh_codebuddy_token', { accountId });

@@ -210,6 +210,10 @@ pub(super) async fn login_snapshot(
         .bearer_auth(token)
         .header("X-Domain", domain)
         .timeout(std::time::Duration::from_secs(5));
+    let request = super::codebuddy_cn_oauth::with_enterprise_headers(
+        request,
+        field(&profile, &["enterpriseId", "enterprise_id"]),
+    );
     let result = async {
         let response = request.send().await?.error_for_status()?;
         response.json::<Value>().await
@@ -272,7 +276,7 @@ fn session_snapshot(auth: Value, profile: &Value, accounts: Option<&Vec<Value>>)
     snapshot
 }
 
-fn same_profile(row: &Value, target: &Value) -> bool {
+pub(super) fn same_profile(row: &Value, target: &Value) -> bool {
     let uid = field(target, &["uid"]);
     uid.is_some()
         && field(row, &["uid"]) == uid

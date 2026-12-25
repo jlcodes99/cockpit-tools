@@ -1,10 +1,6 @@
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 #[path = "modules/codex_cua_proxy.rs"]
 mod codex_cua_proxy;
-#[cfg(windows)]
-pub fn recover_codex_cua_proxy() {
-    codex_cua_proxy::cleanup();
-}
 
 pub mod error;
 pub mod models;

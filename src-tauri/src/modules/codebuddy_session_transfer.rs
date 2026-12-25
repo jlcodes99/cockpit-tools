@@ -113,6 +113,7 @@ fn transfer_codebuddy_history(
 ) -> Result<CodebuddySessionTransferReport, String> {
     let mut available = HashSet::new();
     let mut report = sync_history(
+        None,
         extension_data_dir,
         source_uid,
         target_uid,
@@ -184,13 +185,24 @@ fn operation_id() -> String {
     format!("{}-{}", timestamp, std::process::id())
 }
 
+type HistoryLog<'a> = Option<&'a crate::modules::workbuddy_session_transfer::journal::Journal>;
+
+fn write_history_index(journal: HistoryLog<'_>, path: &Path, value: &str) -> Result<(), String> {
+    match journal {
+        Some(journal) => journal.write_text(path, value),
+        None => atomic_write::write_string_atomic(path, value),
+    }
+}
+
 pub(crate) fn sync_history_between_accounts(
+    journal: HistoryLog<'_>,
     extension_data_dir: &Path,
     source_uid: &str,
     target_uid: &str,
     prepare_backup: &PrepareBackup<'_>,
 ) -> Result<CodebuddySessionTransferReport, String> {
     sync_history(
+        journal,
         extension_data_dir,
         source_uid,
         target_uid,
@@ -201,6 +213,7 @@ pub(crate) fn sync_history_between_accounts(
 }
 
 fn sync_history(
+    journal: HistoryLog<'_>,
     extension_data_dir: &Path,
     source_uid: &str,
     target_uid: &str,
@@ -272,6 +285,7 @@ fn sync_history(
             let target_workspace = target_history_root.join(&workspace_name);
             reject_symlink_if_exists(&target_workspace)?;
             let delta = merge_workspace_history(
+                journal,
                 &source_workspace,
                 &target_workspace,
                 &source_account_root,
@@ -290,6 +304,7 @@ fn sync_history(
 }
 
 fn merge_workspace_history(
+    journal: HistoryLog<'_>,
     source_workspace: &Path,
     target_workspace: &Path,
     source_account_root: &Path,
@@ -308,8 +323,13 @@ fn merge_workspace_history(
     };
 
     if !target_workspace.exists() {
-        copy_dir_atomic(source_workspace, target_workspace)?;
-        copy_auxiliary_workspace_roots(source_account_root, target_account_root, workspace_name)?;
+        copy_dir_atomic(journal, source_workspace, target_workspace)?;
+        copy_auxiliary_workspace_roots(
+            journal,
+            source_account_root,
+            target_account_root,
+            workspace_name,
+        )?;
         let entries = conversations(&source_index);
         if let Some(available) = available {
             for id in entries.iter().filter_map(conversation_id) {
@@ -357,7 +377,7 @@ fn merge_workspace_history(
                 // indexed path and retry without losing existing directories.
                 let serialized = serde_json::to_string_pretty(&index)
                     .map_err(|error| format!("序列化 CodeBuddy 工作区索引失败: {error}"))?;
-                atomic_write::write_string_atomic(&target_index_path, &serialized)?;
+                write_history_index(journal, &target_index_path, &serialized)?;
                 index
             }
         }
@@ -426,11 +446,16 @@ fn merge_workspace_history(
                     if !backup.exists() {
                         copy_dir_recursive(&target_conversation_dir, &backup)?;
                     }
-                    replace_dir_atomic(&source_conversation_dir, &target_conversation_dir)?;
+                    replace_dir_atomic(
+                        journal,
+                        &source_conversation_dir,
+                        &target_conversation_dir,
+                    )?;
                 } else {
-                    copy_dir_atomic(&source_conversation_dir, &target_conversation_dir)?;
+                    copy_dir_atomic(journal, &source_conversation_dir, &target_conversation_dir)?;
                 }
                 copy_auxiliary_conversation(
+                    journal,
                     source_account_root,
                     target_account_root,
                     workspace_name,
@@ -465,8 +490,13 @@ fn merge_workspace_history(
                             copy_dir_recursive(&target_conversation_dir, &backup)?;
                         }
                     }
-                    replace_dir_atomic(&source_conversation_dir, &target_conversation_dir)?;
+                    replace_dir_atomic(
+                        journal,
+                        &source_conversation_dir,
+                        &target_conversation_dir,
+                    )?;
                     copy_auxiliary_conversation(
+                        journal,
                         source_account_root,
                         target_account_root,
                         workspace_name,
@@ -515,7 +545,7 @@ fn merge_workspace_history(
         backup_index()?;
         let serialized = serde_json::to_string_pretty(&target_index)
             .map_err(|error| format!("序列化 CodeBuddy 工作区索引失败: {}", error))?;
-        atomic_write::write_string_atomic(&target_index_path, &serialized)?;
+        write_history_index(journal, &target_index_path, &serialized)?;
     }
     if let Some(recent) = target_recent.filter(|_| recent_changed) {
         if target_had_recent {
@@ -524,7 +554,7 @@ fn merge_workspace_history(
         }
         let serialized = serde_json::to_string_pretty(&recent)
             .map_err(|error| format!("序列化 CodeBuddy 最近会话索引失败: {error}"))?;
-        atomic_write::write_string_atomic(&target_recent_path, &serialized)?;
+        write_history_index(journal, &target_recent_path, &serialized)?;
     }
 
     Ok(report)
@@ -734,6 +764,7 @@ fn conversation_timestamp(conversation: &Value) -> i64 {
 }
 
 fn copy_auxiliary_workspace_roots(
+    journal: HistoryLog<'_>,
     source_account_root: &Path,
     target_account_root: &Path,
     workspace_name: &std::ffi::OsStr,
@@ -748,6 +779,7 @@ fn copy_auxiliary_workspace_roots(
         let source = source_account_root.join(kind).join(workspace_name);
         if source.is_dir() {
             copy_dir_atomic(
+                journal,
                 &source,
                 &target_account_root.join(kind).join(workspace_name),
             )?;
@@ -757,6 +789,7 @@ fn copy_auxiliary_workspace_roots(
 }
 
 fn copy_auxiliary_conversation(
+    journal: HistoryLog<'_>,
     source_account_root: &Path,
     target_account_root: &Path,
     workspace_name: &std::ffi::OsStr,
@@ -790,15 +823,15 @@ fn copy_auxiliary_conversation(
             if !backup.exists() {
                 copy_dir_recursive(&target, &backup)?;
             }
-            replace_dir_atomic(&source, &target)?;
+            replace_dir_atomic(journal, &source, &target)?;
         } else if !target.exists() {
-            copy_dir_atomic(&source, &target)?;
+            copy_dir_atomic(journal, &source, &target)?;
         }
     }
     Ok(())
 }
 
-fn copy_dir_atomic(source: &Path, target: &Path) -> Result<(), String> {
+fn copy_dir_atomic(journal: HistoryLog<'_>, source: &Path, target: &Path) -> Result<(), String> {
     if target.exists() {
         return Ok(());
     }
@@ -818,6 +851,9 @@ fn copy_dir_atomic(source: &Path, target: &Path) -> Result<(), String> {
         operation_id()
     ));
     let result = copy_dir_recursive(source, &temp).and_then(|_| {
+        if let Some(journal) = journal {
+            journal.tree(target, &temp, None)?;
+        }
         fs::rename(&temp, target).map_err(|error| {
             format!(
                 "提交 CodeBuddy 会话目录失败: from={}, to={}, error={}",
@@ -833,7 +869,7 @@ fn copy_dir_atomic(source: &Path, target: &Path) -> Result<(), String> {
     result
 }
 
-fn replace_dir_atomic(source: &Path, target: &Path) -> Result<(), String> {
+fn replace_dir_atomic(journal: HistoryLog<'_>, source: &Path, target: &Path) -> Result<(), String> {
     let parent = target
         .parent()
         .ok_or_else(|| format!("无法定位目标目录: {}", target.display()))?;
@@ -849,6 +885,12 @@ fn replace_dir_atomic(source: &Path, target: &Path) -> Result<(), String> {
         std::process::id(),
         operation_id()
     ));
+    if let Some(journal) = journal {
+        if let Err(error) = journal.tree(target, &temp, target.exists().then_some(old.as_path())) {
+            let _ = fs::remove_dir_all(&temp);
+            return Err(error);
+        }
+    }
     if target.exists() {
         fs::rename(target, &old).map_err(|error| {
             format!(
@@ -870,7 +912,7 @@ fn replace_dir_atomic(source: &Path, target: &Path) -> Result<(), String> {
             error
         ));
     }
-    if old.exists() {
+    if journal.is_none() && old.exists() {
         if let Err(error) = fs::remove_dir_all(&old) {
             logger::log_warn(&format!(
                 "[CodeBuddy Session Transfer] 清理旧会话临时目录失败: path={}, error={}",
@@ -1301,6 +1343,7 @@ mod tests {
         write_conversation(&target, "target-only", "target");
 
         let first = merge_workspace_history(
+            None,
             &source,
             &target,
             &temp.0.join("source-account"),
@@ -1320,6 +1363,7 @@ mod tests {
         assert_eq!(merged.get("futureField"), Some(&Value::Bool(true)));
 
         let second = merge_workspace_history(
+            None,
             &source,
             &target,
             &temp.0.join("source-account"),
@@ -1356,6 +1400,7 @@ mod tests {
         write_conversation(&target, "same", "older");
 
         let replaced = merge_workspace_history(
+            None,
             &source,
             &target,
             &temp.0.join("source-account"),
@@ -1383,6 +1428,7 @@ mod tests {
         );
         write_conversation(&older_source, "same", "oldest");
         let unchanged = merge_workspace_history(
+            None,
             &older_source,
             &target,
             &temp.0.join("source-account"),
@@ -1429,6 +1475,7 @@ mod tests {
         fs::write(target.join("recent.json"), target_recent.to_string()).unwrap();
 
         let merge = || merge_workspace_history(
+            None,
             &source,
             &target,
             &temp.0.join("source-account"),
@@ -1468,6 +1515,7 @@ mod tests {
         fs::write(target.join("recent.json"), truncated).unwrap();
 
         let report = merge_workspace_history(
+            None,
             &source, &target, &temp.0, &temp.0, std::ffi::OsStr::new("workspace"), &|| Ok(backup.clone()), None,
         ).unwrap();
         assert_eq!(report.replaced_conversations, 1);

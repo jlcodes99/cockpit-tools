@@ -383,6 +383,23 @@ export function CodexModelProviderEditor(props: Props) {
                   </label>
                 </div>
               )}
+              {effectiveWireApi === "responses" && selectedPresetId !== DEEPSEEK_API_PROVIDER_ID &&
+                selectedPresetId !== "openai_official" && (
+                <div className="form-group">
+                  <label>{t("codex.modelProviders.responsesTools.title")}</label>
+                  <div className="api-provider-chip-list" role="group" aria-label={t("codex.modelProviders.responsesTools.title")}>
+                    {(["auto", "search", "code_mode_only"] as const).map(mode => (
+                      <button key={mode} type="button" disabled={saving}
+                        className={`api-provider-chip ${form.responsesTools === mode ? "active" : ""}`}
+                        aria-pressed={form.responsesTools === mode}
+                        onClick={() => mutateForm({ responsesTools: mode })}>
+                        {t(`codex.modelProviders.responsesTools.${mode}`)}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="api-provider-hint">{t("codex.modelProviders.responsesTools.hint")}</p>
+                </div>
+              )}
               {effectiveWireApi === "anthropic" && <CodexAnthropicProviderFields
                 baseUrl={form.baseUrl} apiKey={queryKey}
                 authScheme={form.authScheme} disabled={saving}

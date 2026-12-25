@@ -136,3 +136,23 @@ pub fn normalize_direct_proxy(input: &str) -> Result<String, String> {
     reqwest::Proxy::all(parsed.as_str()).map_err(|_| "PROXY_INVALID_URL")?;
     Ok(parsed.to_string())
 }
+
+#[cfg(test)]
+#[test]
+fn client_defaults_keep_oauth_launch_independent_of_managed_listeners() {
+    let mut account = CodexAccount::new(
+        "fixture".into(),
+        "fixture@example.invalid".into(),
+        crate::models::codex::CodexTokens {
+            access_token: "fixture".into(),
+            refresh_token: None,
+            id_token: "fixture".into(),
+        },
+    );
+    let unified = "http://proxy.invalid:7890";
+    assert_eq!(resolve_checked(&account, || Ok(Some(unified.into()))).unwrap().as_deref(), Some(unified));
+    account.egress_proxy_client_defaults = true;
+    assert!(!has_effective_proxy(&account, true));
+    assert!(resolve_checked(&account, || panic!("should not load a managed proxy")).unwrap().is_none());
+    assert!(resolve_effective(&account, Some(unified.into())).is_none());
+}

@@ -1181,68 +1181,7 @@ fn apply_provider_gateway_model_slots(
     collection.suppress_oauth_model_alias = true;
 }
 
-pub(crate) fn provider_gateway_wire_api_for_account(account: &CodexAccount) -> String {
-    if account.auth_mode != CodexAuthMode::Apikey {
-        return "responses".to_string();
-    }
-    if let Some(wire_api) = account
-        .api_wire_api
-        .as_deref()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| matches!(value.as_str(), "responses" | "chat_completions" | "anthropic"))
-    {
-        return wire_api;
-    }
-    let base_url = account
-        .api_base_url
-        .as_deref()
-        .unwrap_or(DEFAULT_OPENAI_RESPONSES_BASE_URL)
-        .trim()
-        .to_ascii_lowercase();
-    if base_url.contains("/chat/completions") {
-        return "chat_completions".to_string();
-    }
-    let host = Url::parse(&base_url)
-        .ok()
-        .and_then(|url| url.host_str().map(|host| host.to_ascii_lowercase()))
-        .unwrap_or_default();
-    let chat_hosts = [
-        "api.deepseek.com",
-        "api.moonshot.cn",
-        "api.siliconflow.cn",
-        "api.siliconflow.com",
-        "open.bigmodel.cn",
-        "api.z.ai",
-        "volces.com",
-        "bytepluses.com",
-        "qianfan.baidubce.com",
-        "dashscope.aliyuncs.com",
-        "api.stepfun.com",
-        "api.stepfun.ai",
-        "modelscope.cn",
-        "api.longcat.chat",
-        "api.mini-max.chat",
-        "api.tbox.cn",
-        "api.mimo.dev",
-        "api.xiaomimimo.com",
-        "token-plan-cn.xiaomimimo.com",
-        "api.novita.ai",
-        "integrate.api.nvidia.com",
-        "runapi.co",
-        "www.relaxycode.com",
-        "cp.compshare.cn",
-        "api.lemondata.cc",
-        "e-flowcode.cc",
-        "cc-api.pipellm.ai",
-        "openrouter.ai",
-        "api.therouter.ai",
-    ];
-    if chat_hosts.iter().any(|pattern| host.contains(pattern)) {
-        "chat_completions".to_string()
-    } else {
-        "responses".to_string()
-    }
-}
+pub(crate) use crate::modules::codex_client_policy::provider_gateway_wire_api_for_account;
 
 /// 官方 DeepSeek 账号判定与账号模块保持一致：只看地址（第三方中转不算官方）。
 fn is_official_deepseek_account(account: &CodexAccount) -> bool {
@@ -2609,12 +2548,21 @@ fn render_provider_gateway_model_catalog(
         let Some(slug) = model["slug"].as_str() else { continue };
         let upstream = slots.iter().find(|slot| slot.client_model.eq_ignore_ascii_case(slug))
             .map_or(slug, |slot| slot.upstream_model.as_str());
-        if let Some(flag) = provider_tool_search(
+        let declared = (provider_gateway_wire_api_for_account(account) == "responses")
+            .then_some(account.api_responses_tools.as_deref()).flatten();
+        let code_mode = declared == Some("code_mode_only")
+            && codex_protocol::known_codex_model_template(upstream)
+                .is_some_and(|t| t["tool_mode"] == "code_mode_only");
+        if let Some(flag) = matches!(declared, Some("search" | "code_mode_only")).then_some(true)
+            .or_else(|| provider_tool_search(
             account.api_base_url.as_deref().unwrap_or_default(),
             account.openai_api_key.as_deref().unwrap_or_default(),
             account.api_wire_api.as_deref().unwrap_or("responses"), upstream,
-        ) {
+        )) {
             model["supports_search_tool"] = json!(flag);
+        }
+        if code_mode {
+            model["tool_mode"] = json!("code_mode_only");
         }
     }
     serde_json::to_string_pretty(&catalog).map_err(|error| format!("序列化模型目录失败: {error}"))
@@ -3004,8 +2952,6 @@ fn provider_gateway_sidecar_parent_pid(persistent_after_host_exit: bool) -> u32 
         std::process::id()
     }
 }
-
-
 
 async fn stop_spawned_provider_gateway_sidecar(
     mut child: Child,
@@ -3760,6 +3706,26 @@ mod provider_catalog_reasoning_tests {
                 assert_eq!(entry["max_context_window"], if window == 272_000 { 872_000 } else { window });
                 assert_eq!(entry["auto_compact_token_limit"], window * 9 / 10);
                 assert_eq!(entry["supports_search_tool"], search);
+            }
+        }
+        account.api_wire_api = Some("responses".into());
+        key.provider_gateway.as_mut().unwrap().wire_api = Some("responses".into());
+        for (setting, supports_search, mode) in [
+            (None, false, "direct"),
+            (Some("search"), true, "direct"),
+            (Some("code_mode_only"), true, "code_mode_only"),
+            (None, false, "direct"),
+        ] {
+            account.api_responses_tools = setting.map(str::to_owned);
+            let disk: Value = serde_json::from_str(
+                &render_provider_gateway_model_catalog(profile.path(), &slots, None, Some(&account)).unwrap()
+            ).unwrap();
+            let live = native_catalog(&pool, Some(&key), std::slice::from_ref(&account)).unwrap();
+            for catalog in [&disk, &live] {
+                let row = catalog["models"].as_array().unwrap().iter()
+                    .find(|row| row["slug"] == slots[0].client_model).unwrap();
+                assert_eq!(row["supports_search_tool"], supports_search);
+                assert_eq!(row["tool_mode"], mode);
             }
         }
     }

@@ -44,7 +44,7 @@ pub(super) struct ReplayOwner {
     thread: Option<String>,
 }
 impl ReplayOwner {
-    fn from_prepared(prepared: &Prepared) -> Self {
+    pub(super) fn from_prepared(prepared: &Prepared) -> Self {
         Self {
             account: prepared.route.continuity_id().to_owned(),
             owner: prepared.route.owner_id.clone(),

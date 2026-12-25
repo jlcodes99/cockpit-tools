@@ -142,6 +142,45 @@ pub(crate) fn write_account_preserving_switch_time<T: Serialize>(
     write_account_with_switch_time_check(path, kind, account, |_| Ok(()))
 }
 
+fn decode_current_account(current: &str) -> Result<serde_json::Value, String> {
+    let current = current.strip_prefix('\u{feff}').unwrap_or(current);
+    let envelope: serde_json::Value =
+        serde_json::from_str(current).map_err(|error| format!("读取账号切号记录失败: {error}"))?;
+    let previous = if envelope.get("ciphertext").is_some() {
+        deserialize_encrypted_snapshot::<serde_json::Value>(current)?
+    } else {
+        envelope
+    };
+    Ok(previous)
+}
+
+/// Patch only the requested field under the same file lock as token writers.
+/// The caller holds the platform's index lock and has verified membership.
+pub(crate) fn update_stored_tags<T: DeserializeOwned>(
+    path: &Path,
+    kind: &str,
+    id: &str,
+    tags: Option<Vec<String>>,
+) -> Result<T, String> {
+    let _account_lock = lock_account_file_for_write(path)?;
+    let mut updated = None;
+    crate::modules::atomic_write::update_string_atomic(path, |current| {
+        let mut value = decode_current_account(current.ok_or("账号不存在")?)?;
+        if value["id"].as_str() != Some(id) {
+            return Err("账号详情与索引不一致".into());
+        }
+        if let Some(tags) = tags {
+            value["tags"] = serde_json::json!(tags);
+        } else if let Some(fields) = value.as_object_mut() {
+            fields.remove("tags");
+        }
+        let encoded = serialize_account_file(kind, &value)?;
+        updated = Some(serde_json::from_value(value).map_err(|e| e.to_string())?);
+        Ok(encoded)
+    })?;
+    updated.ok_or_else(|| "账号不存在".into())
+}
+
 pub(crate) fn write_account_with_switch_time_check<T: Serialize>(
     path: &Path,
     kind: &str,
@@ -152,14 +191,7 @@ pub(crate) fn write_account_with_switch_time_check<T: Serialize>(
     let mut next = serde_json::to_value(account).map_err(|error| error.to_string())?;
     crate::modules::atomic_write::update_string_atomic(path, |current| {
         if let Some(current) = current {
-            let current = current.strip_prefix('\u{feff}').unwrap_or(current);
-            let envelope: serde_json::Value = serde_json::from_str(current)
-                .map_err(|error| format!("读取账号切号记录失败: {error}"))?;
-            let previous = if envelope.get("ciphertext").is_some() {
-                deserialize_encrypted_snapshot::<serde_json::Value>(current)?
-            } else {
-                envelope
-            };
+            let previous = decode_current_account(current)?;
             validate(Some(&previous))?;
             if previous.get("id") == next.get("id") {
                 let timestamp = previous.get("last_switched_at").and_then(serde_json::Value::as_i64).map(super::epoch_time::epoch_seconds)

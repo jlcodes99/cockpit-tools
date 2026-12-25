@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import { ZedAccount, ZedOAuthStartResponse, ZedRuntimeStatus } from '../types/zed';
 
@@ -49,9 +50,7 @@ export async function importZedFromLocal(): Promise<ZedAccount[]> {
   return await invoke('import_zed_from_local');
 }
 
-export async function exportZedAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_zed_accounts', { accountIds });
-}
+export const exportZedAccounts = accountExporter('export_zed_accounts');
 
 export async function refreshZedToken(accountId: string): Promise<ZedAccount> {
   return await invoke('refresh_zed_token', { accountId });

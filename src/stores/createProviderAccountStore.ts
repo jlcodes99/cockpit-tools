@@ -91,9 +91,7 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
     options?.persistCurrentAccountId ?? !hasCurrentAccountResolver;
   const shouldHydrateCurrentAccountId =
     options?.hydrateCurrentAccountId ?? shouldPersistCurrentAccountId;
-  let allowNextEmptyAccountList = false;
-  let allowNextEmptyCurrentAccountId = false;
-  let fetchAccountsSeq = { current: 0 };
+  let fetchAccountsSeq = 0;
   let fetchCurrentAccountSeq = 0;
 
   const loadCachedAccounts = (): TAccount[] => {
@@ -199,13 +197,8 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
     });
   };
 
-  return create<ProviderAccountStoreState<TAccount>>((set, get) => ({
-    accounts: loadCachedAccounts(),
-    currentAccountId: loadCurrentAccountId(),
-    loading: false,
-    error: null,
-
-    fetchCurrentAccountId: async () => {
+  return create<ProviderAccountStoreState<TAccount>>((set, get) => {
+    const fetchCurrentAccountId = async () => {
       const requestId = ++fetchCurrentAccountSeq;
       const accounts = get().accounts;
 
@@ -232,14 +225,13 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
           get().currentAccountId &&
           accounts.length > 0 &&
           !acceptEmptyCurrentAccountId &&
-          !allowNextEmptyCurrentAccountId
+          accounts.some((account) => account.id === get().currentAccountId)
         ) {
           console.warn(
             `[Provider Store] 忽略异常空当前账号，保留本地缓存: ${cacheKey}`,
           );
           return get().currentAccountId;
         }
-        allowNextEmptyCurrentAccountId = false;
         const currentAccountId = normalizeCurrentAccountId(resolvedAccountId, accounts);
         set({ currentAccountId });
         persistCurrentAccountId(currentAccountId);
@@ -253,169 +245,163 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
         set({ currentAccountId });
         persistCurrentAccountId(currentAccountId);
         return currentAccountId;
-      } finally {
-        if (requestId === fetchCurrentAccountSeq) {
-          allowNextEmptyCurrentAccountId = false;
-        }
       }
-    },
+    };
 
-    setCurrentAccountId: (accountId: string | null) => {
-      fetchCurrentAccountSeq += 1;
-      const currentAccountId = normalizeCurrentAccountId(accountId, get().accounts);
-      set({ currentAccountId });
-      persistCurrentAccountId(currentAccountId);
-    },
-
-    fetchAccounts: async () => {
-      const requestId = ++fetchAccountsSeq.current;
+    const fetchAccounts = async (deleted?: ReadonlySet<string>) => {
+      const requestId = ++fetchAccountsSeq;
       set({ loading: true, error: null });
       try {
         const accounts = await service.listAccounts();
-        if (requestId !== fetchAccountsSeq.current) {
+        if (requestId !== fetchAccountsSeq) {
           return;
         }
-        if (accounts.length === 0 && get().accounts.length > 0 && !allowNextEmptyAccountList) {
+        if (accounts.length === 0 && get().accounts.some((account) => !deleted?.has(account.id))) {
           console.warn(`[Provider Store] 忽略异常空账号列表，保留本地缓存: ${cacheKey}`);
           set({ loading: false });
           return;
         }
-        allowNextEmptyAccountList = false;
         const mapped = mapAccountsForUnifiedView(accounts);
         set({ accounts: mapped, loading: false });
         persistAccountsCache(mapped);
-        await get().fetchCurrentAccountId();
+        await fetchCurrentAccountId();
       } catch (e) {
-        if (requestId !== fetchAccountsSeq.current) {
+        if (requestId !== fetchAccountsSeq) {
           return;
         }
         set({ error: String(e), loading: false });
-      } finally {
-        if (requestId === fetchAccountsSeq.current) {
-          allowNextEmptyAccountList = false;
-        }
       }
-    },
+    };
 
-    deleteAccounts: async (accountIds: string[]) => {
-      if (accountIds.length === 0) return;
-      const previousCurrentAccountId = get().currentAccountId;
-      const deleteIdSet = new Set(accountIds);
-      allowNextEmptyAccountList = get().accounts.every((account) =>
-        deleteIdSet.has(account.id),
-      );
-      allowNextEmptyCurrentAccountId = previousCurrentAccountId
-        ? deleteIdSet.has(previousCurrentAccountId)
-        : false;
-      try {
-        if (accountIds.length === 1) {
-          await service.deleteAccount(accountIds[0]);
-        } else {
-          await service.deleteAccounts(accountIds);
+    return {
+      accounts: loadCachedAccounts(),
+      currentAccountId: loadCurrentAccountId(),
+      loading: false,
+      error: null,
+      fetchCurrentAccountId,
+      fetchAccounts: () => fetchAccounts(),
+
+      setCurrentAccountId: (accountId: string | null) => {
+        fetchCurrentAccountSeq += 1;
+        const currentAccountId = normalizeCurrentAccountId(accountId, get().accounts);
+        set({ currentAccountId });
+        persistCurrentAccountId(currentAccountId);
+      },
+
+      deleteAccounts: async (accountIds: string[]) => {
+        if (accountIds.length === 0) return;
+        const { accounts, currentAccountId } = get();
+        const selected = new Set(accountIds);
+        let completed = false;
+        try {
+          if (accountIds.length === 1) {
+            await service.deleteAccount(accountIds[0]);
+          } else {
+            await service.deleteAccounts(accountIds);
+          }
+          completed = true;
+        } finally {
+          // A failed cleanup may follow a committed deletion. Only this read
+          // may accept an empty result for the selected set.
+          await fetchAccounts(selected);
+          const remaining = new Set(get().accounts.map((account) => account.id));
+          if (completed || accounts.some(({ id }) => selected.has(id) && !remaining.has(id))) {
+            await emitAccountsChanged({ platformId: options.platformId, reason: 'delete' });
+          }
+          if (currentAccountId !== get().currentAccountId) {
+            await emitCurrentAccountChanged({
+              platformId: options.platformId,
+              accountId: get().currentAccountId,
+              reason: 'delete',
+            });
+          }
         }
+      },
+
+      switchAccount: async (accountId: string) => {
+        await service.injectAccount(accountId);
+        // acceptEmpty：以后端为准（如 Grok 关闭「切号同步官方登录」时无当前账号）。
+        // 其他平台仍乐观写入当前账号，再拉取列表/状态。
+        if (acceptEmptyCurrentAccountId && hasCurrentAccountResolver) {
+          get().touchLastUsed(accountId);
+          await get().fetchAccounts();
+        } else {
+          get().setCurrentAccountId(accountId);
+          get().touchLastUsed(accountId);
+          await get().fetchAccounts();
+        }
+        await emitCurrentAccountChanged({
+          platformId: options.platformId,
+          accountId: get().currentAccountId,
+          reason: 'switch',
+        });
+      },
+
+      touchLastUsed: (accountId: string) => {
+        const accounts = get().accounts.map((account) => {
+          if (account.id !== accountId) return account;
+          // 后端以秒级 UTC 时间戳存储 last_used，这里也用秒，保持与 fetchAccounts 回流值一致
+          return { ...account, last_used: Math.floor(Date.now() / 1000) };
+        });
+        set({ accounts });
+        persistAccountsCache(accounts);
+      },
+
+      refreshToken: async (accountId: string) => {
+        let error: unknown;
+        try {
+          await service.refreshToken(accountId);
+        } catch (err) {
+          error = err;
+        }
+        await get().fetchAccounts();
+        if (error) {
+          throw error;
+        }
+      },
+
+      refreshSelectedTokens: async (accountIds) => {
+        const result = await refreshAccountBatch([...new Set(accountIds)], async (id) => {
+          const account = await service.refreshToken(id);
+          const error = account.quota_error?.message || account.quota_query_last_error?.trim();
+          if (error) throw new Error(error);
+        });
+        if (accountIds.length) await get().fetchAccounts();
+        return result;
+      },
+
+      refreshAllTokens: async () => {
+        let error: unknown;
+        try {
+          await service.refreshAllTokens();
+        } catch (err) {
+          error = err;
+        }
+        await get().fetchAccounts();
+        if (error) {
+          throw error;
+        }
+      },
+
+      importFromJson: async (jsonContent: string) => {
+        const accounts = await service.importFromJson(jsonContent);
         await get().fetchAccounts();
         await emitAccountsChanged({
           platformId: options.platformId,
-          reason: 'delete',
+          reason: 'import',
         });
-        const nextCurrentAccountId = get().currentAccountId;
-        if (previousCurrentAccountId !== nextCurrentAccountId) {
-          await emitCurrentAccountChanged({
-            platformId: options.platformId,
-            accountId: nextCurrentAccountId,
-            reason: 'delete',
-          });
-        }
-      } finally {
-        allowNextEmptyAccountList = false;
-        allowNextEmptyCurrentAccountId = false;
-      }
-    },
+        return accounts;
+      },
 
-    switchAccount: async (accountId: string) => {
-      await service.injectAccount(accountId);
-      // acceptEmpty：以后端为准（如 Grok 关闭「切号同步官方登录」时无当前账号）。
-      // 其他平台仍乐观写入当前账号，再拉取列表/状态。
-      if (acceptEmptyCurrentAccountId && hasCurrentAccountResolver) {
-        allowNextEmptyCurrentAccountId = true;
-        get().touchLastUsed(accountId);
-        await get().fetchAccounts();
-      } else {
-        get().setCurrentAccountId(accountId);
-        get().touchLastUsed(accountId);
-        await get().fetchAccounts();
-      }
-      await emitCurrentAccountChanged({
-        platformId: options.platformId,
-        accountId: get().currentAccountId,
-        reason: 'switch',
-      });
-    },
+      exportAccounts: async (accountIds: string[]) => {
+        return await service.exportAccounts(accountIds);
+      },
 
-    touchLastUsed: (accountId: string) => {
-      const accounts = get().accounts.map((account) => {
-        if (account.id !== accountId) return account;
-        // 后端以秒级 UTC 时间戳存储 last_used，这里也用秒，保持与 fetchAccounts 回流值一致
-        return { ...account, last_used: Math.floor(Date.now() / 1000) };
-      });
-      set({ accounts });
-      persistAccountsCache(accounts);
-    },
-
-    refreshToken: async (accountId: string) => {
-      let error: unknown;
-      try {
-        await service.refreshToken(accountId);
-      } catch (err) {
-        error = err;
-      }
-      await get().fetchAccounts();
-      if (error) {
-        throw error;
-      }
-    },
-
-    refreshSelectedTokens: async (accountIds) => {
-      const result = await refreshAccountBatch([...new Set(accountIds)], async (id) => {
-        const account = await service.refreshToken(id);
-        const error = account.quota_error?.message || account.quota_query_last_error?.trim();
-        if (error) throw new Error(error);
-      });
-      if (accountIds.length) await get().fetchAccounts();
-      return result;
-    },
-
-    refreshAllTokens: async () => {
-      let error: unknown;
-      try {
-        await service.refreshAllTokens();
-      } catch (err) {
-        error = err;
-      }
-      await get().fetchAccounts();
-      if (error) {
-        throw error;
-      }
-    },
-
-    importFromJson: async (jsonContent: string) => {
-      const accounts = await service.importFromJson(jsonContent);
-      await get().fetchAccounts();
-      await emitAccountsChanged({
-        platformId: options.platformId,
-        reason: 'import',
-      });
-      return accounts;
-    },
-
-    exportAccounts: async (accountIds: string[]) => {
-      return await service.exportAccounts(accountIds);
-    },
-
-    updateAccountTags: async (accountId: string, tags: string[], updateOptions) => {
-      const account = await service.updateAccountTags(accountId, tags);
-      if (!updateOptions?.deferRefresh) await get().fetchAccounts();
-      return account;
-    },
-  }));
+      updateAccountTags: async (accountId: string, tags: string[], updateOptions) => {
+        const account = await service.updateAccountTags(accountId, tags);
+        if (!updateOptions?.deferRefresh) await get().fetchAccounts();
+        return account;
+      },
+    };
+  });
 }

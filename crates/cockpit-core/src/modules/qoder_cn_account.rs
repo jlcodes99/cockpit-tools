@@ -92,6 +92,15 @@ impl QoderCnAccountStore {
         collect_account_file_ids(&directory)
     }
 
+    pub fn indexed_account_ids(&self) -> Result<Vec<String>, String> {
+        Ok(self
+            .load_index_checked()?
+            .accounts
+            .into_iter()
+            .map(|row| row.id)
+            .collect())
+    }
+
     /// Accounts ordered by last use, resolved through the index.
     pub fn list_accounts(&self) -> Result<Vec<QoderAccount>, String> {
         let index = self.load_index_checked()?;

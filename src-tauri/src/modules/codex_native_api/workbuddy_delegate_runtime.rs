@@ -37,6 +37,8 @@ mod native_handoff;
 mod continuation;
 #[path = "acp_client_tools.rs"]
 mod native_tools;
+#[path = "workbuddy_catalog_selection.rs"]
+mod catalog_selection;
 
 const LAUNCHER: &str = include_str!("workbuddy_delegate_launcher.cjs");
 const MAX_ACTORS: usize = 8;
@@ -3137,69 +3139,6 @@ impl Actor {
         result
     }
 
-    async fn configure_selection(&self, model: &str, effort: &str) -> Result<(), ServiceError> {
-        let (session, mut catalog) = {
-            let mut core = self.core.lock().unwrap_or_else(|e| e.into_inner());
-            core.model_verified = false;
-            (core.session.clone(), core.rpc_results.get("catalog").cloned().unwrap_or_default())
-        };
-        if !model.is_empty() && antigravity_acp::current_model(&catalog) != Some(model) {
-            let option_id = antigravity_acp::model_config(&catalog)
-                .and_then(|option| option["id"].as_str())
-                .or_else(|| self.antigravity.then_some("model"));
-            if let Some(id) = option_id {
-                let updated = self.rpc("session/set_config_option", json!({
-                    "sessionId": session, "configId": id, "value": model,
-                })).await?;
-                if antigravity_acp::current_model(&updated) != Some(model) {
-                    return Err(error(400, "acp_model_unavailable", "The agent did not activate the selected model"));
-                }
-                catalog["configOptions"] = updated["configOptions"].clone();
-            } else {
-                self.rpc("session/set_model", json!({"sessionId": session, "modelId": model})).await?;
-                let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(updated) = core.rpc_results.get("catalog") {
-                    catalog = updated.clone();
-                }
-            }
-            catalog["models"]["currentModelId"] = json!(model);
-        }
-        if !effort.is_empty() {
-            let unavailable = || error(400, "acp_effort_unavailable",
-                "The selected model does not support this reasoning effort");
-            let option = effort_config(&catalog).ok_or_else(unavailable)?;
-            if option["currentValue"] != effort {
-                let id = option["id"].as_str().ok_or_else(unavailable)?;
-                let updated = self.rpc("session/set_config_option", json!({
-                    "sessionId": session, "configId": id, "value": effort,
-                })).await?;
-                if !effort_config(&updated).is_some_and(|option| option["currentValue"] == effort) {
-                    return Err(unavailable());
-                }
-                catalog["configOptions"] = updated["configOptions"].clone();
-            }
-        }
-        if !self.antigravity && !model.is_empty() {
-            validate_catalog(&catalog, model, effort)?;
-        }
-        let mut core = self.core.lock().unwrap_or_else(|e| e.into_inner());
-        if !core.model.is_empty() && core.model != model {
-            core.context = Default::default();
-            core.runtime_info_sent = false;
-        }
-        if core.context.max_tokens.is_none() {
-            core.context.max_tokens = catalog["models"]["availableModels"].as_array()
-                .and_then(|models| models.iter().find(|entry| entry["modelId"] == model))
-                .and_then(crate::models::codex_local_access::AcpPoolModel::advertised_window)
-                .map(|window| window as u64);
-        }
-        core.rpc_results.insert("catalog".into(), catalog);
-        core.model = model.to_owned();
-        core.effort = effort.to_owned();
-        core.model_verified = true;
-        Ok(())
-    }
-
     async fn discover_antigravity_efforts(&self, catalog: &mut Value) -> Result<(), ServiceError> {
         let Some(option) = antigravity_acp::model_config(catalog) else { return Ok(()); };
         let Some(option_id) = option["id"].as_str().map(str::to_owned) else { return Ok(()); };
@@ -3382,74 +3321,6 @@ pub(super) fn semantic(item: &Value) -> Value {
         }
         _ => item.clone(),
     }
-}
-
-fn effort_config(new: &Value) -> Option<&Value> {
-    new["configOptions"].as_array().and_then(|options| {
-        options.iter().find(|item| {
-            item["id"].as_str().is_some_and(|id| {
-                matches!(
-                    id,
-                    "thinking" | "thought_level" | "reasoning_effort" | "effort" | "thinkingLevel"
-                )
-            }) || item["category"].as_str().is_some_and(|category| {
-                matches!(
-                    category,
-                    "thought_level" | "thinking" | "reasoning" | "effort"
-                )
-            })
-        })
-    })
-}
-
-fn validate_catalog(new: &Value, model: &str, effort: &str) -> Result<(), ServiceError> {
-    // A catalog alias is not a pinned upstream model, even when the CLI marks
-    // that alias as current and advertises supported efforts for it.
-    if ["auto", "default", "enabled"]
-        .iter()
-        .any(|alias| model.eq_ignore_ascii_case(alias))
-    {
-        return Err(error(400, "workbuddy_model_unavailable", "Select an explicit WorkBuddy model; automatic or default model aliases are not permitted"));
-    }
-    let selected_model = new["models"]["availableModels"]
-        .as_array()
-        .and_then(|models| models.iter().find(|item| item["modelId"] == model));
-    if selected_model.is_none() || new["models"]["currentModelId"] != model {
-        return Err(error(400, "workbuddy_model_unavailable", "The explicitly selected WorkBuddy model is absent or not active in the current CLI catalog"));
-    }
-    if effort.is_empty() {
-        return Ok(());
-    }
-    if matches!(effort, "enabled" | "default" | "auto")
-        || !selected_model.unwrap()["_meta"]["effortOptions"]
-            .as_array()
-            .is_some_and(|options| {
-                options
-                    .iter()
-                    .any(|value| value.as_str() == Some(effort) || value["value"] == effort)
-            })
-    {
-        return Err(error(
-            400,
-            "workbuddy_effort_unavailable",
-            "The explicitly selected effort is not supported by this actual model",
-        ));
-    }
-    let choice = effort_config(new);
-    let allowed = choice.is_some_and(|choice| {
-        choice["options"]
-            .as_array()
-            .is_some_and(|options| options.iter().any(|option| option["value"] == effort))
-            && choice["currentValue"] == effort
-    });
-    if !allowed {
-        return Err(error(
-            400,
-            "workbuddy_effort_unavailable",
-            "The explicitly selected effort is absent or not active in the current model catalog",
-        ));
-    }
-    Ok(())
 }
 
 fn actual_usage(result: &Value) -> Option<Value> {

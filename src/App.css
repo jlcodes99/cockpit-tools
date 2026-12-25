@@ -1,4 +1,5 @@
 @import './styles/base.css';
+@import './styles/releaseMarkdown.css';
 @import './styles/layout.css';
 @import './styles/components.css';
 @import './styles/motion.css';

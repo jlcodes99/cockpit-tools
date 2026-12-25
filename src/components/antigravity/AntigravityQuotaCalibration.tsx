@@ -64,11 +64,13 @@ type CalibrationRangePreset = '7d' | '14d' | '30d' | 'custom';
 
 function TierHeroCard({
   estimate,
+  rangeLabel,
   lang,
   onSelectTierDetail,
   selected,
 }: {
   estimate: SmartTierEstimate;
+  rangeLabel: string;
   lang: string;
   onSelectTierDetail: () => void;
   selected: boolean;
@@ -170,13 +172,19 @@ function TierHeroCard({
       </div>
 
       <div className="ag-cal-tier-card__foot">
-        <span>
+        <span
+          title={estimate.sampleWindowStartMs != null && estimate.sampleWindowEndMs != null
+            ? `${formatCalibrationTimestamp(estimate.sampleWindowStartMs, lang, true)} – ${formatCalibrationTimestamp(estimate.sampleWindowEndMs, lang, true)}`
+            : undefined}
+        >
           <ShieldCheck size={12} />
-          {t('antigravityTokenUsage.calibration.smart.cacheBasis', {
-            pct: estimate.cacheHitPct.toFixed(1),
-            days: estimate.sampleWindowDays,
-            defaultValue: 'Cache hit {{pct}}% · Auto-calibrated from last {{days}}d',
-          })}
+          {estimate.cacheHitPct == null
+            ? rangeLabel
+            : t('antigravityTokenUsage.calibration.smart.cacheBasis', {
+                range: rangeLabel,
+                pct: estimate.cacheHitPct.toFixed(1),
+                defaultValue: '{{range}} · Cache hit {{pct}}%',
+              })}
         </span>
         {estimate.neonRemainingWeeklyTokens != null ? (
           <span className="ag-cal-tier-card__rem">
@@ -210,38 +218,38 @@ export function AntigravityQuotaCalibration({
     toLocalDateTimeInputValue(new Date()),
   );
 
-  const [data, setData] = useState<QuotaCalibrationResponse | null>(null);
+  const rangeLabels = {
+    '7d': t('antigravityTokenUsage.range.7d', 'Last 7 Days'),
+    '14d': t('antigravityTokenUsage.calibration.smart.range14d', 'Last 14 Days'),
+    '30d': t('antigravityTokenUsage.range.30d', 'Last 30 Days'),
+    custom: t('antigravityTokenUsage.range.custom', 'Custom Range'),
+  };
+  const [data, setData] = useState<
+    (QuotaCalibrationResponse & { preset: CalibrationRangePreset }) | null
+  >(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>('');
   const reqSeqRef = useRef(0);
 
-  const requestPayload = useMemo<QuotaCalibrationRequest>(() => {
-    const now = Date.now();
+  const loadCalibration = useCallback(async () => {
+    const req: QuotaCalibrationRequest = { tier: 'all' };
     if (rangePreset === 'custom') {
-      const sinceMs = parseLocalDateTimeInputMs(customSince);
-      const untilMs = parseLocalDateTimeInputMs(customUntil);
-      return {
-        tier: 'all',
-        sinceMs: sinceMs ?? undefined,
-        untilMs: untilMs ?? undefined,
-      };
+      req.sinceMs = parseLocalDateTimeInputMs(customSince) ?? undefined;
+      req.untilMs = parseLocalDateTimeInputMs(customUntil) ?? undefined;
+    } else {
+      // A manual refresh must also advance the rolling window.
+      const days = rangePreset === '7d' ? 7 : rangePreset === '30d' ? 30 : 14;
+      req.untilMs = Date.now();
+      req.sinceMs = req.untilMs - days * 86_400_000;
     }
-    const days = rangePreset === '7d' ? 7 : rangePreset === '30d' ? 30 : 14;
-    return {
-      tier: 'all',
-      sinceMs: now - days * 86_400_000,
-      untilMs: now,
-    };
-  }, [customSince, customUntil, rangePreset]);
 
-  const loadCalibration = useCallback(async (req: QuotaCalibrationRequest) => {
     const seq = ++reqSeqRef.current;
     setLoading(true);
     setError('');
     try {
       const res = await analyzeAntigravityQuotaCapacity(req);
       if (seq === reqSeqRef.current) {
-        setData(res);
+        setData({ ...res, preset: rangePreset });
       }
     } catch (err) {
       if (seq === reqSeqRef.current) {
@@ -252,11 +260,11 @@ export function AntigravityQuotaCalibration({
         setLoading(false);
       }
     }
-  }, []);
+  }, [customSince, customUntil, rangePreset]);
 
   useEffect(() => {
-    void loadCalibration(requestPayload);
-  }, [loadCalibration, requestPayload]);
+    void loadCalibration();
+  }, [loadCalibration]);
 
   // Display Pro & Ultra cards directly (and Free only if no Pro/Ultra exists)
   const visibleTierEstimates = useMemo<SmartTierEstimate[]>(() => {
@@ -299,14 +307,7 @@ export function AntigravityQuotaCalibration({
         <div className="ag-cal-smart-header__summary">
           <div className="ag-cal-range-bar">
             <div className="usage-editorial-segmented" role="tablist">
-              {(
-                [
-                  ['7d', t('antigravityTokenUsage.range.7d', 'Last 7 Days')],
-                  ['14d', t('antigravityTokenUsage.calibration.smart.range14d', 'Last 14 Days')],
-                  ['30d', t('antigravityTokenUsage.range.30d', 'Last 30 Days')],
-                  ['custom', t('antigravityTokenUsage.range.custom', 'Custom Range')],
-                ] as const
-              ).map(([presetKey, label]) => (
+              {(Object.keys(rangeLabels) as CalibrationRangePreset[]).map((presetKey) => (
                 <button
                   key={presetKey}
                   type="button"
@@ -317,7 +318,7 @@ export function AntigravityQuotaCalibration({
                   }`}
                   onClick={() => setRangePreset(presetKey)}
                 >
-                  {label}
+                  {rangeLabels[presetKey]}
                 </button>
               ))}
             </div>
@@ -344,10 +345,10 @@ export function AntigravityQuotaCalibration({
           </div>
           <span className="ag-cal-smart-header__note">
             <Cpu size={14} />
-            {t(
-              'antigravityTokenUsage.calibration.smart.subtitle',
-              'Auto-estimates Pro / Ultra weekly equivalent API value & Gemini 4 Neon tokens from recent quota drops and local sessions — no manual cycle selection required.',
-            )}
+            {t('antigravityTokenUsage.calibration.smart.subtitle', {
+              range: rangeLabels[rangePreset],
+              defaultValue: '{{range}} · Estimates the Pro / Ultra weekly quota in API costs and Gemini 4 Neon tokens from quota drops and local usage.',
+            })}
           </span>
         </div>
         <div className="ag-token-usage__actions">
@@ -366,7 +367,7 @@ export function AntigravityQuotaCalibration({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => void loadCalibration(requestPayload)}
+            onClick={() => void loadCalibration()}
             disabled={loading}
           >
             <RefreshCw size={14} className={loading ? 'spin' : undefined} />
@@ -412,6 +413,7 @@ export function AntigravityQuotaCalibration({
                 <TierHeroCard
                   key={estimate.tier}
                   estimate={estimate}
+                  rangeLabel={rangeLabels[data.preset]}
                   lang={lang}
                   selected={activeTierEstimate?.tier === estimate.tier}
                   onSelectTierDetail={() => setSelectedTier(estimate.tier)}
@@ -712,7 +714,7 @@ export function AntigravityQuotaCalibration({
                       )}
                     </th>
                     <th>
-                      {rangePreset === '7d'
+                      {data.preset === '7d'
                         ? t(
                             'antigravityTokenUsage.calibration.smart.colLocal7d',
                             'This Device (7d)',

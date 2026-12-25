@@ -179,7 +179,11 @@ function GuideSession({
         top: `${rect.top - 4}px`, left: `${rect.left - 4}px`,
         width: `${rect.width + 8}px`, height: `${rect.height + 8}px`,
       });
-      const pos = placeGuide(rect, card.offsetWidth, card.scrollHeight + 2, width, height);
+      const toolbar = !open && state.step === 'add' ? anchor.closest<HTMLElement>('.toolbar') : null;
+      const bounds = toolbar?.getBoundingClientRect() ?? rect;
+      const cardHeight = card.scrollHeight + 2;
+      const pos = placeGuide({ top: bounds.top, bottom: bounds.bottom, left: rect.left, width: rect.width },
+        card.offsetWidth, cardHeight, width, height, Boolean(toolbar));
       if (!inView || pos.maxHeight < 110) {
         ring.hidden = true;
         pos.top = 12;

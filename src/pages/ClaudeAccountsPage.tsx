@@ -61,6 +61,8 @@ import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import { TagEditModal } from '../components/TagEditModal';
 import { ClaudeIcon } from '../components/icons/ClaudeIcon';
 import { ClaudeCliUserConfigAction } from '../components/claude/ClaudeCliUserConfigAction';
+import { ClaudeLoginIp } from '../components/claude/ClaudeLoginIp';
+import { ClaudeDesktopLoginProgress } from '../components/claude/ClaudeDesktopLoginProgress';
 import { ClaudeDesktopRuntimeManager } from '../components/claude/ClaudeDesktopRuntimeManager';
 import { ModelProviderUsagePanel } from '../components/model-provider/ModelProviderUsagePanel';
 import { PlatformGroupSwitcher } from '../components/platform/PlatformGroupSwitcher';
@@ -181,74 +183,6 @@ function createClaudeDesktopLoginProgressId(): string {
     return crypto.randomUUID();
   }
   return `claude-login-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function clampProgressPercent(value?: number | null): number {
-  if (typeof value !== 'number' || Number.isNaN(value)) return 0;
-  return Math.max(0, Math.min(100, Math.round(value)));
-}
-
-function formatProgressBytes(value?: number | null): string | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
-  if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`;
-  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
-  return `${Math.round(value)} B`;
-}
-
-function getClaudeDesktopLoginProgressLabel(
-  t: TFunction,
-  progress?: ClaudeDesktopLoginProgressPayload | null,
-): string {
-  switch (progress?.phase) {
-    case 'start':
-      return t('claude.desktopOAuth.progress.start', '准备登录任务');
-    case 'profile':
-      return t('claude.desktopOAuth.progress.profile', '创建隔离 profile');
-    case 'resolve-runtime':
-      return t('claude.desktopOAuth.progress.resolveRuntime', '查找登录组件');
-    case 'check-cache':
-      return t('claude.desktopOAuth.progress.checkCache', '检查本地组件缓存');
-    case 'cached':
-      return t('claude.desktopOAuth.progress.cached', '使用本地组件缓存');
-    case 'download-start':
-      return t('claude.desktopOAuth.progress.downloadStart', '开始下载登录组件');
-    case 'downloading':
-      return t('claude.desktopOAuth.progress.downloading', '下载登录组件');
-    case 'downloaded':
-      return t('claude.desktopOAuth.progress.downloaded', '登录组件下载完成');
-    case 'verify':
-      return t('claude.desktopOAuth.progress.verify', '校验组件完整性');
-    case 'extract':
-      return t('claude.desktopOAuth.progress.extract', '解压登录组件');
-    case 'runtime-ready':
-      return t('claude.desktopOAuth.progress.runtimeReady', '登录组件已准备');
-    case 'launch':
-      return t('claude.desktopOAuth.progress.launch', '启动 Claude 登录窗口');
-    case 'ready':
-      return t('claude.desktopOAuth.progress.ready', '登录窗口已打开');
-    default:
-      return t('claude.desktopOAuth.progress.default', '准备登录组件');
-  }
-}
-
-function getClaudeDesktopLoginProgressDetail(
-  t: TFunction,
-  progress?: ClaudeDesktopLoginProgressPayload | null,
-): string {
-  const downloaded = formatProgressBytes(progress?.downloadedBytes);
-  const total = formatProgressBytes(progress?.totalBytes);
-  if (progress?.phase === 'downloading' || progress?.phase === 'downloaded') {
-    if (downloaded && total) {
-      return t('claude.desktopOAuth.progress.bytesWithTotal', '已下载 {{downloaded}}，共 {{total}}', {
-        downloaded,
-        total,
-      });
-    }
-    if (downloaded) {
-      return t('claude.desktopOAuth.progress.bytesOnly', '已下载 {{downloaded}}', { downloaded });
-    }
-  }
-  return t('claude.desktopOAuth.progress.hint', '首次准备完成后，后续会直接复用本地缓存。');
 }
 
 type ViewMode = 'grid' | 'list';
@@ -2505,6 +2439,9 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
             {t('claude.quota.empty', '暂无额度')}
           </div>
         )}
+        {isDesktopAccount && (isClaudeSessionInvalid(account) || canOpenVerificationWindow) && (
+          <ClaudeLoginIp compact />
+        )}
         {errorMessage && (
           <div className={`quota-error-inline ${variant === 'table' ? 'table' : ''}`} title={errorMessage}>
             <CircleAlert size={variant === 'table' ? 12 : 14} />
@@ -2663,6 +2600,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                         : '网络范围：OAuth 授权访问 Claude 官方授权页和 token/profile/usage 接口；API Key 导入不联网，启动后由 Claude CLI 访问所选供应商。',
                     )}
                   </li>
+                  <li>{t('claude.loginIp.scope')}</li>
                 </ul>
               </div>
             )}
@@ -3118,8 +3056,9 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
             </div>}
             <div className="modal-body">
               <ModalErrorMessage message={addModalError} scrollKey={addModalErrorScrollKey} />
+              {(addTab === 'desktop' || addTab === 'oauth') && <ClaudeLoginIp key={addTab} />}
               {addTab === 'desktop' && (
-                <div className="add-section">
+                <div className="add-section claude-desktop-add">
                   <div className="add-method-card">
                     <div className="method-icon">
                       <Monitor size={20} />
@@ -3144,40 +3083,19 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                         : t('claude.desktopOAuth.start', '打开登录')}
                     </button>
                   </div>
-                  <p className="oauth-hint">
-                    {t(
-                      'claude.desktopOAuth.hint',
-                      '登录态会先保存到本工具本地账号库，不会立刻写入官方 Claude；切号时才写回 Claude。',
-                    )}
-                  </p>
-                  <p className="oauth-hint">
-                    {t(
-                      'claude.desktopOAuth.runtimeHint',
-                      '首次使用时会下载并校验 Electron 登录组件到本地应用数据目录；安装包不内置，之后复用本地缓存。',
-                    )}
-                  </p>
-                  <ClaudeDesktopRuntimeManager disabled={addModalBusy || Boolean(desktopLogin)} onError={setAddModalError} onSuccess={(text) => setMessage({ text })} />
-                  {desktopStarting && desktopLoginProgress && (
-                    <div className="claude-desktop-login-progress" role="status" aria-live="polite">
-                      <div className="claude-desktop-login-progress__head">
-                        <strong>{getClaudeDesktopLoginProgressLabel(t, desktopLoginProgress)}</strong>
-                        <span>{clampProgressPercent(desktopLoginProgress.percent)}%</span>
-                      </div>
-                      <div className="claude-desktop-login-progress__bar" aria-hidden="true">
-                        <span style={{ width: `${clampProgressPercent(desktopLoginProgress.percent)}%` }} />
-                      </div>
-                      <p>{getClaudeDesktopLoginProgressDetail(t, desktopLoginProgress)}</p>
-                    </div>
-                  )}
                   <div className="form-group">
-                    <label>{t('claude.desktopOAuth.nameLabel', '账号名称')}</label>
+                    <label htmlFor="claude-desktop-account-name">{t('claude.desktopOAuth.nameLabel', '账号名称')}</label>
                     <input
+                      id="claude-desktop-account-name"
                       className="form-input"
                       value={desktopAccountNameInput}
                       onChange={(event) => setDesktopAccountNameInput(event.target.value)}
                       placeholder={t('claude.desktopOAuth.namePlaceholder', '可选，例如 Claude Free')}
                     />
                   </div>
+                  {desktopStarting && desktopLoginProgress && (
+                    <ClaudeDesktopLoginProgress progress={desktopLoginProgress} />
+                  )}
                   {desktopLogin && (
                     <div className="oauth-url-section">
                       <p className="section-desc">
@@ -3204,6 +3122,19 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                       </button>
                     </div>
                   )}
+                  <p className="oauth-hint">
+                    {t(
+                      'claude.desktopOAuth.hint',
+                      '登录态会先保存到本工具本地账号库，不会立刻写入官方 Claude；切号时才写回 Claude。',
+                    )}
+                  </p>
+                  <p className="oauth-hint">
+                    {t(
+                      'claude.desktopOAuth.runtimeHint',
+                      '首次使用时会下载并校验 Electron 登录组件到本地应用数据目录；安装包不内置，之后复用本地缓存。',
+                    )}
+                  </p>
+                  <ClaudeDesktopRuntimeManager disabled={addModalBusy || Boolean(desktopLogin)} onError={setAddModalError} onSuccess={(text) => setMessage({ text })} />
                 </div>
               )}
               {addTab === 'oauth' && (
@@ -3808,6 +3739,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
 
       <ExportJsonModal
         isOpen={exportModal.showModal}
+        batch={exportModal.batch}
         title={`${t('common.shared.export.title', '导出')} JSON`}
         jsonContent={exportModal.jsonContent}
         hidden={exportModal.hidden}

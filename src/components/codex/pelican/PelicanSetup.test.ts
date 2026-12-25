@@ -3,7 +3,7 @@ import test from 'node:test';
 import { isValidElement, type ReactElement } from 'react';
 import { loadHookModule, settlePromises } from '../../../../tests/helpers/reactHookHarness';
 import { useCodexPelicanStore } from '../../../stores/useCodexPelicanStore';
-import { CODEX_PELICAN_DEFAULT_PROMPT } from '../../../types/codexPelican';
+import { CODEX_PELICAN_DEFAULT_PROMPT, type CodexPelicanBatch } from '../../../types/codexPelican';
 import { PELICAN_BENCHMARKS } from './pelicanBenchmarks';
 
 function elements(node: unknown): ReactElement<Record<string, any>>[] {
@@ -11,6 +11,62 @@ function elements(node: unknown): ReactElement<Record<string, any>>[] {
   if (!isValidElement<Record<string, any>>(node)) return [];
   return [node, ...elements(node.props.children)];
 }
+
+test('only live account results open the exact account once, keeping the batch and privacy settings', t => {
+  const store = useCodexPelicanStore;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const target = new EventTarget();
+  const navigation: string[] = [];
+  target.addEventListener('app-request-navigate', event => navigation.push((event as CustomEvent).detail));
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: target });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+    store.setState(store.getInitialState(), true);
+  });
+  const email = 'same@example.org';
+  const accounts = [{ id: 'first', email }, { id: 'second', email, organization_id: 'org-secret' }];
+  const result = { status: 'completed', accountEmail: email, hasHtml: false } as const;
+  const batch: CodexPelicanBatch = {
+    id: 'run', status: 'completed', prompt: 'example', model: 'mock', effort: 'medium',
+    revision: 1, createdAt: 1, concurrency: 1,
+    items: [
+      { ...result, id: 'a', accountId: 'second' },
+      { ...result, id: 'b', accountId: 'first', provider: {
+        providerId: 'provider', providerName: 'provider', apiKeyId: 'id', apiKeyName: 'key',
+        model: 'mock', baseUrl: 'https://example.org', wireApi: 'responses',
+      } },
+      { ...result, id: 'c', accountId: 'deleted' },
+    ],
+  };
+  const h = loadHookModule(new URL('./PelicanResults.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '../../../stores/useCodexAccountStore': {
+      useCodexAccountStore: (read: (state: { accounts: typeof accounts }) => unknown) => read({ accounts }),
+    },
+    '../../../stores/useCodexPelicanStore': { useCodexPelicanStore: store },
+    '../../TagEditModal': {}, '../../ModalErrorMessage': {}, './PelicanFingerprintCard': {},
+    './PelicanReference': {}, './PelicanScore': {}, './PelicanAccountSummary': { PelicanPlanBadge: 'plan' },
+  });
+  t.after(h.unmount);
+  for (const mode of ['benchmark', 'fingerprint']) {
+    store.setState({ visible: true, batch, active: batch });
+    const items = elements(h.render(() => h.exports.PelicanResults({
+      batch: { ...batch, mode }, mask: () => '***',
+    })));
+    const links = items.filter(node => node.type === 'button' && node.props.className?.includes('pelican-open-account'));
+    assert.equal(links.length, 1);
+    assert.equal(items.filter(node => node.type === 'plan').length, 1);
+    assert.doesNotMatch(links[0].props.title, /same@|org-secret/);
+    links[0].props.onClick();
+    assert.equal(store.getState().visible, false);
+    assert.equal(store.getState().batch, batch);
+    assert.equal(store.getState().active, batch);
+    assert.equal(store.getState().takeAccountPreview(), 'second');
+    assert.equal(store.getState().takeAccountPreview(), null);
+  }
+  assert.deepEqual(navigation, ['codex', 'codex']);
+});
 
 test('a pinned custom question survives presets and fresh drafts until explicitly replaced or unpinned', async (t) => {
   const store = useCodexPelicanStore;

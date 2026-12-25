@@ -421,7 +421,6 @@ fn claim_failure(
         recovery,
         false,
         true,
-        recovery.is_none(),
         now,
     )
     .unwrap()
@@ -444,7 +443,6 @@ fn claim_startup(
         None,
         false,
         turn == "failed",
-        false,
         now,
     )
     .unwrap()
@@ -524,7 +522,6 @@ fn only_matching_turn_and_account_can_claim_and_preflight_failure_allows_retry()
             Some(&recovery),
             false,
             failed,
-            false,
             10,
         )
         .unwrap()
@@ -543,32 +540,14 @@ fn only_matching_turn_and_account_can_claim_and_preflight_failure_allows_retry()
 }
 
 #[test]
-fn quota_waits_on_startup_but_allows_an_intentional_account_switch_once() {
-    for manual in [false, true] {
-        let (mut db, settings, recovery) = quota_fixture();
-        assert!(claim_startup(&mut db, &settings, "failed", 10).is_none());
-        let switched = if manual {
-            claim_desktop_turn_in_db(
-                &mut db,
-                "default",
-                settings.thread_id.unwrap(),
-                "42:8901",
-                &settings,
-                Some("failed"),
-                None,
-                false,
-                true,
-                true,
-                11,
-            )
-            .unwrap()
-        } else {
-            claim_failure(&mut db, &settings, None, 11)
-        }
-        .unwrap();
-        settle_desktop_turn_in_db(&mut db, &switched, "submitted").unwrap();
-        assert!(claim_failure(&mut db, &settings, Some(&recovery), 72).is_none());
-    }
+fn observed_quota_failure_waits_for_the_original_account_even_across_switches() {
+    let (mut db, settings, recovery) = quota_fixture();
+    assert!(claim_startup(&mut db, &settings, "failed", 10).is_none());
+    assert!(claim_failure(&mut db, &settings, None, 11).is_none());
+    let original = claim_failure(&mut db, &settings, Some(&recovery), 12).unwrap();
+    settle_desktop_turn_in_db(&mut db, &original, "submitted").unwrap();
+    assert!(claim_failure(&mut db, &settings, None, 80).is_none());
+    assert!(claim_failure(&mut db, &settings, Some(&recovery), 81).is_none());
 }
 
 #[test]
@@ -806,7 +785,6 @@ pub(crate) fn claim_desktop_turn(
     quota: Option<&QuotaRecovery>,
     stopped_turn: bool,
     quota_failed: bool,
-    switched: bool,
 ) -> Result<Option<DesktopResumeClaim>, String> {
     if stopped_turn {
         if !expected.uses_all_running() && !config::get_user_config().allows_codex_active_switch() {
@@ -825,7 +803,6 @@ pub(crate) fn claim_desktop_turn(
         quota,
         stopped_turn,
         quota_failed,
-        switched,
         chrono::Utc::now().timestamp(),
     )
 }
@@ -841,7 +818,6 @@ fn claim_desktop_turn_in_db(
     quota: Option<&QuotaRecovery>,
     stopped_turn: bool,
     quota_failed: bool,
-    switched: bool,
     now: i64,
 ) -> Result<Option<DesktopResumeClaim>, String> {
     let tx = db
@@ -863,9 +839,9 @@ fn claim_desktop_turn_in_db(
         if protected_turn.is_none() || recovery.as_ref() != Some(snapshot) {
             return Ok(None);
         }
-    } else if protected_turn.is_some() && !switched {
-        // A routine startup must not bypass recovery checks. A manual or
-        // automatic account switch can claim the same turn below.
+    } else if protected_turn.is_some() {
+        // Only the verified original account and workspace may resume this observed
+        // quota failure. The switch itself and unrelated launches still proceed.
         return Ok(None);
     }
 

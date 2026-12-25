@@ -1,7 +1,9 @@
+import { resetCreditCount } from '../utils/codexResetCreditExpiry';
 import { brieflyShowQuotaMessage, classifyQuotaFailure, quotaRefreshFeedback } from '../utils/antigravityQuotaIssue';
 import { AntigravityRecoveryCancelled, withQuotaRecovery } from '../services/antigravityRecovery';
 import { refreshAccountBatch, refreshCodexCardAccounts } from '../utils/accountRefreshBatch';
 import { AntigravityLaunchDialog } from '../components/AntigravityLaunchDialog';
+import { CodexServiceStat } from '../components/codex/CodexServiceStat';
 import { AntigravityQuotaForecast } from '../components/antigravity/AntigravityQuotaForecast';
 import * as antigravityLaunchService from '../services/accountService';
 import {
@@ -159,7 +161,7 @@ import {
 import * as traeService from '../services/traeService';
 import type { TraePlatformId } from '../services/traeService';
 import { DashboardAllAccounts, dashboardAccountCards } from './DashboardAllAccounts';
-import { prefetchDashboardAccounts } from './dashboardAccountPrefetch';
+import { prefetchDashboardAccounts, storeAccountRead, type AccountRead, type AccountReadState } from './dashboardAccountPrefetch';
 import {
   buildEmptyTraeCurrentIdsByPlatform,
   getZedRecommendationScore,
@@ -187,6 +189,49 @@ interface DashboardCardCollapseState {
 
 type DashboardEntryId = PlatformLayoutEntryId | ApiRelayLayoutEntryId;
 
+const fetchAgAccounts = storeAccountRead(useAccountStore);
+const fetchCodexAccounts = storeAccountRead(useCodexAccountStore);
+const fetchCodexCurrent = () => useCodexAccountStore.getState().fetchCurrentAccount({ throwOnError: true });
+const fetchClaudeAccounts = storeAccountRead(useClaudeAccountStore);
+const fetchZedAccounts = storeAccountRead(useZedAccountStore);
+const fetchGitHubCopilotAccounts = storeAccountRead(useGitHubCopilotAccountStore);
+const fetchWindsurfAccounts = storeAccountRead(useWindsurfAccountStore);
+const fetchKiroAccounts = storeAccountRead(useKiroAccountStore);
+const fetchCursorAccounts = storeAccountRead(useCursorAccountStore);
+const fetchGrokAccounts = storeAccountRead(useGrokAccountStore);
+const fetchCodebuddyAccounts = storeAccountRead(useCodebuddyAccountStore);
+const fetchCodebuddyCnAccounts = storeAccountRead(useCodebuddyCnAccountStore);
+const fetchQoderAccounts = storeAccountRead(useQoderAccountStore);
+const fetchQoderCnAccounts = storeAccountRead(useQoderCnAccountStore);
+const fetchZcodeAccounts = storeAccountRead(useZcodeAccountStore);
+const fetchT3codeAccounts = storeAccountRead(useT3codeAccountStore);
+const fetchTraeAccounts = storeAccountRead(useTraeAccountStore);
+const fetchWorkbuddyAccounts = storeAccountRead(useWorkbuddyAccountStore);
+const fetchWorkbuddyAiAccounts = storeAccountRead(useWorkbuddyAiAccountStore);
+const fetchMinimaxCodeAccounts = storeAccountRead(useMinimaxCodeAccountStore);
+const dashboardReads: Array<[PlatformId, AccountRead]> = [
+  ['antigravity', fetchAgAccounts],
+  ['codex', fetchCodexAccounts],
+  ['codex', fetchCodexCurrent],
+  ['claude_manager', fetchClaudeAccounts],
+  ['zed', fetchZedAccounts],
+  ['github-copilot', fetchGitHubCopilotAccounts],
+  ['windsurf', fetchWindsurfAccounts],
+  ['kiro', fetchKiroAccounts],
+  ['cursor', fetchCursorAccounts],
+  ['grok', fetchGrokAccounts],
+  ['codebuddy', fetchCodebuddyAccounts],
+  ['codebuddy_cn', fetchCodebuddyCnAccounts],
+  ['qoder', fetchQoderAccounts],
+  ['qoder_cn', fetchQoderCnAccounts],
+  ['zcode', fetchZcodeAccounts],
+  ['t3code', fetchT3codeAccounts],
+  ['trae', fetchTraeAccounts],
+  ['workbuddy', fetchWorkbuddyAccounts],
+  ['workbuddy_ai', fetchWorkbuddyAiAccounts],
+  ['minimaxcode', fetchMinimaxCodeAccounts],
+];
+
 export function DashboardPage({
   onNavigate,
   onOpenPlatformLayout,
@@ -197,7 +242,24 @@ export function DashboardPage({
   const relayBalanceDisabled = useCodexRelayBalanceDisabled();
   const [showAllAccounts, setShowAllAccounts] = React.useState(false);
   const [prefetchLoading, setPrefetchLoading] = React.useState(true);
-  const [readySources, setReadySources] = React.useState<Set<() => Promise<unknown>>>(() => new Set());
+  const [readStates, setReadStates] = React.useState(() => new Map<AccountRead, AccountReadState>());
+  const readController = React.useRef<AbortController | null>(null);
+  const reportRead = React.useCallback((read: AccountRead, status: AccountReadState) => {
+    setReadStates(previous => new Map(previous).set(read, status));
+  }, []);
+  const unavailable = dashboardReads.filter(([, read]) => {
+    const state = readStates.get(read);
+    return state && state !== 'ready';
+  });
+  const retryReads = () => {
+    const retries = unavailable.filter(([, read]) => readStates.get(read) === 'failed').map(([, read]) => read);
+    setReadStates(previous => {
+      const next = new Map(previous);
+      retries.forEach(read => next.delete(read));
+      return next;
+    });
+    void prefetchDashboardAccounts(retries, reportRead, { signal: readController.current?.signal });
+  };
 
   const [tagModalState, setTagModalState] = React.useState<{ accountId: string; platform: PlatformId | 'codebuddy_cn'; tags: string[] } | null>(null);
   const [dashboardCardCollapse, setDashboardCardCollapse] = React.useState<DashboardCardCollapseState>({
@@ -365,7 +427,6 @@ export function DashboardPage({
     loading: agAccountsLoading,
     currentAccountsByTarget: agCurrentAccountsByTarget,
     switchAccount: switchAgAccount,
-    fetchAccounts: fetchAgAccounts,
     fetchCurrentAccount: fetchAgCurrent
   } = useAccountStore();
   const agCurrent = agCurrentAccountsByTarget[antigravityRuntimeTarget] ?? null;
@@ -380,15 +441,12 @@ export function DashboardPage({
     accounts: codexAccounts,
     currentAccount: codexCurrent,
     switchAccount: switchCodexAccount,
-    fetchAccounts: fetchCodexAccounts,
-    fetchCurrentAccount: fetchCodexCurrent
   } = useCodexAccountStore();
 
   // Claude Code Data
   const {
     accounts: claudeAccounts,
     currentAccountId: claudeCurrentId,
-    fetchAccounts: fetchClaudeAccounts,
     switchAccount: switchClaudeAccount,
   } = useClaudeAccountStore();
 
@@ -396,7 +454,6 @@ export function DashboardPage({
   const {
     accounts: githubCopilotAccounts,
     currentAccountId: githubCopilotCurrentId,
-    fetchAccounts: fetchGitHubCopilotAccounts,
     switchAccount: switchGitHubCopilotAccount,
   } = useGitHubCopilotAccountStore();
 
@@ -404,7 +461,6 @@ export function DashboardPage({
   const {
     accounts: windsurfAccounts,
     currentAccountId: windsurfCurrentId,
-    fetchAccounts: fetchWindsurfAccounts,
     switchAccount: switchWindsurfAccount,
   } = useWindsurfAccountStore();
 
@@ -412,7 +468,6 @@ export function DashboardPage({
   const {
     accounts: kiroAccounts,
     currentAccountId: kiroCurrentId,
-    fetchAccounts: fetchKiroAccounts,
     switchAccount: switchKiroAccount,
   } = useKiroAccountStore();
 
@@ -420,7 +475,6 @@ export function DashboardPage({
   const {
     accounts: cursorAccounts,
     currentAccountId: cursorCurrentId,
-    fetchAccounts: fetchCursorAccounts,
     switchAccount: switchCursorAccount,
   } = useCursorAccountStore();
 
@@ -428,54 +482,46 @@ export function DashboardPage({
   const {
     accounts: grokAccounts,
     currentAccountId: grokCurrentId,
-    fetchAccounts: fetchGrokAccounts,
     switchAccount: switchGrokAccount,
   } = useGrokAccountStore();
 
   const {
     accounts: codebuddyAccounts,
     currentAccountId: codebuddyCurrentId,
-    fetchAccounts: fetchCodebuddyAccounts,
     switchAccount: switchCodebuddyAccount,
   } = useCodebuddyAccountStore();
 
   const {
     accounts: codebuddyCnAccounts,
     currentAccountId: codebuddyCnCurrentId,
-    fetchAccounts: fetchCodebuddyCnAccounts,
     switchAccount: switchCodebuddyCnAccount,
   } = useCodebuddyCnAccountStore();
 
   const {
     accounts: qoderAccounts,
     currentAccountId: qoderCurrentId,
-    fetchAccounts: fetchQoderAccounts,
     switchAccount: switchQoderAccount,
   } = useQoderAccountStore();
 
   const {
     accounts: qoderCnAccounts,
     currentAccountId: qoderCnCurrentId,
-    fetchAccounts: fetchQoderCnAccounts,
     switchAccount: switchQoderCnAccount,
   } = useQoderCnAccountStore();
 
   const {
     accounts: zcodeAccounts,
     currentAccountId: zcodeCurrentId,
-    fetchAccounts: fetchZcodeAccounts,
     switchAccount: switchZcodeAccount,
   } = useZcodeAccountStore();
 
   const {
     accounts: t3codeAccounts,
-    fetchAccounts: fetchT3codeAccounts,
   } = useT3codeAccountStore();
 
   const {
     accounts: traeAccounts,
     currentAccountId: traeCurrentId,
-    fetchAccounts: fetchTraeAccounts,
   } = useTraeAccountStore();
   const [traeCurrentIdsByPlatform, setTraeCurrentIdsByPlatform] = React.useState<
     Record<TraePlatformId, string | null>
@@ -513,22 +559,19 @@ export function DashboardPage({
   const {
     accounts: workbuddyAccounts,
     currentAccountId: workbuddyCurrentId,
-    fetchAccounts: fetchWorkbuddyAccounts,
     switchAccount: switchWorkbuddyAccount,
   } = useWorkbuddyAccountStore();
-  const { accounts: workbuddyAiAccounts, currentAccountId: workbuddyAiCurrentId, fetchAccounts: fetchWorkbuddyAiAccounts } = useWorkbuddyAiAccountStore();
+  const { accounts: workbuddyAiAccounts, currentAccountId: workbuddyAiCurrentId } = useWorkbuddyAiAccountStore();
 
   const {
     accounts: minimaxCodeAccounts,
     currentAccountId: minimaxCodeCurrentId,
-    fetchAccounts: fetchMinimaxCodeAccounts,
     switchAccount: switchMinimaxCodeAccount,
   } = useMinimaxCodeAccountStore();
 
   const {
     accounts: zedAccounts,
     currentAccountId: zedCurrentId,
-    fetchAccounts: fetchZedAccounts,
     switchAccount: switchZedAccount,
   } = useZedAccountStore();
 
@@ -564,42 +607,21 @@ export function DashboardPage({
     };
 
     loadDisplayGroups();
-    const sources: Array<[PlatformId, () => Promise<unknown>]> = [
-      ['antigravity', fetchAgAccounts],
-      ['codex', fetchCodexAccounts],
-      ['codex', fetchCodexCurrent],
-      ['claude_manager', fetchClaudeAccounts],
-      ['zed', fetchZedAccounts],
-      ['github-copilot', fetchGitHubCopilotAccounts],
-      ['windsurf', fetchWindsurfAccounts],
-      ['kiro', fetchKiroAccounts],
-      ['cursor', fetchCursorAccounts],
-      ['grok', fetchGrokAccounts],
-      ['codebuddy', fetchCodebuddyAccounts],
-      ['codebuddy_cn', fetchCodebuddyCnAccounts],
-      ['qoder', fetchQoderAccounts],
-      ['qoder_cn', fetchQoderCnAccounts],
-      ['zcode', fetchZcodeAccounts],
-      ['t3code', fetchT3codeAccounts],
-      ['trae', fetchTraeAccounts],
-      ['workbuddy', fetchWorkbuddyAccounts],
-      ['workbuddy_ai', fetchWorkbuddyAiAccounts],
-      ['minimaxcode', fetchMinimaxCodeAccounts],
-    ];
     const order = visibleEntryOrder.flatMap((entry) => resolveEntryPlatformIds(entry, platformGroups))
       .map((id) => isTraeSuitePlatform(id) ? 'trae' : normalizeDashboardCardPlatformId(id));
     const rank = (id: PlatformId) => order.includes(id) ? order.indexOf(id) : order.length;
-    const reads = sources.sort(([a], [b]) => rank(a) - rank(b)).map(([, read]) => read);
-    void prefetchDashboardAccounts(reads, (read) => {
-      if (!disposed) setReadySources((ready) => new Set(ready).add(read));
-    }).then(() => {
+    const reads = [...dashboardReads].sort(([a], [b]) => rank(a) - rank(b)).map(([, read]) => read);
+    const controller = new AbortController();
+    readController.current = controller;
+    void prefetchDashboardAccounts(reads, reportRead, { signal: controller.signal }).then(() => {
       if (!disposed) setPrefetchLoading(false);
     });
 
     return () => {
       disposed = true;
+      controller.abort();
     };
-  }, []);
+  }, [reportRead]);
 
   React.useEffect(() => {
     void fetchAgCurrent(antigravityRuntimeTarget);
@@ -2048,11 +2070,13 @@ export function DashboardPage({
     );
   };
 
-  const emptyAccount = (...reads: Array<() => Promise<unknown>>) => (
+  const emptyAccount = (...reads: AccountRead[]) => (
     <div className="empty-slot">
-      {prefetchLoading && reads.some((read) => !readySources.has(read))
+      {reads.some(read => !readStates.has(read))
         ? t('common.loading')
-        : t('dashboard.noAccount', '无账号')}
+        : reads.some(read => readStates.get(read) !== 'ready')
+          ? t('dashboard.readUnavailable')
+          : t('dashboard.noAccount', '无账号')}
     </div>
   );
 
@@ -2263,6 +2287,7 @@ export function DashboardPage({
     }
 
     const presentation = buildCodexAccountPresentation(account, t, countdownNowMs);
+    const creditCount = resetCreditCount(account.quota);
     return renderUnifiedAccountCard({
       presentation,
       sublineText: wakeupLabel,
@@ -2275,9 +2300,11 @@ export function DashboardPage({
       maxMetrics: 4,
       extraContent: !isCodexApiKeyAccount(account) ? (
         <div className="account-mini-reset-credits">
-          {!isCodexAgentIdentityAccount(account) && <button type="button" className={`codex-reset-credit-pill ${(account.quota?.reset_credits_available ?? 0) > 0 ? 'is-available' : 'is-unavailable'}`}
+          {!isCodexAgentIdentityAccount(account) && <button type="button" className={`codex-reset-credit-pill ${(creditCount ?? 0) > 0 ? 'is-available' : 'is-unavailable'}`}
+            title={account.quota?.reset_credits_available != null && account.quota.reset_credits_available !== creditCount
+              ? t('codex.quota.resetCreditReported', { count: account.quota.reset_credits_available }) : undefined}
             onClick={() => { requestCodexResetCreditDetails(account.id); onNavigate('codex'); }}>
-            <RotateCw size={13} />{typeof account.quota?.reset_credits_available === 'number' ? t('codex.quota.resetCredits', { count: account.quota.reset_credits_available }) : t('codex.quota.resetCreditDetailsTitle')}
+            <RotateCw size={13} />{creditCount != null ? t('codex.quota.resetCredits', { count: creditCount }) : t('codex.quota.resetCreditDetailsTitle')}
           </button>}
           <CodexResetCreditExpiry key={account.id} accountId={account.id} quota={account.quota}
             disabled={refreshing.has(account.id)} onClick={() => { requestCodexResetCreditDetails(account.id); onNavigate('codex'); }} />
@@ -3584,6 +3611,22 @@ export function DashboardPage({
         </div>
       )}
 
+      {unavailable.length > 0 && (
+        <div className="dashboard-read-status" role="status">
+          {(['failed', 'timeout', 'waiting'] as const).map(state => {
+            const platforms = new Set(unavailable.filter(([, read]) => readStates.get(read) === state)
+              .map(([id]) => getPlatformLabel(id, t)));
+            if (!platforms.size) return null;
+            const names = [...platforms].join(', ');
+            const label = state === 'failed' ? t('dashboard.readFailed', { names })
+              : state === 'timeout' ? t('dashboard.readSlow', { names }) : t('dashboard.readWaiting', { names });
+            return <span key={state} title={label}>{label}</span>;
+          })}
+          {unavailable.some(([, read]) => readStates.get(read) === 'failed') &&
+            <button type="button" className="btn btn-sm btn-secondary" onClick={retryReads}>{t('common.retry')}</button>}
+        </div>
+      )}
+
       {!showAllAccounts && <div className="stats-row">
         <div className="stat-card">
           <div className="stat-icon-bg primary"><Users size={24} /></div>
@@ -3679,7 +3722,11 @@ export function DashboardPage({
               </div>
               <div className="stat-info">
                 <span className="stat-label">{label}</span>
-                <span className="stat-value">{entryCounts.get(entryId) ?? 0}</span>
+                {platformId === 'codex_api_service' && entryPlatformIds.length === 1 ? (
+                  <CodexServiceStat />
+                ) : (
+                  <span className="stat-value">{entryCounts.get(entryId) ?? 0}</span>
+                )}
               </div>
             </button>
           );
@@ -3692,7 +3739,7 @@ export function DashboardPage({
       )}
 
       {showAllAccounts ? (
-        <DashboardAllAccounts accounts={allAccountCards} loading={prefetchLoading || agAccountsLoading} />
+        <DashboardAllAccounts accounts={allAccountCards} unavailable={unavailable.length > 0} loading={prefetchLoading || (agAccountsLoading && readStates.get(fetchAgAccounts) === 'ready')} />
       ) : (
         <div className="cards-section">
           {cardRows.map((row, rowIndex) => (

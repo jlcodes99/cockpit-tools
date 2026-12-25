@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import { WindsurfAccount } from '../types/windsurf';
 
@@ -46,9 +47,7 @@ export async function importWindsurfFromLocal(): Promise<WindsurfAccount[]> {
 }
 
 /** 导出 Windsurf 账号 */
-export async function exportWindsurfAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_windsurf_accounts', { accountIds });
-}
+export const exportWindsurfAccounts = accountExporter('export_windsurf_accounts');
 
 /** 刷新单个账号 token/usage */
 export async function refreshWindsurfToken(accountId: string): Promise<WindsurfAccount> {

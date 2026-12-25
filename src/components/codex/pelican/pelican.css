@@ -26,10 +26,18 @@
   font-size: 13px;
 }
 
-/* Only the result matrix uses a square, scrollable workspace. */
-.pelican-results-dialog {
-  height: min(900px, 88vh);
-  aspect-ratio: 1 / 1;
+/* Limit the shell to the space a single result or a pair can use. */
+.pelican-dialog.pelican-results-dialog {
+  max-height: 88vh;
+  background: var(--bg-surface);
+}
+
+.pelican-results-dialog:has(.pelican-canvas-table > :only-child) {
+  width: min(660px, 92vw);
+}
+
+.pelican-results-dialog:has(.pelican-canvas-table > :nth-child(2):last-child) {
+  width: min(880px, 92vw);
 }
 
 .pelican-header, .pelican-footer, .pelican-tabs { display: flex; align-items: center; gap: 10px; padding: 16px 22px; flex-shrink: 0; }
@@ -41,9 +49,29 @@
 .pelican-footer { justify-content: flex-end; padding-top: 14px; padding-bottom: 14px; border-top: 1px solid var(--border-color, #e1e5eb); background: var(--bg-secondary, #f6f7f9); }
 .pelican-footer .btn { min-width: 88px; min-height: 36px; }
 .pelican-body { flex: 1 1 auto; min-height: 0; padding: 20px 22px 24px; overflow-y: auto; }
-.pelican-results-dialog .pelican-body { overflow: hidden; padding: 12px 16px; }
-.pelican-results-dialog .pelican-table-scroll { height: 100%; box-sizing: border-box; }
-.pelican-results-dialog .btn { font-size: 10px; padding: 5px 8px; min-height: 28px; }
+.pelican-results-dialog .pelican-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 4px 16px 14px;
+}
+
+.pelican-results-dialog .pelican-table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+}
+
+.pelican-results-dialog .pelican-table-scroll[data-overlayscrollbars-viewport] {
+  scrollbar-width: none;
+}
+
+.pelican-results-dialog .pelican-table-scroll[data-overlayscrollbars-viewport]::-webkit-scrollbar {
+  display: none;
+}
+
+.pelican-results-dialog .btn { font-size: 12px; padding: 5px 8px; min-height: 28px; }
 .pelican-results-dialog .pelican-header > .pelican-actions .btn { width: 30px; height: 30px; padding: 0; }
 .pelican-results-dialog .pelican-footer .btn { min-height: 30px; }
 .pelican-canvas-placeholder .btn { font-size: 9px; padding: 3px 2px; min-height: 22px; }
@@ -144,10 +172,15 @@
 .pelican-prompt-details { border-top: 1px solid var(--border-color, #e1e5eb); padding-top: 9px; }
 .pelican-prompt-details summary { color: var(--text-secondary, #627084); cursor: pointer; font-size: 12px; }
 .pelican-prompt-details summary::marker { color: var(--primary-color, #3576df); }
-/* Six compact account tiles per row; additional accounts continue vertically. */
+/* Standard results share the available columns and scroll as one grid. */
 .pelican-table-scroll { overflow-y: auto; overflow-x: hidden; max-width: 100%; max-height: 100%; padding: 4px; }
 .pelican-table-scroll:focus-visible { outline: 2px solid var(--primary-color, #3576df); outline-offset: 2px; }
-.pelican-canvas-table { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; justify-items: stretch; align-content: start; }
+.pelican-canvas-table {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 236px), 1fr));
+  gap: 12px;
+  align-content: start;
+}
 .pelican-account-tile { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--border-color, #e1e5eb); border-radius: 8px; background: var(--bg-primary, #fff); }
 .pelican-result-tags { display: flex; align-items: flex-start; gap: 4px; margin-top: auto; padding: 0 6px 6px; }
 .pelican-result-tag-list { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; min-height: 32px; }
@@ -155,16 +188,132 @@
 .pelican-account-tile h3 { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; padding: 8px 6px; border-bottom: 1px solid var(--border-color, #e1e5eb); text-align: left; font-size: 10px; line-height: 1.3; }
 .pelican-account-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pelican-result-identity { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 2px; }
+.pelican-open-account {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  text-align: start;
+  padding: 0;
+  cursor: pointer;
+}
+.pelican-open-account:hover:not(:disabled) .pelican-account-email { text-decoration: underline; }
+.pelican-open-account:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pelican-open-account:disabled { color: var(--text-muted); cursor: not-allowed; }
 .pelican-result-identity .pelican-account-context { color: var(--text-secondary, #627084); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pelican-account-plan { flex: 0 0 auto; min-width: 0; }
 .pelican-account-plan .tier-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 9px; padding: 2px 4px; }
-.pelican-canvas-cell { padding: 6px; vertical-align: top; }
+.pelican-canvas-table .pelican-account-tile {
+  background: var(--bg-surface);
+  border-color: var(--border);
+  border-radius: var(--radius-md);
+}
+
+.pelican-canvas-table .pelican-account-tile h3 {
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  border-color: var(--border-light);
+  background: var(--bg-tertiary);
+}
+
+.pelican-canvas-table .pelican-account-plan .tier-badge {
+  font-size: 11px;
+  padding: 3px 7px;
+}
+
+.pelican-canvas-table .pelican-account-context {
+  font-size: 11px;
+}
+
+.pelican-canvas-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+
+/* Let the reply absorb the height difference between neighbours in the same row. */
+.pelican-account-tile:not(:only-child) .pelican-canvas-cell {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  align-items: start;
+}
+
+.pelican-account-tile:not(:only-child) .pelican-cell-usage {
+  margin-inline-start: 0;
+}
+
+.pelican-canvas-cell > :not(.pelican-cell-caption, .pelican-cell-usage) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.pelican-canvas-cell .pelican-cell-caption,
+.pelican-canvas-cell .pelican-cell-usage {
+  font-size: 12px;
+  margin: 0;
+}
+
+.pelican-canvas-cell .pelican-cell-usage {
+  margin-inline-start: auto;
+}
+
+.pelican-canvas-cell .pelican-score {
+  order: 1;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-light);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pelican-canvas-table .pelican-result-tags {
+  padding: 0 12px 8px;
+}
+
+.pelican-canvas-table .pelican-provider-attribution {
+  padding: 8px 12px 0;
+}
 .pelican-canvas, .pelican-canvas-placeholder { width: 100%; height: 158px; margin: 0 auto; border: 1px solid var(--border-color, #d7dde6); border-radius: 6px; box-sizing: border-box; }
 .pelican-canvas { display: block; appearance: none; -webkit-appearance: none; font: inherit; color: inherit; padding: 0; background: #fff; overflow: hidden; cursor: zoom-in; }
 .pelican-canvas:hover { border-color: var(--primary-color, #3576df); }
 .pelican-canvas:disabled { opacity: .45; cursor: not-allowed; }
-.pelican-text-canvas { padding: 10px; text-align: left; color: var(--text-primary, #202939); background: var(--bg-secondary, #f6f7f9); }
-.pelican-text-canvas span { display: block; height: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.55; }
+.pelican-text-canvas {
+  height: auto;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+  color: var(--text-primary);
+}
+
+.pelican-text-canvas span {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.pelican-text-canvas:hover:not(:disabled) {
+  color: var(--primary);
+  border-color: transparent;
+}
+
+.pelican-canvas:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .pelican-reference { flex: 0 0 auto; margin-bottom: 10px; }
 .pelican-reference p { margin: 8px 0 0; white-space: pre-line; }
 .pelican-score { margin-top: 8px; padding: 6px; border: 1px solid var(--border-color, #d7dde6); border-radius: 6px; font-size: 11px; overflow-wrap: anywhere; }
@@ -178,7 +327,29 @@
 .pelican-notices { margin-top: 8px; }
 .pelican-notices summary { cursor: pointer; color: var(--text-secondary, #627084); }
 .pelican-notices pre { max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
-.pelican-canvas iframe { display: block; width: 876px; height: 714px; border: 0; transform: scale(.18); transform-origin: top left; pointer-events: none; }
+.pelican-canvas:has(iframe) {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  container: pelican-preview / inline-size;
+}
+
+.pelican-canvas iframe {
+  width: 876px;
+  height: 714px;
+  max-width: none;
+  border: 0;
+  transform: scale(.18);
+  pointer-events: none;
+}
+
+.pelican-account-tile:only-child .pelican-canvas:has(iframe) {
+  height: 250px;
+}
+
+@container pelican-preview (min-width: 300px) {
+  .pelican-account-tile:only-child .pelican-canvas iframe { transform: scale(.34); }
+}
 .pelican-canvas-placeholder { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; padding: 8px; overflow: hidden; color: var(--text-secondary, #627084); background: var(--bg-secondary, #f6f7f9); }
 .pelican-canvas-placeholder.is-failed { color: #dc4545; background: rgba(220, 69, 69, .05); border-color: rgba(220, 69, 69, .25); }
 .pelican-cell-error { margin: 0; width: 100%; max-height: 58px; overflow: auto; overflow-wrap: anywhere; font-size: 10px; line-height: 1.35; user-select: text; }
@@ -243,7 +414,7 @@
   .pelican-retention-card { align-items: flex-start; flex-direction: column; }
   .pelican-retention-controls { width: 100%; }
   .pelican-retention-controls input { flex: 1; width: auto !important; }
-  .pelican-canvas-table { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .pelican-canvas-table { gap: 8px; }
   .pelican-detail-overlay { padding: 10px; }
   .pelican-detail-dialog { width: 100%; padding: 16px; }
   .pelican-confirm-heading { padding-left: 18px; padding-right: 18px; }

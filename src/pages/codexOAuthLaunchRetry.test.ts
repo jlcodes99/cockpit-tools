@@ -299,6 +299,7 @@ function preview(instanceId: string, launchMode = 'cli', failure?: string) {
     guideAdded, guideUsed,
     window, CustomEvent, shouldDispatchSwitchedCli,
     activeLaunchPreviewAccount: account, launchPreviewInstanceId: instanceId, launchPreviewCliIntent: false,
+    LOCAL_ENVIRONMENT_ID:'local', launchPreviewEnvironmentId:'local', useRemoteEnvironmentStore:{getState:()=>({activeEnvironmentId:'local'})},
     codexInstanceStore: { instances, fetchInstances: noop }, displayInstances: instances,
     DEFAULT_CODEX_INSTANCE_ID: '__default__', setLaunchPreviewAccount: noop, setSwitching: noop,
     persistCodexLaunchPreviewLastInstanceId: noop, isCodexApiKeyAccount: () => false,

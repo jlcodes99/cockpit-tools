@@ -2552,6 +2552,7 @@ async fn native_route_for_prepared_account(
         crate::modules::grok_client_version::refresh_in_background(client.clone());
     }
     Ok(native_contract::Route {
+        client_tool_search: responses_tool_declaration(collection, &account, &upstream_model).0,
         official_fallback_registration_id: None,
         official_fallback_authorization_revision: None,
         authorization_scope_fingerprint: None,

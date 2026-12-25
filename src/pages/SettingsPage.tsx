@@ -9,7 +9,7 @@ import {
 } from '../services/antigravityWakeupStateService';
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
 import { ALL_CODEX_AUTO_REFRESH_PLAN_KEYS, sanitizeCodexAutoRefreshPlanKeys } from '../utils/codexAutoRefreshPlanScope';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { startTransition, useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -45,7 +45,7 @@ import {
   buildAccountTierFilterOptions,
 } from '../utils/accountFilters';
 import {
-  getUpdaterReleaseHighlightLines,
+  prependUpdaterReleaseHighlights,
   resolveUpdaterDownloadUrl,
 } from '../utils/updaterReleaseNotes';
 import { applyReducedMotion } from '../utils/reducedMotion';
@@ -382,16 +382,10 @@ type UpdateCheckFinishedDetail = {
   error?: string;
 };
 
-type ReleaseHistorySectionKey = 'highlights' | 'added' | 'changed' | 'fixed' | 'removed';
-
 interface ReleaseHistoryItem {
   version: string;
   date: string;
-  highlights?: string[];
-  added: string[];
-  changed: string[];
-  fixed: string[];
-  removed: string[];
+  markdown: string;
 }
 
 const generateReportToken = () => {
@@ -3289,19 +3283,6 @@ export function useSettingsPageController() {
     );
   };
 
-  const releaseHistorySections = useMemo<
-    Array<{ key: ReleaseHistorySectionKey; label: string }>
-  >(
-    () => [
-      { key: 'highlights', label: t('settings.about.releaseHistorySectionHighlights', '重要更新') },
-      { key: 'added', label: t('settings.about.releaseHistorySectionAdded', '新增') },
-      { key: 'changed', label: t('settings.about.releaseHistorySectionChanged', '变更') },
-      { key: 'fixed', label: t('settings.about.releaseHistorySectionFixed', '修复') },
-      { key: 'removed', label: t('settings.about.releaseHistorySectionRemoved', '移除') },
-    ],
-    [t],
-  );
-
   const loadReleaseHistory = async () => {
     setReleaseHistoryLoading(true);
     setReleaseHistoryError('');
@@ -3314,7 +3295,7 @@ export function useSettingsPageController() {
         Array.isArray(items)
           ? items.map((item) => ({
               ...item,
-              highlights: getUpdaterReleaseHighlightLines(item.version, language),
+              markdown: prependUpdaterReleaseHighlights(item.version, item.markdown, language),
             }))
           : [],
       );
@@ -3325,7 +3306,8 @@ export function useSettingsPageController() {
         error instanceof Error ? error.message : String(error || ''),
       );
     } finally {
-      setReleaseHistoryLoading(false);
+      // Keep close and scroll interactions responsive while mounting the history cards.
+      startTransition(() => setReleaseHistoryLoading(false));
     }
   };
 
@@ -3376,17 +3358,6 @@ export function useSettingsPageController() {
     } catch {
       window.open(releaseUrl, '_blank', 'noopener,noreferrer');
     }
-  };
-
-  const renderReleaseHistoryLine = (line: string) => {
-    const parts = line.split(/\*\*(.*?)\*\*/g);
-    return parts.map((part, index) =>
-      index % 2 === 1 ? (
-        <strong key={index}>{part}</strong>
-      ) : (
-        <span key={index}>{part}</span>
-      ),
-    );
   };
 
   const triggerUnlockFireworks = () => {
@@ -3640,13 +3611,11 @@ export function useSettingsPageController() {
     releaseHistoryItems,
     releaseHistoryLoading,
     releaseHistoryOpen,
-    releaseHistorySections,
     rememberMainWindowState,
     renderAccountLevelRefreshConfig,
     renderCurrentAccountRefreshRow,
     renderPlatformAutoRefreshRow,
     renderPlatformQuotaAlertRows,
-    renderReleaseHistoryLine,
     renderSessionSharingRow,
     renderTraeVariantSettingsGroup,
     reportActualPort,

@@ -80,6 +80,25 @@ impl MainWindowTrayState {
         !window_present || self.destroyed_to_tray || self.browser_exited()
     }
 
+    #[cfg(any(windows, test))]
+    fn claim_renderer_reload(
+        &self,
+        previous: &mut Option<std::time::Instant>,
+        now: std::time::Instant,
+        exiting: bool,
+    ) -> bool {
+        // Reloading a page that immediately exhausts memory again must not loop.
+        if exiting
+            || self.destroyed_to_tray
+            || self.browser_exited()
+            || previous.is_some_and(|last| now.duration_since(last).as_secs() < 60)
+        {
+            return false;
+        }
+        *previous = Some(now);
+        true
+    }
+
     fn begin_destroy(&mut self, restore: bool) {
         self.destroyed_to_tray = true;
         self.restore_requested |= restore;
@@ -109,6 +128,29 @@ fn main_window_tray_state() -> std::sync::MutexGuard<'static, MainWindowTrayStat
 #[cfg(test)]
 mod main_window_tests {
     use super::MainWindowTrayState;
+
+    #[test]
+    fn renderer_exit_does_not_loop_or_reopen_a_closing_window() {
+        use std::time::{Duration, Instant};
+
+        let mut state = MainWindowTrayState::default();
+        let now = Instant::now();
+        let mut previous = None;
+        assert!(!state.claim_renderer_reload(&mut previous, now, true));
+        state.begin_destroy(false);
+        assert!(!state.claim_renderer_reload(&mut previous, now, false));
+        state.cancel_destroy();
+        assert!(state.claim_renderer_reload(&mut previous, now, false));
+        for seconds in [0, 1, 59] {
+            assert!(!state.claim_renderer_reload(
+                &mut previous,
+                now + Duration::from_secs(seconds),
+                false
+            ));
+        }
+        assert!(state.claim_renderer_reload(&mut previous, now + Duration::from_secs(60), false));
+        assert!(!state.needs_new_webview(true));
+    }
 
     #[test]
     fn tray_close_waits_for_a_show_request_and_coalesces_repeated_opens() {
@@ -141,6 +183,7 @@ mod main_window_tests {
         assert!(!state.needs_new_webview(true));
         record_main_process_failure(&original, BROWSER_EXIT);
         assert!(state.needs_new_webview(true));
+        assert!(!state.claim_renderer_reload(&mut None, std::time::Instant::now(), false));
         assert!(!state.take_restore_request());
 
         state.begin_destroy(true);
@@ -653,20 +696,64 @@ fn record_main_process_failure(
     }
 }
 
-/// WebView2 closes the controller when its browser process exits. Keep the
-/// native host running and wait for a user request before creating a new one.
+/// Only the main renderer's exit leaves an error page in a usable controller.
+/// A browser exit still requires recreating the controller on the next open.
 #[cfg(windows)]
 pub(crate) fn watch_main_webview<R: Runtime>(window: &WebviewWindow<R>) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2ProcessFailedEventArgs2,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY,
+    };
     use webview2_com::ProcessFailedEventHandler;
+    use windows_core::Interface;
 
     let exited = main_window_tray_state().watch_browser();
     if let Err(err) = window.with_webview(move |webview| {
-        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+        let mut last_reload = None;
+        let handler = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
             if let Some(args) = args {
                 let mut kind = Default::default();
                 // SAFETY: WebView2 supplies the event arguments on its UI thread.
                 unsafe { args.ProcessFailedKind(&mut kind)? };
                 record_main_process_failure(&exited, kind);
+                if kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                    return Ok(());
+                }
+                let details = args.cast::<ICoreWebView2ProcessFailedEventArgs2>().ok();
+                let mut reason = Default::default();
+                let mut code = 0;
+                // SAFETY: Optional diagnostics are queried on the callback thread.
+                let (reason, code) = unsafe {
+                    (
+                        details.as_ref().and_then(|d| d.Reason(&mut reason).ok().map(|_| reason)),
+                        details.as_ref().and_then(|d| d.ExitCode(&mut code).ok().map(|_| code)),
+                    )
+                };
+                let reload = {
+                    let state = main_window_tray_state();
+                    state.browser_exited.as_ref().is_some_and(|flag| std::sync::Arc::ptr_eq(flag, &exited))
+                        && state.claim_renderer_reload(
+                            &mut last_reload,
+                            std::time::Instant::now(),
+                            APP_EXIT_REQUESTED.load(Ordering::SeqCst) || super::app_lifecycle::is_shutdown_started(),
+                        )
+                };
+                logger::log_warn(&format!(
+                    "[Window] WebView2 renderer exited: reason={reason:?}, oom={:?}, exit_code={code:?}, system_commit_remaining_mib={:?}, reload={reload}",
+                    reason.map(|value| value == COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY),
+                    process_memory::remaining_commit_bytes().map(|bytes| bytes / (1024 * 1024)),
+                ));
+                if reload {
+                    if let Some(view) = sender {
+                        // SAFETY: Reload the event source on its UI thread without retaining it.
+                        if let Err(err) = unsafe { view.Reload() } {
+                            logger::log_warn(&format!("[Window] WebView2 renderer reload failed: {err}"));
+                        }
+                    } else {
+                        logger::log_warn("[Window] WebView2 renderer reload unavailable: missing sender");
+                    }
+                }
             }
             Ok(())
         }));

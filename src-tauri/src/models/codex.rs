@@ -232,6 +232,9 @@ pub struct CodexAccount {
     pub api_wire_api: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_auth_scheme: Option<String>,
+    /// Explicit client tool contract for this Responses credential. Absence uses discovery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_responses_tools: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub api_supports_websockets: bool,
     #[serde(default)]
@@ -497,6 +500,22 @@ pub struct CodexResetCredit {
     pub raw_status: Option<String>,
 }
 
+impl CodexResetCredit {
+    /// The sorter caches expiry separately so a card can expire between two
+    /// selections. Manual redemption uses the independent selection policy.
+    pub(crate) fn has_available_status(&self) -> bool {
+        let status = self
+            .status
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.raw_status.as_deref().map(str::trim))
+            .unwrap_or_default();
+        self.redeemed_at.is_none()
+            && (status.is_empty() || status.eq_ignore_ascii_case("available"))
+    }
+}
+
 /// Codex 配额错误信息
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodexQuotaErrorInfo {
@@ -709,6 +728,7 @@ impl CodexAccount {
             api_sync_model_catalog_to_codex: false,
             api_wire_api: None,
             api_auth_scheme: None,
+            api_responses_tools: None,
             api_supports_websockets: false,
             api_supports_vision: false,
             api_model_vision_support: HashMap::new(),

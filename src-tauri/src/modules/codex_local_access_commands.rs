@@ -6,7 +6,6 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         antigravity_account_models: HashMap::new(),
         workbuddy_account_models: HashMap::new(),
 
-
         enabled: false,
         port: allocate_initial_local_port(CODEX_LOCAL_ACCESS_LOCALHOST_BIND_HOST)?,
         api_key: generate_local_api_key(),
@@ -807,8 +806,6 @@ pub async fn update_local_access_upstream_proxy_config(
     ensure_gateway_matches_runtime().await?;
     snapshot_state().await
 }
-
-
 
 pub async fn update_local_access_debug_logs(
     debug_logs: bool,
@@ -2063,6 +2060,7 @@ pub async fn restore_local_access_gateway() {
         runtime.last_error = Some(err.clone());
         logger::log_codex_api_warn(&format!("[CodexLocalAccess] 初始化失败: {}", err));
     } else {
+        wsl::resume_pending();
         schedule_monthly_token_alert_check();
         crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
     }

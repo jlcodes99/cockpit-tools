@@ -163,12 +163,21 @@ export async function initI18n(): Promise<void> {
   return initPromise;
 }
 
-export async function syncLanguage(lang: string): Promise<string> {
+let languageRequest = 0;
+
+// Claim the request before reading native settings. A slow startup read or
+// lazy locale import must not undo a more recent selection in Settings.
+export async function syncLanguage(source: string | Promise<string>): Promise<string | undefined> {
+  const request = ++languageRequest;
+  const lang = await source;
+  if (request !== languageRequest || !lang.trim()) return;
   await initI18n();
   const resolved = await ensureLanguageResources(lang);
+  if (request !== languageRequest) return;
   if (i18n.language !== resolved) {
     await i18n.changeLanguage(resolved);
   }
+  if (request !== languageRequest) return;
   try {
     localStorage.setItem('app-language', resolved);
   } catch {

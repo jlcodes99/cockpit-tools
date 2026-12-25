@@ -251,7 +251,6 @@ async fn check_desktop_quota_recovery(refreshed: HashSet<String>) -> Result<(), 
                 }),
                 selected: Some(thread),
                 retry_id: None,
-                switched: false,
             };
             let outcome = resume(instance, &job).await?;
             if matches!(outcome, "started" | "submitted" | "uncertain") {
@@ -270,7 +269,6 @@ struct ResumeJob {
     anchor: Option<DesktopResumeAnchor>,
     selected: Option<Uuid>,
     retry_id: Option<Uuid>,
-    switched: bool,
 }
 
 // None is the existing single-session retry. A stale dialog must not retry a
@@ -327,10 +325,9 @@ pub(crate) fn schedule_desktop_resume(
     port: u16,
     settings: ResumeSettings,
     automatic_anchor: Option<Option<DesktopResumeAnchor>>,
-    switched: bool,
 ) {
     tauri::async_runtime::spawn(async move {
-        run_desktop_resume(&instance, pid, port, settings, automatic_anchor, switched).await;
+        run_desktop_resume(&instance, pid, port, settings, automatic_anchor).await;
     });
 }
 
@@ -340,7 +337,6 @@ pub(crate) async fn run_desktop_resume(
     port: u16,
     settings: ResumeSettings,
     automatic_anchor: Option<Option<DesktopResumeAnchor>>,
-    switched: bool,
 ) -> &'static str {
     let selected = if let Some(anchor) = automatic_anchor.as_ref() {
         let Some(anchor) = anchor else {
@@ -373,7 +369,6 @@ pub(crate) async fn run_desktop_resume(
             anchor: automatic_anchor.flatten(),
             selected,
             retry_id: None,
-            switched,
         },
     )
     .await
@@ -434,7 +429,6 @@ pub(crate) async fn run_active_desktop_recovery(
                         quota: None,
                     }),
                     retry_id: Some(retry_id),
-                    switched: false,
                 };
                 let status = execute(instance, job).await;
                 (index, status, can_retry_active(status).then_some(retry_id))
@@ -699,11 +693,10 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         let settings = settings.clone();
         let previous = last_turn.as_str().map(str::to_owned);
         let snapshot = quota.map(|request| request.recovery.clone());
-        let switched = job.switched;
         tauri::async_runtime::spawn_blocking(move || {
             codex_session_resume::claim_desktop_turn(
                 &instance, thread, &launch, &settings, previous.as_deref(), snapshot.as_ref(),
-                stop.is_some(), quota_failed, switched,
+                stop.is_some(), quota_failed,
             )
         })
         .await

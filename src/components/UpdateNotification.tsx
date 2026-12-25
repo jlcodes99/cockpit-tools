@@ -1,3 +1,4 @@
+import { ReleaseMarkdown } from './ReleaseMarkdown';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { X, Download, Sparkles, RefreshCw, Check, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -137,44 +138,6 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
       i18n.language,
     );
   }, [updateInfo, i18n.language]);
-
-  // 简单的 Markdown 渲染
-  const formattedNotes = useMemo(() => {
-    if (!releaseNotes) return null;
-
-    const lines = releaseNotes.split('\n');
-    const elements: React.ReactNode[] = [];
-    let key = 0;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-
-      if (trimmed.startsWith('### ')) {
-        elements.push(
-          <h4 key={key++} className="release-notes-heading">
-            {trimmed.slice(4)}
-          </h4>
-        );
-      } else if (trimmed.startsWith('## ')) {
-        continue;
-      } else if (trimmed.startsWith('- ')) {
-        const content = trimmed.slice(2);
-        const parts = content.split(/\*\*(.*?)\*\*/g);
-        elements.push(
-          <li key={key++} className="release-notes-item">
-            {parts.map((part, i) =>
-              i % 2 === 1 ? <strong key={i}>{part}</strong> : part
-            )}
-          </li>
-        );
-      }
-    }
-
-    return elements.length > 0 ? (
-      <ul className="release-notes-list">{elements}</ul>
-    ) : null;
-  }, [releaseNotes]);
 
   const versionMatched = updateInfo ? actionVersion === updateInfo.latest_version : false;
   const isDownloading = Boolean(updateInfo) && actionState === 'downloading' && versionMatched;
@@ -372,11 +335,11 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             </div>
           )}
 
-          {formattedNotes && (
+          {releaseNotes && (
             <div className="release-notes">
               <h3 className="release-notes-title">{t('update_notification.whatsNew', "What's New")}</h3>
               <div className="release-notes-content">
-                {formattedNotes}
+                <ReleaseMarkdown markdown={releaseNotes} />
               </div>
             </div>
           )}

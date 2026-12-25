@@ -75,6 +75,9 @@ fn batch<T: IndexDocument + Send + 'static>(root: &Path, file: &str) -> Batch {
     let path = root.join(file);
     Box::new(move || {
         let store = provider_account_index::store::<T>(&path)?;
+        if !super::provider_account_deletion::recover(&store)? {
+            return Ok(false);
+        }
         if !store.has_legacy_source()? {
             return Ok(true);
         }
@@ -84,6 +87,15 @@ fn batch<T: IndexDocument + Send + 'static>(root: &Path, file: &str) -> Batch {
 
 fn schedule_root(root: &Path) {
     let mut work: VecDeque<(Batch, u8)> = [
+        {
+            let path = root.join("cursor_accounts.json");
+            Box::new(move || {
+                let store = provider_account_index::store::<
+                    crate::models::cursor::CursorAccountIndex,
+                >(&path)?;
+                super::provider_account_deletion::recover(&store)
+            }) as Batch
+        },
         batch::<codebuddy::CodebuddyAccountIndex>(root, "codebuddy_accounts.json"),
         batch::<github_copilot::GitHubCopilotAccountIndex>(root, "github_copilot_accounts.json"),
         batch::<qoder::QoderAccountIndex>(root, "qoder_accounts.json"),

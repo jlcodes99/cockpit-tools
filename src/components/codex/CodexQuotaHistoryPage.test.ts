@@ -7,26 +7,31 @@ function localMidnight(day: number) {
   return new Date(2026, 11, day).getTime();
 }
 
-function renderHistory(t: TestContext, now = localMidnight(7) - 2_000) {
+function renderHistory(t: TestContext, now = localMidnight(7) - 2_000, service?: {
+  poolIds: string[];
+  pausedAccountIds?: string[];
+}) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
   const window = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
   const queries: { from: number; to: number }[] = [];
+  const requestedIds: string[] = [];
   const listeners = new Map<string, (event: { payload: string[] }) => void>();
   const calendar = {};
   let refreshes = 0;
   const page = loadHookModule(new URL("./CodexQuotaHistoryPage.tsx", import.meta.url), {
     "@tauri-apps/api/core": {
-      invoke: async (command: string, range: { from: number; to: number }) => {
+      invoke: async (command: string, range: { accountId: string; from: number; to: number }) => {
         if (command === "codex_quota_history_settings") return { defaultAccountId: null };
         assert.equal(command, "get_codex_quota_history");
+        requestedIds.push(range.accountId);
         queries.push({ from: range.from, to: range.to });
         return { points: [] };
       },
     },
     "react-i18next": { useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) },
     "../SingleSelectDropdown": {},
-    "./CodexPoolForecastPanel": {},
+    "./CodexPoolForecastPanel": { CodexPoolForecast: "test-pool" },
     "./CodexQuotaHistoryDetails": {},
     "./CodexQuotaHistorySettings": {},
     "./CodexAccountPlanBadge": {},
@@ -49,19 +54,24 @@ function renderHistory(t: TestContext, now = localMidnight(7) - 2_000) {
     { react: page.hooks }, { window, document, Date },
   ).exports);
   page.render(() => page.exports.CodexQuotaHistoryPage({
-    accounts: [{ id: "fixture", created_at: 1 }],
+    accounts: (service ? ["fixture", "other", "outside"] : ["fixture"]).map(id => ({ id, created_at: 1 })),
+    ...service,
     resolveDisplayName: () => "Fixture",
   }));
   t.after(page.unmount);
 
   function findButton(node: any, label: string): any {
     if (Array.isArray(node)) return node.map((child) => findButton(child, label)).find(Boolean);
-    if (node?.type === "button" && node.props["aria-label"] === label) return node;
+    if (node?.type === "button" && (node.props["aria-label"] === label || node.props.children === label)) return node;
     return node?.props?.children && findButton(node.props.children, label);
   }
 
   return {
-    queries, window, document,
+    queries, requestedIds, window, document,
+    forecastIds: () => {
+      const forecast = page.flush().props.children.find((item: any) => item?.type === "test-pool");
+      return forecast?.props.accounts.map((account: {id: string}) => account.id);
+    },
     latestQuery: () => queries[queries.length - 1],
     async advance(ms: number) {
       t.mock.timers.tick(ms);
@@ -82,6 +92,19 @@ function renderHistory(t: TestContext, now = localMidnight(7) - 2_000) {
     refreshCount: () => refreshes,
   };
 }
+
+test("paused members leave the forecast immediately while their personal history stays available", async t => {
+  const service = { poolIds: ["fixture", "other"], pausedAccountIds: ["fixture"] };
+  const page = renderHistory(t, localMidnight(7), service);
+  page.press("codex.quotaHistory.pool");
+  assert.deepEqual(page.forecastIds(), ["other"]);
+  await page.advance(100);
+  assert.deepEqual(page.requestedIds, ["fixture"]);
+  service.pausedAccountIds = [];
+  assert.deepEqual(page.forecastIds(), ["fixture", "other"]);
+  service.pausedAccountIds = ["other", "fixture"];
+  assert.deepEqual(page.forecastIds(), []);
+});
 
 test("the open daily quota history fetches the new day at local midnight", async (t) => {
   const page = renderHistory(t);

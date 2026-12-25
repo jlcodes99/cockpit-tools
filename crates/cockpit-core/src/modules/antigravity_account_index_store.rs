@@ -680,6 +680,57 @@ impl<T: IndexDocument> IndexStore<T> {
         index: &T,
         removed: &[String],
     ) -> Result<(), String> {
+        self.replace_inner(index, removed, false)
+    }
+
+    /// A single batch can own the per-provider staging directory. All three
+    /// operations run under lock_writes. No SQLite transaction spans file I/O.
+    pub(crate) fn begin_detail_delete(&self, ids: &[String]) -> Result<(), String> {
+        let conn = self.open()?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS pending_detail_delete (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                ids TEXT NOT NULL, committed INTEGER NOT NULL
+             )",
+        )
+        .map_err(error)?;
+        conn.execute(
+            "INSERT OR REPLACE INTO pending_detail_delete VALUES(1,?1,0)",
+            [serde_json::to_string(ids).map_err(error)?],
+        )
+        .map_err(error)?;
+        Ok(())
+    }
+
+    pub(crate) fn pending_detail_delete(&self) -> Result<(Vec<String>, bool), String> {
+        let conn = self.open()?;
+        let (json, committed): (String, bool) = conn
+            .query_row(
+                "SELECT ids,committed FROM pending_detail_delete WHERE singleton=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(error)?;
+        Ok((serde_json::from_str(&json).map_err(error)?, committed))
+    }
+
+    pub(crate) fn finish_detail_delete(&self) -> Result<(), String> {
+        self.open()?
+            .execute("DELETE FROM pending_detail_delete WHERE singleton=1", [])
+            .map(|_| ())
+            .map_err(error)
+    }
+
+    pub(crate) fn commit_detail_delete(&self, index: &T, removed: &[String]) -> Result<(), String> {
+        self.replace_inner(index, removed, true)
+    }
+
+    fn replace_inner(
+        &self,
+        index: &T,
+        removed: &[String],
+        commit_delete: bool,
+    ) -> Result<(), String> {
         let mut conn = self.open()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -730,6 +781,18 @@ impl<T: IndexDocument> IndexStore<T> {
         .map_err(error)?;
         state.complete = true;
         write_state(&tx, &state)?;
+        if commit_delete {
+            let changed = tx
+                .execute(
+                    "UPDATE pending_detail_delete SET committed=1
+                 WHERE singleton=1 AND committed=0 AND ids=?1",
+                    [serde_json::to_string(removed).map_err(error)?],
+                )
+                .map_err(error)?;
+            if changed != 1 {
+                return Err("账号删除批次已变化，请重试".into());
+            }
+        }
         tx.commit().map_err(error)?;
         index.mark_saved(state.revision);
         Ok(())
@@ -750,7 +813,13 @@ impl<T: IndexDocument> IndexStore<T> {
         if !state.complete || state.detail_recovery_complete {
             return Ok(Vec::new());
         }
-        let mut query = tx.prepare(RECOVERABLE_ID).map_err(error)?;
+        let mut query = tx
+            .prepare(if T::RECOVER_DETAILS {
+                RECOVERABLE_ID
+            } else {
+                UNINDEXED_ID
+            })
+            .map_err(error)?;
         let mut missing = Vec::new();
         for id in ids {
             if query
@@ -785,7 +854,13 @@ impl<T: IndexDocument> IndexStore<T> {
             .map_err(error)?;
         let start = position;
         {
-            let mut query = tx.prepare(RECOVERABLE_ID).map_err(error)?;
+            let mut query = tx
+                .prepare(if T::RECOVER_DETAILS {
+                    RECOVERABLE_ID
+                } else {
+                    UNINDEXED_ID
+                })
+                .map_err(error)?;
             for summary in rows {
                 if query
                     .query_row(params![state.source, summary.id], |row| row.get(0))
@@ -985,6 +1060,10 @@ impl<T: IndexDocument> IndexStore<T> {
     }
 }
 
+// Codex tracks explicit deletions in the per-account generation marker.
+// Cursor additionally excludes removals recorded during its legacy scan.
+const UNINDEXED_ID: &str =
+    "SELECT NOT EXISTS(SELECT 1 FROM summaries WHERE source=?1 AND account_id=?2)";
 const RECOVERABLE_ID: &str =
     "SELECT NOT EXISTS(SELECT 1 FROM summaries WHERE source=?1 AND account_id=?2)
      AND NOT EXISTS(SELECT 1 FROM recovery_removals WHERE account_id=?2)";

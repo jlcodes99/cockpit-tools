@@ -12,6 +12,9 @@ use crate::models::claude::{
 };
 use crate::modules::{claude_account, logger};
 
+#[path = "claude_login_ip.rs"]
+pub mod login_ip;
+
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn posix_shell_quote(value: &str) -> String {
     if value.is_empty() {
@@ -602,8 +605,15 @@ pub async fn claude_open_verification_window(account_id: String) -> Result<(), S
 }
 
 #[tauri::command]
-pub fn export_claude_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    claude_account::export_accounts(&account_ids)
+pub async fn export_claude_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        claude_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

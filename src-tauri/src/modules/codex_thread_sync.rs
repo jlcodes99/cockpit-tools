@@ -327,10 +327,10 @@ pub fn sync_sessions_to_instance(
         .cloned()
         .ok_or_else(|| format!("目标实例不存在: {}", target_id))?;
 
-    let mut source_snapshots = HashMap::<String, ThreadSnapshot>::new();
+    let mut source_snapshots = HashMap::<String, Vec<ThreadSnapshot>>::new();
     let mut target_existing_ids = HashSet::<String>::new();
     for instance in &instances {
-        let snapshots = load_thread_snapshots(instance)?;
+        let snapshots = load_selected_snapshots(instance, Some(&requested_ids))?;
         if instance.id == target.id {
             target_existing_ids = snapshots
                 .iter()
@@ -343,7 +343,7 @@ pub fn sync_sessions_to_instance(
             if requested_ids.contains(&snapshot.id) {
                 source_snapshots
                     .entry(snapshot.id.clone())
-                    .or_insert(snapshot);
+                    .or_default().push(snapshot);
             }
         }
     }
@@ -358,8 +358,8 @@ pub fn sync_sessions_to_instance(
             skipped_existing_count += 1;
             continue;
         }
-        match source_snapshots.get(&session_id) {
-            Some(snapshot) => snapshots_to_sync.push(snapshot.clone()),
+        match source_snapshots.remove(&session_id) {
+            Some(candidates) => snapshots_to_sync.push(select_restore_source(candidates)?),
             None => missing_session_count += 1,
         }
     }
@@ -462,7 +462,55 @@ fn is_instance_running(
         .is_some()
 }
 
+// A restore can see a header-only rollout before the instance containing
+// the conversation. Prefer a verified extension of the same byte sequence.
+// Do not splice divergent histories or change the original source on a fork.
+fn select_restore_source(candidates: Vec<ThreadSnapshot>) -> Result<ThreadSnapshot, String> {
+    use std::io::{BufRead, BufReader};
+    let mut candidates = candidates.into_iter();
+    let mut chosen = candidates.next().ok_or_else(rollout_conflict)?;
+    for next in candidates {
+        if next.freshness.rollout_len <= chosen.freshness.rollout_len {
+            continue;
+        }
+        let extends = || -> std::io::Result<bool> {
+            let mut left = BufReader::new(rollout_reader::open(&chosen.rollout_path)?);
+            let mut right = BufReader::new(rollout_reader::open(&next.rollout_path)?);
+            let mut compared = 0;
+            loop {
+                let a = left.fill_buf()?;
+                let b = right.fill_buf()?;
+                if a.is_empty() {
+                    return Ok(compared == chosen.freshness.rollout_len && !b.is_empty());
+                }
+                let count = a.len().min(b.len());
+                compared += count as u64;
+                if count == 0 || compared > chosen.freshness.rollout_len || a[..count] != b[..count] {
+                    return Ok(false);
+                }
+                left.consume(count);
+                right.consume(count);
+            }
+        };
+        match extends() {
+            Ok(true) => chosen = next,
+            Ok(false) => {}
+            Err(err) => modules::logger::log_warn(&format!(
+                "[Codex] Unable to verify an alternative rollout, retaining the original source: {err}"
+            )),
+        }
+    }
+    Ok(chosen)
+}
+
 fn load_thread_snapshots(instance: &CodexSyncInstance) -> Result<Vec<ThreadSnapshot>, String> {
+    load_selected_snapshots(instance, None)
+}
+
+fn load_selected_snapshots(
+    instance: &CodexSyncInstance,
+    requested: Option<&HashSet<String>>,
+) -> Result<Vec<ThreadSnapshot>, String> {
     let session_index_map = read_session_index_map(&instance.data_dir)?;
     let current_heads = rollout_reader::current_heads(&instance.data_dir)?;
     let display_context =
@@ -480,6 +528,9 @@ fn load_thread_snapshots(instance: &CodexSyncInstance) -> Result<Vec<ThreadSnaps
             let Some(id) = session_meta_id(&session_meta) else {
                 continue;
             };
+            if requested.is_some_and(|ids| !ids.contains(&id)) {
+                continue;
+            }
             // A prior physical segment may have the same session id after a
             // revert. Select the official current head, never merge its ancestor.
             if current_heads

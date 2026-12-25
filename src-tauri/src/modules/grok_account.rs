@@ -1540,16 +1540,12 @@ pub fn import_from_json(content: &str) -> Result<Vec<GrokAccountView>, String> {
 }
 
 /// 导出完整账号 JSON（含凭据），可再导入恢复；与 Codex / WorkBuddy 等平台一致。
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts: Vec<GrokAccount> = account_ids
-        .iter()
-        .filter_map(|id| load_account(id))
-        .collect();
-    if accounts.is_empty() {
-        return Err("没有可导出的 Grok 账号".to_string());
-    }
-    serde_json::to_string_pretty(&accounts)
-        .map_err(|error| format!("序列化 Grok 导出失败: {}", error))
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    crate::modules::account_export::collect(account_ids, load_account, |account| {
+        (&account.id, true)
+    })
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {

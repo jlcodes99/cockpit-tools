@@ -236,16 +236,18 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
 }
 
 pub fn update_account_tags(account_id: &str, tags: Vec<String>) -> Result<CodexAccount, String> {
+    let guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
 
     account.tags = Some(tags);
-    save_account(&account)?;
+    save_account_with_tombstone_guard(&account)?;
+    drop(guard);
 
     Ok(account)
 }
-
-
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CodexAccountNoteUpdate {
@@ -287,6 +289,9 @@ pub fn update_account_note(
     chatgpt_account_id: Option<String>,
     switch_thresholds: Option<SwitchThresholdUpdate>,
 ) -> Result<CodexAccount, String> {
+    let guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
 
@@ -315,7 +320,8 @@ pub fn update_account_note(
         }
         account.account_id = normalized_chatgpt_account_id;
     }
-    save_account(&account)?;
+    save_account_with_tombstone_guard(&account)?;
+    drop(guard);
 
     if account.account_id != previous_chatgpt_account_id {
         if let Err(error) =
@@ -414,11 +420,15 @@ pub fn update_account_app_speed(
     account_id: &str,
     speed: CodexAppSpeed,
 ) -> Result<CodexAccount, String> {
+    let guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
 
     account.app_speed = speed;
-    save_account(&account)?;
+    save_account_with_tombstone_guard(&account)?;
+    drop(guard);
 
     Ok(account)
 }
@@ -561,6 +571,7 @@ pub fn update_api_key_credentials(
     account_name: Option<String>,
     api_model_context_windows: Option<HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
+    api_responses_tools: Option<String>,
 ) -> Result<CodexAccount, String> {
     // Serialize overlapping old/new IDs without holding the global account lock
     // through profile or gateway reference migration. Different accounts remain parallel.
@@ -615,6 +626,7 @@ pub fn update_api_key_credentials(
         api_vision_routing_model,
         api_model_context_windows,
         api_auth_scheme.clone(),
+        api_responses_tools.clone(),
     );
     if let Some(account_name) = normalize_optional_value(account_name) {
         account.account_name = Some(account_name);
@@ -662,6 +674,7 @@ pub fn sync_api_key_provider_accounts(
     api_vision_routing_model: Option<String>,
     api_model_context_windows: Option<std::collections::HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
+    api_responses_tools: Option<String>,
 ) -> Result<usize, String> {
     let provider_config = resolve_api_provider_config(
         api_base_url.as_deref(),
@@ -699,6 +712,7 @@ pub fn sync_api_key_provider_accounts(
             api_vision_routing_model.clone(),
             api_model_context_windows.clone(),
             api_auth_scheme.clone(),
+            api_responses_tools.clone(),
         );
         save_account(&account)?;
         updated_accounts.push(account);
@@ -715,6 +729,9 @@ pub fn sync_api_key_provider_accounts(
 }
 
 pub fn update_account_name(account_id: &str, name: String) -> Result<CodexAccount, String> {
+    let guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
 
@@ -723,7 +740,8 @@ pub fn update_account_name(account_id: &str, name: String) -> Result<CodexAccoun
     }
 
     account.account_name = normalize_optional_value(Some(name));
-    save_account(&account)?;
+    save_account_with_tombstone_guard(&account)?;
+    drop(guard);
 
     Ok(account)
 }
@@ -736,6 +754,9 @@ pub fn update_account_egress_proxy(
     egress_proxy_url: Option<String>,
     disabled: bool,
 ) -> Result<CodexAccount, String> {
+    let guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
     if !crate::modules::codex_account_proxy::eligible(&account) {
@@ -747,17 +768,22 @@ pub fn update_account_egress_proxy(
     let normalized = normalize_optional_value(egress_proxy_url);
     account.egress_proxy_url = normalized.as_deref()
         .map(crate::modules::codex_proxy_runtime::normalize_binding).transpose()?;
-    save_account(&account)?;
+    save_account_with_tombstone_guard(&account)?;
+    drop(guard);
     Ok(account)
 }
 
 pub fn update_account_client_proxy_defaults(account_id: &str) -> Result<CodexAccount, String> {
+    let guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
     let mut account = load_account(account_id).ok_or("PROXY_ACCOUNT_NOT_FOUND")?;
     if !crate::modules::codex_account_proxy::eligible(&account) { return Err("PROXY_ACCOUNT_UNSUPPORTED".into()); }
     account.egress_proxy_url = None;
     account.egress_proxy_disabled = false;
     account.egress_proxy_client_defaults = true;
-    save_account(&account)?;
+    save_account_with_tombstone_guard(&account)?;
+    drop(guard);
     Ok(account)
 }
 
@@ -767,6 +793,9 @@ pub fn clear_account_egress_proxy_for_source(
     account_id: &str,
     source_id: &str,
 ) -> Result<Option<CodexAccount>, String> {
+    let guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
     let mut account = load_account(account_id).ok_or("PROXY_SAVE_FAILED")?;
     if !account.egress_proxy_url.as_deref().is_some_and(|raw| {
         crate::modules::codex_proxy_catalog_binding::belongs_to_source(raw, source_id)
@@ -774,7 +803,8 @@ pub fn clear_account_egress_proxy_for_source(
         return Ok(None);
     }
     account.egress_proxy_url = None;
-    save_account(&account)?;
+    save_account_with_tombstone_guard(&account)?;
+    drop(guard);
     Ok(Some(account))
 }
 

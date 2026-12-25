@@ -3,6 +3,7 @@ import type { CodexModelProvider } from "../services/codexModelProviderService";
 /** Optional per-credential model settings. Missing fields inherit legacy provider defaults. */
 export interface CodexProviderModelConfig {
   modelCatalog?: string[];
+  responsesTools?: "auto" | "search" | "code_mode_only";
   modelContextWindows?: Record<string, number>;
   supportsVision?: boolean;
   modelCapabilities?: Record<string, { supportsVision?: boolean }>;
@@ -13,6 +14,7 @@ export function cloneCodexProviderModelConfig(config: CodexProviderModelConfig):
   return {
     ...(config.modelCatalog !== undefined ? { modelCatalog: [...config.modelCatalog] } : {}),
     ...(config.modelContextWindows !== undefined ? { modelContextWindows: { ...config.modelContextWindows } } : {}),
+    ...(config.responsesTools !== undefined ? { responsesTools: config.responsesTools } : {}),
     ...(config.supportsVision !== undefined ? { supportsVision: config.supportsVision } : {}),
     ...(config.modelCapabilities !== undefined ? {
       modelCapabilities: Object.fromEntries(Object.entries(config.modelCapabilities).map(([model, capability]) => [model, { ...capability }])),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { HardDrive, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronDown, HardDrive, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import * as claudeService from '../../services/claudeService';
 
@@ -15,6 +15,7 @@ export function ClaudeDesktopRuntimeManager({
   onSuccess,
 }: ClaudeDesktopRuntimeManagerProps) {
   const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
   const [sizeBytes, setSizeBytes] = useState<number | null>(null);
@@ -105,40 +106,30 @@ export function ClaudeDesktopRuntimeManager({
   }
 
   return (
-    <div className="claude-desktop-runtime-manager">
-      <div className="claude-desktop-runtime-manager__main">
-        <div className="claude-desktop-runtime-manager__icon" aria-hidden="true">
-          <HardDrive size={18} />
-        </div>
-        <div className="claude-desktop-runtime-manager__copy">
-          <div className="claude-desktop-runtime-manager__title-row">
-            <strong>{t('claude.desktopOAuth.storageTitle', '登录组件缓存')}</strong>
-            <span className="claude-desktop-runtime-manager__size">
-              {t('claude.desktopOAuth.storageUsage', '占用 {{size}}', {
-                size: formatStorageSize(sizeBytes),
-              })}
-            </span>
-          </div>
-          <p>
-            {t(
-              'claude.desktopOAuth.uninstallDesc',
-              '卸载会删除本地 Electron 登录组件、下载缓存和未完成登录的临时文件；不会删除已保存的 Claude 账号。',
-            )}
-          </p>
-        </div>
-      </div>
-      <button
-        type="button"
-        className="btn btn-secondary claude-desktop-runtime-manager__button"
-        onClick={() => {
-          onError(null);
-          setConfirming(true);
-        }}
-        disabled={disabled || uninstalling}
-      >
-        <Trash2 size={14} />
-        {t('claude.desktopOAuth.uninstall', '卸载并释放空间')}
+    <div className="claude-login-cache">
+      <button type="button" className="btn btn-ghost claude-login-cache-toggle"
+        aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        <HardDrive size={15} />
+        <span>{t('claude.desktopOAuth.storageTitle')}</span>
+        <span className="claude-desktop-runtime-manager__size">
+          {t('claude.desktopOAuth.storageUsage', { size: formatStorageSize(sizeBytes) })}
+        </span>
+        <ChevronDown size={14} />
       </button>
+      {expanded && (
+        <div className="claude-login-cache-details">
+          <p>{t('claude.desktopOAuth.uninstallDesc')}</p>
+          <button type="button" className="btn btn-secondary btn-sm"
+            onClick={() => {
+              onError(null);
+              setConfirming(true);
+            }}
+            disabled={disabled || uninstalling}>
+            <Trash2 size={14} />
+            {t('claude.desktopOAuth.uninstall')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

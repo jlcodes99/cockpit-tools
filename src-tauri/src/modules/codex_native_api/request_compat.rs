@@ -613,6 +613,18 @@ mod tests {
     }
 
     #[test]
+    fn grok_keeps_indexed_web_access_until_the_upstream_rejects_it() {
+        let (mut body, _) = super::super::grok_wire::prepare(json!({"tools":[{
+            "type":"web_search_preview","external_web_access":true,
+            "indexed_web_access":true,"search_context_size":"low"
+        }]})).unwrap();
+        assert_eq!(body["tools"][0], json!({"type":"web_search","indexed_web_access":true}));
+        let error = json!({"error":{"code":"unsupported_parameter","param":"tools[0].indexed_web_access"}});
+        assert!(repair(&body, &error).unwrap().apply(&mut body));
+        assert_eq!(body["tools"][0], json!({"type":"web_search"}));
+    }
+
+    #[test]
     fn keeps_indexed_web_access_without_explicit_rejection() {
         let body = json!({"tools":[
             {"type":"web_search","external_web_access":true,"indexed_web_access":true}

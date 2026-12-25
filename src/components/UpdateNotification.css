@@ -85,46 +85,6 @@
   padding-right: 8px;
 }
 
-.release-notes-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.release-notes-heading {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin: 8px 0 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.release-notes-heading:first-child {
-  margin-top: 0;
-}
-
-.release-notes-item {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  padding: 4px 0 4px 16px;
-  position: relative;
-}
-
-.release-notes-item::before {
-  content: '•';
-  position: absolute;
-  left: 0;
-  color: var(--primary);
-  font-weight: bold;
-}
-
-.release-notes-item strong {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
 /* Scrollbar styling */
 .release-notes-content::-webkit-scrollbar {
   width: 4px;

@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import { GitHubCopilotAccount } from '../types/githubCopilot';
 
@@ -36,9 +37,7 @@ export async function importGitHubCopilotFromLocal(): Promise<GitHubCopilotAccou
 }
 
 /** 导出 GitHub Copilot 账号 */
-export async function exportGitHubCopilotAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_github_copilot_accounts', { accountIds });
-}
+export const exportGitHubCopilotAccounts = accountExporter('export_github_copilot_accounts');
 
 /** 刷新单个账号 token/usage */
 export async function refreshGitHubCopilotToken(accountId: string): Promise<GitHubCopilotAccount> {

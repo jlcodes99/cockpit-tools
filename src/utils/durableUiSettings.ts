@@ -145,6 +145,7 @@ const settings = {
   'agtools.codex.modelProviders.custom_sort_order.v1': {
     valid: (value: string) => value !== 'null' && jsonArrayOrNull(value),
   },
+  'agtools.workbuddy.accounts.custom_sort_active.v1': { valid: bool, portable: false },
   'agtools.codex.accounts.custom_sort_active.v1': { valid: bool, portable: false },
   'agtools.antigravity.accounts.custom_sort_active.v1': { valid: bool, portable: false },
   'cockpit.codex.cli.lastWorkingDir': {
@@ -325,8 +326,13 @@ let snapshot: Snapshot | null = null;
 let hydration: Promise<void> | null = null;
 let hydrated = false;
 let invalidLegacyTopLayout: string | null = null;
-const queuedByKey = new Map<SettingKey, Promise<number>>();
-let writes = Promise.resolve();
+interface SettingWrite {
+  value: string;
+  expectedRevision?: number;
+  issued: boolean;
+  waiters: Set<(error?: unknown) => void>;
+}
+const queuedByKey = new Map<SettingKey, SettingWrite[]>();
 const pending = new Map<SettingKey, { value: string }>();
 const subscribers = new Map<SettingKey, Set<() => void>>();
 
@@ -464,49 +470,92 @@ export function hydrateDurableUiSettings(): Promise<void> {
   return withDeadline(hydration);
 }
 
+function clearPreview(key: SettingKey, write: SettingWrite) {
+  if (pending.get(key) !== write) return;
+  pending.delete(key);
+  if (readDurableUiSetting(key) !== write.value) notify(key);
+}
+
+// A key keeps ownership of its issued IPC until the native result arrives.
+// Expired, unissued edits are removed immediately, even if the head never returns.
+async function flushSettingWrites(key: SettingKey, queue: SettingWrite[]) {
+  while (queue.length) {
+    const write = queue[0];
+    let failure: unknown;
+    let committed: number | undefined;
+    try {
+      if (!hydrated) {
+        await hydrateDurableUiSettings();
+        // Edits queued before hydration share the first observed revision.
+        // A conflict reload is not authorization to overwrite a later edit.
+        for (const queued of queue) queued.expectedRevision ??= snapshot?.revisions?.[key] ?? 0;
+      }
+      if (!write.waiters.size) continue;
+      const expectedRevision = write.expectedRevision ?? snapshot?.revisions?.[key] ?? 0;
+      write.issued = true;
+      const saved = await invoke<Snapshot>('update_ui_preference', { key, value: write.value, expectedRevision });
+      applyDurableUiSnapshot(saved);
+      committed = saved.revisions?.[key] ?? expectedRevision;
+    } catch (error) {
+      failure = error ?? new Error('ui_preference_write_failed');
+      if (String(error).includes('ui_preference_revision_conflict')) {
+        try {
+          const current = await withDeadline(invoke<Snapshot>('load_ui_preferences'));
+          applyDurableUiSnapshot(current);
+        } catch (readError) {
+          console.warn('[UI preferences] Failed to reload', key, readError);
+        }
+      }
+    } finally {
+      queue.shift();
+      // Advance only through revisions acknowledged for this window's writes.
+      if (queue[0] && committed !== undefined) {
+        queue[0].expectedRevision = Math.max(queue[0].expectedRevision ?? 0, committed);
+      }
+      clearPreview(key, write);
+      for (const settle of write.waiters) settle(failure);
+    }
+  }
+  queuedByKey.delete(key);
+}
+
 export function saveDurableUiSetting(key: SettingKey, value: string, optimistic = false): Promise<void> {
   if (!settingFor(key)?.valid(value)) return Promise.reject(new Error('invalid_ui_preference'));
-  const preview = { value };
-  const deadline = Date.now() + IPC_TIMEOUT_MS;
-  // Capture the revision visible when the user edits. Earlier writes in this
-  // window can advance it, while an unrelated window cannot silently rebase it.
-  const visibleRevision = snapshot?.revisions?.[key];
-  const earlier = queuedByKey.get(key);
+  const queue = queuedByKey.get(key) ?? [];
+  const start = !queuedByKey.has(key);
+  if (start) queuedByKey.set(key, queue);
+  const last = queue[queue.length - 1];
+  const write: SettingWrite = last?.value === value ? last : {
+    value,
+    expectedRevision: hydrated ? (snapshot?.revisions?.[key] ?? 0) : undefined,
+    issued: false,
+    waiters: new Set(),
+  };
+  if (last !== write) queue.push(write);
+  const result = new Promise<void>((resolve, reject) => {
+    const settle = (error?: unknown) => {
+      clearTimeout(timer);
+      write.waiters.delete(settle);
+      if (error === undefined) resolve();
+      else reject(error);
+    };
+    const timer = setTimeout(() => {
+      const reason = write.issued ? 'ui_preference_timeout' : 'ui_preference_queue_timeout';
+      settle(new Error(reason + ' ' + key));
+      if (!write.waiters.size) {
+        const index = queue.indexOf(write);
+        if (index > 0) queue.splice(index, 1);
+        clearPreview(key, write);
+      }
+    }, IPC_TIMEOUT_MS);
+    write.waiters.add(settle);
+  });
   if (optimistic) {
-    pending.set(key, preview);
+    pending.set(key, write);
     notify(key);
   }
-  const operation = writes.then(async () => {
-    await hydrateDurableUiSettings();
-    const expectedRevision = earlier
-      ? await earlier
-      : visibleRevision ?? snapshot?.revisions?.[key] ?? 0;
-    if (Date.now() >= deadline) throw new Error('ui_preference_timeout');
-    try {
-      const saved = await invoke<Snapshot>('update_ui_preference', { key, value, expectedRevision });
-      applyDurableUiSnapshot(saved);
-      return saved.revisions?.[key] ?? expectedRevision;
-    } catch (error) {
-      if (String(error).includes('ui_preference_revision_conflict')) {
-        const current = await invoke<Snapshot>('load_ui_preferences');
-        applyDurableUiSnapshot(current);
-      }
-      throw error;
-    }
-  });
-  queuedByKey.set(key, operation);
-  const settled = operation.then(() => {}).finally(() => {
-    if (queuedByKey.get(key) === operation) queuedByKey.delete(key);
-    if (pending.get(key) === preview) {
-      const before = readDurableUiSetting(key);
-      pending.delete(key);
-      if (readDurableUiSetting(key) !== before) notify(key);
-    }
-  });
-  writes = settled.catch(() => {});
-  // The caller can time out, while an already-issued native write continues
-  // to own the queue until it settles and publishes its real result.
-  return withDeadline(settled);
+  if (start) void flushSettingWrites(key, queue);
+  return result;
 }
 
 export function previewDurableUiSetting(key: SettingKey, value: string): void {

@@ -31,11 +31,7 @@ pub(super) fn normalize_search_aliases(body: &mut Value) {
 
 pub(super) fn normalize_web_search(tool: &mut Value) {
     if let Some(tool) = tool.as_object_mut() {
-        for field in [
-            "external_web_access",
-            "indexed_web_access",
-            "search_context_size",
-        ] {
+        for field in ["external_web_access", "search_context_size"] {
             tool.remove(field);
         }
     }

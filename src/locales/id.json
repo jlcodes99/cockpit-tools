@@ -843,7 +843,8 @@
         "empty": "Data impor kosong.",
         "sizeLimit": "Berkas tidak boleh melebihi {{limit}} MiB.",
         "countLimit": "Impor maksimal {{count}} akun sekaligus.",
-        "itemFailed": "Entri {{index}}: {{error}}"
+        "itemFailed": "Entri {{index}}: {{error}}",
+        "invalidJsonAt": "JSON tidak valid. Periksa baris {{line}}, kolom {{column}}."
       },
       "externalImport": {
         "bundleInvalidJson": "Paket impor bukan JSON yang valid",
@@ -1122,7 +1123,17 @@
       "failed": "Operasi tidak dapat diselesaikan. Status terakhir disimpan. Coba lagi.",
       "loginAttempt": "Percobaan masuk tanpa akun teridentifikasi",
       "removed": "Akun lokal dihapus"
-    }
+    },
+    "scrollHorizontally": "Geser ke samping untuk melihat lainnya",
+    "accountExport": {
+      "summary": "Dipilih {{total}} · Diekspor {{exported}} · Dikecualikan {{excluded}} · Gagal {{failed}}",
+      "retry": "Coba lagi yang gagal",
+      "unreadable": "Akun berikut tidak dapat dibaca. Berkas hanya berisi akun yang berhasil diekspor.",
+      "excluded": "Jenis akun berikut tidak dapat diekspor",
+      "retryFailed": "Percobaan ulang gagal. Akun yang sudah dimuat tetap tersimpan.",
+      "incomplete": "Ekspor tidak lengkap. Ada {{count}} akun yang tidak dapat dibaca."
+    },
+    "accountDeletePending": "{{count}} akun telah dihapus. File sementara masih perlu dibersihkan. {{error}}"
   },
   "floatingCard": {
     "selectPlatform": "Ganti platform",
@@ -2717,6 +2728,7 @@
       "desc": "Tidak ada akun yang sesuai dengan filter saat ini"
     },
     "view": {
+      "saveFailed": "Tampilan berubah, tetapi gagal disimpan. Pilih lagi untuk mencoba kembali.",
       "compact": "Tampilan ringkas",
       "list": "Tampilan daftar",
       "grid": "Tampilan kartu"
@@ -3533,6 +3545,12 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "Perbesar",
+      "zoomOut": "Perkecil",
+      "spendable": "Di atas cadangan",
+      "nextRise": "Pengisian berikutnya",
+      "dailyCapacity": "Kapasitas harian (batas mingguan ÷ 7)",
+      "observedDay": "Pemakaian tercatat · 24 jam",
       "projection": "Perkiraan siklus tetap tanpa pemakaian atau perpanjangan",
       "pool": "Ringkasan akun",
       "reserve": "Cadangan mingguan",
@@ -3593,7 +3611,9 @@
       "intervalInvalid": "Masukkan bilangan bulat dari 1 hingga 1440.",
       "empty": "Tidak ada sampel kuota pada periode ini.",
       "readFailed": "Riwayat kuota tidak dapat dimuat.",
-      "noAccount": "Tambahkan akun langganan Codex untuk melihat riwayat kuotanya."
+      "noAccount": "Tambahkan akun langganan Codex untuk melihat riwayat kuotanya.",
+      "included": "Akun Codex dalam periode ini",
+      "incomplete": "Riwayat {{failed}} dari {{total}} akun tidak tersedia untuk periode ini. Total disembunyikan."
     },
     "quotaRecovery": {
       "title": "Pengingat kuota pulih",
@@ -3817,7 +3837,9 @@
           "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"​",
           "commandWin": "Windows: taskkill /F /PID <pid> (match CODEX_HOME)​"
         }
-      }
+      },
+      "followingLocal": "Instans bawaan mengikuti",
+      "localSignIn": "Akun Codex lokal"
     },
     "refreshSuccess": "Kuota disegarkan",
     "refreshFailed": "Penyegaran kuota gagal: {{error}}",
@@ -4359,6 +4381,7 @@
       "accountPoolHealth": {
         "title": "Status Akun",
         "allAvailable": "Semua OK {{count}}",
+        "unconfirmed": "Menunggu {{count}}",
         "availableRatio": "Baik {{available}}/{{total}}",
         "issueSummary": "Error {{abnormal}} · Jeda {{cooldown}}",
         "detail": "OK {{available}}/{{total}}, error {{abnormal}}, jeda {{cooldown}}, hilang {{missing}}, auth {{authError}}, kuota {{quotaLimited}}",
@@ -4368,6 +4391,7 @@
         "dialog": {
           "title": "Masalah Akun",
           "description": "Menampilkan masalah kumpulan akun dan akun individual. Tindakan akun hanya tersedia untuk kegagalan yang terkait dengan akun tersebut.",
+          "unconfirmedDetail": "Menunggu konfirmasi {{count}}. Data akun atau kuota terbaru belum tersedia. Akun tersebut belum dihitung sebagai tersedia atau bermasalah.",
           "noIssues": "Tidak ada masalah untuk ditampilkan",
           "unscopedApiKey": "API Key saat ini",
           "poolUnavailable": "Tidak ada akun pool yang tersedia",
@@ -4663,7 +4687,8 @@
       "resetCreditExpiryMinutes": "{{minutes}} m",
       "resetCreditExpiryExpired": "Kedaluwarsa · detail",
       "resetCreditExpiryUrgent": "Segera berakhir: {{time}} · {{duration}}",
-      "resetCreditExpiryNormal": "Berakhir {{time}} · {{duration}}"
+      "resetCreditExpiryNormal": "Berakhir {{time}} · {{duration}}",
+      "resetCreditReported": "Layanan melaporkan {{count}} kredit. Tidak ada kredit dalam daftar yang tersedia."
     },
     "usage": {
       "open": "Buka penggunaan OpenAI",
@@ -5687,6 +5712,13 @@
         "customMoveUp": "Naikkan",
         "customMoveDown": "Turunkan",
         "customReset": "Reset urutan"
+      },
+      "responsesTools": {
+        "title": "Alat Responses",
+        "auto": "Otomatis",
+        "search": "Cari alat",
+        "code_mode_only": "Pencarian dan mode kode",
+        "hint": "Mode otomatis mengikuti informasi penyedia. Aktifkan secara manual hanya jika didukung. Mode kode hanya berlaku untuk model yang menyediakannya."
       },
       "websockets": {
         "title": "Izinkan Codex menggunakan Responses melalui WebSocket",
@@ -7675,7 +7707,9 @@
       "legacyReasonQuota": "Kuota rendah",
       "legacyReasonManual": "Reset manual",
       "legacyReasonCheck": "Pemeriksaan latar"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "Buka aplikasi desktop Cockpit Tools untuk menerapkan pengaturan instans akun ini.",
+    "standaloneProfileMismatch": "Terminal dan aplikasi desktop menggunakan folder bawaan Codex yang berbeda. Ganti akun di instans yang dituju."
   },
   "codebuddy": {
     "sessionManager": {
@@ -7917,7 +7951,12 @@
     "switchTo": "Switch to this account​",
     "noRecommendation": "No better recommendation​",
     "noData": "No data​",
-    "viewAllAccounts": "Lihat semua akun"
+    "viewAllAccounts": "Lihat semua akun",
+    "serviceMembers": "Anggota",
+    "readUnavailable": "Akun sementara tidak tersedia",
+    "readFailed": "Gagal memuat {{names}}. Data sebelumnya tetap ditampilkan.",
+    "readSlow": "Masih memuat {{names}}. Data yang ditampilkan mungkin belum terkini.",
+    "readWaiting": "Menunggu pemuatan {{names}}"
   },
   "error": {
     "fileCorrupted": {
@@ -9330,6 +9369,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "Versi awal belum dapat mengikat tenant perusahaan tertentu secara ketat; hanya sumber WorkBuddy pribadi yang didukung.",
       "sourceUnavailable": "Sumber WorkBuddy ini tidak tersedia. Periksa status login. Akun lain tidak akan dicoba."
+    },
+    "sort": {
+      "activationFailed": "Gagal menyimpan pengaturan pengurutan khusus.",
+      "orderFailed": "Gagal menyimpan urutan akun."
+    },
+    "recovery": {
+      "conflicts": "WorkBuddy mempertahankan {{count}} perubahan terbaru. Catatan pemulihan ada di {{path}}.",
+      "failed": "Gagal memulihkan sesi WorkBuddy. {{error}}",
+      "loginChanged": "Status masuk WorkBuddy berubah. Status terbaru dipertahankan. Coba lagi.",
+      "loginUnavailable": "Informasi masuk WorkBuddy tidak dapat dibaca."
     }
   },
   "minimaxCode": {
@@ -9629,7 +9678,9 @@
     "invalidCode": "Kunci tidak valid",
     "copyCode": "Salin kode",
     "copied": "Disalin",
-    "refreshIn": "{{time}} dtk"
+    "refreshIn": "{{time}} dtk",
+    "show": "Tampilkan akun dan kode yang dipilih",
+    "hide": "Sembunyikan akun dan kode yang dipilih"
   },
   "relay": {
     "pageTitle": "Relay eksklusif",
@@ -9934,6 +9985,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "Cek IP keluar",
+      "recheck": "Cek lagi",
+      "scope": "Pemeriksaan ke claude.ai (Cloudflare) hanya dilakukan saat diklik, tanpa mengirim informasi akun, cookie, atau kredensial. IP keluar saat masuk bisa berbeda.",
+      "failed": "IP keluar tidak dapat diperiksa. Coba lagi atau langsung masuk."
+    },
     "officialCliLogin": {
       "tab": "Masuk ke Claude Code",
       "description": "CLI resmi Claude Code membuka browser untuk masuk. Setelah itu, periksa status masuk di sini.",
@@ -10538,6 +10595,8 @@
       "function": "Alat fungsi",
       "custom": "Alat kustom",
       "namespace": "Ruang nama alat",
+      "code_mode_only": "Pencarian dan mode kode",
+      "responses_tool_search": "Responses · Cari alat",
       "tool_search_client": "Pencarian alat klien",
       "tool_search": "Pencarian terkelola",
       "web_search": "Pencarian web",
@@ -10842,7 +10901,7 @@
         "windowDrop": "Turun di Jendela"
       },
       "smart": {
-        "subtitle": "Memperkirakan nilai API mingguan 100% dan token Gemini 4 Neon untuk Pro / Ultra secara otomatis tanpa memilih siklus manual.",
+        "subtitle": "{{range}} · Penurunan kuota dan penggunaan lokal digunakan untuk memperkirakan biaya API dan jumlah token Gemini 4 Neon yang setara dengan kuota mingguan satu akun Pro atau Ultra.",
         "tierCardTitle": "Setara Kuota Mingguan {{tier}}",
         "accountCountShort": "{{count}} akun",
         "carpoolBadge": "Kuota Bersama",
@@ -10855,7 +10914,7 @@
         "neonWeeklyTokens": "Token Gemini 4 Neon (100% Mingguan)",
         "neonH5Inline": "5j {{h5}} · {{rate}}/1M",
         "neonRateOnly": "Tarif rata {{rate}}/1M",
-        "cacheBasis": "Cache {{pct}}% · Kalibrasi otomatis {{days}}h",
+        "cacheBasis": "{{range}} · Rasio hit tembolok {{pct}}%",
         "remainingNeon": "Sisa perkiraan: {{tokens}} Neon",
         "carpoolSectionTitle": "Pool Bersama Ultra · Pemakaian Perangkat Ini",
         "carpoolSectionHint": "Memisahkan pemakaian perangkat ini dari total konsumsi grup keluarga pada jendela saat ini",
@@ -11524,7 +11583,8 @@
       "onlineHint": "Kueri pencarian dikirim ke skills.sh. Penelusuran dan impor repositori publik mengakses GitHub.",
       "pauseNote": "Saat dinonaktifkan, Cockpit menyimpan salinan lokal dan menghapus entri dari klien. Mengaktifkannya akan memulihkan entri.",
       "libraryNote": "Pengaturan dan kredensial disimpan secara lokal. Layanan ditambahkan atau diaktifkan tanpa mengganti konfigurasi yang ada.",
-      "syncNote": "Sinkronisasi menulis perintah, argumen, dan kredensial dalam variabel lingkungan atau header. Klien mungkin perlu dimulai ulang."
+      "syncNote": "Sinkronisasi menulis perintah, argumen, dan kredensial dalam variabel lingkungan atau header. Klien mungkin perlu dimulai ulang.",
+      "diffFilter": "Beda"
     }
   },
   "accountGuide": {
@@ -11638,6 +11698,7 @@
     "fieldKeyPath": "Path Kunci Privat",
     "fieldCodexHome": "Direktori Codex Jarak Jauh",
     "fieldClaudeHome": "Direktori Claude Code Jarak Jauh",
-    "fieldAntigravityHome": "Direktori Antigravity Jarak Jauh"
+    "fieldAntigravityHome": "Direktori Antigravity Jarak Jauh",
+    "targetChanged": "Lingkungan tujuan berubah. Pilih kembali akun di lingkungan saat ini."
   }
 }

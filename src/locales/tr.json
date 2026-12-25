@@ -831,7 +831,8 @@
         "empty": "İçe aktarılacak veri boş.",
         "sizeLimit": "Dosya {{limit}} MiB boyutunu aşamaz.",
         "countLimit": "Bir defada en fazla {{count}} hesap içe aktarılabilir.",
-        "itemFailed": "Öğe {{index}}: {{error}}"
+        "itemFailed": "Öğe {{index}}: {{error}}",
+        "invalidJsonAt": "Geçersiz JSON. {{line}}. satırdaki {{column}}. sütunu kontrol edin."
       },
       "externalImport": {
         "bundleInvalidJson": "İçe aktarma paketi geçerli JSON değil",
@@ -1122,7 +1123,17 @@
       "failed": "İşlem tamamlanamadı. Son bilinen durum korundu. Yeniden deneyin.",
       "loginAttempt": "Hesabı belirlenemeyen giriş",
       "removed": "Silinmiş yerel hesap"
-    }
+    },
+    "scrollHorizontally": "Devamı için yana kaydırın",
+    "accountExport": {
+      "summary": "Seçilen {{total}} · Aktarılan {{exported}} · Hariç tutulan {{excluded}} · Başarısız {{failed}}",
+      "retry": "Başarısızları yeniden dene",
+      "unreadable": "Bu hesaplar okunamadı. Dosyada yalnızca başarıyla dışa aktarılan hesaplar var.",
+      "excluded": "Bu hesap türleri dışa aktarılamaz",
+      "retryFailed": "Yeniden deneme başarısız oldu. Yüklenen hesaplar korundu.",
+      "incomplete": "Dışa aktarma eksik kaldı. {{count}} hesap okunamadı."
+    },
+    "accountDeletePending": "{{count}} hesap silindi. Geçici dosyalar henüz temizlenmedi. {{error}}"
   },
   "geminiDesktop": {
     "title": "Gemini Masaüstü",
@@ -2670,6 +2681,7 @@
       "desc": "Mevcut filtrelere uygun hesap bulunamadı"
     },
     "view": {
+      "saveFailed": "Görünüm değişti ancak kaydedilemedi. Tekrar denemek için yeniden seçin.",
       "compact": "Kompakt görünüm",
       "list": "Liste görünümü",
       "grid": "Kart görünümü"
@@ -3486,6 +3498,12 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "Yakınlaştır",
+      "zoomOut": "Uzaklaştır",
+      "spendable": "Rezerv üstü",
+      "nextRise": "Sonraki dolum",
+      "dailyCapacity": "Günlük kapasite (haftalık sınır ÷ 7)",
+      "observedDay": "Kayıtlı kullanım · 24 sa.",
       "projection": "Sabit döngüde ek kullanım veya yenileme olmadan tahmin",
       "pool": "Havuz özeti",
       "reserve": "Haftalık rezerv",
@@ -3546,7 +3564,9 @@
       "intervalInvalid": "1 ile 1440 arasında bir tam sayı girin.",
       "empty": "Bu dönemde kota ölçümü yok.",
       "readFailed": "Kota geçmişi yüklenemedi.",
-      "noAccount": "Kota geçmişini görmek için bir Codex abonelik hesabı ekleyin."
+      "noAccount": "Kota geçmişini görmek için bir Codex abonelik hesabı ekleyin.",
+      "included": "Bu aralıktaki Codex hesapları",
+      "incomplete": "Bu dönemde {{total}} hesabın {{failed}} tanesinde geçmiş eksik. Toplam gizlendi."
     },
     "quotaRecovery": {
       "title": "Kota yenilenme bildirimi",
@@ -3770,7 +3790,9 @@
           "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"​",
           "commandWin": "Windows: taskkill /F /PID <pid> (CODEX_HOME ile eşleşen)"
         }
-      }
+      },
+      "followingLocal": "Varsayılan örneğin izlediği hesap",
+      "localSignIn": "Yerel Codex oturumu"
     },
     "refreshSuccess": "Kota yenilendi",
     "refreshFailed": "Kota yenileme başarısız: {{error}}",
@@ -4309,6 +4331,7 @@
       "accountPoolHealth": {
         "title": "Hesap Durumu",
         "allAvailable": "Tümü OK {{count}}",
+        "unconfirmed": "Bekleyen {{count}}",
         "availableRatio": "Sağlam {{available}}/{{total}}",
         "issueSummary": "Hata {{abnormal}} · Bekleme {{cooldown}}",
         "detail": "OK {{available}}/{{total}}, hata {{abnormal}}, bekleme {{cooldown}}, eksik {{missing}}, auth {{authError}}, kota {{quotaLimited}}",
@@ -4318,6 +4341,7 @@
         "dialog": {
           "title": "Hesap Sorunları",
           "description": "Havuz ve hesap sorunlarını gösterir. Hesap işlemleri yalnızca o hesaba ait olduğu belirlenen hatalar için sunulur.",
+          "unconfirmedDetail": "Onay bekleyen {{count}}. Güncel hesap veya kota bilgileri henüz alınamadı. Bu hesaplar kullanılabilir ya da hatalı hesap sayısına dâhil edilmez.",
           "noIssues": "Gösterilecek sorun yok",
           "unscopedApiKey": "Geçerli API Key",
           "poolUnavailable": "Havuzda kullanılabilir hesap yok",
@@ -4481,7 +4505,8 @@
       "resetCreditExpiryMinutes": "{{minutes}} dk",
       "resetCreditExpiryExpired": "Süresi doldu · ayrıntılar",
       "resetCreditExpiryUrgent": "Yakında doluyor: {{time}} · {{duration}}",
-      "resetCreditExpiryNormal": "Bitiş {{time}} · {{duration}}"
+      "resetCreditExpiryNormal": "Bitiş {{time}} · {{duration}}",
+      "resetCreditReported": "Hizmet {{count}} kredi bildiriyor. Listede kullanılabilir kredi yok."
     },
     "quotaError": {
       "badge": "Kota hatası",
@@ -5640,6 +5665,13 @@
         "customMoveUp": "Yukarı taşı",
         "customMoveDown": "Aşağı taşı",
         "customReset": "Sıralamayı sıfırla"
+      },
+      "responsesTools": {
+        "title": "Responses araçları",
+        "auto": "Otomatik",
+        "search": "Araç arama",
+        "code_mode_only": "Arama ve kod modu",
+        "hint": "Otomatik algılama sağlayıcının bildirimlerini kullanır. Yalnızca desteklenen özellikleri elle açın. Kod modu sadece uyumlu modellerde geçerlidir."
       },
       "websockets": {
         "title": "Codex’in Responses için WebSocket kullanmasına izin ver",
@@ -7628,7 +7660,9 @@
       "legacyReasonQuota": "Düşük kota",
       "legacyReasonManual": "Elle sıfırlama",
       "legacyReasonCheck": "Arka plan kontrolü"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "Bu hesabın örnek ayarlarını uygulamak için Cockpit Tools masaüstü uygulamasını açın.",
+    "standaloneProfileMismatch": "Terminal ve masaüstü uygulaması farklı varsayılan Codex klasörleri kullanıyor. Hesabı hedef örnekte değiştirin."
   },
   "githubCopilot": {
     "title": "GitHub Copilot Hesap Yönetimi",
@@ -7745,7 +7779,12 @@
     "switchTo": "Bu hesaba geç",
     "noRecommendation": "Daha iyi öneri yok",
     "noData": "Veri yok",
-    "viewAllAccounts": "Tüm hesapları görüntüle"
+    "viewAllAccounts": "Tüm hesapları görüntüle",
+    "serviceMembers": "Üyeler",
+    "readUnavailable": "Hesaplar geçici olarak kullanılamıyor",
+    "readFailed": "{{names}} yüklenemedi. Mevcut veriler gösteriliyor.",
+    "readSlow": "{{names}} hâlâ yükleniyor. Mevcut veriler güncel olmayabilir.",
+    "readWaiting": "{{names}} için yükleme bekleniyor"
   },
   "error": {
     "fileCorrupted": {
@@ -9149,6 +9188,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "İlk sürümde kurumsal kiracıya kesin bağlama henüz sağlanamıyor. Yalnızca kişisel WorkBuddy hesapları desteklenir.",
       "sourceUnavailable": "Bu WorkBuddy kaynak hesabı kullanılamıyor. Oturum açma durumunu kontrol edin. Başka bir hesap denenmez."
+    },
+    "sort": {
+      "activationFailed": "Özel sıralamayı etkinleştirme ayarı kaydedilemedi.",
+      "orderFailed": "Hesap sırası kaydedilemedi."
+    },
+    "recovery": {
+      "conflicts": "WorkBuddy daha yeni {{count}} değişikliği korudu. Kurtarma kaydı {{path}} konumunda.",
+      "failed": "WorkBuddy oturumu geri yüklenemedi. {{error}}",
+      "loginChanged": "WorkBuddy oturum açma durumu değişti. En son durum korundu. Yeniden deneyin.",
+      "loginUnavailable": "WorkBuddy oturum açma bilgileri okunamadı."
     }
   },
   "minimaxCode": {
@@ -9629,7 +9678,9 @@
     "invalidCode": "Geçersiz anahtar",
     "copyCode": "Kodu kopyala",
     "copied": "Kopyalandı",
-    "refreshIn": "{{time}} sn"
+    "refreshIn": "{{time}} sn",
+    "show": "Seçili hesabı ve kodu göster",
+    "hide": "Seçili hesabı ve kodu gizle"
   },
   "relay": {
     "pageTitle": "Özel aktarım",
@@ -9934,6 +9985,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "Çıkış IP’sini gör",
+      "recheck": "Tekrar kontrol et",
+      "scope": "Yalnızca tıkladığınızda claude.ai (Cloudflare) üzerinden kontrol yapılır. Hesap bilgileri, çerezler veya kimlik bilgileri gönderilmez. Girişte farklı bir çıkış IP’si kullanılabilir.",
+      "failed": "Çıkış IP’si kontrol edilemedi. Tekrar deneyin veya doğrudan giriş yapın."
+    },
     "officialCliLogin": {
       "tab": "Claude Code oturumu",
       "description": "Resmî Claude Code CLI oturum açmak için tarayıcıyı açar. Ardından oturum durumunu burada denetleyin.",
@@ -10538,6 +10595,8 @@
       "function": "İşlev araçları",
       "custom": "Özel araçlar",
       "namespace": "Araç ad alanları",
+      "code_mode_only": "Arama ve kod modu",
+      "responses_tool_search": "Responses · Araç arama",
       "tool_search_client": "İstemci araç araması",
       "tool_search": "Barındırılan arama",
       "web_search": "Web araması",
@@ -10842,7 +10901,7 @@
         "windowDrop": "Aralık Düşüşü"
       },
       "smart": {
-        "subtitle": "Manuel döngü seçimi olmadan Pro / Ultra haftalık API karşılığını ve Gemini 4 Neon token kapasitesini otomatik hesaplar.",
+        "subtitle": "{{range}} · Kota düşüşleri ve yerel kullanım üzerinden tek bir Pro veya Ultra hesabının haftalık kotasına eşdeğer API maliyetini ve Gemini 4 Neon token sayısını tahmin eder.",
         "tierCardTitle": "{{tier}} Haftalık Kota Karşılığı",
         "accountCountShort": "{{count}} hesap",
         "carpoolBadge": "Paylaşımlı Havuz",
@@ -10855,7 +10914,7 @@
         "neonWeeklyTokens": "Gemini 4 Neon Token (%100 Haftalık)",
         "neonH5Inline": "5s {{h5}} · {{rate}}/1M",
         "neonRateOnly": "Karma fiyat {{rate}}/1M",
-        "cacheBasis": "Önbellek %{{pct}} · {{days}} gün oto kalibrasyon",
+        "cacheBasis": "{{range}} · Önbellek isabet oranı %{{pct}}",
         "remainingNeon": "Tahmini Kalan: {{tokens}} Neon",
         "carpoolSectionTitle": "Ultra Ortak Havuz · Bu Cihaz Kullanımı",
         "carpoolSectionHint": "Bu makinenin tüketimini aile grubu toplam kullanımından ayırır",
@@ -11524,7 +11583,8 @@
       "onlineHint": "Arama terimi skills.sh adresine gönderilir. Herkese açık depolara göz atarken veya bunları içe aktarırken GitHub’a bağlanılır.",
       "pauseNote": "Devre dışı bırakıldığında Cockpit yerel kopyayı tutar ve kaydı istemciden kaldırır. Etkinleştirme kaydı geri yükler.",
       "libraryNote": "Ayarlar ve kimlik bilgileri yerel olarak saklanır. Hizmetler mevcut ayarları değiştirmeden seçilen platformlara eklenir veya etkinleştirilir.",
-      "syncNote": "Eşitleme, komutları, bağımsız değişkenleri ve ortam değişkenleri ya da başlıklardaki kimlik bilgilerini yazar. İstemciyi yeniden başlatmak gerekebilir."
+      "syncNote": "Eşitleme, komutları, bağımsız değişkenleri ve ortam değişkenleri ya da başlıklardaki kimlik bilgilerini yazar. İstemciyi yeniden başlatmak gerekebilir.",
+      "diffFilter": "Farklar"
     }
   },
   "accountGuide": {
@@ -11638,6 +11698,7 @@
     "fieldKeyPath": "Özel Anahtar Yolu",
     "fieldCodexHome": "Uzak Codex Dizini",
     "fieldClaudeHome": "Uzak Claude Code Dizini",
-    "fieldAntigravityHome": "Uzak Antigravity Dizini"
+    "fieldAntigravityHome": "Uzak Antigravity Dizini",
+    "targetChanged": "Hedef ortam değişti. Geçerli ortamda hesabı yeniden seçin."
   }
 }

@@ -352,6 +352,20 @@
   font-weight: 600;
   color: var(--text-primary);
 }
+.cx-resource-title {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.cx-resource-suffix {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .cx-page .cx-name:hover:enabled {
   background: transparent;
 }
@@ -773,9 +787,6 @@
   border-bottom: 1px solid var(--border-light);
 }
 @container cx-page (max-width: 790px) {
-  .cx-first {
-    width: 200px;
-  }
   .cx-resource {
     padding-inline-start: 4px;
     gap: 1px;

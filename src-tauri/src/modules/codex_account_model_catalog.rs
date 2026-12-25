@@ -2616,18 +2616,9 @@ fn apply_forced_login_method_to_config_toml(
     let mut doc = crate::modules::codex_config_format::read_codex_config_doc_from_str(&existing)
         .map_err(|e| format!("解析 config.toml 失败: {}", e))?;
 
-    let current = doc
-        .get(CODEX_CONFIG_FORCED_LOGIN_METHOD_KEY)
-        .and_then(|item| item.as_str())
-        .map(|value| value.trim().to_ascii_lowercase());
-    let Some(current) = current else {
-        return Ok(false);
-    };
-    if current == target {
+    if !crate::modules::codex_client_policy::align_login_method(&mut doc, target) {
         return Ok(false);
     }
-
-    doc[CODEX_CONFIG_FORCED_LOGIN_METHOD_KEY] = value(target);
     migrate_retired_chatgpt_default_in_doc(base_dir, &mut doc);
     let content = crate::modules::codex_config_format::codex_config_doc_to_string(&mut doc);
     crate::modules::codex_config_format::write_codex_config_toml_atomic(&config_path, &content)

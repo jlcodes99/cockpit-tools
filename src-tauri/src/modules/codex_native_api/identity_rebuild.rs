@@ -423,18 +423,18 @@ fn plain_items(items: &[Value]) -> bool {
     })
 }
 
+fn opaque_field(key: &str, value: &Value) -> bool {
+    (matches!(key, "encrypted_content" | "file_id" | "asset_pointer" | "signature")
+        && !value.is_null())
+        || (key == "encrypted_function_args"
+            && !value.is_null()
+            && value.as_array().is_none_or(|args| !args.is_empty()))
+        || has_opaque_or_attachment(value)
+}
+
 fn has_opaque_or_attachment(value: &Value) -> bool {
     match value {
-        Value::Object(object) => object.iter().any(|(key, value)| {
-            (matches!(
-                key.as_str(),
-                "encrypted_content" | "file_id" | "asset_pointer" | "signature"
-            ) && !value.is_null())
-                || (key == "encrypted_function_args"
-                    && !value.is_null()
-                    && value.as_array().is_none_or(|args| !args.is_empty()))
-                || has_opaque_or_attachment(value)
-        }),
+        Value::Object(object) => object.iter().any(|(key, value)| opaque_field(key, value)),
         Value::Array(array) => array.iter().any(has_opaque_or_attachment),
         _ => false,
     }
@@ -473,6 +473,40 @@ fn resource_handles(value: &Value, inherited_definition: bool) -> bool {
 }
 pub(in crate::modules::codex_native_api) fn replay_tools(tools: Option<&Value>) -> bool {
     tools.is_none_or(|tools| !resource_handles(tools, false))
+}
+
+// Completed MCP records already contain their results. They are history,
+// never a request to run a tool or approve an operation on the new account.
+fn portable_mcp_record(item: &Value) -> bool {
+    let present = |value: &Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
+    // A definition can legitimately describe a parameter called file_id.
+    // Inspect the actual arguments, never interpret schema names as handles.
+    let portable_fields = |record: &Value, definition: &str| {
+        record.as_object().is_some_and(|fields| fields.iter().all(|(key, value)| {
+            key == definition || value.is_null()
+                || (!matches!(key.as_str(), "authorization" | "headers" | "access_token" | "api_key")
+                    && !opaque_field(key, value))
+        }))
+    };
+    if !present(&item["server_label"]) || !item["error"].is_null()
+        || !item["approval_request_id"].is_null() || !item["approval_id"].is_null()
+    {
+        return false;
+    }
+    match item["type"].as_str() {
+        Some("mcp_list_tools") => (item["status"].is_null() || item["status"] == "completed")
+            && portable_fields(item, "tools")
+            && item["tools"].as_array().is_some_and(|tools| tools.iter().all(|tool| {
+                present(&tool["name"]) && tool["input_schema"].is_object()
+                    && portable_fields(tool, "input_schema")
+            })),
+        Some("mcp_call") => item["status"] == "completed" && present(&item["name"])
+            && portable_fields(item, "arguments")
+            && item["output"].is_string()
+            && item["arguments"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok())
+                .is_some_and(|args| args.is_object() && !resource_handles(&args, false)),
+        _ => false,
+    }
 }
 
 /// Validate a self-contained wire representation without decrypting or dropping
@@ -556,6 +590,7 @@ pub(in crate::modules::codex_native_api) fn replay_items(items: &[Value]) -> boo
                 .is_some_and(|v| v.iter().all(Value::is_object)),
             Some("local_shell_call") => item["action"].is_object(),
             Some("tool_search_call") => item.get("arguments").is_some(),
+            Some("mcp_list_tools" | "mcp_call") => portable_mcp_record(item),
             Some("web_search_call") => item["action"].is_object(),
             Some("image_generation_call") => item["result"].is_string(),
             Some("configuration_update") => item["reasoning"].is_object(),
@@ -756,6 +791,32 @@ mod merge_checkpoint_tests {
             json!({"type":"function_call_output","call_id":"other","output":"second ordinary result"}),
         ] {
             assert!(merge_checkpoint(previous.clone(), &[result]).is_none());
+        }
+    }
+
+    #[test]
+    fn plugin_history_requires_finished_inline_results_without_approval_or_owner_handles() {
+        let mut tools = json!({"type":"mcp_list_tools","server_label":"design",
+            "tools":[{"name":"read","input_schema":{"properties":{"file_id":{"type":"string"}}}}]});
+        assert!(super::replay_items(&[tools.clone()]));
+        tools["tools"][0]["signature"] = json!("opaque");
+        assert!(!super::replay_items(&[tools]));
+        let completed = json!({"type":"mcp_call","name":"read","server_label":"design",
+            "arguments":"{}", "output":"ok", "status":"completed"});
+        for (key, value) in [
+            ("approval_request_id", json!("approval")),
+            ("authorization", json!("fixture")),
+            ("headers", json!({"Authorization":"fixture"})),
+            ("signature", json!("opaque")),
+            ("status", json!("in_progress")),
+            ("arguments", json!(r#"{"file_id":"uploaded"}"#)),
+            ("output", json!(null)),
+            ("error", json!("interrupted")),
+            ("type", json!("mcp_approval_request")),
+        ] {
+            let mut item = completed.clone();
+            item[key] = value;
+            assert!(!super::replay_items(&[item]), "{key}");
         }
     }
 

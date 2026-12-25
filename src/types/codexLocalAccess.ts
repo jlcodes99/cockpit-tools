@@ -16,7 +16,7 @@ export type CodexLocalAccessImageGenerationPolicy =
   | "disabled";
 
 export const CODEX_CAPABILITY_IDS = [
-  'function', 'custom', 'namespace', 'tool_search_client', 'tool_search', 'web_search',
+  'function', 'custom', 'namespace', 'tool_search_client', 'responses_tool_search', 'code_mode_only', 'tool_search', 'web_search',
   'image_generation', 'file_search', 'code_interpreter', 'computer_use', 'mcp',
   'programmatic_tool_calling', 'image_input', 'file_input', 'audio_input', 'video_input', 'compact',
 ] as const;
