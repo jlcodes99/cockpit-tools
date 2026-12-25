@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Importing an Antigravity refresh token saved before v1.6.4 no longer fails with `Please sign in to view account usage`. Those tokens were issued by the legacy OAuth client, which the unified grant cannot refresh, so the import retries with the legacy grant and still requires agy to confirm the account. [#3966](https://github.com/jlcodes99/cockpit-tools/issues/3966)
+
 ## [1.6.8] - 2026-12-23
 
 ### Fixed
