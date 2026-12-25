@@ -200,7 +200,19 @@ def running_server(gemini, install):
     return Server(pid, verify_server_process(install, discovery, pid, version), port, token)
 
 
+def require_legacy_slot(fallback, error="manualSignIn"):
+    # The SSH writer only serializes legacy credentials. Neither migrate a
+    # unified session nor stop its server to update an inactive file.
+    for marker in ("jetski-standalone-oauth-token-unified-session", "antigravity-unified-session"):
+        try:
+            (fallback.parent / marker).lstat()
+        except FileNotFoundError:
+            continue
+        raise SwitchError(error)
+
+
 def ensure_file_storage(pid, fallback):
+    require_legacy_slot(fallback)
     try:
         consumer_credential(json.loads(read_owned_file(fallback)))
     except (OSError, ValueError):
@@ -345,7 +357,13 @@ def main():
             raise SwitchError("changed")
         ensure_file_storage(server.pid, fallback)
         ensure_profile_directories(gemini, server=server)
-        apply_fallback(fallback, payload, lambda: stop_server(server))
+
+        def stop_legacy_server():
+            require_legacy_slot(fallback)
+            stop_server(server)
+            require_legacy_slot(fallback, "interrupted")
+
+        apply_fallback(fallback, payload, stop_legacy_server)
     emit("written")
 
 

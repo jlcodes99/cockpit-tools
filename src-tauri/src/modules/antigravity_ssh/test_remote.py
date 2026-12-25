@@ -117,6 +117,22 @@ class FallbackSwitchTest(unittest.TestCase):
         self.assertFalse((install / "install.lock.d").exists())
 
 
+class SessionSlotTest(unittest.TestCase):
+    def test_unified_markers_block_legacy_writes(self):
+        from remote import require_legacy_slot
+
+        for marker in ("jetski-standalone-oauth-token-unified-session", "antigravity-unified-session"):
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as directory:
+                fallback = Path(directory) / "jetski-standalone-oauth-token"
+                require_legacy_slot(fallback)
+                (fallback.parent / marker).touch(mode=0o600)
+                with self.assertRaisesRegex(SwitchError, "manualSignIn"):
+                    require_legacy_slot(fallback)
+                with self.assertRaisesRegex(SwitchError, "interrupted"):
+                    require_legacy_slot(fallback, "interrupted")
+                self.assertFalse(fallback.exists())
+
+
 class HostDirectoryTest(unittest.TestCase):
     def setUp(self):
         workspace = tempfile.TemporaryDirectory()
