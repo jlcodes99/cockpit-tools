@@ -10,6 +10,10 @@
 
 ## [Unreleased]
 
+### 修复
+
+- 导入 v1.6.4 之前保存的 Antigravity refresh token 不再报 `Please sign in to view account usage`。这类 token 由旧版授权客户端签发，统一授权无法刷新，导入时会改用旧版授权重试，并仍由 agy 校验账号归属。 [#3966](https://github.com/jlcodes99/cockpit-tools/issues/3966)
+
 ## [1.6.8] - 2026-12-23
 
 ### 修复

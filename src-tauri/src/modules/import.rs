@@ -402,25 +402,54 @@ pub(crate) async fn import_from_system_credential(
     Ok(account)
 }
 
-// Bare refresh tokens have no reliable client marker. Only accept them after
-// agy has issued a fresh unified login and confirmed the same account.
+// Bare refresh tokens have no reliable client marker. Tokens saved before
+// v1.6.4 belong to the legacy OAuth client, which the unified grant cannot
+// refresh. Try the unified grant first and fall back to the legacy one. Either
+// way agy must issue a fresh login and confirm the same account.
 pub(crate) async fn unified_import_token(
     refresh_token: String,
     expected: Option<&str>,
 ) -> Result<(models::TokenData, String), String> {
-    let stored = models::TokenData::new(String::new(), refresh_token, 0, None, None, None)
-        .with_oauth_metadata(Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into()), None);
-    let mut token = modules::antigravity_unified_oauth::refresh_saved_token(
-        &stored,
-        &modules::antigravity_proxy::LaunchProxy::Follow,
-    )
-    .await?;
+    let mut token = match renew_import_token(&refresh_token, true).await {
+        Ok(token) => token,
+        Err(error) if should_retry_as_legacy(&error) => {
+            renew_import_token(&refresh_token, false).await?
+        }
+        Err(error) => return Err(error),
+    };
     let email = modules::antigravity_unified_oauth::check_import_login(&token).await?;
     if expected.is_some_and(|mail| !mail.trim().eq_ignore_ascii_case(email.trim())) {
         return Err("ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH".into());
     }
     token.email = Some(email.clone());
     Ok((token, email))
+}
+
+async fn renew_import_token(
+    refresh_token: &str,
+    unified: bool,
+) -> Result<models::TokenData, String> {
+    let client_key = if unified {
+        modules::oauth::UNIFIED_OAUTH_CLIENT_KEY
+    } else {
+        modules::oauth::DEFAULT_OAUTH_CLIENT_KEY
+    };
+    let stored =
+        models::TokenData::new(String::new(), refresh_token.to_owned(), 0, None, None, None)
+            .with_oauth_metadata(Some(client_key.to_string()), None);
+    modules::antigravity_unified_oauth::refresh_saved_token(
+        &stored,
+        &modules::antigravity_proxy::LaunchProxy::Follow,
+    )
+    .await
+}
+
+// A missing or outdated CLI and a transport failure repeat for the legacy
+// grant. Only a rejected grant is worth a second attempt.
+fn should_retry_as_legacy(error: &str) -> bool {
+    !error.contains("ANTIGRAVITY_UNIFIED_CLI_REQUIRED")
+        && !error.contains("ANTIGRAVITY_UNIFIED_CLI_OUTDATED")
+        && !modules::oauth::is_transient_refresh_transport_error(error)
 }
 
 fn nonempty_note_value(value: &str) -> Option<String> {
@@ -675,6 +704,11 @@ async fn import_json_account(
         mail_url: old.mail_url,
         aux_email: old.aux_email,
     };
+    // A complete profile is stored as-is, without an agy round trip. Only a
+    // unified grant may replace the credentials of such an account.
+    if !old.token.is_unified_oauth() {
+        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
+    }
     save_imported_account(old.email, old.name, old.token, old.tags, note_update, failed).await
 }
 
@@ -742,9 +776,6 @@ async fn save_imported_account(
     note_update: modules::account::AccountNoteUpdate,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
-    if !token.is_unified_oauth() {
-        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
-    }
     let (account, warnings) = tokio::task::spawn_blocking(move || {
         let mut account = modules::upsert_account(email, name, token)?;
         let mut warnings = Vec::new();
@@ -806,6 +837,19 @@ mod import_json_tests {
         let result = import_from_json_logic(r#"{"email":"a@example.org","oauth_client_key":"antigravity_enterprise","refresh_token":"old"}"#.into()).await.unwrap();
         assert!(result.imported.is_empty());
         assert_eq!(result.failed[0].error, "ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED");
+    }
+
+    #[test]
+    fn a_rejected_grant_retries_as_legacy_but_environment_failures_do_not() {
+        assert!(should_retry_as_legacy("ANTIGRAVITY_RENEWAL_FAILED"));
+        assert!(should_retry_as_legacy(
+            "error_code=invalid_grant: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE"
+        ));
+        assert!(!should_retry_as_legacy("ANTIGRAVITY_UNIFIED_CLI_REQUIRED"));
+        assert!(!should_retry_as_legacy("ANTIGRAVITY_UNIFIED_CLI_OUTDATED"));
+        assert!(!should_retry_as_legacy(
+            "刷新请求失败: [transient_transport] agy usage timeout"
+        ));
     }
 
     #[test]
