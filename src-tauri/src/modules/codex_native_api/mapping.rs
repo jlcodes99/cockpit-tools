@@ -557,7 +557,13 @@ async fn prepare_excluding_inner(
         let expanded_previous = original_body
             .get("previous_response_id")
             .is_some_and(Value::is_string);
-        let (context, normalized_body, plan) = super::blocking::run_prepared(state, move || {
+        // An already-open Chat WebSocket still holds this conversation in its
+        // connection-local History. If the shared checkpoint was evicted,
+        // restore the original delta and let the transport replay expand it;
+        // a reconnect without a local anchor still fails there with
+        // previous_response_not_found. HTTP keeps the strict 409 below.
+        let fallback_context = (websocket && chat_continuation).then(|| context.clone());
+        match super::blocking::run_prepared(state, move || {
             let mut normalized = original_body.clone();
             identity.normalize_http_input(&mut context, &original_headers, &mut normalized)?;
             let plan = if expanded_previous {
@@ -570,32 +576,44 @@ async fn prepare_excluding_inner(
                     "Expanded conversation exceeds the request size limit; existing history was preserved"));
             }
             Ok::<_, ServiceError>((context, normalized, plan))
-        }).await?;
-        let headers = plan.as_ref().map_or(incoming, |plan| &plan.headers);
-        let body = plan
-            .as_ref()
-            .map_or(normalized_body, |plan| plan.body.clone());
-        let mut prepared = finalize(
-            state,
-            caller,
-            headers,
-            body,
-            context,
-            selected,
-            request,
-            None,
-            false,
-            preferred.is_some(),
-            boundary_tools_prepared,
-        )
-        .await?;
-        prepared.source_body = source_body;
-        prepared.source_headers = source_headers;
-        if prepared.rebuild_plan.is_none() {
-            prepared.rebuild_plan = plan;
+        }).await {
+            Ok((context, normalized_body, plan)) => {
+                let headers = plan.as_ref().map_or(incoming, |plan| &plan.headers);
+                let body = plan
+                    .as_ref()
+                    .map_or(normalized_body, |plan| plan.body.clone());
+                let mut prepared = finalize(
+                    state,
+                    caller,
+                    headers,
+                    body,
+                    context,
+                    selected,
+                    request,
+                    None,
+                    false,
+                    preferred.is_some(),
+                    boundary_tools_prepared,
+                )
+                .await?;
+                prepared.source_body = source_body;
+                prepared.source_headers = source_headers;
+                if prepared.rebuild_plan.is_none() {
+                    prepared.rebuild_plan = plan;
+                }
+                prepared.rebuild_applied |= expanded_previous;
+                return Ok(prepared);
+            }
+            Err(error)
+                if fallback_context.is_some()
+                    && error.status == 409
+                    && error.code == "continuation_history_incomplete" =>
+            {
+                context = fallback_context.unwrap();
+                body = source_body;
+            }
+            Err(error) => return Err(error),
         }
-        prepared.rebuild_applied |= expanded_previous;
-        return Ok(prepared);
     }
     let mut prepared = finalize(
         state,

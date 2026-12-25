@@ -4,7 +4,7 @@ use axum::{
     extract::ws::WebSocketUpgrade,
     http::{HeaderValue, StatusCode},
     response::IntoResponse,
-    routing::get,
+    routing::{get, post},
     Router,
 };
 use futures_util::future::BoxFuture;
@@ -170,6 +170,33 @@ async fn endpoint(state: Arc<Upstream>, headers: HeaderMap, ws: WebSocketUpgrade
     })
 }
 
+/// Stateless Chat upstream used when `RetryHost::chat_wire` is set: records
+/// each `chat/completions` request and answers with a plain completion whose
+/// id and text carry the 1-based request sequence.
+async fn chat_endpoint(
+    state: Arc<Upstream>,
+    headers: HeaderMap,
+    axum::Json(body): axum::Json<Value>,
+) -> axum::Json<Value> {
+    state.attempts.fetch_add(1, Ordering::SeqCst);
+    let seq = {
+        let mut requests = state.requests.lock().unwrap();
+        requests.push((headers, body));
+        requests.len()
+    };
+    axum::Json(json!({
+        "id": format!("chat-{seq}"),
+        "object": "chat.completion",
+        "model": "model",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": format!("chat answer {seq}")},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
+    }))
+}
+
 #[tokio::test]
 async fn parity22_runtime_websocket_lite_wire_matches_go_executor() {
     let reference: Value =
@@ -315,6 +342,7 @@ struct RetryHost {
     owner_quota_backup_available: AtomicBool,
     owner_quota_rejections: AtomicUsize,
     passthrough: AtomicBool,
+    chat_wire: AtomicBool,
     reasoning_budgets: Mutex<Vec<Option<super::super::execution::Execution>>>,
 }
 
@@ -405,7 +433,11 @@ impl Host for RetryHost {
                 proxy_route: None,
                 chatgpt: self.refreshable.load(Ordering::Acquire),
                 chatgpt_plan: false,
-                wire_api: WireApi::Responses,
+                wire_api: if self.chat_wire.load(Ordering::Acquire) {
+                    WireApi::Chat
+                } else {
+                    WireApi::Responses
+                },
                 compact_endpoint: None,
                 websocket_endpoint: None,
                 default_service_tier: None,
@@ -432,8 +464,16 @@ impl Host for RetryHost {
     fn models<'a>(&'a self, _: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
         Box::pin(async { Ok(json!({})) })
     }
-    fn responses_websocket_passthrough<'a>(&'a self, _: &'a Caller, _: &'a Route) -> BoxFuture<'a, Result<bool, ServiceError>> {
-        Box::pin(async { Ok(self.passthrough.load(Ordering::Acquire)) })
+    fn responses_websocket_passthrough<'a>(
+        &'a self,
+        _: &'a Caller,
+        route: &'a Route,
+    ) -> BoxFuture<'a, Result<bool, ServiceError>> {
+        // Mirror the production host: only Responses upstreams pass through;
+        // Chat upstreams are bridged over HTTP even for WebSocket clients.
+        let passthrough =
+            self.passthrough.load(Ordering::Acquire) && route.wire_api == WireApi::Responses;
+        Box::pin(async move { Ok(passthrough) })
     }
     fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
         Box::pin(async { Ok(self.policy.clone()) })
@@ -526,6 +566,20 @@ impl Fixture {
                     move |headers, body| quota_gate_tests::http_endpoint(state.clone(), headers, body)
                 }),
             )
+            .route(
+                "/a/chat/completions",
+                post({
+                    let state = first.clone();
+                    move |headers, body| chat_endpoint(state.clone(), headers, body)
+                }),
+            )
+            .route(
+                "/b/chat/completions",
+                post({
+                    let state = second.clone();
+                    move |headers, body| chat_endpoint(state.clone(), headers, body)
+                }),
+            )
             .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -572,6 +626,7 @@ impl Fixture {
             owner_quota_backup_available: AtomicBool::new(true),
             owner_quota_rejections: AtomicUsize::new(0),
             passthrough: AtomicBool::new(true),
+            chat_wire: AtomicBool::new(false),
             reasoning_budgets: Mutex::new(Vec::new()),
         });
         let path = std::env::temp_dir().join(format!("native-ws-retry-{}", uuid::Uuid::now_v7()));
