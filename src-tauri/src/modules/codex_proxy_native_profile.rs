@@ -675,7 +675,10 @@ fn catalog(
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect(),
-                url: proxy["testUrl"].as_str().map(str::to_owned),
+                url: proxy["testUrl"]
+                    .as_str()
+                    .filter(|url| !url.trim().is_empty())
+                    .map(str::to_owned),
                 interval: None,
                 tolerance: None,
                 error: None,

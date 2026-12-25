@@ -374,7 +374,7 @@ impl SelectionReader {
                 if value["type"] == "LoadBalance" {
                     return Ok(None);
                 }
-                if let Some(url) = value["testUrl"].as_str().filter(|url| !url.is_empty()) {
+                if let Some(url) = value["testUrl"].as_str().filter(|url| !url.trim().is_empty()) {
                     test_url = Some(url.to_owned());
                 }
                 let now = value["now"].as_str().ok_or("PROXY_STATUS_FAILED")?;
