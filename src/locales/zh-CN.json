@@ -4319,6 +4319,27 @@
       "saved": "账号备注已保存",
       "saveFailed": "保存账号备注失败：{{error}}"
     },
+    "pendingBatch": {
+      "tab": "批量待授权",
+      "hint": "每行一个邮箱。只保留第一个 ---- 前的邮箱，其他列会被丢弃。保存后需逐个完成浏览器授权。",
+      "file": "选择 TXT 文件",
+      "paste": "粘贴邮箱清单",
+      "tooLarge": "请将清单拆分为每份不超过 1 MB 的文本。",
+      "empty": "清单为空，请选择文本文件或复制邮箱后再试。",
+      "readError": "无法读取清单，请检查文件或剪贴板。",
+      "preview": "新增 {{ready}} 个，已存在 {{existing}} 个，重复 {{repeated}} 行，无效 {{invalid}} 行",
+      "ignored": "已丢弃邮箱以外的列。",
+      "invalid": "无效行号：{{lines}}",
+      "repeated": "重复行号：{{lines}}",
+      "save": "保存 {{count}} 张待授权卡片",
+      "stop": "停止导入",
+      "report": "已保存 {{saved}} 个，已存在 {{existing}} 个，失败 {{failed}} 个，未处理 {{remaining}} 个。",
+      "groupError": "卡片已保存，但分组更新失败，请在账号列表中检查分组。",
+      "syncError": "无法更新账号列表。请刷新列表，核对已保存的卡片后重试。",
+      "queue": "待完成授权（{{count}}）",
+      "authorize": "去授权",
+      "reauthorize": "重新授权"
+    },
     "pendingAuth": {
       "badge": "待授权",
       "emailRequired": "请输入账号邮箱",
@@ -7880,6 +7901,27 @@
       "legacyReasonQuota": "低额度使用",
       "legacyReasonManual": "手动重置",
       "legacyReasonCheck": "后台检查"
+    },
+    "autoLogin": {
+      "toolbar": "自动导入",
+      "toolbarHint": "每行 邮箱----密码----2FA密钥，自动完成 OAuth 登录并导入账号",
+      "tab": "批量自动登录",
+      "hint": "每行一个账号：邮箱----密码----2FA密钥，可选第 4 列邮件地址。自动打开无痕窗口登录并授权，完成后自动获取额度；遇到风控或验证码的账号会单独报失败。",
+      "file": "选择 TXT 文件",
+      "paste": "粘贴账号清单",
+      "tooLarge": "请将清单拆分为每份不超过 1 MB 的文本。",
+      "empty": "未找到有效的账号行（每行：邮箱----密码----2FA密钥）。",
+      "readError": "无法读取清单或解析失败，请检查格式。",
+      "preview": "可登录 {{ready}} 个，无效 {{invalid}} 行，重复 {{repeated}} 行",
+      "invalid": "无效行号：{{lines}}",
+      "repeated": "重复行号：{{lines}}",
+      "start": "开始批量登录（{{count}} 个）",
+      "progress": "正在登录 {{email}}（{{done}} / {{total}}）",
+      "stop": "停止",
+      "failedQueue": "需人工处理",
+      "report": "完成 {{ok}} 个，失败 {{failed}} 个。",
+      "startError": "无法启动批量登录，请确认当前没有其它授权流程。",
+      "stopError": "取消失败，请稍后重试。"
     }
   },
   "codebuddy": {

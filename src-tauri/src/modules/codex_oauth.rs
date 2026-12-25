@@ -26,7 +26,7 @@ const OAUTH_CALLBACK_PORT: u16 = 1455;
 const OAUTH_FALLBACK_CALLBACK_PORT: u16 = 1457;
 const OAUTH_PORT_IN_USE_CODE: &str = "CODEX_OAUTH_PORT_IN_USE";
 const OAUTH_STATE_FILE: &str = "codex_oauth_pending.json";
-const OAUTH_WINDOW_LABEL: &str = "codex-oauth-incognito";
+pub(crate) const OAUTH_WINDOW_LABEL: &str = "codex-oauth-incognito";
 const OAUTH_TIMEOUT_SECONDS: i64 = 10 * 60;
 const OFFICIAL_HOSTED_AUTH_ENDPOINT: &str = "https://chatgpt.com/codex/desktop-auth";
 const OFFICIAL_CLIENT_IDENTITY_FILE: &str = "codex-official-client-identity.txt";
@@ -2110,6 +2110,19 @@ pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion
     Ok(CodexOAuthCompletion {
         tokens,
         proxy_url: raw_proxy,
+    })
+}
+
+/// 批量自动登录轮询用：当前会话是否已捕获回调 code（不消费、不交换）。
+pub fn oauth_login_code_ready(login_id: &str) -> bool {
+    hydrate_oauth_state_if_missing();
+    let guard = match OAUTH_STATE.lock() {
+        Ok(guard) => guard,
+        Err(_) => return false,
+    };
+    guard.as_ref().is_some_and(|state| {
+        state.login_id == login_id
+            && state.code.as_deref().is_some_and(|code| !code.trim().is_empty())
     })
 }
 

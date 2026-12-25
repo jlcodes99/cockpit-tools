@@ -6362,6 +6362,27 @@
       "legacy4eb75d96": "Logic 4eb75d96",
       "current": "Logic hiện tại"
     },
+    "pendingBatch": {
+      "tab": "Danh sách email",
+      "hint": "Nhập một email trên mỗi dòng. Chỉ lưu địa chỉ trước dấu ---- đầu tiên. Sau đó hãy cấp quyền cho từng tài khoản trong trình duyệt.",
+      "file": "Chọn tệp TXT",
+      "paste": "Dán danh sách email",
+      "tooLarge": "Chia danh sách thành các tệp văn bản tối đa 1 MB mỗi tệp.",
+      "empty": "Danh sách trống. Chọn tệp văn bản hoặc sao chép địa chỉ email rồi thử lại.",
+      "readError": "Không thể đọc danh sách. Hãy kiểm tra tệp hoặc bảng nhớ tạm.",
+      "preview": "{{ready}} mới, {{existing}} đã có, {{repeated}} dòng trùng lặp, {{invalid}} dòng không hợp lệ",
+      "ignored": "Đã loại bỏ các cột bổ sung.",
+      "invalid": "Dòng không hợp lệ {{lines}}",
+      "repeated": "Dòng trùng lặp {{lines}}",
+      "save": "Lưu tài khoản chờ cấp quyền ({{count}})",
+      "stop": "Dừng nhập",
+      "report": "Đã lưu {{saved}}, đã có {{existing}}, lỗi {{failed}}, chưa xử lý {{remaining}}.",
+      "groupError": "Đã lưu tài khoản nhưng không cập nhật được nhóm. Hãy kiểm tra nhóm trong danh sách tài khoản.",
+      "syncError": "Không thể cập nhật danh sách tài khoản. Hãy tải lại và kiểm tra tài khoản đã lưu trước khi thử lại.",
+      "queue": "Chờ cấp quyền ({{count}})",
+      "authorize": "Cấp quyền",
+      "reauthorize": "Cấp quyền lại"
+    },
     "pendingAuth": {
       "badge": "Chờ xác thực",
       "emailRequired": "Nhập email tài khoản",
@@ -7628,6 +7649,27 @@
       "legacyReasonQuota": "Hạn mức thấp",
       "legacyReasonManual": "Đặt lại thủ công",
       "legacyReasonCheck": "Kiểm tra nền"
+    },
+    "autoLogin": {
+      "toolbar": "Tu dong nhap",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Đăng nhập tự động hàng loạt",
+      "hint": "Mỗi dòng một tài khoản: email----mật khẩu----khóa 2FA, cột thứ 4 tùy chọn cho URL email. Mở cửa sổ ẩn danh để đăng nhập và ủy quyền tự động, sau đó lấy hạn mức. Các tài khoản bị kiểm soát rủi ro hoặc CAPTCHA chặn sẽ được báo lỗi riêng.",
+      "file": "Chọn tệp TXT",
+      "paste": "Dán danh sách tài khoản",
+      "tooLarge": "Hãy chia danh sách thành các tệp văn bản tối đa 1 MB.",
+      "empty": "Không tìm thấy dòng hợp lệ (mỗi dòng: email----mật khẩu----khóa 2FA).",
+      "readError": "Không thể đọc hoặc phân tích danh sách. Kiểm tra định dạng.",
+      "preview": "{{ready}} sẵn sàng, {{invalid}} dòng không hợp lệ, {{repeated}} dòng trùng",
+      "invalid": "Dòng không hợp lệ {{lines}}",
+      "repeated": "Dòng trùng {{lines}}",
+      "start": "Bắt đầu đăng nhập hàng loạt ({{count}})",
+      "progress": "Đang đăng nhập {{email}} ({{done}} / {{total}})",
+      "stop": "Dừng",
+      "failedQueue": "Cần xử lý thủ công",
+      "report": "{{ok}} thành công, {{failed}} thất bại.",
+      "startError": "Không thể bắt đầu đăng nhập hàng loạt. Đảm bảo không có luồng ủy quyền nào khác đang hoạt động.",
+      "stopError": "Không thể hủy. Thử lại."
     }
   },
   "githubCopilot": {

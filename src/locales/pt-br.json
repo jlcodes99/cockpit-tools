@@ -6362,6 +6362,27 @@
       "legacy4eb75d96": "Lógica 4eb75d96",
       "current": "Lógica atual"
     },
+    "pendingBatch": {
+      "tab": "Lista de e-mails",
+      "hint": "Insira um e-mail por linha. Somente o endereço antes do primeiro ---- será salvo. Autorize cada conta no navegador.",
+      "file": "Escolher arquivo TXT",
+      "paste": "Colar lista de e-mails",
+      "tooLarge": "Divida a lista em arquivos de texto de até 1 MB cada.",
+      "empty": "A lista está vazia. Escolha um arquivo de texto ou copie os endereços e tente novamente.",
+      "readError": "Não foi possível ler a lista. Verifique o arquivo ou a área de transferência.",
+      "preview": "{{ready}} novas, {{existing}} existentes, {{repeated}} linhas duplicadas e {{invalid}} inválidas",
+      "ignored": "As colunas adicionais foram descartadas.",
+      "invalid": "Linhas inválidas {{lines}}",
+      "repeated": "Linhas duplicadas {{lines}}",
+      "save": "Salvar contas pendentes ({{count}})",
+      "stop": "Parar importação",
+      "report": "{{saved}} salvas, {{existing}} existentes, {{failed}} com falha, {{remaining}} não processadas.",
+      "groupError": "As contas foram salvas, mas a atualização do grupo falhou. Confira o grupo na lista de contas.",
+      "syncError": "Não foi possível atualizar a lista. Recarregue e confira as contas salvas antes de tentar novamente.",
+      "queue": "Aguardando autorização ({{count}})",
+      "authorize": "Autorizar",
+      "reauthorize": "Autorizar novamente"
+    },
     "pendingAuth": {
       "badge": "Auth pendente",
       "emailRequired": "Informe o e-mail da conta",
@@ -7628,6 +7649,27 @@
       "legacyReasonQuota": "Cota baixa",
       "legacyReasonManual": "Redefinição manual",
       "legacyReasonCheck": "Verificação em segundo plano"
+    },
+    "autoLogin": {
+      "toolbar": "Importacao automatica",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Login em massa",
+      "hint": "Uma conta por linha: e-mail----senha----segredo 2FA, com 4ª coluna opcional para URL do e-mail. Abre uma janela anônima para entrar e autorizar automaticamente e depois busca a cota. Contas bloqueadas por verificação de risco ou CAPTCHA são reportadas individualmente.",
+      "file": "Escolher arquivo TXT",
+      "paste": "Colar lista de contas",
+      "tooLarge": "Divida sua lista em arquivos de texto de até 1 MB.",
+      "empty": "Nenhuma linha válida encontrada (uma por linha: e-mail----senha----segredo 2FA).",
+      "readError": "Não foi possível ler ou analisar a lista. Verifique o formato.",
+      "preview": "{{ready}} prontas, {{invalid}} linhas inválidas, {{repeated}} linhas duplicadas",
+      "invalid": "Linhas inválidas {{lines}}",
+      "repeated": "Linhas duplicadas {{lines}}",
+      "start": "Iniciar login em massa ({{count}})",
+      "progress": "Entrando em {{email}} ({{done}} / {{total}})",
+      "stop": "Parar",
+      "failedQueue": "Requer tratamento manual",
+      "report": "{{ok}} sucesso, {{failed}} falhas.",
+      "startError": "Não foi possível iniciar o login em massa. Verifique se não há outro fluxo de autorização ativo.",
+      "stopError": "Não foi possível cancelar. Tente novamente."
     }
   },
   "githubCopilot": {

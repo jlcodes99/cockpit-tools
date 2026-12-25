@@ -6362,6 +6362,27 @@
       "legacy4eb75d96": "Logika 4eb75d96",
       "current": "Bieżąca logika"
     },
+    "pendingBatch": {
+      "tab": "Lista adresów",
+      "hint": "Wpisz jeden adres e-mail w wierszu. Zostanie zapisany tylko adres przed pierwszym ----. Następnie autoryzuj każde konto w przeglądarce.",
+      "file": "Wybierz plik TXT",
+      "paste": "Wklej listę adresów",
+      "tooLarge": "Podziel listę na pliki tekstowe o rozmiarze do 1 MB każdy.",
+      "empty": "Lista jest pusta. Wybierz plik tekstowy lub skopiuj adresy e-mail i spróbuj ponownie.",
+      "readError": "Nie udało się odczytać listy. Sprawdź plik lub schowek.",
+      "preview": "Nowe {{ready}}, istniejące {{existing}}, duplikaty {{repeated}}, nieprawidłowe wiersze {{invalid}}",
+      "ignored": "Pominięto pozostałe kolumny.",
+      "invalid": "Nieprawidłowe wiersze {{lines}}",
+      "repeated": "Powtórzone wiersze {{lines}}",
+      "save": "Zapisz oczekujące konta ({{count}})",
+      "stop": "Zatrzymaj import",
+      "report": "Zapisano {{saved}}, istniejące {{existing}}, nieudane {{failed}}, nieprzetworzone {{remaining}}.",
+      "groupError": "Konta zapisano, ale nie udało się zaktualizować grupy. Sprawdź ją na liście kont.",
+      "syncError": "Nie udało się zaktualizować listy kont. Odśwież ją i sprawdź zapisane konta przed ponowną próbą.",
+      "queue": "Oczekujące na autoryzację ({{count}})",
+      "authorize": "Autoryzuj",
+      "reauthorize": "Autoryzuj ponownie"
+    },
     "pendingAuth": {
       "badge": "Czeka na auth",
       "emailRequired": "Wpisz e-mail konta",
@@ -7628,6 +7649,27 @@
       "legacyReasonQuota": "Niski limit",
       "legacyReasonManual": "Reset ręczny",
       "legacyReasonCheck": "Sprawdzenie w tle"
+    },
+    "autoLogin": {
+      "toolbar": "Automatyczny import",
+      "toolbarHint": "One account per line: email----password----2FA secret; OAuth sign-in and import run automatically.",
+      "tab": "Masowe automatyczne logowanie",
+      "hint": "Jedno konto na wiersz: e-mail----hasło----sekret 2FA, opcjonalna 4. kolumna na adres maila. Otwiera okno prywatne, aby automatycznie się zalogować i autoryzować, a potem pobiera limit. Konta zablokowane przez kontrolę ryzyka lub CAPTCHA są raportowane osobno.",
+      "file": "Wybierz plik TXT",
+      "paste": "Wklej listę kont",
+      "tooLarge": "Podziel listę na pliki tekstowe o rozmiarze do 1 MB.",
+      "empty": "Nie znaleziono prawidłowych wierszy (jeden na wiersz: e-mail----hasło----sekret 2FA).",
+      "readError": "Nie można odczytać lub przeanalizować listy. Sprawdź format.",
+      "preview": "{{ready}} gotowych, {{invalid}} nieprawidłowych wierszy, {{repeated}} duplikatów",
+      "invalid": "Nieprawidłowe wiersze {{lines}}",
+      "repeated": "Duplikaty wierszy {{lines}}",
+      "start": "Rozpocznij logowanie masowe ({{count}})",
+      "progress": "Logowanie do {{email}} ({{done}} / {{total}})",
+      "stop": "Zatrzymaj",
+      "failedQueue": "Wymaga ręcznej obsługi",
+      "report": "{{ok}} udanych, {{failed}} nieudanych.",
+      "startError": "Nie można rozpocząć logowania masowego. Upewnij się, że nie trwa inny proces autoryzacji.",
+      "stopError": "Nie udało się anulować. Spróbuj ponownie."
     }
   },
   "githubCopilot": {

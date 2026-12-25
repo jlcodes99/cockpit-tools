@@ -12,7 +12,7 @@ import { useEscCloseTopmost } from "../hooks/useEscClose";
 import { useCodexTagGroupLayout } from "../hooks/useCodexTagGroupLayout";
 import { useModalFocusTrap } from "../hooks/useModalFocusTrap";
 import "./CodexAccountDialogs.css";
-import { Plus, RefreshCw, Upload, Trash2, X, Globe, Power, Copy, Check, Play, RotateCw, CircleAlert, Info, Rows3, LayoutGrid, List, Search, ArrowDownWideNarrow, ArrowUp, ArrowDown, GripVertical, Tag, Eye, EyeOff, BookOpen, FileText, ExternalLink, FolderOpen, FolderPlus, LogOut, Terminal, ChevronDown, BarChart3 } from "lucide-react";
+import { Plus, RefreshCw, Upload, Trash2, X, Globe, Power, Copy, Check, Play, RotateCw, CircleAlert, Info, Rows3, LayoutGrid, List, Search, ArrowDownWideNarrow, ArrowUp, ArrowDown, GripVertical, Tag, Eye, EyeOff, BookOpen, FileText, ExternalLink, FolderOpen, FolderPlus, LogOut, Terminal, ChevronDown, BarChart3, Zap } from "lucide-react";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { TagEditModal } from "../components/TagEditModal";
 import { ExportJsonModal } from "../components/ExportJsonModal";
@@ -601,6 +601,18 @@ export function CodexAccountsOverviewPanel(
                   </button>
                 )}
               </ResponsiveDisclosure>
+              <button
+                className="btn btn-secondary codex-auto-import-btn"
+                onClick={() => openCodexAddModal("autoLogin")}
+                disabled={props.importing || props.tempLoginRunning || batchImportBusy}
+                title={t(
+                  "codex.autoLogin.toolbarHint",
+                  "每行 邮箱----密码----2FA密钥，自动完成 OAuth 登录并导入账号",
+                )}
+              >
+                <Zap size={14} />
+                <span>{t("codex.autoLogin.toolbar", "自动导入")}</span>
+              </button>
             </div>
             <div className="toolbar-right">
               <button data-guide-add
