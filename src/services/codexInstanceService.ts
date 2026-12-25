@@ -618,6 +618,7 @@ export interface CodexSessionResumeSettings {
   waitSeconds: 25 | 60 | 120;
   threadId: string | null;
   prompt: string;
+  resumeAfterQuotaReset: boolean;
 }
 
 export function getCodexSessionResumeSettings(instanceId: string) {

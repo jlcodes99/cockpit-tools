@@ -1,6 +1,6 @@
 // One transport and one local client per operation. Never retry turn/start on
 // another transport: a missing reply does not mean the turn was rejected.
-(async (source, run) => {
+(async (source, run, { coalesce } = {}) => {
   const priority = source === "cockpit_idle_probe" ? "background" : "interactive";
   async function managersForDesktop() {
     const scripts = [...document.scripts].map(script => script.src)
@@ -71,7 +71,9 @@
       let timer;
       try {
         return await Promise.race([
-          Promise.resolve(manager.sendRequest(method, params, { priority, timeoutMs })).then(result => ({ result })),
+          Promise.resolve(manager.sendRequest(method, params, {
+            priority, timeoutMs, ...(coalesce === false ? { coalesce } : {}),
+          })).then(result => ({ result })),
           new Promise(resolve => { timer = setTimeout(() => resolve(null), timeoutMs); }),
         ]);
       } catch (error) {

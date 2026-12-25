@@ -25,6 +25,7 @@ pub(crate) struct ResumeSettings {
     pub target: ResumeTarget,
     pub thread_id: Option<Uuid>,
     pub prompt: String,
+    pub resume_after_quota_reset: bool,
     pub wait_seconds: u64,
 }
 
@@ -35,6 +36,7 @@ impl Default for ResumeSettings {
         Self {
             enabled: false,
             on_quota_reset: false,
+            resume_after_quota_reset: false,
             target: ResumeTarget::default(),
             thread_id: None,
             prompt: String::new(),
@@ -74,8 +76,26 @@ impl ResumeSettings {
         if self.enabled && self.target == ResumeTarget::Specific && self.thread_id.is_none() {
             return Err("CODEX_SESSION_RESUME_THREAD_REQUIRED".into());
         }
+        if self.resume_after_quota_reset && (self.on_quota_reset || !self.enabled || self.target != ResumeTarget::Specific)
+        {
+            return Err("CODEX_SESSION_RESUME_QUOTA_REQUIRES_SPECIFIC_THREAD".into());
+        }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct QuotaRecoveryTurn {
+    pub turn: String,
+    pub account: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct QuotaRecovery {
+    pub enabled_at: i64,
+    pub generation: Uuid,
+    pub observed: Option<QuotaRecoveryTurn>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -130,6 +150,21 @@ fn initialize(db: &Connection) -> rusqlite::Result<()> {
             instance_id TEXT PRIMARY KEY NOT NULL,
             snapshot_json TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS resume_quota_recovery (
+            instance_id TEXT PRIMARY KEY NOT NULL,
+            enabled_at INTEGER NOT NULL,
+            generation TEXT NOT NULL,
+            observed_turn TEXT
+        );
+        CREATE TABLE IF NOT EXISTS resume_quota_attempts (
+            instance_id TEXT NOT NULL,
+            thread_id TEXT NOT NULL,
+            turn_id TEXT NOT NULL,
+            client_message_id TEXT NOT NULL,
+            owner_id TEXT,
+            outcome TEXT NOT NULL,
+            PRIMARY KEY(instance_id, thread_id, turn_id)
+        );
         CREATE TABLE IF NOT EXISTS resume_attempts (
             instance_id TEXT NOT NULL,
             thread_id TEXT NOT NULL,
@@ -138,7 +173,29 @@ fn initialize(db: &Connection) -> rusqlite::Result<()> {
             outcome TEXT NOT NULL,
             PRIMARY KEY(instance_id, thread_id)
         );",
-    )
+    )?;
+    // The first draft identified settings by a seconds-resolution timestamp.
+    // Keep the opt-in but require a fresh observation after the schema upgrade.
+    let needs_generation = || {
+        db.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM pragma_table_info('resume_quota_recovery')
+             WHERE name = 'generation')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if needs_generation()? {
+        let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+        if needs_generation()? {
+            tx.execute_batch(
+                "ALTER TABLE resume_quota_recovery ADD COLUMN generation TEXT;
+                 UPDATE resume_quota_recovery SET generation = lower(hex(randomblob(16))),
+                     observed_turn = NULL;",
+            )?;
+        }
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 fn read_settings(db: &Connection, instance: &str) -> Result<ResumeSettings, String> {
@@ -186,6 +243,25 @@ fn save_in_db(
                 [instance],
             )
             .map_err(|error| error.to_string())?;
+        transaction
+            .execute(
+                "DELETE FROM resume_quota_recovery WHERE instance_id = ?1",
+                [instance],
+            )
+            .map_err(|error| error.to_string())?;
+        if settings.resume_after_quota_reset {
+            transaction
+                .execute(
+                    "INSERT INTO resume_quota_recovery(instance_id, enabled_at, generation)
+                     VALUES (?1, ?2, ?3)",
+                    params![
+                        instance,
+                        chrono::Utc::now().timestamp(),
+                        Uuid::new_v4().to_string()
+                    ],
+                )
+                .map_err(|error| error.to_string())?;
+        }
     }
     transaction
         .execute(
@@ -203,6 +279,351 @@ fn save_in_db(
             .map_err(|error| error.to_string())?;
     }
     transaction.commit().map_err(|error| error.to_string())
+}
+
+pub(crate) fn quota_recovery_state(
+    instance: &str,
+) -> Result<Option<(ResumeSettings, QuotaRecovery)>, String> {
+    if !database_path()?.try_exists().map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    let mut db = open()?;
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let settings = read_settings(&tx, instance)?;
+    if !settings.resume_after_quota_reset
+        || !settings.enabled
+        || settings.target != ResumeTarget::Specific
+    {
+        return Ok(None);
+    }
+    Ok(read_quota_recovery_state(&tx, instance)?.map(|recovery| (settings, recovery)))
+}
+
+fn read_quota_recovery_state(
+    db: &Connection,
+    instance: &str,
+) -> Result<Option<QuotaRecovery>, String> {
+    let row: Option<(i64, String, Option<String>)> = db
+        .query_row(
+            "SELECT enabled_at, generation, observed_turn FROM resume_quota_recovery WHERE instance_id = ?1",
+            [instance],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    row.map(|(enabled_at, generation, value)| {
+        let observed = value
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        Ok(QuotaRecovery {
+            enabled_at,
+            generation: Uuid::parse_str(&generation).map_err(|e| e.to_string())?,
+            observed,
+        })
+    })
+    .transpose()
+}
+
+pub(crate) fn record_quota_turn(
+    instance: &str,
+    expected: &ResumeSettings,
+    recovery: &QuotaRecovery,
+    turn: &QuotaRecoveryTurn,
+) -> Result<(), String> {
+    record_quota_turn_in_db(&mut open()?, instance, expected, recovery, turn)
+}
+
+fn record_quota_turn_in_db(
+    db: &mut Connection,
+    instance: &str,
+    expected: &ResumeSettings,
+    recovery: &QuotaRecovery,
+    turn: &QuotaRecoveryTurn,
+) -> Result<(), String> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+    if read_settings(&tx, instance)? == *expected
+        && read_quota_recovery_state(&tx, instance)?.as_ref() == Some(recovery)
+        && recovery
+            .observed
+            .as_ref()
+            .is_none_or(|previous| previous.turn != turn.turn)
+    {
+        let json = serde_json::to_string(turn).map_err(|error| error.to_string())?;
+        tx.execute(
+            "UPDATE resume_quota_recovery SET observed_turn = ?2 WHERE instance_id = ?1",
+            params![instance, json],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    tx.commit().map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+fn quota_fixture() -> (Connection, ResumeSettings, QuotaRecovery) {
+    let mut db = Connection::open_in_memory().unwrap();
+    initialize(&db).unwrap();
+    let settings = ResumeSettings {
+        enabled: true,
+        target: ResumeTarget::Specific,
+        thread_id: Some(Uuid::new_v4()),
+        prompt: "continue".into(),
+        resume_after_quota_reset: true,
+        ..Default::default()
+    };
+    save_in_db(&mut db, "default", &settings).unwrap();
+    let recovery = read_quota_recovery_state(&db, "default").unwrap().unwrap();
+    assert!(recovery.observed.is_none());
+    let first = QuotaRecoveryTurn {
+        turn: "failed".into(),
+        account: "account-one".into(),
+    };
+    record_quota_turn_in_db(&mut db, "default", &settings, &recovery, &first).unwrap();
+    let recovery = read_quota_recovery_state(&db, "default").unwrap().unwrap();
+    assert_eq!(recovery.observed.as_ref(), Some(&first));
+    (db, settings, recovery)
+}
+
+#[test]
+fn quota_recovery_keeps_the_first_account_for_a_turn_and_resets_on_config_change() {
+    let (mut db, settings, recovery) = quota_fixture();
+    let other_account = QuotaRecoveryTurn {
+        turn: "failed".into(),
+        account: "account-two".into(),
+    };
+    record_quota_turn_in_db(&mut db, "default", &settings, &recovery, &other_account).unwrap();
+    assert_eq!(
+        read_quota_recovery_state(&db, "default").unwrap().as_ref(),
+        Some(&recovery)
+    );
+    save_in_db(&mut db, "default", &ResumeSettings::default()).unwrap();
+    record_quota_turn_in_db(&mut db, "default", &settings, &recovery, &other_account).unwrap();
+    assert!(read_quota_recovery_state(&db, "default").unwrap().is_none());
+}
+
+#[cfg(test)]
+fn claim_failure(
+    db: &mut Connection,
+    settings: &ResumeSettings,
+    recovery: Option<&QuotaRecovery>,
+    now: i64,
+) -> Option<DesktopResumeClaim> {
+    let thread = settings.thread_id.unwrap();
+    claim_desktop_turn_in_db(
+        db,
+        "default",
+        thread,
+        &format!("automatic:{thread}:failed"),
+        settings,
+        Some("failed"),
+        recovery,
+        false,
+        true,
+        recovery.is_none(),
+        now,
+    )
+    .unwrap()
+}
+
+#[cfg(test)]
+fn claim_startup(
+    db: &mut Connection,
+    settings: &ResumeSettings,
+    turn: &str,
+    now: i64,
+) -> Option<DesktopResumeClaim> {
+    claim_desktop_turn_in_db(
+        db,
+        "default",
+        settings.thread_id.unwrap(),
+        "42:8901",
+        settings,
+        Some(turn),
+        None,
+        false,
+        turn == "failed",
+        false,
+        now,
+    )
+    .unwrap()
+}
+
+#[test]
+fn quota_claim_survives_a_restart_after_the_legacy_cooldown() {
+    for outcome in ["started", "submitted", "uncertain"] {
+        let (mut db, settings, recovery) = quota_fixture();
+        let claim = claim_failure(&mut db, &settings, Some(&recovery), 10).unwrap();
+        settle_desktop_turn_in_db(&mut db, &claim, outcome).unwrap();
+        assert!(claim_startup(&mut db, &settings, "failed", 71).is_none());
+
+        // Overwrite the reusable launch slot with a different turn and then
+        // release it. Even a disabled recovery option must retain the old receipt.
+        let next = claim_startup(&mut db, &settings, "new", 71).unwrap();
+        settle_desktop_turn_in_db(&mut db, &next, "notReady").unwrap();
+        assert!(claim_failure(&mut db, &settings, Some(&recovery), 72).is_none());
+        let off = ResumeSettings {
+            resume_after_quota_reset: false,
+            ..settings
+        };
+        save_in_db(&mut db, "default", &off).unwrap();
+        assert!(claim_startup(&mut db, &off, "failed", 73).is_none());
+    }
+}
+
+#[test]
+fn reenable_in_the_same_second_invalidates_outstanding_quota_observations() {
+    let (mut db, settings, recovery) = quota_fixture();
+    let claim = claim_failure(&mut db, &settings, Some(&recovery), 10).unwrap();
+    assert!(quota_claim_is_current_in_db(&mut db, &claim).unwrap());
+    save_in_db(&mut db, "default", &ResumeSettings::default()).unwrap();
+    assert!(!quota_claim_is_current_in_db(&mut db, &claim).unwrap());
+    settle_desktop_turn_in_db(&mut db, &claim, "cancelled").unwrap();
+    save_in_db(&mut db, "default", &settings).unwrap();
+    db.execute(
+        "UPDATE resume_quota_recovery SET enabled_at = ?1",
+        [recovery.enabled_at],
+    )
+    .unwrap();
+    let stale = QuotaRecoveryTurn {
+        turn: "old".into(),
+        account: "first".into(),
+    };
+    record_quota_turn_in_db(&mut db, "default", &settings, &recovery, &stale).unwrap();
+    let fresh = read_quota_recovery_state(&db, "default").unwrap().unwrap();
+    assert!(fresh.observed.is_none());
+    assert_ne!(recovery.generation, fresh.generation);
+    // Compare the generations even when every other field matches.
+    record_quota_turn_in_db(
+        &mut db,
+        "default",
+        &settings,
+        &fresh,
+        recovery.observed.as_ref().unwrap(),
+    )
+    .unwrap();
+    assert!(claim_failure(&mut db, &settings, Some(&recovery), 71).is_none());
+}
+
+#[test]
+fn only_matching_turn_and_account_can_claim_and_preflight_failure_allows_retry() {
+    let (mut db, settings, recovery) = quota_fixture();
+    let thread = settings.thread_id.unwrap();
+    let mut wrong = recovery.clone();
+    wrong.observed.as_mut().unwrap().account = "other".into();
+    assert!(claim_failure(&mut db, &settings, Some(&wrong), 10).is_none());
+    for (turn, failed) in [("other", true), ("failed", false)] {
+        assert!(claim_desktop_turn_in_db(
+            &mut db,
+            "default",
+            thread,
+            &format!("automatic:{thread}:{turn}"),
+            &settings,
+            Some(turn),
+            Some(&recovery),
+            false,
+            failed,
+            false,
+            10,
+        )
+        .unwrap()
+        .is_none());
+    }
+    let claim = claim_failure(&mut db, &settings, Some(&recovery), 10).unwrap();
+    settle_desktop_turn_in_db(&mut db, &claim, "turnNotReady").unwrap();
+    let retry = claim_failure(&mut db, &settings, Some(&recovery), 11).unwrap();
+    assert_eq!(claim.client_user_message_id, retry.client_user_message_id);
+    assert!(quota_claim_is_current_in_db(&mut db, &retry).unwrap());
+    assert!(!quota_claim_is_current_in_db(&mut db, &claim).unwrap());
+    settle_desktop_turn_in_db(&mut db, &claim, "notReady").unwrap();
+    assert!(quota_claim_is_current_in_db(&mut db, &retry).unwrap());
+    settle_desktop_turn_in_db(&mut db, &retry, "uncertain").unwrap();
+    assert!(!quota_claim_is_current_in_db(&mut db, &retry).unwrap());
+}
+
+#[test]
+fn quota_waits_on_startup_but_allows_an_intentional_account_switch_once() {
+    for manual in [false, true] {
+        let (mut db, settings, recovery) = quota_fixture();
+        assert!(claim_startup(&mut db, &settings, "failed", 10).is_none());
+        let switched = if manual {
+            claim_desktop_turn_in_db(
+                &mut db,
+                "default",
+                settings.thread_id.unwrap(),
+                "42:8901",
+                &settings,
+                Some("failed"),
+                None,
+                false,
+                true,
+                true,
+                11,
+            )
+            .unwrap()
+        } else {
+            claim_failure(&mut db, &settings, None, 11)
+        }
+        .unwrap();
+        settle_desktop_turn_in_db(&mut db, &switched, "submitted").unwrap();
+        assert!(claim_failure(&mut db, &settings, Some(&recovery), 72).is_none());
+    }
+}
+
+#[test]
+fn unrelated_legacy_launch_does_not_consume_a_pending_recovery() {
+    let (mut db, settings, recovery) = quota_fixture();
+    let previous = claim_startup(&mut db, &settings, "previous", 10).unwrap();
+    settle_desktop_turn_in_db(&mut db, &previous, "started").unwrap();
+    // Both writes must roll back when a different launch is still cooling down.
+    assert!(claim_failure(&mut db, &settings, Some(&recovery), 11).is_none());
+    assert!(claim_failure(&mut db, &settings, Some(&recovery), 70).is_some());
+}
+
+#[test]
+fn legacy_settings_keep_restart_and_switch_behavior_without_quota_records() {
+    let mut db = Connection::open_in_memory().unwrap();
+    initialize(&db).unwrap();
+    let settings: ResumeSettings = serde_json::from_str(
+        r#"{"enabled":true,"target":"specific","prompt":"resume",
+           "threadId":"cc978683-8195-4dbe-8d82-17ab3b0fa901"}"#,
+    )
+    .unwrap();
+    assert!(!settings.resume_after_quota_reset);
+    save_in_db(&mut db, "default", &settings).unwrap();
+    let startup = claim_startup(&mut db, &settings, "failed", 10).unwrap();
+    settle_desktop_turn_in_db(&mut db, &startup, "started").unwrap();
+    assert!(claim_failure(&mut db, &settings, None, 11).is_none());
+    let switched = claim_failure(&mut db, &settings, None, 70).unwrap();
+    settle_desktop_turn_in_db(&mut db, &switched, "submitted").unwrap();
+    let count: i64 = db
+        .query_row("SELECT count(*) FROM resume_quota_attempts", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn upgrade_preserves_the_opt_in_but_invalidates_unversioned_observations() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE resume_quota_recovery (
+             instance_id TEXT PRIMARY KEY, enabled_at INTEGER NOT NULL, observed_turn TEXT
+         );
+         INSERT INTO resume_quota_recovery VALUES ('default', 123, 'stale');",
+    )
+    .unwrap();
+    initialize(&db).unwrap();
+    let recovery = read_quota_recovery_state(&db, "default").unwrap().unwrap();
+    assert_eq!(recovery.enabled_at, 123);
+    assert!(recovery.observed.is_none());
+    initialize(&db).unwrap();
+    assert_eq!(
+        read_quota_recovery_state(&db, "default").unwrap().unwrap(),
+        recovery
+    );
 }
 
 /// A confirmed previous runtime with no identifiable selection replaces any
@@ -353,28 +774,6 @@ pub(crate) fn claim(
     if !expected.enabled {
         return Ok(false);
     }
-    claim_checked(instance, thread, launch, expected, false)
-}
-
-pub(crate) fn claim_stopped_turn(
-    instance: &str,
-    thread: Uuid,
-    launch: &str,
-    expected: &ResumeSettings,
-) -> Result<bool, String> {
-    if !expected.uses_all_running() && !config::get_user_config().allows_codex_active_switch() {
-        return Ok(false);
-    }
-    claim_checked(instance, thread, launch, expected, true)
-}
-
-fn claim_checked(
-    instance: &str,
-    thread: Uuid,
-    launch: &str,
-    expected: &ResumeSettings,
-    stopped_turn: bool,
-) -> Result<bool, String> {
     claim_in_db(
         &mut open()?,
         instance,
@@ -382,8 +781,214 @@ fn claim_checked(
         launch,
         expected,
         chrono::Utc::now().timestamp(),
-        stopped_turn,
+        false,
     )
+}
+
+#[derive(Clone)]
+pub(crate) struct DesktopResumeClaim {
+    instance: String,
+    thread: Uuid,
+    launch: String,
+    quota: Option<QuotaRecovery>,
+    protected_turn: Option<String>,
+    owner: Uuid,
+    pub client_user_message_id: Uuid,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn claim_desktop_turn(
+    instance: &str,
+    thread: Uuid,
+    launch: &str,
+    expected: &ResumeSettings,
+    last_turn: Option<&str>,
+    quota: Option<&QuotaRecovery>,
+    stopped_turn: bool,
+    quota_failed: bool,
+    switched: bool,
+) -> Result<Option<DesktopResumeClaim>, String> {
+    if stopped_turn {
+        if !expected.uses_all_running() && !config::get_user_config().allows_codex_active_switch() {
+            return Ok(None);
+        }
+    } else if !expected.enabled {
+        return Ok(None);
+    }
+    claim_desktop_turn_in_db(
+        &mut open()?,
+        instance,
+        thread,
+        launch,
+        expected,
+        last_turn,
+        quota,
+        stopped_turn,
+        quota_failed,
+        switched,
+        chrono::Utc::now().timestamp(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn claim_desktop_turn_in_db(
+    db: &mut Connection,
+    instance: &str,
+    thread: Uuid,
+    launch: &str,
+    expected: &ResumeSettings,
+    last_turn: Option<&str>,
+    quota: Option<&QuotaRecovery>,
+    stopped_turn: bool,
+    quota_failed: bool,
+    switched: bool,
+    now: i64,
+) -> Result<Option<DesktopResumeClaim>, String> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    if read_settings(&tx, instance)? != *expected {
+        return Ok(None);
+    }
+    let recovery = if expected.resume_after_quota_reset && expected.thread_id == Some(thread) {
+        read_quota_recovery_state(&tx, instance)?
+    } else {
+        None
+    };
+    let observed = recovery.as_ref().and_then(|state| state.observed.as_ref());
+    let protected_turn =
+        last_turn.filter(|id| quota_failed && observed.is_some_and(|turn| turn.turn == *id));
+    if let Some(snapshot) = quota {
+        // Equality includes the configuration generation and the pinned turn/account.
+        if protected_turn.is_none() || recovery.as_ref() != Some(snapshot) {
+            return Ok(None);
+        }
+    } else if protected_turn.is_some() && !switched {
+        // A routine startup must not bypass recovery checks. A manual or
+        // automatic account switch can claim the same turn below.
+        return Ok(None);
+    }
+
+    // The launch slot is reusable after a cooldown. The quota ledger isn't:
+    // a missing acknowledgement must survive PID, settings and account changes.
+    // Preflight retries keep the outgoing message ID but acquire a new owner.
+    // A late callback from a cancelled attempt must not settle its replacement.
+    let owner = Uuid::new_v4();
+    let mut client_user_message_id = owner;
+    if let Some(turn) = protected_turn {
+        let id: Option<String> = tx
+            .query_row(
+                "INSERT INTO resume_quota_attempts
+                    (instance_id, thread_id, turn_id, client_message_id, owner_id, outcome)
+                 VALUES (?1, ?2, ?3, ?4, ?4, 'uncertain')
+                 ON CONFLICT(instance_id, thread_id, turn_id) DO UPDATE SET
+                    outcome = 'uncertain', owner_id = excluded.owner_id
+                 WHERE resume_quota_attempts.outcome = 'notReady'
+                 RETURNING client_message_id",
+                params![instance, thread.to_string(), turn, owner.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some(id) = id else { return Ok(None) };
+        client_user_message_id = Uuid::parse_str(&id).map_err(|e| e.to_string())?;
+    } else if let Some(turn) = last_turn {
+        let reserved: bool = tx
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM resume_quota_attempts
+                 WHERE instance_id = ?1 AND thread_id = ?2 AND turn_id = ?3 AND outcome <> 'notReady')",
+                params![instance, thread.to_string(), turn],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if reserved {
+            return Ok(None);
+        }
+    }
+    if !claim_launch(&tx, instance, thread, launch, now, stopped_turn)? {
+        return Ok(None);
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(Some(DesktopResumeClaim {
+        instance: instance.to_owned(),
+        thread,
+        launch: launch.to_owned(),
+        quota: quota.cloned(),
+        protected_turn: protected_turn.map(str::to_owned),
+        owner,
+        client_user_message_id,
+    }))
+}
+
+pub(crate) fn quota_claim_is_current(claim: &DesktopResumeClaim) -> Result<bool, String> {
+    quota_claim_is_current_in_db(&mut open()?, claim)
+}
+
+fn quota_claim_is_current_in_db(
+    db: &mut Connection,
+    claim: &DesktopResumeClaim,
+) -> Result<bool, String> {
+    let Some(snapshot) = &claim.quota else {
+        return Ok(false);
+    };
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    if read_quota_recovery_state(&tx, &claim.instance)?.as_ref() != Some(snapshot) {
+        return Ok(false);
+    }
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM resume_quota_attempts
+         JOIN resume_attempts USING (instance_id, thread_id)
+         WHERE instance_id = ?1 AND thread_id = ?2 AND turn_id = ?3
+         AND owner_id = ?4 AND launch_key = ?5)",
+        params![
+            claim.instance,
+            claim.thread.to_string(),
+            claim.protected_turn,
+            claim.owner.to_string(),
+            claim.launch
+        ],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
+pub(crate) fn settle_desktop_turn(claim: &DesktopResumeClaim, outcome: &str) -> Result<(), String> {
+    settle_desktop_turn_in_db(&mut open()?, claim, outcome)
+}
+
+fn settle_desktop_turn_in_db(
+    db: &mut Connection,
+    claim: &DesktopResumeClaim,
+    outcome: &str,
+) -> Result<(), String> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    let mut recorded = outcome;
+    if let Some(turn) = &claim.protected_turn {
+        if can_retry(outcome) || matches!(outcome, "exited" | "cancelled") {
+            recorded = "notReady";
+        }
+        let updated = tx
+            .execute(
+                "UPDATE resume_quota_attempts SET outcome = ?5, owner_id = NULL
+                 WHERE instance_id = ?1 AND thread_id = ?2 AND turn_id = ?3
+                 AND owner_id = ?4",
+                params![
+                    claim.instance,
+                    claim.thread.to_string(),
+                    turn,
+                    claim.owner.to_string(),
+                    recorded
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        if updated == 0 {
+            return Ok(());
+        }
+    }
+    settle_in_db(&tx, &claim.instance, claim.thread, &claim.launch, recorded)?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
 fn claim_in_db(
@@ -402,6 +1007,19 @@ fn claim_in_db(
     if &saved != expected {
         return Ok(false);
     }
+    let claimed = claim_launch(&transaction, instance, thread, launch, now, stopped_turn)?;
+    transaction.commit().map_err(|error| error.to_string())?;
+    Ok(claimed)
+}
+
+fn claim_launch(
+    transaction: &Connection,
+    instance: &str,
+    thread: Uuid,
+    launch: &str,
+    now: i64,
+    stopped_turn: bool,
+) -> Result<bool, String> {
     // A timed-out send may have reached turn/start. Commit the claim before
     // crossing that boundary and keep the same-launch claim even after a timeout.
     // A second restart can interrupt a genuinely new, confirmed turn within 60s.
@@ -429,7 +1047,6 @@ fn claim_in_db(
             ],
         )
         .map_err(|error| error.to_string())?;
-    transaction.commit().map_err(|error| error.to_string())?;
     Ok(claimed != 0)
 }
 
@@ -461,11 +1078,11 @@ fn settle_in_db(
         return Ok(());
     }
     db.execute(
-            "UPDATE resume_attempts SET outcome = ?4
+        "UPDATE resume_attempts SET outcome = ?4
              WHERE instance_id = ?1 AND thread_id = ?2 AND launch_key = ?3",
-            params![instance, thread.to_string(), launch, outcome],
-        )
-        .map_err(|error| error.to_string())?;
+        params![instance, thread.to_string(), launch, outcome],
+    )
+    .map_err(|error| error.to_string())?;
     Ok(())
 }
 

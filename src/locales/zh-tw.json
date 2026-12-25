@@ -3726,6 +3726,8 @@
       "sessionResume": {
         "quotaResume": "帳號池額度恢復後續跑（24 小時內，保持桌面端執行）",
         "waitSeconds": "等待每個工作階段就緒的最長時間（秒）",
+        "quotaRecovery": "原帳號額度恢復後接續執行",
+        "quotaRecoveryHint": "Cockpit 重新整理額度時，會記錄這個工作階段正在執行的輪次。若該輪因額度用盡而失敗，當原帳號可在原工作區再次執行時，Cockpit 會傳送一次接續提示。僅適用於由 Cockpit 啟動的桌面工作階段。",
         "allRunning": "停止前所有正在執行的工作階段",
         "allRunningHint": "僅適用於桌面執行個體。先等待 Codex 自行復原，再對仍因本次停止而中斷的工作階段各傳送一次下方提示詞。",
         "title": "接續工作階段",

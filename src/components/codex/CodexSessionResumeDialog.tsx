@@ -17,9 +17,10 @@ import { SingleSelectDropdown } from "../SingleSelectDropdown";
 const waitOptions = [25, 60, 120] as const;
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-function ResumeForm({ instanceId, cli, onSaving }: {
+function ResumeForm({ instanceId, cli, defaultInstance, onSaving }: {
   instanceId: string;
   cli: boolean;
+  defaultInstance: boolean;
   onSaving: (saving: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -57,7 +58,9 @@ function ResumeForm({ instanceId, cli, onSaving }: {
   }, [instanceId]);
 
   function edit(next: CodexSessionResumeSettings) {
-    setSettings(next);
+    setSettings(next.onQuotaReset || !next.enabled || next.target !== "specific"
+      ? { ...next, resumeAfterQuotaReset: false }
+      : next);
     setSaved(false);
     setError(undefined);
   }
@@ -80,9 +83,13 @@ function ResumeForm({ instanceId, cli, onSaving }: {
     setSaving(true);
     onSaving(true);
     try {
-      await saveCodexSessionResumeSettings(instanceId, {
+      const next = {
         ...settings, threadId: hasValidThread ? threadId : null,
-      });
+        resumeAfterQuotaReset: Boolean(defaultInstance && !cli && settings.enabled &&
+          settings.target === "specific" && settings.resumeAfterQuotaReset),
+      };
+      await saveCodexSessionResumeSettings(instanceId, next);
+      setSettings(next);
       setSaved(true);
     } catch (reason) {
       setError(String(reason));
@@ -147,10 +154,20 @@ function ResumeForm({ instanceId, cli, onSaving }: {
                   />
                 </div>
               )}
+              {defaultInstance && !cli && settings.target === "specific" && (
+                <div className="form-group">
+                  <label>
+                    <input type="checkbox" checked={settings.resumeAfterQuotaReset} disabled={saving || settings.onQuotaReset}
+                      onChange={(event) => edit({ ...settings, resumeAfterQuotaReset: event.target.checked })} />
+                    {" "}{t("codex.instances.sessionResume.quotaRecovery")}
+                  </label>
+                  <p>{t("codex.instances.sessionResume.quotaRecoveryHint")}</p>
+                </div>
+              )}
             </>
           )}
           {!cli && <div className="form-group">
-            <button type="button" aria-pressed={!!settings.onQuotaReset} disabled={saving}
+            <button type="button" aria-pressed={!!settings.onQuotaReset} disabled={saving || (settings.enabled && settings.target === "specific" && settings.resumeAfterQuotaReset)}
               className={settings.onQuotaReset ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
               onClick={() => edit({...settings, onQuotaReset: !settings.onQuotaReset})}>
               {t("codex.instances.sessionResume.quotaResume")}
@@ -222,7 +239,8 @@ export function CodexSessionResumeDialog({ instances, onClose }: {
                   ariaLabel={t("instances.columns.instance")}
                 />
               </div>
-              <ResumeForm key={selected.id} instanceId={selected.id} cli={selected.launchMode === "cli"} onSaving={setSaving} />
+              <ResumeForm key={selected.id} instanceId={selected.id} cli={selected.launchMode === "cli"}
+                defaultInstance={selected.isDefault === true} onSaving={setSaving} />
             </>
           )}
         </div>

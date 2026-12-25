@@ -3726,6 +3726,8 @@
       "sessionResume": {
         "quotaResume": "Retomar quando a cota voltar em até 24 h (mantenha o app aberto)",
         "waitSeconds": "Tempo máximo de espera até que cada sessão esteja pronta (segundos)",
+        "quotaRecovery": "Retomar quando a cota desta conta voltar a ficar disponível",
+        "quotaRecoveryHint": "Ao atualizar a cota, o Cockpit acompanha o turno em andamento nesta sessão. Se o turno falhar porque a cota se esgotou, o Cockpit enviará a instrução de continuação uma única vez assim que for possível voltar a usar a mesma conta no mesmo espaço de trabalho. É necessária uma sessão de desktop iniciada pelo Cockpit.",
         "allRunning": "Todas as sessões em andamento antes do encerramento",
         "allRunningHint": "Somente para instâncias de desktop. Após aguardar a retomada automática do Codex, envia o prompt abaixo uma vez a cada sessão que continuar interrompida por este encerramento.",
         "title": "Retomar sessão",

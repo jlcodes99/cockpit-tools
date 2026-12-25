@@ -2095,8 +2095,13 @@ pub(crate) fn run_codex_post_refresh_checks(
 }
 
 async fn run_codex_post_refresh_check_once(app: &AppHandle) {
+    // A timer or a refresh returning cached quota cannot authorize a probe.
+    // Consume only commits known before this switch decision.
+    let refreshed = crate::modules::codex_quota_sync::take_committed_accounts();
     let mut switched = false;
-    match codex_account::pick_auto_switch_target_if_needed() {
+    let selection = codex_account::pick_auto_switch_target_if_needed();
+    let can_recover = matches!(&selection, Ok(None));
+    match selection {
         Ok(Some(selection)) => match active_switch::check(app, &selection).await {
             Err("switch_cancelled") => {}
             Err(reason) => {
@@ -2159,6 +2164,11 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
         if let Err(error) = codex_account::run_quota_alert_if_needed() {
             logger::log_warn(&format!("[QuotaAlert][Codex] 预警检查失败: {error}"));
         }
+    }
+    // An attempted or deferred switch takes precedence. Never block the next
+    // switch check, tray update or alert on desktop RPC.
+    if can_recover && !refreshed.is_empty() {
+        crate::modules::codex_app_injection::schedule_desktop_quota_recovery(refreshed);
     }
 }
 

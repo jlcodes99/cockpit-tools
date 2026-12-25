@@ -25,7 +25,55 @@ const MAX_PROBES_PER_TICK: usize = 8;
 static STARTED: AtomicBool = AtomicBool::new(false);
 static DISCOVERY_RUNNING: AtomicBool = AtomicBool::new(false);
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-pub(crate) static COMMITTED_QUOTA_CHECK: tokio::sync::Notify = tokio::sync::Notify::const_new();
+static COMMITTED_QUOTA_CHECK: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+// Notify coalesces wakeups. Retain the matching local account IDs until one
+// check consumes them, without holding a lock across a switch or desktop RPC.
+#[derive(Default)]
+struct CommittedAccounts(Mutex<HashSet<String>>);
+
+impl CommittedAccounts {
+    fn record(&self, id: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(id.to_owned());
+    }
+
+    fn take(&self) -> Vec<String> {
+        let mut ids = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        ids.drain().collect()
+    }
+}
+
+static COMMITTED_ACCOUNTS: LazyLock<CommittedAccounts> = LazyLock::new(Default::default);
+
+pub(crate) fn notify_committed_quota(id: &str) {
+    if STARTED.load(Ordering::Acquire) && crate::get_app_handle().is_some() {
+        COMMITTED_ACCOUNTS.record(id);
+    }
+    COMMITTED_QUOTA_CHECK.notify_one();
+}
+
+pub(crate) fn take_committed_accounts() -> Vec<String> {
+    COMMITTED_ACCOUNTS.take()
+}
+
+#[test]
+fn quota_recovery_consumes_each_committed_account_once_per_check() {
+    let pending = CommittedAccounts::default();
+    assert!(pending.take().is_empty());
+    pending.record("a");
+    pending.record("b");
+    pending.record("a");
+    let mut ids = pending.take();
+    ids.sort();
+    assert_eq!(ids, ["a", "b"]);
+    assert!(pending.take().is_empty());
+    pending.record("a");
+    assert_eq!(pending.take(), ["a"]);
+}
+
 // Store timing only, never credentials, transcript text or full quota responses.
 static OBSERVED: LazyLock<Mutex<HashMap<String, (Instant, Duration)>>> =
     LazyLock::new(Default::default);
@@ -540,9 +588,17 @@ pub(crate) fn ensure_started() {
         loop {
             COMMITTED_QUOTA_CHECK.notified().await;
             let settings = config::get_user_config();
+            let Some(app) = crate::get_app_handle() else {
+                take_committed_accounts();
+                continue;
+            };
             if settings.codex_auto_switch_enabled || settings.codex_quota_alert_enabled {
-                if let Some(app) = crate::get_app_handle() {
-                    crate::commands::codex::run_codex_post_refresh_checks(app).await;
+                crate::commands::codex::run_codex_post_refresh_checks(app).await;
+            } else {
+                // Desktop resume has its own opt-in, independent of switch and alert.
+                let refreshed = take_committed_accounts();
+                if !refreshed.is_empty() {
+                    crate::modules::codex_app_injection::schedule_desktop_quota_recovery(refreshed);
                 }
             }
         }

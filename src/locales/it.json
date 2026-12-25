@@ -3726,6 +3726,8 @@
       "sessionResume": {
         "quotaResume": "Riprendi al ritorno della quota entro 24 ore (lascia aperta l’app)",
         "waitSeconds": "Attesa massima per la disponibilità di ogni sessione (secondi)",
+        "quotaRecovery": "Riprendi quando la quota di questo account torna disponibile",
+        "quotaRecoveryHint": "Quando aggiorna la quota, Cockpit tiene traccia del turno in corso in questa sessione. Se il turno non riesce perché la quota è esaurita, Cockpit invia il messaggio di continuazione una sola volta, appena si può riprendere a lavorare con lo stesso account nello stesso spazio di lavoro. È necessaria una sessione desktop avviata da Cockpit.",
         "allRunning": "Tutte le sessioni in corso prima dell’arresto",
         "allRunningHint": "Solo per istanze desktop. Dopo aver atteso la ripresa automatica di Codex, il prompt qui sotto viene inviato una volta a ogni sessione ancora interrotta da questo arresto.",
         "title": "Riprendi sessione",

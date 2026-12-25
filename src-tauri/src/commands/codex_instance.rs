@@ -278,6 +278,7 @@ async fn finish_desktop_launch(
     port: Option<u16>,
     settings: Option<modules::codex_session_resume::ResumeSettings>,
     switched: Option<SwitchDesktopSelection>,
+    switched_desktop: bool,
 ) {
     use modules::codex_app_injection as injection;
     let (automatic_anchor, active_recovery) = switched
@@ -371,10 +372,10 @@ async fn finish_desktop_launch(
                 app, true, target, "startClient", "running", 96,
                 serde_json::json!({ "pid": pid, "desktopResumeStatus": "waiting" }),
             );
-            Some(injection::run_desktop_resume(&target.instance_id, pid, port, settings, automatic_anchor).await)
+            Some(injection::run_desktop_resume(&target.instance_id, pid, port, settings, automatic_anchor, switched_desktop).await)
         }
         (Some(settings), Some(port)) => {
-            injection::schedule_desktop_resume(target.instance_id.clone(), pid, port, settings, automatic_anchor);
+            injection::schedule_desktop_resume(target.instance_id.clone(), pid, port, settings, automatic_anchor, switched_desktop);
             None
         }
         (Some(_), None) => Some("unavailable"),
@@ -1389,7 +1390,12 @@ pub async fn codex_save_session_resume_settings(
     settings: modules::codex_session_resume::ResumeSettings,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        resolve_codex_instance_start_target(&instance_id)?;
+        let target = resolve_codex_instance_start_target(&instance_id)?;
+        if settings.resume_after_quota_reset
+            && (instance_id != DEFAULT_INSTANCE_ID || target.launch_mode != InstanceLaunchMode::App)
+        {
+            return Err("CODEX_SESSION_RESUME_QUOTA_REQUIRES_DEFAULT_DESKTOP".into());
+        }
         modules::codex_session_resume::save(&instance_id, &settings)
     }).await.map_err(|error| error.to_string())?
 }
@@ -2927,7 +2933,7 @@ async fn codex_start_instance_internal(
         ));
         finish_desktop_launch(
             &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings,
-            switched_desktop_selection,
+            switched_desktop_selection, switched_desktop,
         ).await;
         if let Some(thread) = repaired_thread.filter(|_| running && !codex_instance_start_cancelled(&instance_id)) {
             tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));
@@ -3276,7 +3282,7 @@ async fn codex_start_instance_internal(
         flow_started.elapsed().as_millis()
     ));
     finish_desktop_launch(
-        &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings, None,
+        &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings, None, switched_desktop,
     ).await;
     if let Some(thread) = repaired_thread.filter(|_| running && !codex_instance_start_cancelled(&instance_id)) {
         tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));

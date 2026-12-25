@@ -3978,6 +3978,8 @@
       "sessionResume": {
         "quotaResume": "账号池额度恢复后续跑（24 小时内，保持桌面端运行）",
         "waitSeconds": "等待每个会话就绪的最长时间（秒）",
+        "quotaRecovery": "原账号额度恢复后续跑",
+        "quotaRecoveryHint": "请通过 Cockpit 启动桌面应用。刷新额度时，Cockpit 会记录此会话正在执行的轮次。如果该轮因额度耗尽而失败，原账号和工作区恢复可用后会发送一次下方提示。",
         "allRunning": "停止前所有正在执行的会话",
         "allRunningHint": "仅用于桌面实例。先等待 Codex 自行恢复，再向仍因本次停止而中断的会话各发送一次下方提示。",
         "title": "会话续跑",
