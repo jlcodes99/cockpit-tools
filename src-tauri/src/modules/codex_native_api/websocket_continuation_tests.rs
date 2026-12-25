@@ -1458,3 +1458,118 @@ async fn unrecoverable_new_socket_rejection_does_not_duplicate_continuation_atte
     }
     fixture.finish().await;
 }
+
+/// Issue #3997: a Chat upstream is stateless, so a WebSocket continuation is
+/// normally expanded from the durable checkpoint. If that checkpoint was
+/// evicted while the downstream socket is still open, the turn must fall back
+/// to the connection-local history instead of failing with
+/// `continuation_history_incomplete`. A reconnect has no local anchor and
+/// must still be rejected without reaching the upstream.
+#[tokio::test]
+async fn chat_websocket_same_connection_recovers_after_checkpoint_eviction() {
+    let fixture = Fixture::start(Behavior::Success, policy(), false).await;
+    fixture.host.chat_wire.store(true, Ordering::Release);
+
+    let mut socket = connect(&fixture).await;
+    socket
+        .send(ClientMessage::Text(root().to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal(&mut socket).await;
+    let completed = events.last().unwrap();
+    assert_eq!(completed["type"], "response.completed", "{events:?}");
+    assert!(!events.iter().any(|event| event["type"] == "error"));
+    let turn1_id = completed["response"]["id"].as_str().unwrap().to_owned();
+    assert!(
+        completed["response"].to_string().contains("chat answer 1"),
+        "{completed}"
+    );
+    {
+        let sent = fixture.first.requests.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        let serialized = sent[0].1.to_string();
+        assert!(serialized.contains("original context"), "{serialized}");
+        assert!(!serialized.contains("previous_response_id"), "{serialized}");
+    }
+
+    // Simulate checkpoint eviction between turns on the same connection.
+    {
+        let db = rusqlite::Connection::open(fixture.path.join("identity.sqlite")).unwrap();
+        let durable: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM native_rebuild_checkpoints_v1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            durable >= 1,
+            "turn 1 must publish a durable checkpoint for this fixture"
+        );
+        assert_eq!(
+            db.execute("DELETE FROM native_rebuild_checkpoints_v1", [])
+                .unwrap(),
+            durable as usize
+        );
+    }
+
+    let mut turn2 = next();
+    turn2["previous_response_id"] = json!(turn1_id);
+    socket
+        .send(ClientMessage::Text(turn2.to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal(&mut socket).await;
+    let completed = events.last().unwrap();
+    assert_eq!(completed["type"], "response.completed", "{events:?}");
+    assert!(!events.iter().any(|event| event["type"] == "error"));
+    assert_ne!(completed["response"]["id"], turn1_id);
+    assert!(
+        completed["response"].to_string().contains("chat answer 2"),
+        "{completed}"
+    );
+    {
+        let sent = fixture.first.requests.lock().unwrap();
+        assert_eq!(sent.len(), 2, "exactly one upstream Chat request per turn");
+        let serialized = sent[1].1.to_string();
+        assert!(!serialized.contains("previous_response_id"), "{serialized}");
+        // The connection-local replay must expand the delta into the complete
+        // history: original user turn, turn 1 assistant answer, new delta.
+        let original = serialized.find("original context").unwrap_or_else(|| {
+            panic!("expanded Chat request lost the original turn: {serialized}")
+        });
+        let answer = serialized.find("chat answer 1").unwrap_or_else(|| {
+            panic!("expanded Chat request lost the assistant turn: {serialized}")
+        });
+        let delta = serialized
+            .find("next turn")
+            .unwrap_or_else(|| panic!("expanded Chat request lost the new delta: {serialized}"));
+        assert!(
+            original < answer && answer < delta,
+            "history out of order: {serialized}"
+        );
+    }
+    assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+    let _ = socket.close(None).await;
+
+    // The evicted anchor is only recoverable from the original connection: a
+    // reconnect sending the same delta must fail locally, with no upstream
+    // Chat request dispatched for the orphan continuation.
+    let mut resumed = connect(&fixture).await;
+    resumed
+        .send(ClientMessage::Text(turn2.to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal(&mut resumed).await;
+    let error = events.last().unwrap();
+    assert_eq!(error["type"], "error", "{events:?}");
+    assert_eq!(
+        error["error"]["code"], "previous_response_not_found",
+        "{events:?}"
+    );
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 2);
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+    let _ = resumed.close(None).await;
+    fixture.finish().await;
+}
