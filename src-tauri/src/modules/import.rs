@@ -402,25 +402,113 @@ pub(crate) async fn import_from_system_credential(
     Ok(account)
 }
 
-// Bare refresh tokens have no reliable client marker. Only accept them after
-// agy has issued a fresh unified login and confirmed the same account.
-pub(crate) async fn unified_import_token(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImportOAuthChannel {
+    Unified,
+    Legacy,
+    Auto,
+}
+
+fn should_fallback_to_legacy_renewal(error: &str) -> bool {
+    let first_line = error.lines().next().unwrap_or(error).trim();
+    if first_line == "ANTIGRAVITY_RENEWAL_FAILED" {
+        let lower = error.to_ascii_lowercase();
+        return !lower.contains("verify")
+            && !lower.contains("validation_required")
+            && !lower.contains("terms of service")
+            && !lower.contains("tos_violation")
+            && !lower.contains("appeal");
+    }
+    first_line == "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE"
+        || first_line.ends_with(": ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE")
+}
+
+async fn resolve_import_token<R, RFut, C, CFut>(
     refresh_token: String,
     expected: Option<&str>,
-) -> Result<(models::TokenData, String), String> {
-    let stored = models::TokenData::new(String::new(), refresh_token, 0, None, None, None)
-        .with_oauth_metadata(Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into()), None);
-    let mut token = modules::antigravity_unified_oauth::refresh_saved_token(
-        &stored,
-        &modules::antigravity_proxy::LaunchProxy::Follow,
-    )
-    .await?;
-    let email = modules::antigravity_unified_oauth::check_import_login(&token).await?;
+    channel: ImportOAuthChannel,
+    mut refresh: R,
+    mut check_login: C,
+) -> Result<(models::TokenData, String), String>
+where
+    R: FnMut(models::TokenData) -> RFut,
+    RFut: std::future::Future<Output = Result<models::TokenData, String>>,
+    C: FnMut(models::TokenData) -> CFut,
+    CFut: std::future::Future<Output = Result<String, String>>,
+{
+    let seed = |unified: bool| {
+        let client_key = if unified {
+            modules::oauth::UNIFIED_OAUTH_CLIENT_KEY
+        } else {
+            modules::oauth::DEFAULT_OAUTH_CLIENT_KEY
+        };
+        models::TokenData::new(String::new(), refresh_token.clone(), 0, None, None, None)
+            .with_oauth_metadata(Some(client_key.into()), None)
+    };
+
+    let mut token = match channel {
+        ImportOAuthChannel::Unified => refresh(seed(true)).await?,
+        ImportOAuthChannel::Legacy => refresh(seed(false)).await?,
+        ImportOAuthChannel::Auto => match refresh(seed(true)).await {
+            Ok(token) => token,
+            Err(unified_err) if should_fallback_to_legacy_renewal(&unified_err) => {
+                match refresh(seed(false)).await {
+                    Ok(token) => token,
+                    Err(legacy_err) => {
+                        return Err(if should_fallback_to_legacy_renewal(&legacy_err) {
+                            unified_err
+                        } else {
+                            legacy_err
+                        });
+                    }
+                }
+            }
+            Err(unified_err) => return Err(unified_err),
+        },
+    };
+
+    let email = check_login(token.clone()).await?;
     if expected.is_some_and(|mail| !mail.trim().eq_ignore_ascii_case(email.trim())) {
         return Err("ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH".into());
     }
     token.email = Some(email.clone());
+    if !token.is_unified_oauth() {
+        token.oauth_client_key = Some(modules::oauth::DEFAULT_OAUTH_CLIENT_KEY.into());
+    }
     Ok((token, email))
+}
+
+async fn import_token_for_channel(
+    refresh_token: String,
+    expected: Option<&str>,
+    channel: ImportOAuthChannel,
+) -> Result<(models::TokenData, String), String> {
+    resolve_import_token(
+        refresh_token,
+        expected,
+        channel,
+        |stored| async move {
+            modules::antigravity_unified_oauth::refresh_saved_token(
+                &stored,
+                &modules::antigravity_proxy::LaunchProxy::Follow,
+            )
+            .await
+        },
+        |token| async move {
+            modules::antigravity_unified_oauth::check_import_login(&token).await
+        },
+    )
+    .await
+}
+
+// Bare refresh tokens have no reliable client marker. Try unified OAuth first
+// and fall back to legacy OAuth via agy when the grant is rejected as unified,
+// confirming the owning account before saving.
+pub(crate) async fn import_oauth_token(
+    refresh_token: String,
+    expected: Option<&str>,
+) -> Result<(models::TokenData, String), String> {
+    import_token_for_channel(refresh_token, expected, ImportOAuthChannel::Auto).await
 }
 
 fn nonempty_note_value(value: &str) -> Option<String> {
@@ -530,7 +618,7 @@ async fn import_delimited_account_line(
         .filter(|value| looks_like_google_refresh_token(value))
         .map(str::to_string)
     {
-        let (token, email) = unified_import_token(refresh_token, Some(&parsed.email)).await?;
+        let (token, email) = import_oauth_token(refresh_token, Some(&parsed.email)).await?;
         let account = modules::upsert_account(email, None, token)?;
         return modules::account::update_account_note(&account.id, parsed.note_update);
     }
@@ -651,7 +739,7 @@ async fn import_json_account(
                     || status.eq_ignore_ascii_case("pending_oauth")
             });
         let input = ImportEntry {
-            can_verify: can_verify_unified_import(&entry),
+            oauth_channel: detect_import_oauth_channel(&entry),
             email: simple.email,
             refresh_token: if simple.pending_oauth || pending {
                 None
@@ -675,7 +763,33 @@ async fn import_json_account(
         mail_url: old.mail_url,
         aux_email: old.aux_email,
     };
-    save_imported_account(old.email, old.name, old.token, old.tags, note_update, failed).await
+    let refresh_token = old.token.refresh_token.trim().to_string();
+    if old.pending_oauth || refresh_token.is_empty() {
+        return tokio::task::spawn_blocking(move || {
+            modules::account::create_pending_oauth_account_with_tags(
+                old.email,
+                note_update,
+                old.tags,
+            )
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    let channel = if old.token.is_unified_oauth() {
+        ImportOAuthChannel::Unified
+    } else if old
+        .token
+        .oauth_client_key
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty())
+    {
+        ImportOAuthChannel::Legacy
+    } else {
+        ImportOAuthChannel::Auto
+    };
+    let expected = (!old.email.trim().is_empty()).then_some(old.email.as_str());
+    let (token, email) = import_token_for_channel(refresh_token, expected, channel).await?;
+    save_imported_account(email, old.name, token, old.tags, note_update, failed).await
 }
 
 // File and paste imports both accept the complete profile and compact export shapes.
@@ -686,16 +800,18 @@ fn import_refresh_token(entry: &serde_json::Value) -> Option<String> {
 }
 
 // A compact export may contain only email + refresh_token, just like the
-// paste box. Missing metadata is not proof of a legacy grant. agy must still
-// issue a unified token and confirm its owner before anything is saved.
-fn can_verify_unified_import(entry: &serde_json::Value) -> bool {
+// paste box. Missing metadata is not proof of either channel: agy tries unified
+// first and falls back to legacy compatibility mode when needed.
+fn detect_import_oauth_channel(entry: &serde_json::Value) -> ImportOAuthChannel {
     let token = entry
         .get("token")
         .filter(|value| value.is_object())
         .unwrap_or(entry);
     let client = token["oauth_client_key"]
         .as_str()
-        .or_else(|| entry["oauth_client_key"].as_str());
+        .or_else(|| entry["oauth_client_key"].as_str())
+        .map(str::trim)
+        .filter(|key| !key.is_empty());
     if entry["unified"] == true
         || token["unified"] == true
         || modules::oauth::is_unified_oauth_metadata(
@@ -708,18 +824,19 @@ fn can_verify_unified_import(entry: &serde_json::Value) -> bool {
                 .or_else(|| entry["id_token"].as_str()),
         )
     {
-        return true;
+        return ImportOAuthChannel::Unified;
     }
-    client.is_none_or(|key| key.trim().is_empty())
-        && entry["unified"] != false
-        && token["unified"] != false
+    if entry["unified"] == false || token["unified"] == false || client.is_some() {
+        return ImportOAuthChannel::Legacy;
+    }
+    ImportOAuthChannel::Auto
 }
 
 async fn import_account_entry(
     input: ImportEntry,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
-    let ImportEntry { can_verify, email, refresh_token, tags, note_update } = input;
+    let ImportEntry { oauth_channel, email, refresh_token, tags, note_update } = input;
     let Some(refresh_token) = refresh_token else {
         return tokio::task::spawn_blocking(move || {
             modules::account::create_pending_oauth_account_with_tags(
@@ -727,10 +844,8 @@ async fn import_account_entry(
             )
         }).await.map_err(|error| error.to_string())?;
     };
-    if !can_verify {
-        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
-    }
-    let (token, email) = unified_import_token(refresh_token, email.as_deref()).await?;
+    let (token, email) =
+        import_token_for_channel(refresh_token, email.as_deref(), oauth_channel).await?;
     save_imported_account(email, None, token, tags, note_update, failed).await
 }
 
@@ -742,9 +857,6 @@ async fn save_imported_account(
     note_update: modules::account::AccountNoteUpdate,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
-    if !token.is_unified_oauth() {
-        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
-    }
     let (account, warnings) = tokio::task::spawn_blocking(move || {
         let mut account = modules::upsert_account(email, name, token)?;
         let mut warnings = Vec::new();
@@ -801,34 +913,214 @@ pub struct FileImportFailure {
 
 #[cfg(test)]
 mod import_json_tests {
-    #[tokio::test]
-    async fn standard_export_cannot_replace_unified_credentials() {
-        let result = import_from_json_logic(r#"{"email":"a@example.org","oauth_client_key":"antigravity_enterprise","refresh_token":"old"}"#.into()).await.unwrap();
-        assert!(result.imported.is_empty());
-        assert_eq!(result.failed[0].error, "ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED");
-    }
-
     #[test]
-    fn compact_import_uses_cli_verification_without_assuming_legacy_or_unified_login() {
+    fn import_channel_detection_distinguishes_compact_unified_and_legacy_entries() {
         use serde_json::json;
         for row in [
             json!({"email":"a@example.org","refresh_token":"fixture"}),
             json!({"email":"a@example.org","token":{"refreshToken":"fixture"}}),
             json!({"email":"a@example.org","oauth_client_key":null,"refreshToken":"fixture"}),
+            json!({"email":"a@example.org","oauth_client_key":"","refresh_token":"fixture"}),
         ] {
-            assert!(can_verify_unified_import(&row));
+            assert_eq!(detect_import_oauth_channel(&row), ImportOAuthChannel::Auto);
             let file = extract_import_entry(&row, &None).unwrap();
-            assert!(file.can_verify);
+            assert_eq!(file.oauth_channel, ImportOAuthChannel::Auto);
             assert_eq!(file.email.as_deref(), Some("a@example.org"));
             assert_eq!(file.refresh_token.as_deref(), Some("fixture"));
         }
         for row in [
+            json!({"unified":true,"token":{"refresh_token":"fixture"}}),
+            json!({"oauth_client_key":"antigravity_unified","refresh_token":"fixture"}),
+            json!({"token":{"scope":"openid https://www.googleapis.com/auth/flexible-api","refresh_token":"fixture"}}),
+        ] {
+            assert_eq!(
+                detect_import_oauth_channel(&row),
+                ImportOAuthChannel::Unified
+            );
+            assert_eq!(
+                extract_import_entry(&row, &None).unwrap().oauth_channel,
+                ImportOAuthChannel::Unified
+            );
+        }
+        for row in [
             json!({"unified":false,"refresh_token":"fixture"}),
+            json!({"email":"a@example.org","oauth_client_key":"antigravity_enterprise","refresh_token":"fixture"}),
             json!({"token":{"oauth_client_key":"antigravity_enterprise","refresh_token":"fixture"}}),
         ] {
-            assert!(!can_verify_unified_import(&row));
-            assert!(!extract_import_entry(&row, &None).unwrap().can_verify);
+            assert_eq!(
+                detect_import_oauth_channel(&row),
+                ImportOAuthChannel::Legacy
+            );
+            assert_eq!(
+                extract_import_entry(&row, &None).unwrap().oauth_channel,
+                ImportOAuthChannel::Legacy
+            );
         }
+    }
+
+    #[tokio::test]
+    async fn auto_import_falls_back_to_legacy_when_unified_renewal_rejects_old_rt() {
+        let mut tried_modes = Vec::new();
+        let (token, email) = resolve_import_token(
+            "1//legacy-rt".into(),
+            Some("legacy@example.org"),
+            ImportOAuthChannel::Auto,
+            |stored| {
+                let unified = stored.is_unified_oauth();
+                tried_modes.push(unified);
+                async move {
+                    if unified {
+                        Err("ANTIGRAVITY_RENEWAL_FAILED\nError: Please sign in to view account usage. Launch the CLI without arguments to sign in.".into())
+                    } else {
+                        Ok(models::TokenData::new(
+                            "legacy-access".into(),
+                            stored.refresh_token,
+                            3600,
+                            Some("legacy@example.org".into()),
+                            None,
+                            None,
+                        )
+                        .with_oauth_metadata(stored.oauth_client_key, None))
+                    }
+                }
+            },
+            |token| {
+                let unified = token.is_unified_oauth();
+                async move {
+                    assert!(!unified);
+                    Ok("legacy@example.org".into())
+                }
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(tried_modes, vec![true, false]);
+        assert_eq!(email, "legacy@example.org");
+        assert!(!token.is_unified_oauth());
+        assert_eq!(
+            token.oauth_client_key.as_deref(),
+            Some(modules::oauth::DEFAULT_OAUTH_CLIENT_KEY)
+        );
+    }
+
+    #[tokio::test]
+    async fn auto_import_skips_legacy_fallback_for_non_client_errors_and_explicit_unified() {
+        for fatal in [
+            "ANTIGRAVITY_UNIFIED_CLI_REQUIRED",
+            "ANTIGRAVITY_UNIFIED_CLI_OUTDATED",
+            "刷新请求失败: [transient_transport] agy usage timeout",
+            "Your current account is not eligible for Antigravity, because it is not currently available in your location.",
+            "ANTIGRAVITY_RENEWAL_FAILED\nVerify account: https://accounts.google.com/verify",
+        ] {
+            let mut calls = 0;
+            let err = resolve_import_token(
+                "1//rt".into(),
+                None,
+                ImportOAuthChannel::Auto,
+                |_| {
+                    calls += 1;
+                    let fatal = fatal.to_string();
+                    async move { Err(fatal) }
+                },
+                |_| async { Ok("a@example.org".into()) },
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(calls, 1, "unexpected fallback for {fatal}");
+            assert_eq!(err, fatal);
+        }
+
+        let mut unified_calls = 0;
+        let err = resolve_import_token(
+            "1//rt".into(),
+            None,
+            ImportOAuthChannel::Unified,
+            |stored| {
+                unified_calls += 1;
+                assert!(stored.is_unified_oauth());
+                async { Err("ANTIGRAVITY_RENEWAL_FAILED".into()) }
+            },
+            |_| async { Ok("a@example.org".into()) },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(unified_calls, 1);
+        assert_eq!(err, "ANTIGRAVITY_RENEWAL_FAILED");
+
+        let mut legacy_calls = 0;
+        let (legacy_token, legacy_email) = resolve_import_token(
+            "1//legacy-rt".into(),
+            Some("legacy@example.org"),
+            ImportOAuthChannel::Legacy,
+            |stored| {
+                legacy_calls += 1;
+                assert!(!stored.is_unified_oauth());
+                async move {
+                    Ok(models::TokenData::new(
+                        "access".into(),
+                        stored.refresh_token,
+                        3600,
+                        Some("legacy@example.org".into()),
+                        None,
+                        None,
+                    ))
+                }
+            },
+            |_| async { Ok("legacy@example.org".into()) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(legacy_calls, 1);
+        assert_eq!(legacy_email, "legacy@example.org");
+        assert_eq!(
+            legacy_token.oauth_client_key.as_deref(),
+            Some(modules::oauth::DEFAULT_OAUTH_CLIENT_KEY)
+        );
+    }
+
+    #[tokio::test]
+    async fn auto_import_surfaces_specific_legacy_error_and_rejects_email_mismatch() {
+        let specific = "Your current account is not eligible for Antigravity, because it is not currently available in your location.";
+        let err = resolve_import_token(
+            "1//legacy-rt".into(),
+            None,
+            ImportOAuthChannel::Auto,
+            |stored| {
+                let unified = stored.is_unified_oauth();
+                async move {
+                    if unified {
+                        Err("ANTIGRAVITY_RENEWAL_FAILED\nError: Please sign in to view account usage.".into())
+                    } else {
+                        Err(specific.into())
+                    }
+                }
+            },
+            |_| async { Ok("legacy@example.org".into()) },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, specific);
+
+        let mismatch = resolve_import_token(
+            "1//legacy-rt".into(),
+            Some("expected@example.org"),
+            ImportOAuthChannel::Legacy,
+            |stored| async move {
+                Ok(models::TokenData::new(
+                    "access".into(),
+                    stored.refresh_token,
+                    3600,
+                    Some("actual@example.org".into()),
+                    None,
+                    None,
+                ))
+            },
+            |_| async { Ok("actual@example.org".into()) },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(mismatch, "ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH");
     }
 
     #[test]
@@ -837,6 +1129,10 @@ mod import_json_tests {
             models::TokenData::new("a".into(), "personal".into(), 60, None, None, None));
         let old = serialize_accounts_for_export(vec![account.clone()]).unwrap();
         assert!(!old.contains("oauth_client_key"));
+        let old_parsed: serde_json::Value = serde_json::from_str(&old).unwrap();
+        let old_entry = extract_import_entry(&old_parsed[0], &None).unwrap();
+        assert_eq!(old_entry.oauth_channel, ImportOAuthChannel::Auto);
+        assert_eq!(old_entry.refresh_token.as_deref(), Some("personal"));
         let mut next = account.token.clone();
         next.refresh_token = "new".into();
         next.oauth_client_key = Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into());
@@ -845,9 +1141,12 @@ mod import_json_tests {
         assert!(!json.contains("personal"));
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let entry = extract_import_entry(&parsed[0], &None).unwrap();
-        assert!(entry.can_verify);
+        assert_eq!(entry.oauth_channel, ImportOAuthChannel::Unified);
         assert_eq!(entry.refresh_token.as_deref(), Some("new"));
-        assert!(can_verify_unified_import(&serde_json::json!({"unified":true, "token":{"refresh_token":"rt"}})));
+        assert_eq!(
+            detect_import_oauth_channel(&serde_json::json!({"unified":true, "token":{"refresh_token":"rt"}})),
+            ImportOAuthChannel::Unified
+        );
     }
 
     use super::*;
@@ -991,7 +1290,7 @@ fn read_import_file(path: &str) -> Result<(Vec<serde_json::Value>, Option<String
 }
 
 struct ImportEntry {
-    can_verify: bool,
+    oauth_channel: ImportOAuthChannel,
     email: Option<String>,
     refresh_token: Option<String>,
     tags: Vec<String>,
@@ -1074,7 +1373,7 @@ fn extract_import_entry(
     ]);
 
     Some(ImportEntry {
-        can_verify: can_verify_unified_import(value),
+        oauth_channel: detect_import_oauth_channel(value),
         email,
         refresh_token,
         tags,
@@ -1125,7 +1424,7 @@ pub async fn import_from_extension_credentials(
             continue;
         }
 
-        match unified_import_token(refresh_token, Some(&email)).await {
+        match import_oauth_token(refresh_token, Some(&email)).await {
             Ok((mut token, verified_email)) => {
                 token.project_id = item.project_id.clone();
                 match modules::add_account(verified_email, None, token) {

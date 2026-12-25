@@ -33,6 +33,14 @@ pub(crate) enum LoginMode {
 }
 
 impl LoginMode {
+    pub(crate) fn from_unified(unified: bool) -> Self {
+        if unified {
+            Self::Unified
+        } else {
+            Self::Legacy
+        }
+    }
+
     fn configure(self, command: &mut Command) {
         command.env(
             "AGY_UNIFIED_LOGIN",
@@ -448,6 +456,15 @@ async fn login_email(
 
 pub(crate) async fn check_import_login(token: &TokenData) -> Result<String, String> {
     let binary = resolve_unified_cli().await?;
+    let proxy = antigravity_cli_proxy_pairs(&LaunchProxy::Follow);
+    check_import_login_with_binary(&binary, token, proxy.as_deref()).await
+}
+
+async fn check_import_login_with_binary(
+    binary: &Path,
+    token: &TokenData,
+    proxy: Option<&[(String, String)]>,
+) -> Result<String, String> {
     let account = crate::models::Account::new(
         String::new(),
         token.email.clone().unwrap_or_default(),
@@ -463,8 +480,8 @@ pub(crate) async fn check_import_login(token: &TokenData) -> Result<String, Stri
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    let proxy = antigravity_cli_proxy_pairs(&LaunchProxy::Follow);
-    let email = login_email(&binary, home.path(), proxy.as_deref(), None).await?;
+    let mode = LoginMode::from_unified(token.is_unified_oauth());
+    let email = login_email(binary, home.path(), proxy, Some(mode)).await?;
     check_email(token.email.as_deref(), &email)?;
     Ok(email)
 }
@@ -714,6 +731,15 @@ async fn request_renewal(
     proxy_pairs: Option<Vec<(String, String)>>,
 ) -> Result<TokenData, String> {
     let binary = resolve_unified_cli().await?;
+    request_renewal_with_binary(binary, refresh_token, unified, proxy_pairs).await
+}
+
+async fn request_renewal_with_binary(
+    binary: PathBuf,
+    refresh_token: String,
+    unified: bool,
+    proxy_pairs: Option<Vec<(String, String)>>,
+) -> Result<TokenData, String> {
     // Never seed a usable access token: agy can reuse it throughout Cockpit's
     // early renewal window. Let the CLI supply the identity and the new expiry.
     let mut seed = serde_json::json!({
@@ -742,7 +768,8 @@ async fn request_renewal(
     })
     .await
     .map_err(|error| error.to_string())??;
-    let command = build_isolated_agy_command(&binary, home.path(), proxy_pairs.as_deref())?;
+    let mut command = build_isolated_agy_command(&binary, home.path(), proxy_pairs.as_deref())?;
+    LoginMode::from_unified(unified).configure(&mut command);
     let _cleanup = IsolatedHomeCleanup(Some(home));
     tokio::time::timeout(
         Duration::from_secs(20),
@@ -1215,6 +1242,91 @@ echo '{"token":{"access_token":"fixture","refresh_token":"legacy-rt","expires_in
             login_failure("unexpected: 4/private"),
             "ANTIGRAVITY_OAUTH_FAILED"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn renewal_and_import_status_match_legacy_and_unified_modes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("agy");
+        fs::write(&binary, r#"#!/bin/sh
+set -eu
+cli_dir="$GEMINI_HOME/antigravity-cli"
+if [ "$1" = usage ]; then
+    if [ "$AGY_UNIFIED_LOGIN" = 0 ]; then
+        test -f "$cli_dir/antigravity-oauth-token"
+        test ! -e "$cli_dir/antigravity-oauth-token-unified"
+        test ! -e "$cli_dir/antigravity-oauth-token-unified-session"
+        echo '{"token":{"access_token":"legacy-access","refresh_token":"legacy-rt","expires_in":3600},"id_token_email":"legacy@example.invalid"}' > "$cli_dir/antigravity-oauth-token"
+        exit 0
+    fi
+    test "$AGY_UNIFIED_LOGIN" = 1
+    test -f "$cli_dir/antigravity-oauth-token-unified"
+    test -f "$cli_dir/antigravity-oauth-token-unified-session"
+    if grep -q "legacy-rt" "$cli_dir/antigravity-oauth-token-unified"; then
+        echo "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in." >&2
+        exit 1
+    fi
+    echo '{"token":{"access_token":"unified-access","refresh_token":"unified-rt","expires_in":3600},"id_token_email":"unified@example.invalid","unified":true}' > "$cli_dir/antigravity-oauth-token-unified"
+    exit 0
+fi
+if [ "$1" = login ] && [ "$2" = --status ]; then
+    if [ "$AGY_UNIFIED_LOGIN" = 0 ]; then
+        test -f "$cli_dir/antigravity-oauth-token"
+        test ! -e "$cli_dir/antigravity-oauth-token-unified"
+        echo "Signed in as legacy@example.invalid (Google OAuth)."
+        exit 0
+    fi
+    test "$AGY_UNIFIED_LOGIN" = 1
+    test -f "$cli_dir/antigravity-oauth-token-unified"
+    echo "Signed in as unified@example.invalid (Google OAuth)."
+    exit 0
+fi
+exit 9
+"#).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let unified_err = request_renewal_with_binary(binary.clone(), "legacy-rt".into(), true, None)
+            .await
+            .unwrap_err();
+        assert!(unified_err.starts_with("ANTIGRAVITY_RENEWAL_FAILED"));
+
+        let legacy_seed = TokenData::new(String::new(), "legacy-rt".into(), 0, None, None, None)
+            .with_oauth_metadata(
+                Some(crate::modules::oauth::DEFAULT_OAUTH_CLIENT_KEY.into()),
+                None,
+            );
+        let legacy_refreshed =
+            request_renewal_with_binary(binary.clone(), "legacy-rt".into(), false, None)
+                .await
+                .unwrap();
+        let legacy_token = merge_renewal(&legacy_seed, legacy_refreshed, chrono::Utc::now().timestamp())
+            .unwrap();
+        assert!(!legacy_token.is_unified_oauth());
+        assert_eq!(
+            legacy_token.oauth_client_key.as_deref(),
+            Some(crate::modules::oauth::DEFAULT_OAUTH_CLIENT_KEY)
+        );
+        let legacy_email = check_import_login_with_binary(&binary, &legacy_token, None)
+            .await
+            .unwrap();
+        assert_eq!(legacy_email, "legacy@example.invalid");
+
+        let unified_seed = TokenData::new(String::new(), "unified-rt".into(), 0, None, None, None)
+            .with_oauth_metadata(Some(UNIFIED_OAUTH_CLIENT_KEY.into()), None);
+        let unified_refreshed =
+            request_renewal_with_binary(binary.clone(), "unified-rt".into(), true, None)
+                .await
+                .unwrap();
+        let unified_token =
+            merge_renewal(&unified_seed, unified_refreshed, chrono::Utc::now().timestamp()).unwrap();
+        assert!(unified_token.is_unified_oauth());
+        let unified_email = check_import_login_with_binary(&binary, &unified_token, None)
+            .await
+            .unwrap();
+        assert_eq!(unified_email, "unified@example.invalid");
     }
 
     #[test]

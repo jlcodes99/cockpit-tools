@@ -212,7 +212,7 @@ pub(crate) async fn import_remote_account(
         .refresh_token
         .ok_or_else(|| "Remote Antigravity token file is missing refresh_token".to_string())?;
 
-    let (token, email) = import::unified_import_token(refresh_token, None).await?;
+    let (token, email) = import::import_oauth_token(refresh_token, None).await?;
     let imported = tokio::task::spawn_blocking(move || account::upsert_account(email, None, token))
         .await
         .map_err(|e| e.to_string())??;

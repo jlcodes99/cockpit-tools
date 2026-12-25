@@ -1141,7 +1141,7 @@ fn get_current_account_info() -> Result<Option<AccountInfo>, String> {
 /// 处理添加账号请求
 async fn handle_add_account(email: &str, refresh_token: String) -> Result<String, String> {
     let (token, verified_email) =
-        crate::modules::import::unified_import_token(refresh_token, Some(email)).await?;
+        crate::modules::import::import_oauth_token(refresh_token, Some(email)).await?;
     tokio::task::spawn_blocking(move || {
         crate::modules::account::upsert_account(verified_email, None, token)
     })
