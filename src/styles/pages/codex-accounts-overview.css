@@ -25,6 +25,12 @@
   gap: 20px;
 }
 
+/* API 服务卡片内容较矮时不被同行账号卡片拉伸，避免底部大块留白 */
+.codex-accounts-grid > .codex-local-access-card,
+.codex-group-entry-grid > .codex-local-access-card {
+  align-self: start;
+}
+
 .codex-overview-selection-bar {
   container-type: inline-size;
   container-name: codex-selection-bar responsive-toolbar;
