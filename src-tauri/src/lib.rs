@@ -219,7 +219,7 @@ pub(crate) fn has_enabled_periodic_account_refresh(config: &modules::config::Use
     .any(|minutes| minutes > 0)
 }
 
-fn should_preserve_main_window_for_background_refresh(
+pub(crate) fn should_preserve_main_window_for_background_refresh(
     is_macos: bool,
     is_windows: bool,
     menu_bar_quota_enabled: bool,
@@ -227,6 +227,100 @@ fn should_preserve_main_window_for_background_refresh(
 ) -> bool {
     should_preserve_main_window_for_menu_bar_refresh(is_macos, menu_bar_quota_enabled)
         || (is_windows && has_enabled_periodic_account_refresh(config))
+}
+
+pub(crate) fn minimize_or_hide_main_window_on_close(
+    window: &tauri::Window,
+    config: &modules::config::UserConfig,
+) -> Result<(), String> {
+    let app = window.app_handle();
+    let tray_available = app.tray_by_id(modules::tray::TRAY_ID).is_some();
+    if !config.show_tray_icon || !tray_available {
+        return match window.minimize() {
+            Ok(()) => {
+                modules::process_memory::sync_main_webview_memory_target(app);
+                Ok(())
+            }
+            Err(err) => {
+                logger::log_warn(&format!("[Window] 最小化主窗口失败: {}", err));
+                Err(err.to_string())
+            }
+        };
+    }
+
+    let preserve_for_menu_bar = should_preserve_main_window_for_menu_bar_refresh(
+        cfg!(target_os = "macos"),
+        config.menu_bar_quota_enabled,
+    );
+    let preserve_for_background_refresh =
+        cfg!(target_os = "windows") && has_enabled_periodic_account_refresh(config);
+    if should_preserve_main_window_for_background_refresh(
+        cfg!(target_os = "macos"),
+        cfg!(target_os = "windows"),
+        config.menu_bar_quota_enabled,
+        config,
+    ) {
+        // Keep the WebView alive so its configured quota refresh scheduler can continue running.
+        match window.hide() {
+            Ok(()) => {
+                modules::process_memory::sync_main_webview_memory_target(app);
+                let _ = modules::tray::update_tray_menu(app);
+                if preserve_for_menu_bar {
+                    info!("[Window] 主窗口已隐藏到托盘，保留 WebView 以刷新菜单栏额度");
+                } else if preserve_for_background_refresh {
+                    info!("[Window] 主窗口已隐藏到托盘，保留 WebView 以继续后台额度刷新");
+                } else {
+                    info!("[Window] 主窗口已隐藏到托盘");
+                }
+                Ok(())
+            }
+            Err(err) => {
+                logger::log_warn(&format!(
+                    "[Window] 隐藏主窗口失败，回退为销毁 WebView: {}",
+                    err
+                ));
+                modules::floating_card_window::destroy_main_window_to_tray(window).map_err(
+                    |destroy_err| {
+                        logger::log_warn(&format!(
+                            "[Window] 销毁主窗口 WebView 失败: {}",
+                            destroy_err
+                        ));
+                        destroy_err
+                    },
+                )
+            }
+        }
+    } else {
+        match modules::floating_card_window::destroy_main_window_to_tray(window) {
+            Ok(()) => {
+                info!("[Window] 窗口已关闭到托盘");
+                Ok(())
+            }
+            Err(err) => {
+                // Full #686 behavior: destroy main WebView, keep tray process alive.
+                logger::log_warn(&format!(
+                    "[Window] 销毁主窗口 WebView 失败，回退为隐藏: {}",
+                    err
+                ));
+                match window.hide() {
+                    Ok(()) => {
+                        modules::process_memory::sync_main_webview_memory_target(app);
+                        let _ = modules::tray::update_tray_menu(app);
+                        modules::process_memory::trim_idle_process_memory();
+                        info!("[Window] 主窗口已回退隐藏到托盘");
+                        Ok(())
+                    }
+                    Err(hide_err) => {
+                        logger::log_warn(&format!(
+                            "[Window] 回退隐藏主窗口也失败: {}",
+                            hide_err
+                        ));
+                        Err(hide_err.to_string())
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn apply_startup_minimized(app: &tauri::AppHandle) {
@@ -252,7 +346,6 @@ fn apply_startup_minimized(app: &tauri::AppHandle) {
         (window.minimize(), "最小化")
     };
 
-    #[cfg(target_os = "windows")]
     if result.is_ok() {
         modules::process_memory::sync_main_webview_memory_target(app);
     }
@@ -278,6 +371,7 @@ fn finish_main_window_startup(
     if let Some(main) = app.get_webview_window("main") {
         modules::floating_card_window::watch_main_webview(&main);
     }
+    modules::process_memory::sync_main_webview_memory_target(app);
     apply_startup_minimized(app);
 }
 
@@ -804,73 +898,7 @@ pub fn run() {
                 match config.close_behavior {
                     CloseWindowBehavior::Minimize => {
                         api.prevent_close();
-                        if !config.show_tray_icon {
-                            if let Err(err) = window.minimize() {
-                                logger::log_warn(&format!("[Window] 最小化主窗口失败: {}", err));
-                            }
-                            return;
-                        }
-                        let preserve_for_menu_bar =
-                            should_preserve_main_window_for_menu_bar_refresh(
-                                cfg!(target_os = "macos"),
-                                config.menu_bar_quota_enabled,
-                            );
-                        let preserve_for_background_refresh = cfg!(target_os = "windows")
-                            && has_enabled_periodic_account_refresh(&config);
-                        if should_preserve_main_window_for_background_refresh(
-                            cfg!(target_os = "macos"),
-                            cfg!(target_os = "windows"),
-                            config.menu_bar_quota_enabled,
-                            &config,
-                        ) {
-                            // Keep the WebView alive so its configured quota refresh
-                            // scheduler can continue updating the native menu bar.
-                            if let Err(err) = window.hide() {
-                                modules::logger::log_warn(&format!(
-                                    "[Window] 隐藏主窗口失败，回退为销毁 WebView: {}",
-                                    err
-                                ));
-                                if let Err(destroy_err) =
-                                    modules::floating_card_window::destroy_main_window_to_tray(
-                                        window,
-                                    )
-                                {
-                                    modules::logger::log_warn(&format!(
-                                        "[Window] 销毁主窗口 WebView 失败: {}",
-                                        destroy_err
-                                    ));
-                                }
-                            } else {
-                                #[cfg(target_os = "windows")]
-                                modules::process_memory::sync_main_webview_memory_target(
-                                    window.app_handle(),
-                                );
-                                let _ = modules::tray::update_tray_menu(window.app_handle());
-                                if preserve_for_menu_bar {
-                                    info!("[Window] 主窗口已隐藏到托盘，保留 WebView 以刷新菜单栏额度");
-                                } else if preserve_for_background_refresh {
-                                    info!("[Window] 主窗口已隐藏到托盘，保留 WebView 以继续后台额度刷新");
-                                } else {
-                                    info!("[Window] 主窗口已隐藏到托盘");
-                                }
-                            }
-                        } else if let Err(err) =
-                            modules::floating_card_window::destroy_main_window_to_tray(window)
-                        {
-                            // Full #686 behavior: destroy main WebView, keep tray process alive.
-                            modules::logger::log_warn(&format!(
-                                "[Window] 销毁主窗口 WebView 失败，回退为隐藏: {}",
-                                err
-                            ));
-                            let _ = window.hide();
-                            #[cfg(target_os = "windows")]
-                            modules::process_memory::sync_main_webview_memory_target(
-                                window.app_handle(),
-                            );
-                            modules::process_memory::trim_idle_process_memory();
-                        } else {
-                            info!("[Window] 窗口已关闭到托盘");
-                        }
+                        let _ = minimize_or_hide_main_window_on_close(window, &config);
                     }
                     CloseWindowBehavior::Quit => {
                         modules::floating_card_window::request_app_exit();
@@ -899,6 +927,10 @@ pub fn run() {
             }
             #[cfg(target_os = "windows")]
             WindowEvent::Focused(true) if window.label() == "main" => {
+                modules::process_memory::sync_main_webview_memory_target(window.app_handle());
+            }
+            #[cfg(target_os = "macos")]
+            WindowEvent::Focused(_) if window.label() == "main" => {
                 modules::process_memory::sync_main_webview_memory_target(window.app_handle());
             }
             _ => {}
@@ -2187,63 +2219,106 @@ pub fn run() {
                 event: WindowEvent::Destroyed,
                 ..
             } if label == "main" => {
+                modules::process_memory::reset_main_webview_visibility_cache();
                 modules::floating_card_window::resume_requested_main_window_restore(app_handle);
             }
             RunEvent::ExitRequested { api, .. } => {
-                if modules::floating_card_window::should_keep_alive_after_main_window_destroyed()
-                    && !modules::app_lifecycle::is_shutdown_started()
-                {
-                    api.prevent_exit();
-                    modules::logger::log_info("[Window] 主窗口已销毁，应用继续在托盘运行");
-                } else {
-                    let first_shutdown = modules::app_lifecycle::begin_shutdown();
-                    let wait_for_native =
-                        first_shutdown && modules::codex_local_access::native_api_running();
-                    if wait_for_native {
+                use modules::app_lifecycle::ExitRequestDecision;
+
+                match modules::app_lifecycle::handle_exit_request(
+                    modules::floating_card_window::should_keep_alive_after_main_window_destroyed(),
+                    modules::codex_local_access::native_api_running(),
+                ) {
+                    ExitRequestDecision::KeepAliveInTray => {
                         api.prevent_exit();
-                        // An async timeout cannot preempt a synchronous filesystem/process probe.
-                        let watchdog_app = app_handle.clone();
-                        if let Err(error) = std::thread::Builder::new()
-                            .name("native-api-exit-watchdog".into())
-                            .spawn(move || {
-                                std::thread::sleep(std::time::Duration::from_secs(20));
-                                watchdog_app.exit(0);
-                            })
-                        {
-                            modules::logger::log_warn(&format!(
-                                "Unable to start API exit watchdog: {error}"
-                            ));
-                            app_handle.exit(0);
-                        }
+                        modules::logger::log_info("[Window] 主窗口已销毁，应用继续在托盘运行");
                     }
-                    if first_shutdown {
+                    ExitRequestDecision::PreventExitWhileDraining => {
+                        // Destroying the last WebviewWindow during gateway drain triggers a second
+                        // ExitRequested from Wry; keep the event loop alive until drain finishes.
+                        api.prevent_exit();
+                    }
+                    ExitRequestDecision::ProceedExitAlreadyCleaned => {}
+                    decision @ (ExitRequestDecision::BeginDrainAndPreventExit
+                    | ExitRequestDecision::ProceedExitWithCleanup) => {
+                        let wait_for_native =
+                            matches!(decision, ExitRequestDecision::BeginDrainAndPreventExit);
+                        let _ = modules::app_lifecycle::begin_shutdown();
+                        if wait_for_native {
+                            api.prevent_exit();
+                            // An async timeout cannot preempt a synchronous filesystem/process probe.
+                            let watchdog_app = app_handle.clone();
+                            if let Err(error) = std::thread::Builder::new()
+                                .name("native-api-exit-watchdog".into())
+                                .spawn(move || {
+                                    std::thread::sleep(std::time::Duration::from_secs(20));
+                                    modules::app_lifecycle::mark_exit_drain_complete();
+                                    watchdog_app.exit(0);
+                                })
+                            {
+                                modules::logger::log_warn(&format!(
+                                    "Unable to start API exit watchdog: {error}"
+                                ));
+                                modules::app_lifecycle::mark_exit_drain_complete();
+                                app_handle.exit(0);
+                            }
+                        }
                         if let Some(main) = app_handle.get_webview_window("main") {
                             modules::main_window_state::capture_and_save_main_window(&main);
                         }
                         commands::codex_instance::restore_mixed_model_profiles_for_app_exit();
-                    }
-                    modules::codex_app_injection::stop_all();
-                    modules::t3code_app_injection::stop_all();
-                    modules::antigravity_composer_status::stop_all();
-                    modules::codex_proxy_engine::shutdown_all();
-                    let app_to_exit = app_handle.clone();
-                    tauri::async_runtime::spawn(async move {
-                        if tokio::time::timeout(
-                            std::time::Duration::from_secs(20),
-                            modules::codex_local_access::shutdown_local_access_gateway_for_app_exit(
-                            ),
-                        )
-                        .await
-                        .is_err()
-                        {
-                            modules::logger::log_warn(
-                                "API service shutdown exceeded the exit deadline",
-                            );
-                        }
                         if wait_for_native {
-                            app_to_exit.exit(0);
+                            for (label, webview_window) in app_handle.webview_windows() {
+                                if let Err(err) = webview_window.destroy() {
+                                    modules::logger::log_warn(&format!(
+                                        "[Window] 退出阶段销毁窗口 {} 失败: {}",
+                                        label, err
+                                    ));
+                                }
+                            }
                         }
-                    });
+                        modules::codex_app_injection::stop_all();
+                        modules::t3code_app_injection::stop_all();
+                        modules::antigravity_composer_status::stop_all();
+                        modules::codex_proxy_engine::shutdown_all();
+                        if wait_for_native {
+                            let preview_app = app_handle.clone();
+                            tauri::async_runtime::spawn(async move {
+                                match tokio::time::timeout(
+                                    std::time::Duration::from_secs(3),
+                                    modules::codex_pelican_preview::close_all(&preview_app),
+                                )
+                                .await
+                                {
+                                    Ok(Ok(())) => {}
+                                    Ok(Err(err)) => modules::logger::log_warn(&format!(
+                                        "[Window] Pelican preview exit cleanup failed: {err}"
+                                    )),
+                                    Err(_) => modules::logger::log_warn(
+                                        "[Window] Pelican preview exit cleanup timed out",
+                                    ),
+                                }
+                            });
+                        }
+                        let app_to_exit = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            if tokio::time::timeout(
+                                std::time::Duration::from_secs(20),
+                                modules::codex_local_access::shutdown_local_access_gateway_for_app_exit(),
+                            )
+                            .await
+                            .is_err()
+                            {
+                                modules::logger::log_warn(
+                                    "API service shutdown exceeded the exit deadline",
+                                );
+                            }
+                            if wait_for_native {
+                                modules::app_lifecycle::mark_exit_drain_complete();
+                                app_to_exit.exit(0);
+                            }
+                        });
+                    }
                 }
             }
             RunEvent::Exit => {
