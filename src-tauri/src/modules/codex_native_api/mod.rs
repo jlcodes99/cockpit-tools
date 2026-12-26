@@ -16,6 +16,7 @@ mod anthropic_models;
 mod blocking;
 mod capabilities;
 mod bootstrap;
+mod compaction_tools_cache;
 mod chat;
 mod chat_upstream;
 mod chatgpt_plan_request;

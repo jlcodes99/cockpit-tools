@@ -177,6 +177,7 @@ async fn send_inner(
     let mut local_fallback_sources = std::collections::HashSet::new();
     let mut last_upstream_failure: Option<ServiceError> = None;
     let mut local_quota_rejections = std::collections::HashSet::new();
+    let mut compaction_tools_disabled_for_request = false;
     let deadline = prepared
         .execution
         .total_deadline
@@ -402,10 +403,34 @@ async fn send_inner(
         use super::deepseek_responses::compaction as deepseek_compaction;
         let deepseek_summary = deepseek_responses
             && deepseek_compaction::is_summary_request(&prepared.source_headers, &prepared.source_body)?;
+        let compaction_tools_enabled = path == "responses"
+            && prepared.route.wire_api == WireApi::Responses
+            && !anthropic
+            && !chat
+            && raw.is_none()
+            && !compact
+            && prepared.image_route_request.is_none()
+            && !prepared.route.chatgpt_plan
+            && !deepseek_summary;
+        let inline_summary = compaction_tools_enabled
+            && super::identity::is_summary_request(&prepared.source_headers, &prepared.source_body)?;
+        let mut compaction_tools_restored = false;
         if path == "responses" && prepared.route.wire_api == WireApi::Responses {
             if route_rejects_client_tool_search(&prepared.route) {
                 // A stale catalog can advertise search to an incompatible route.
                 crate::modules::codex_protocol::strip_client_tool_search(&mut body);
+            }
+            if compaction_tools_enabled {
+                let scope = super::compaction_tools_cache::scope(prepared, &body);
+                if inline_summary {
+                    if !compaction_tools_disabled_for_request {
+                        compaction_tools_restored = state
+                            .compaction_tools
+                            .restore(scope.as_deref(), &mut body);
+                    }
+                } else {
+                    state.compaction_tools.record(scope.as_deref(), &body);
+                }
             }
             if deepseek_responses
                 || crate::modules::codex_protocol::is_deepseek_model(&prepared.route.model)
@@ -957,6 +982,14 @@ async fn send_inner(
                 .with_error_details(serde_json::json!({"code":code,"message":message}))
                 .with_credential_scope(inspected.1)
                 .with_retry_after(wait));
+            if compaction_tools_restored
+                && inspected.0.status() == StatusCode::BAD_REQUEST
+                && !inspected.9
+            {
+                compaction_tools_disabled_for_request = true;
+                tracker.attempt_result(400, false, Some("compaction_tools_fallback"));
+                continue;
+            }
             if match prepared.route.wire_api {
                 WireApi::Responses => !prepared.route.chatgpt_plan,
                 WireApi::Chat => !prepared.route.chatgpt,
