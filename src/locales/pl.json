@@ -9174,6 +9174,9 @@
       "retained": "Rozmowa testowa zachowana",
       "cleanupFailed": "Nie udało się usunąć rozmowy. Możesz usunąć ją ręcznie później.",
       "protocolFailure": "Weryfikacja protokołu jest niepełna. Ponów próbę lub sprawdź autoryzację konta.",
+      "freeQuotaRemain": "Pozostało {{percent}}% bezpłatnego limitu",
+      "freeQuotaReset": ", reset za {{duration}}",
+      "freeQuotaExhausted": "Bezpłatny limit chwilowo wyczerpany",
       "open": "Testuj modele"
     },
     "probeNotice": {

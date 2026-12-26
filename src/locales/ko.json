@@ -9174,6 +9174,9 @@
       "retained": "테스트 대화 보관됨",
       "cleanupFailed": "대화를 삭제하지 못했습니다. 나중에 직접 삭제할 수 있습니다.",
       "protocolFailure": "프로토콜 확인이 끝나지 않았습니다. 재시도하거나 계정 인증을 확인하세요.",
+      "freeQuotaRemain": "무료 할당량 {{percent}}% 남음",
+      "freeQuotaReset": ", {{duration}} 후 초기화",
+      "freeQuotaExhausted": "무료 할당량이 일시적으로 소진되었습니다",
       "open": "모델 확인"
     },
     "probeNotice": {

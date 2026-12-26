@@ -49,6 +49,17 @@ fn build_client() -> Result<reqwest::Client, String> {
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ModelFreeQuota {
+    /// 免费额度剩余百分比（0-100），与 WorkBuddy Code CN 客户端提示同源。
+    pub remain_percent: u32,
+    /// 免费额度重置时间（毫秒时间戳），没有则为 None。
+    pub reset_at: Option<i64>,
+    /// unused / normal / low / exhausted / credit_using。
+    pub view: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkbuddyModelProbeResult {
     pub status: String,
     pub http_status: Option<u16>,
@@ -59,6 +70,82 @@ pub struct WorkbuddyModelProbeResult {
     pub keep_conversation: bool,
     pub conversation_deleted: bool,
     pub cleanup_error: Option<String>,
+    /// 按模型的免费额度进度（best-effort，失败时为 None 不影响探测结果）。
+    pub free_quota: Option<ModelFreeQuota>,
+}
+
+/// 对齐 WorkBuddy Code CN 客户端的 `/v2/chat/rate-limit/progress`：
+/// 返回 `percent`（已用百分比）和 `reset_at`（Unix 秒），`remainPercent = 100 - used`。
+/// 仅 CodeBuddy CN / WorkBuddy Code 开启 ModelFreeQuota 时返回 models，失败静默忽略。
+async fn fetch_model_free_quota(
+    client: &reqwest::Client,
+    account: &ProbeAccount<'_>,
+    model: &str,
+) -> Option<ModelFreeQuota> {
+    if account.access_token.is_empty() {
+        return None;
+    }
+    let headers = billing_headers(
+        account.access_token,
+        account.uid,
+        account.enterprise_id,
+        account.domain,
+        "zh",
+    )
+    .ok()?;
+    let response = client
+        .post("https://copilot.tencent.com/v2/chat/rate-limit/progress")
+        .headers(headers)
+        .timeout(std::time::Duration::from_secs(5))
+        .json(&json!({"models": [model]}))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let body: Value = response.json().await.ok()?;
+    if body.get("code").is_none_or(|code| code != 0 && code != "0") {
+        return None;
+    }
+    let row = body
+        .pointer("/data/models")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|item| {
+            item.get("model").and_then(Value::as_str) == Some(model)
+                || item.get("shared_models").and_then(Value::as_array).is_some_and(|shared| {
+                    shared.iter().any(|name| name.as_str() == Some(model))
+                })
+        })?;
+    let used = row
+        .get("percent")
+        .and_then(Value::as_f64)
+        .or_else(|| row.get("percent").and_then(Value::as_i64).map(|v| v as f64))?
+        .floor()
+        .clamp(0.0, 100.0) as u32;
+    let remain_percent = 100 - used;
+    let reset_at = row
+        .get("reset_at")
+        .or_else(|| row.get("resetAt"))
+        .and_then(Value::as_i64)
+        .filter(|v| *v > 0)
+        .map(|secs| secs * 1000);
+    let now = chrono::Utc::now().timestamp_millis();
+    let view = if reset_at.is_some_and(|end| now >= end) || row.get("usage").is_none() && used == 0 {
+        "unused"
+    } else if remain_percent == 0 {
+        "exhausted"
+    } else if remain_percent <= 20 {
+        "low"
+    } else {
+        "normal"
+    };
+    Some(ModelFreeQuota {
+        remain_percent,
+        reset_at,
+        view: view.to_string(),
+    })
 }
 
 static ACTIVE_PROBES: std::sync::LazyLock<
@@ -174,6 +261,7 @@ async fn probe_with_client(
         keep_conversation,
         conversation_deleted: false,
         cleanup_error: None,
+        free_quota: None,
     };
     let created = if http_status == 429 {
         Err("WORKBUDDY_PROBE_RATE_LIMITED".to_string())
@@ -297,6 +385,7 @@ async fn probe_with_client(
             *error = error.replace(account.access_token, "<redacted>");
         }
     }
+    result.free_quota = fetch_model_free_quota(client, account, model).await;
     Ok(result)
 }
 

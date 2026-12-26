@@ -9866,6 +9866,9 @@
       "retained": "Test conversation kept",
       "cleanupFailed": "Could not delete the conversation. You can remove it manually later.",
       "protocolFailure": "Protocol verification is incomplete. Retry or check account authorization.",
+      "freeQuotaRemain": "{{percent}}% free quota left",
+      "freeQuotaReset": ", resets in {{duration}}",
+      "freeQuotaExhausted": "Free quota temporarily exhausted",
       "open": "Probe models"
     },
     "probeNotice": {

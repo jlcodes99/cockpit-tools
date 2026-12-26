@@ -9174,6 +9174,9 @@
       "retained": "Conversation de test conservée",
       "cleanupFailed": "Suppression impossible. Vous pouvez supprimer la conversation plus tard.",
       "protocolFailure": "Vérification du protocole incomplète. Réessayez ou vérifiez l’autorisation du compte.",
+      "freeQuotaRemain": "{{percent}} % de quota gratuit restant",
+      "freeQuotaReset": ", réinitialisation dans {{duration}}",
+      "freeQuotaExhausted": "Quota gratuit temporairement épuisé",
       "open": "Tester les modèles"
     },
     "probeNotice": {

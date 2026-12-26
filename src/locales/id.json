@@ -9355,6 +9355,9 @@
       "retained": "Percakapan uji disimpan",
       "cleanupFailed": "Percakapan gagal dihapus. Anda dapat menghapusnya secara manual nanti.",
       "protocolFailure": "Verifikasi protokol belum selesai. Coba lagi atau periksa otorisasi akun.",
+      "freeQuotaRemain": "Sisa kuota gratis {{percent}}%",
+      "freeQuotaReset": ", direset dalam {{duration}}",
+      "freeQuotaExhausted": "Kuota gratis sementara habis",
       "open": "Uji model"
     },
     "probeNotice": {
