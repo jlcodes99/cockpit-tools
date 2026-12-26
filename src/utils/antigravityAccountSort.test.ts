@@ -83,3 +83,88 @@ test('the same account objects are ranked afresh after a local quota reset', (t)
   t.mock.timers.tick(1000);
   assert.deepEqual(sorted(), ['0', '1']);
 });
+
+test('weekly reset order uses the nearest reset first in asc and latest first in desc', () => {
+  const accounts = [
+    { id: 'later', quota: { last_updated: 0, models: [{ name: 'claude:weekly', percentage: 10, reset_time: '2026-01-01T12:00:00Z' }] } },
+    { id: 'near', quota: { last_updated: 0, models: [{ name: 'gemini:weekly', percentage: 10, reset_time: '2026-01-01T02:00:00Z' }] } },
+    { id: 'latest', quota: { last_updated: 0, models: [{ name: 'carbon:weekly', percentage: 10, reset_time: '2026-01-02T00:00:00Z' }] } },
+  ] as Account[];
+  const order = (sortDirection: 'asc' | 'desc') => accounts.slice().sort(createAntigravityAccountComparator({
+    sortBy: 'weekly_reset', sortDirection, displayGroups: [],
+  })).map(({ id }) => id);
+
+  assert.deepEqual(order('asc'), ['near', 'later', 'latest']);
+  assert.deepEqual(order('desc'), ['latest', 'later', 'near']);
+});
+
+test('weekly reset order places missing and invalid reset times last in both directions', () => {
+  const accounts = [
+    { id: 'valid', quota: { last_updated: 0, models: [{ name: 'claude:weekly', percentage: 10, reset_time: '2026-01-01T02:00:00Z' }] } },
+    { id: 'empty', quota: { last_updated: 0, models: [{ name: 'gemini:weekly', percentage: 10, reset_time: '' }] } },
+    { id: 'invalid', quota: { last_updated: 0, models: [{ name: 'carbon:weekly', percentage: 10, reset_time: 'not-a-date' }] } },
+    { id: 'none', quota: { last_updated: 0, models: [{ name: 'gemini-5h', percentage: 10, reset_time: '2026-01-01T01:00:00Z' }] } },
+  ] as Account[];
+  const order = (sortDirection: 'asc' | 'desc') => accounts.slice().sort(createAntigravityAccountComparator({
+    sortBy: 'weekly_reset', sortDirection, displayGroups: [],
+  })).map(({ id }) => id);
+
+  assert.deepEqual(order('asc'), ['valid', 'empty', 'invalid', 'none']);
+  assert.deepEqual(order('desc'), ['valid', 'empty', 'invalid', 'none']);
+});
+
+test('weekly reset order uses the earliest of model and summary weekly windows', () => {
+  const accounts = [
+    {
+      id: 'multiple',
+      quota: {
+        last_updated: 0,
+        models: [
+          { name: 'claude:weekly', percentage: 10, reset_time: '2026-01-01T08:00:00Z' },
+          { name: 'gemini:weekly', percentage: 10, reset_time: '2026-01-01T04:00:00Z' },
+        ],
+      },
+    },
+    {
+      id: 'summary',
+      quota: {
+        last_updated: 0,
+        models: [],
+        quota_summary_groups: [{
+          id: 'weekly-group', name: 'Weekly', windows: [{
+            id: 'custom-window', period: 'weekly', percentage: 10,
+            reset_time: '2026-01-01T06:00:00Z',
+          }],
+        }],
+      },
+    },
+    { id: 'none', quota: { last_updated: 0, models: [] } },
+  ] as Account[];
+
+  const order = (sortDirection: 'asc' | 'desc') => accounts.slice().sort(createAntigravityAccountComparator({
+    sortBy: 'weekly_reset', sortDirection, displayGroups: [],
+  })).map(({ id }) => id);
+  assert.deepEqual(order('asc'), ['multiple', 'summary', 'none']);
+  assert.deepEqual(order('desc'), ['summary', 'multiple', 'none']);
+});
+
+test('weekly reset keeps the current account first and reads each account once', () => {
+  const reads = new Map<string, number>();
+  const accounts = [
+    { id: 'current', quota: { last_updated: 0, models: [{ name: 'claude:weekly', percentage: 10, reset_time: '2026-01-01T12:00:00Z' }] } },
+    { id: 'near', quota: { last_updated: 0, models: [{ name: 'gemini:weekly', percentage: 10, reset_time: '2026-01-01T02:00:00Z' }] } },
+    { id: 'later', quota: { last_updated: 0, models: [{ name: 'carbon:weekly', percentage: 10, reset_time: '2026-01-01T08:00:00Z' }] } },
+  ].map((account) => ({
+    ...account,
+    get quota() {
+      reads.set(account.id, (reads.get(account.id) ?? 0) + 1);
+      return account.quota;
+    },
+  })) as Account[];
+
+  const sorted = accounts.slice().sort(createAntigravityAccountComparator({
+    sortBy: 'weekly_reset', sortDirection: 'asc', displayGroups: [], currentAccountId: 'current',
+  }));
+  assert.deepEqual(sorted.map(({ id }) => id), ['current', 'near', 'later']);
+  assert.deepEqual([...reads.values()].sort(), [1, 1]);
+});

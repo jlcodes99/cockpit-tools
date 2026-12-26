@@ -2702,6 +2702,7 @@
       "createdAt": "Nach Erstellungszeit",
       "byGroup": "Nach Kontingent von {{group}}",
       "byGroupReset": "Nach Reset-Zeit von {{group}}",
+      "byWeeklyReset": "Nach wöchentlicher Quoten-Reset-Zeit",
       "descTooltip": "Absteigend, klicken für Aufsteigend",
       "ascTooltip": "Aufsteigend, klicken für Absteigend",
       "toggleDirection": "Sortierrichtung umschalten",

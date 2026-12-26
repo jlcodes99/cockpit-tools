@@ -94,6 +94,7 @@ import {
 } from '../presentation/platformAccountPresentation'
 import {
   ANTIGRAVITY_RESET_SORT_PREFIX,
+  ANTIGRAVITY_WEEKLY_RESET_SORT_BY,
   DEFAULT_ANTIGRAVITY_SORT_BY,
   createAntigravityAccountComparator,
   normalizeAntigravitySortBy,
@@ -962,7 +963,8 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       normalizedSortBy === 'created_at' ||
       normalizedSortBy === 'last_switched_at' ||
       normalizedSortBy === 'default' ||
-      normalizedSortBy === 'custom'
+      normalizedSortBy === 'custom' ||
+      normalizedSortBy === ANTIGRAVITY_WEEKLY_RESET_SORT_BY
     ) {
       return
     }

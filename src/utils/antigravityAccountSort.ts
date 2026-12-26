@@ -4,13 +4,17 @@ import {
   calculateGroupQuota,
   calculateOverallQuota,
 } from '../services/groupService';
-import { getAntigravityGroupResetTimestamp } from '../presentation/platformAccountPresentation';
+import {
+  getAntigravityGroupResetTimestamp,
+  getAntigravityWeeklyResetTimestamp,
+} from '../presentation/platformAccountPresentation';
 import { resolveEffectiveAntigravityQuota } from './antigravityQuotaReset';
 import { compareCurrentAccountFirst } from './currentAccountSort';
 
 export type AntigravitySortDirection = 'asc' | 'desc';
 
 export const ANTIGRAVITY_RESET_SORT_PREFIX = 'reset:';
+export const ANTIGRAVITY_WEEKLY_RESET_SORT_BY = 'weekly_reset';
 export const DEFAULT_ANTIGRAVITY_SORT_BY = 'overall';
 export const DEFAULT_ANTIGRAVITY_SORT_DIRECTION: AntigravitySortDirection = 'desc';
 
@@ -83,6 +87,27 @@ const compareByGroupReset = (
   return toDirectionValue(bReset - aReset, direction);
 };
 
+const compareByWeeklyReset = (
+  a: Account,
+  b: Account,
+  direction: AntigravitySortDirection,
+  now: number,
+  cache: Map<Account, number | null>,
+) => {
+  const getReset = (account: Account) => {
+    if (!cache.has(account)) {
+      cache.set(account, getAntigravityWeeklyResetTimestamp(account, now));
+    }
+    return cache.get(account) ?? null;
+  };
+  const aReset = getReset(a);
+  const bReset = getReset(b);
+  if (aReset === null && bReset === null) return 0;
+  if (aReset === null) return 1;
+  if (bReset === null) return -1;
+  return toDirectionValue(bReset - aReset, direction);
+};
+
 export interface AntigravityAccountSortOptions {
   sortBy: string;
   sortDirection: AntigravitySortDirection;
@@ -119,6 +144,7 @@ export const createAntigravityAccountComparator = ({
     : undefined;
   const now = Date.now();
   const scores = new Map<Account, { group: number; overall: number }>();
+  const weeklyResetTimes = new Map<Account, number | null>();
   const score = (account: Account) => {
     const cached = scores.get(account);
     if (cached) return cached;
@@ -157,6 +183,10 @@ export const createAntigravityAccountComparator = ({
 
     if (resetGroup) {
       return compareByGroupReset(a, b, sortDirection, resetGroup);
+    }
+
+    if (normalizedSortBy === ANTIGRAVITY_WEEKLY_RESET_SORT_BY) {
+      return compareByWeeklyReset(a, b, sortDirection, now, weeklyResetTimes);
     }
 
     const aScore = score(a);

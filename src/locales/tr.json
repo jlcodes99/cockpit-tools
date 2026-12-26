@@ -2702,6 +2702,7 @@
       "createdAt": "Oluşturma zamanına göre",
       "byGroup": "{{group}} kotasına göre",
       "byGroupReset": "{{group}} sıfırlama zamanına göre",
+      "byWeeklyReset": "Haftalık kota sıfırlama zamanına göre",
       "descTooltip": "Azalan, Artan için tıkla",
       "ascTooltip": "Artan, Azalan için tıkla",
       "toggleDirection": "Yönü değiştir",

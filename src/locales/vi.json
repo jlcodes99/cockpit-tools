@@ -2702,6 +2702,7 @@
       "createdAt": "Theo thời gian tạo",
       "byGroup": "Theo hạn mức {{group}}",
       "byGroupReset": "Theo thời gian đặt lại {{group}}",
+      "byWeeklyReset": "Theo thời gian đặt lại hạn mức hàng tuần",
       "descTooltip": "Giảm dần, nhấn để chuyển Tăng dần",
       "ascTooltip": "Tăng dần, nhấn để chuyển Giảm dần",
       "toggleDirection": "Đổi hướng sắp xếp",

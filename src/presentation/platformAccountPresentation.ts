@@ -723,6 +723,26 @@ export function getAntigravityQuotaDisplayItems(
   return result;
 }
 
+export function getAntigravityWeeklyResetTimestamp(
+  account: Account,
+  nowMs: number = Date.now(),
+): number | null {
+  if (account.disabled) {
+    return null;
+  }
+  const weeklyResetTimes = getAntigravityQuotaDisplayItems(account, [], { nowMs })
+    .filter(({ key }) => key.toLowerCase().endsWith(':weekly'))
+    .map(({ resetTime }) => {
+      const value = resetTime?.trim();
+      if (!value) return null;
+      const timestamp = Date.parse(value);
+      return Number.isFinite(timestamp) ? timestamp : null;
+    })
+    .filter((timestamp): timestamp is number => timestamp !== null);
+
+  return weeklyResetTimes.length > 0 ? Math.min(...weeklyResetTimes) : null;
+}
+
 const ANTIGRAVITY_QUOTA_WINDOW_IDS = new Set([
   '3p-5h', '3p-weekly', 'claude:5h', 'claude:weekly',
   'gemini-5h', 'gemini-weekly', 'gemini:5h', 'gemini:weekly',
