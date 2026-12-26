@@ -438,8 +438,8 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     name: "Atlas Cloud",
     baseUrls: ["https://api.atlascloud.ai/v1"],
     modelCatalog: ["openai/gpt-6.1-terra", "deepseek-ai/deepseek-v4-flash"],
-    website: "https://www.atlascloud.ai/",
-    apiKeyUrl: "https://console.atlascloud.ai/api-keys",
+    website: "https://www.atlascloud.ai/?utm_source=github&utm_medium=link&utm_campaign=cockpit-tools",
+    apiKeyUrl: "https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=cockpit-tools",
   },
   {
     id: "trustedrouter",
