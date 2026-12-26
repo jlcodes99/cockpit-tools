@@ -9174,6 +9174,9 @@
       "retained": "テスト会話を保存しました",
       "cleanupFailed": "会話を削除できません。後で手動削除できます。",
       "protocolFailure": "プロトコルの確認が未完了です。再試行するか認証を確認してください。",
+      "freeQuotaRemain": "無料枠残量 {{percent}}%",
+      "freeQuotaReset": "、{{duration}}後にリセット",
+      "freeQuotaExhausted": "無料枠は一時的に使い切れました",
       "open": "モデルを確認"
     },
     "probeNotice": {

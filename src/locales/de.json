@@ -9174,6 +9174,9 @@
       "retained": "Testunterhaltung behalten",
       "cleanupFailed": "Löschen fehlgeschlagen. Die Unterhaltung kann später manuell entfernt werden.",
       "protocolFailure": "Protokollprüfung unvollständig. Erneut versuchen oder Kontoberechtigung prüfen.",
+      "freeQuotaRemain": "{{percent}} % kostenloses Kontingent übrig",
+      "freeQuotaReset": ", wird in {{duration}} zurückgesetzt",
+      "freeQuotaExhausted": "Kostenloses Kontingent vorübergehend aufgebraucht",
       "open": "Modelle testen"
     },
     "probeNotice": {

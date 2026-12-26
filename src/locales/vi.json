@@ -9174,6 +9174,9 @@
       "retained": "Đã giữ cuộc trò chuyện thử",
       "cleanupFailed": "Không xóa được cuộc trò chuyện. Bạn có thể xóa thủ công sau.",
       "protocolFailure": "Chưa xác minh xong giao thức. Hãy thử lại hoặc kiểm tra quyền tài khoản.",
+      "freeQuotaRemain": "Còn lại {{percent}}% hạn mức miễn phí",
+      "freeQuotaReset": ", đặt lại sau {{duration}}",
+      "freeQuotaExhausted": "Hạn mức miễn phí tạm thời đã hết",
       "open": "Thử mô hình"
     },
     "probeNotice": {

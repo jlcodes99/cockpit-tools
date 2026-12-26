@@ -9174,6 +9174,9 @@
       "retained": "測試對話已保留",
       "cleanupFailed": "對話刪除失敗，可稍後手動清理。",
       "protocolFailure": "尚未完成協定確認，可重試或檢查帳號授權。",
+      "freeQuotaRemain": "免費額度剩餘 {{percent}}%",
+      "freeQuotaReset": "，{{duration}}後重置",
+      "freeQuotaExhausted": "免費額度暫時用盡",
       "open": "探測模型"
     },
     "probeNotice": {

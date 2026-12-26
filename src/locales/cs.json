@@ -9174,6 +9174,9 @@
       "retained": "Testovací konverzace ponechána",
       "cleanupFailed": "Konverzaci se nepodařilo smazat. Můžete ji později odstranit ručně.",
       "protocolFailure": "Ověření protokolu není dokončeno. Zkuste to znovu nebo ověřte oprávnění účtu.",
+      "freeQuotaRemain": "Zbývá {{percent}} % bezplatné kvóty",
+      "freeQuotaReset": ", obnoví se za {{duration}}",
+      "freeQuotaExhausted": "Bezplatná kvóta je dočasně vyčerpána",
       "open": "Testovat modely"
     },
     "probeNotice": {

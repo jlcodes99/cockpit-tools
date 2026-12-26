@@ -9174,6 +9174,9 @@
       "retained": "Test konuşması saklandı",
       "cleanupFailed": "Konuşma silinemedi. Daha sonra elle silebilirsiniz.",
       "protocolFailure": "Protokol doğrulaması tamamlanmadı. Yeniden deneyin veya hesap yetkisini kontrol edin.",
+      "freeQuotaRemain": "Ücretsiz kotanın {{percent}}%’i kaldı",
+      "freeQuotaReset": ", {{duration}} içinde sıfırlanır",
+      "freeQuotaExhausted": "Ücretsiz kota geçici olarak tükendi",
       "open": "Modelleri test et"
     },
     "probeNotice": {
