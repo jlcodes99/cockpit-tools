@@ -560,6 +560,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://brocod.ing",
     apiKeyUrl: "https://brocod.ing/keys",
   },
+  {
+    id: "bullmodel",
+    name: "BullModel",
+    baseUrls: ["https://api.bullmodel.com/v1"],
+    modelCatalog: ["gpt-6-luna", "gpt-6.2-sol"],
+    website: "https://www.bullmodel.com",
+    apiKeyUrl: "https://www.bullmodel.com/console/",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {

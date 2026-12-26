@@ -182,6 +182,26 @@ test("Brocoding Claude Desktop preset maps the desktop roles locally", () => {
   );
 });
 
+test("BullModel Claude Code preset maps every role to a BullModel model", () => {
+  const preset = findClaudeApiProviderPresetById("bullmodel");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.bullmodel.com"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "claude-sonnet-5.5");
+  assert.deepEqual(preset.modelCatalog, ["claude-sonnet-5.5", "claude-haiku-5.5", "claude-opus-5.5"]);
+});
+
+test("BullModel Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("bullmodel");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5.5"],
+  );
+});
+
 test("both MiniMax Claude Code catalogs offer M4", () => {
   for (const presetId of ["minimax", "minimax_global"]) {
     const preset = findClaudeApiProviderPresetById(presetId);
