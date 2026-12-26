@@ -540,11 +540,18 @@ fn adopt_newer_login(account: &mut CodebuddyAccount, local: CodebuddyOAuthComple
 
 async fn refresh_source(account: &CodebuddyAccount) -> (CodebuddyAccount, bool) {
     let mut source = account.clone();
-    let due = super::provider_token_keeper::codebuddy_cn_due(account.expires_at);
-    if !due && account.status.as_deref() != Some("expired") {
+    // IDE 可能已自行刷新并把更新的登录态写回 state.vscdb。每次刷新前都先同步
+    // 这代凭据（adopt_newer_login 只接受同用户、同租户、更新时间更晚的完整 grant），
+    // 避免 cockpit 用旧 token 反复轮询配额，反而触发服务端判定会话失效。
+    let desktop = current_desktop_login(account).await;
+    if let Some((local, _)) = desktop.as_ref() {
+        adopt_newer_login(&mut source, local.clone());
+    }
+    let due = super::provider_token_keeper::codebuddy_cn_due(source.expires_at);
+    if !due && source.status.as_deref() != Some("expired") {
         return (source, false);
     }
-    if let Some((local, running)) = current_desktop_login(account).await {
+    if let Some((local, running)) = desktop {
         let owned = running && source.uid.is_some() && local.uid.is_some()
             && super::provider_token_keeper::same_buddy_owner(
                 source.uid.as_deref(), source.enterprise_id.as_deref(),
@@ -553,7 +560,7 @@ async fn refresh_source(account: &CodebuddyAccount) -> (CodebuddyAccount, bool) 
                 &source.access_token, source.refresh_token.as_deref(),
                 &local.access_token, local.refresh_token.as_deref(),
             );
-        if owned || adopt_newer_login(&mut source, local) {
+        if owned {
             return (source, false);
         }
     }

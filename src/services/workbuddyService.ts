@@ -165,6 +165,15 @@ export async function listWorkbuddyWebviewSessions(): Promise<WorkviewSessionInf
 
 export type WorkbuddyModelProbeStatus = 'available' | 'rate_limited' | 'error' | 'unknown';
 
+export interface ModelFreeQuota {
+  /** 免费额度剩余百分比（0-100） */
+  remainPercent: number;
+  /** 重置时间（毫秒时间戳） */
+  resetAt: number | null;
+  /** unused / normal / low / exhausted / credit_using */
+  view: string;
+}
+
 export interface WorkbuddyModelProbeResult {
   status: WorkbuddyModelProbeStatus;
   httpStatus: number | null;
@@ -175,6 +184,8 @@ export interface WorkbuddyModelProbeResult {
   keepConversation: boolean;
   conversationDeleted: boolean;
   cleanupError: string | null;
+  /** 按模型的免费额度进度（best-effort） */
+  freeQuota: ModelFreeQuota | null;
 }
 
 /**

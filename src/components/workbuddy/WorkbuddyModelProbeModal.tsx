@@ -96,6 +96,13 @@ function statusMeta(status: CellStatus): { icon: LucideIcon; className: string; 
   }
 }
 
+function formatFreeQuotaDuration(ms: number): string {
+  if (ms < 60_000) return '1 分钟';
+  const hours = Math.floor(ms / 3_600_000);
+  const minutes = Math.floor((ms % 3_600_000) / 60_000);
+  return hours > 0 ? `${hours} 小时 ${minutes} 分钟` : `${minutes} 分钟`;
+}
+
 function formatShortTime(timestamp: number): string {
   const date = new Date(timestamp);
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -393,6 +400,19 @@ export function WorkbuddyModelProbeModal({
                       {t(`workbuddy.modelProbe.${activeStatus.key}`)}
                     </span>
                   </div>
+                  {activePair.cell?.result?.freeQuota && (
+                    <p className="wb-probe-free-quota">
+                      {activePair.cell.result.freeQuota.view === 'exhausted'
+                        ? t('workbuddy.modelProbe.freeQuotaExhausted')
+                        : `${t('workbuddy.modelProbe.freeQuotaRemain', { percent: activePair.cell.result.freeQuota.remainPercent })}${
+                            activePair.cell.result.freeQuota.resetAt
+                              ? t('workbuddy.modelProbe.freeQuotaReset', {
+                                  duration: formatFreeQuotaDuration(activePair.cell.result.freeQuota.resetAt - Date.now()),
+                                })
+                              : ''
+                          }`}
+                    </p>
+                  )}
                   {activePair.cell?.result?.message && <p>{diagnostic(activePair.cell.result.message)}</p>}
                   {activePair.cell?.error && <p>{diagnostic(activePair.cell.error)}</p>}
                   {activePair.cell?.result?.reply && (

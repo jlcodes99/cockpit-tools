@@ -16,6 +16,26 @@ fn normalized_model_name(value: &str) -> String {
         .collect()
 }
 
+/// 服务端在免费额度内会把付费模型路由到 `-free` 变体（如请求 hy4.1-flash、
+/// 实际执行 hy4.1-flash-free），并在 usage.model 上报带后缀的名字。这类别名
+/// 属于同一模型的计费线切换，不是 set_model 失效，探测应视为成功。
+fn models_equivalent(ran: &str, expected: &str) -> bool {
+    let normalize = |value: &str| normalized_model_name(value);
+    let ran_norm = normalize(ran);
+    let want_norm = normalize(expected);
+    if ran_norm == want_norm {
+        return true;
+    }
+    for alias in ["free", "paid", "lite"] {
+        if let Some(stripped) = ran_norm.strip_suffix(alias) {
+            if !stripped.is_empty() && stripped == want_norm {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PromptResult {
     Pending,
@@ -58,6 +78,7 @@ pub(super) fn looks_rate_limited(text: &str) -> bool {
         || text.contains("429")
         || low.contains("quota")
         || low.contains("rate limit")
+        || low.contains("rate_limited")
         || low.contains("exceed")
         || low.contains("too many")
 }
@@ -448,15 +469,12 @@ impl ReplyDecoder {
                     .pointer("/result/usage/model")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                if !ran.is_empty() && !outcome.expected_model.is_empty() {
-                    let (ran_n, want_n) = (
-                        normalized_model_name(ran),
-                        normalized_model_name(&outcome.expected_model),
-                    );
-                    if !ran_n.is_empty() && !want_n.is_empty() && ran_n != want_n {
-                        outcome.error =
-                            Some(format!("WORKBUDDY_PROBE_MODEL_MISMATCH (server ran {ran})"));
-                    }
+                if !ran.is_empty()
+                    && !outcome.expected_model.is_empty()
+                    && !models_equivalent(ran, &outcome.expected_model)
+                {
+                    outcome.error =
+                        Some(format!("WORKBUDDY_PROBE_MODEL_MISMATCH (server ran {ran})"));
                 }
             }
             return;
@@ -496,5 +514,27 @@ impl ReplyDecoder {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod probe_classification_tests {
+    use super::*;
+
+    #[test]
+    fn free_quota_routing_is_not_a_model_mismatch() {
+        // 免费额度内服务端把 hy4.1-flash 路由到 hy4.1-flash-free，探测应判成功。
+        assert!(models_equivalent("hy4.1-flash-free", "hy4.1-flash"));
+        assert!(models_equivalent("hy4.1-flash", "hy4.1-flash"));
+        assert!(models_equivalent("HY4.1-FLASH-FREE", "hy4.1-flash"));
+        assert!(!models_equivalent("hy4.1-pro", "hy4.1-flash"));
+        assert!(!models_equivalent("glm-5.4", "hy4.1-flash"));
+    }
+
+    #[test]
+    fn rate_limited_probe_code_is_classified_as_rate_limited() {
+        assert!(looks_rate_limited("WORKBUDDY_PROBE_RATE_LIMITED"));
+        assert!(looks_rate_limited("429 超出频率限制"));
+        assert!(!looks_rate_limited("WORKBUDDY_PROBE_MODEL_MISMATCH (server ran hy4.1-flash-free)"));
     }
 }

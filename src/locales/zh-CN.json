@@ -9866,6 +9866,9 @@
       "retained": "测试会话已保留",
       "cleanupFailed": "会话删除失败，可稍后手动清理。",
       "protocolFailure": "尚未完成协议确认，可重试或检查账号授权。",
+      "freeQuotaRemain": "免费额度剩余 {{percent}}%",
+      "freeQuotaReset": "，{{duration}}后重置",
+      "freeQuotaExhausted": "免费额度暂时用尽",
       "open": "探测模型"
     },
     "probeNotice": {
