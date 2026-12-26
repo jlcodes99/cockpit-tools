@@ -7942,14 +7942,14 @@
         "success": "已重绑 {{count}} 个本地会话。"
       }
     },
-    "title": "CodeBuddy 账号管理",
-    "noAccounts": "暂无 CodeBuddy 账号",
-    "addAccount": "添加 CodeBuddy 账号",
+    "title": "WorkBuddy Code 账号管理",
+    "noAccounts": "暂无 WorkBuddy Code 账号",
+    "addAccount": "添加 WorkBuddy Code 账号",
     "flowNotice": {
-      "title": "CodeBuddy 账号管理说明（点击展开/收起）",
-      "desc": "切换账号需读取 CodeBuddy 本地认证存储并调用系统凭据服务进行加解密，数据仅在本地处理。",
-      "permission": "权限范围：读取 CodeBuddy 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。",
-      "network": "网络范围：OAuth 授权登录与 Token 刷新需联网请求 codebuddy.ai；配额查询需调用计费 API。不上传本地密钥或凭证。"
+      "title": "WorkBuddy Code 账号管理说明（点击展开/收起）",
+      "desc": "切换账号需读取 WorkBuddy Code 本地认证存储并调用系统凭据服务进行加解密，数据仅在本地处理。",
+      "permission": "权限范围：读取 WorkBuddy Code 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。",
+      "network": "网络范围：OAuth 授权登录与 Token 刷新需联网请求 copilot.tencent.com；配额查询需调用计费 API。不上传本地密钥或凭证。"
     },
     "nickname": "昵称",
     "enterprise": "企业",
@@ -7960,8 +7960,8 @@
     "usageViewDetail": "查看详情",
     "usageDetailTitle": "用量状态详情",
     "oauthWaiting": "等待授权完成...",
-    "oauthDesc": "点击下方按钮将在浏览器中打开 CodeBuddy 授权页面。",
-    "oauthDescWebview": "点击下方按钮将在内置 WebView 中打开 CodeBuddy 授权页面。",
+    "oauthDesc": "点击下方按钮将在浏览器中打开 WorkBuddy Code 授权页面。",
+    "oauthDescWebview": "点击下方按钮将在内置 WebView 中打开 WorkBuddy Code 授权页面。",
     "oauthFeature": {
       "oauth": {
         "title": "仅授权 IDE 登录信息",
@@ -7997,13 +7997,13 @@
         "loginConfirm": "请在页面中完成登录并确认授权。"
       }
     },
-    "tokenDesc": "粘贴 CodeBuddy 的 access token：",
-    "jsonDesc": "选择包含 CodeBuddy 账号的 JSON 文件：",
+    "tokenDesc": "粘贴 WorkBuddy Code 的 access token：",
+    "jsonDesc": "选择包含 WorkBuddy Code 账号的 JSON 文件：",
     "import": {
-      "localDesc": "支持从本机 CodeBuddy 客户端或 JSON 文件导入账号数据。",
-      "localClient": "从本机 CodeBuddy 导入"
+      "localDesc": "支持从本机 WorkBuddy Code 客户端或 JSON 文件导入账号数据。",
+      "localClient": "从本机 WorkBuddy Code 导入"
     },
-    "search": "搜索 CodeBuddy 账号...",
+    "search": "搜索 WorkBuddy Code 账号...",
     "quota": {
       "usedOfTotal": "{{used}} / {{total}}"
     },

@@ -634,18 +634,18 @@ export function CodebuddyAccountsPage() {
         <button type="button" className="ghcp-flow-notice-toggle" onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)}>
           <div className="ghcp-flow-notice-title">
             <CircleAlert size={16} />
-            <span>{t('codebuddy.flowNotice.title', 'CodeBuddy 账号管理说明（点击展开/收起）')}</span>
+            <span>{t('codebuddy.flowNotice.title', 'WorkBuddy Code 账号管理说明（点击展开/收起）')}</span>
           </div>
           <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
         </button>
         {!isFlowNoticeCollapsed && (
           <div className="ghcp-flow-notice-body">
             <div className="ghcp-flow-notice-desc">
-              {t('codebuddy.flowNotice.desc', '切换账号需读取 CodeBuddy 本地认证存储并调用系统凭据服务进行加解密，数据仅在本地处理。')}
+              {t('codebuddy.flowNotice.desc', '切换账号需读取 WorkBuddy Code 本地认证存储并调用系统凭据服务进行加解密，数据仅在本地处理。')}
             </div>
             <ul className="ghcp-flow-notice-list">
-              <li>{t('codebuddy.flowNotice.permission', '权限范围：读取 CodeBuddy 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。')}</li>
-              <li>{t('codebuddy.flowNotice.network', '网络范围：OAuth 授权登录与 Token 刷新需联网请求 codebuddy.ai；配额查询需调用计费 API。不上传本地密钥或凭证。')}</li>
+              <li>{t('codebuddy.flowNotice.permission', '权限范围：读取 WorkBuddy Code 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。')}</li>
+              <li>{t('codebuddy.flowNotice.network', '网络范围：OAuth 授权登录与 Token 刷新需联网请求 copilot.tencent.com；配额查询需调用计费 API。不上传本地密钥或凭证。')}</li>
             </ul>
           </div>
         )}
@@ -662,7 +662,7 @@ export function CodebuddyAccountsPage() {
         <div className="toolbar-left">
           <div className="search-box">
             <Search size={16} className="search-icon" />
-            <input type="text" placeholder={t('codebuddy.search', '搜索 CodeBuddy 账号...')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+            <input type="text" placeholder={t('codebuddy.search', '搜索 WorkBuddy Code 账号...')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
           </div>
           <div className="view-switcher">
             <button className={`view-btn ${viewMode === 'list' ? 'active' : ''}`} onClick={() => setViewMode('list')} title={t('common.shared.view.list', '列表视图')}><List size={16} /></button>
@@ -744,7 +744,7 @@ export function CodebuddyAccountsPage() {
         <div className="empty-state">
           <Globe size={48} />
           <h3>{t('common.shared.empty.title', '暂无账号')}</h3>
-          <p>{t('codebuddy.noAccounts', '暂无 CodeBuddy 账号')}</p>
+          <p>{t('codebuddy.noAccounts', '暂无 WorkBuddy Code 账号')}</p>
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '16px' }}>
             <button className="btn btn-primary" onClick={() => openAddModal('oauth')}>
               <Plus size={16} /> {t('common.shared.addAccount', '添加账号')}
@@ -833,7 +833,7 @@ export function CodebuddyAccountsPage() {
         <div className="modal-overlay">
             <div className="modal-content ghcp-add-modal platform-account-add-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{t('codebuddy.addAccount', '添加 CodeBuddy 账号')}</h2>
+              <h2>{t('codebuddy.addAccount', '添加 WorkBuddy Code 账号')}</h2>
               <button className="modal-close" onClick={closeAddModal}><X size={18} /></button>
             </div>
             <div data-guide-methods className="modal-tabs">
@@ -846,7 +846,7 @@ export function CodebuddyAccountsPage() {
               {addTab === 'oauth' && (
                 <div className="add-section oauth-section">
                   <p className="section-desc">
-                    {t('codebuddy.oauthDesc', '点击下方按钮将在浏览器中打开 CodeBuddy 授权页面。')}
+                    {t('codebuddy.oauthDesc', '点击下方按钮将在浏览器中打开 WorkBuddy Code 授权页面。')}
                   </p>
                   <div className="codebuddy-oauth-feature-card oauth">
                     <p className="feature-title">
@@ -927,7 +927,7 @@ export function CodebuddyAccountsPage() {
               )}
               {addTab === 'token' && (
                 <div className="add-section token-section">
-                  <p className="section-desc">{t('codebuddy.tokenDesc', '粘贴 CodeBuddy 的 access token：')}</p>
+                  <p className="section-desc">{t('codebuddy.tokenDesc', '粘贴 WorkBuddy Code 的 access token：')}</p>
                   <textarea className="token-input" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder={t('common.shared.token.placeholder', '粘贴 Token 或 JSON...')} />
                   <button className="btn btn-primary btn-full" onClick={handleTokenImport} disabled={importing || !tokenInput.trim()}>
                     {importing ? <RefreshCw size={16} className="loading-spinner" /> : <Download size={16} />}
@@ -937,10 +937,10 @@ export function CodebuddyAccountsPage() {
               )}
               {addTab === 'json' && (
                 <div className="add-section json-section">
-                  <p className="section-desc">{t('codebuddy.import.localDesc', '支持从本机 CodeBuddy 客户端或 JSON 文件导入账号数据。')}</p>
+                  <p className="section-desc">{t('codebuddy.import.localDesc', '支持从本机 WorkBuddy Code 客户端或 JSON 文件导入账号数据。')}</p>
                   <button className="btn btn-secondary btn-full" onClick={() => handleImportFromLocal?.()} disabled={importing}>
                     {importing ? <RefreshCw size={16} className="loading-spinner" /> : <Database size={16} />}
-                    {t('codebuddy.import.localClient', '从本机 CodeBuddy 导入')}
+                    {t('codebuddy.import.localClient', '从本机 WorkBuddy Code 导入')}
                   </button>
                   <div className="oauth-hint" style={{ margin: '8px 0 4px' }}>{t('common.shared.import.orJson', '或从 JSON 文件导入')}</div>
                   <input ref={importFileInputRef} type="file" accept="application/json" style={{ display: 'none' }}
