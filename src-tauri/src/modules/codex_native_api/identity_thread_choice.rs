@@ -89,6 +89,41 @@ pub(super) fn selected(
     }))
 }
 
+/// Resolve a thread's explicit choice, inheriting from an explicitly named
+/// ancestor when the thread itself has none. Derived requests (a spawn
+/// parent's subagent, or a non-user fork such as thread/sample) follow the
+/// choice the user pinned on the originating thread instead of being
+/// auto-assigned to another billing channel. An explicit automatic row on
+/// the thread itself (pinned before, then switched back) blocks
+/// inheritance. Callers must never pass a shared root session ID as an
+/// ancestor; only explicit parent/fork identities belong here.
+pub(super) fn selected_with_inheritance(
+    conn: &Connection,
+    caller: &str,
+    thread: Option<&str>,
+    parent_thread: Option<&str>,
+    forked_from_thread: Option<&str>,
+) -> Result<Option<Selection>, ServiceError> {
+    if let Some(id) = thread.and_then(|id| uuid::Uuid::parse_str(id).ok()) {
+        let own = read(conn, caller, &id.to_string()).map_err(storage)?;
+        if own.revision > 0 {
+            return Ok(own.account.map(|account| Selection {
+                thread: id.to_string(),
+                account,
+                revision: own.revision,
+            }));
+        }
+    }
+    for ancestor in [parent_thread, forked_from_thread] {
+        if ancestor.is_some() && ancestor != thread {
+            if let Some(selection) = selected(conn, caller, ancestor)? {
+                return Ok(Some(selection));
+            }
+        }
+    }
+    Ok(None)
+}
+
 impl IdentityStore {
     /// ACP uses its own continuation store, so it has no Responses read transaction.
     pub(in crate::modules::codex_native_api) fn acp_thread_choice(
@@ -180,5 +215,68 @@ mod tests {
             .unwrap()
             .is_none());
         assert_eq!(read(&other, "k", &thread).unwrap().account, None);
+    }
+
+    #[test]
+    fn derived_threads_inherit_the_originating_threads_explicit_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("identity.sqlite")).unwrap();
+        initialize(&conn).unwrap();
+        let parent = uuid::Uuid::new_v4().to_string();
+        let child = uuid::Uuid::new_v4().to_string();
+        let fork = uuid::Uuid::new_v4().to_string();
+        set(&mut conn, "k", &parent, 0, Some("pinned-api"))
+            .unwrap()
+            .unwrap();
+
+        // Spawn child and derived fork both follow the parent's pin.
+        for thread in [&child, &fork] {
+            let inherited =
+                selected_with_inheritance(&conn, "k", Some(thread), Some(&parent), None)
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(inherited.account, "pinned-api");
+            assert_eq!(inherited.thread, parent);
+        }
+        let inherited = selected_with_inheritance(&conn, "k", Some(&fork), None, Some(&parent))
+            .unwrap()
+            .unwrap();
+        assert_eq!(inherited.account, "pinned-api");
+
+        // The thread's own pin wins over the ancestor's.
+        set(&mut conn, "k", &child, 0, Some("own-team"))
+            .unwrap()
+            .unwrap();
+        let own = selected_with_inheritance(&conn, "k", Some(&child), Some(&parent), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(own.account, "own-team");
+
+        // Switching the child back to automatic leaves a row that blocks
+        // inheritance instead of silently re-inheriting the parent pin.
+        set(&mut conn, "k", &child, 1, None).unwrap().unwrap();
+        assert_eq!(
+            selected_with_inheritance(&conn, "k", Some(&child), Some(&parent), None).unwrap(),
+            None
+        );
+
+        // No ancestor, a non-UUID ancestor, the thread itself, and another
+        // caller never inherit.
+        assert_eq!(
+            selected_with_inheritance(&conn, "k", Some(&fork), None, None).unwrap(),
+            None
+        );
+        assert_eq!(
+            selected_with_inheritance(&conn, "k", Some(&fork), Some("not-a-uuid"), None).unwrap(),
+            None
+        );
+        assert_eq!(
+            selected_with_inheritance(&conn, "k", Some(&fork), Some(&fork), None).unwrap(),
+            None
+        );
+        assert_eq!(
+            selected_with_inheritance(&conn, "other", Some(&fork), Some(&parent), None).unwrap(),
+            None
+        );
     }
 }
