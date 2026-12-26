@@ -591,6 +591,7 @@ pub fn encode_with_group(
                     value["url"] = json!(g
                         .url
                         .as_deref()
+                        .filter(|url| !url.trim().is_empty())
                         .unwrap_or("https://www.gstatic.com/generate_204"));
                     value["interval"] = json!(g.interval.unwrap_or(180));
                     if g.kind == "url-test" {

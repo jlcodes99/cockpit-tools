@@ -212,6 +212,7 @@ fn node_udp(node: &parser::ParsedNode) -> Option<bool> {
 fn latency_url(group: Option<&parser::ParsedGroup>) -> Result<String, String> {
     let raw = group
         .and_then(|group| group.url.as_deref())
+        .filter(|url| !url.trim().is_empty())
         .unwrap_or(DEFAULT_LATENCY_URL);
     let url = url::Url::parse(raw).map_err(|_| "CATALOG_INVALID")?;
     if raw.len() > 2048
@@ -2057,5 +2058,66 @@ pub async fn auto_refresh_loop() {
                 tokio::task::yield_now().await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod latency_url_tests {
+    use super::*;
+
+    fn group(url: Option<&str>) -> parser::ParsedGroup {
+        parser::ParsedGroup {
+            id: "g".into(),
+            name: "g".into(),
+            kind: "select".into(),
+            members: Vec::new(),
+            url: url.map(str::to_owned),
+            interval: None,
+            tolerance: None,
+            error: None,
+            native: None,
+        }
+    }
+
+    #[test]
+    fn empty_group_url_falls_back_to_default() {
+        // Native Mihomo profiles report "testUrl": "" for select groups
+        // without a health-check URL; cached catalogs may already hold it.
+        assert_eq!(
+            latency_url(Some(&group(Some("")))).unwrap(),
+            DEFAULT_LATENCY_URL
+        );
+        assert_eq!(
+            latency_url(Some(&group(Some("  ")))).unwrap(),
+            DEFAULT_LATENCY_URL
+        );
+        assert_eq!(
+            latency_url(Some(&group(None))).unwrap(),
+            DEFAULT_LATENCY_URL
+        );
+        assert_eq!(latency_url(None).unwrap(), DEFAULT_LATENCY_URL);
+    }
+
+    #[test]
+    fn custom_group_url_is_kept_and_invalid_still_rejected() {
+        assert_eq!(
+            latency_url(Some(&group(Some(
+                "https://example.com/generate_204"
+            ))))
+            .unwrap(),
+            "https://example.com/generate_204"
+        );
+        assert_eq!(
+            latency_url(Some(&group(Some("not a url")))).unwrap_err(),
+            "CATALOG_INVALID"
+        );
+        assert_eq!(
+            public_latency_url(&group(Some(""))).as_deref(),
+            Some(DEFAULT_LATENCY_URL)
+        );
+        assert_eq!(
+            public_latency_url(&group(Some("https://example.com/check?token=x"))),
+            None
+        );
     }
 }
