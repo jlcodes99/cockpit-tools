@@ -2964,6 +2964,7 @@
       "createdAt": "按创建时间",
       "byGroup": "按 {{group}} 配额",
       "byGroupReset": "按 {{group}} 重置时间",
+      "byWeeklyReset": "按周额度重置时间",
       "descTooltip": "当前：降序，点击切换为升序",
       "ascTooltip": "当前：升序，点击切换为降序",
       "toggleDirection": "切换排序方向",

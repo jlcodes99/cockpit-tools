@@ -2702,6 +2702,7 @@
       "createdAt": "Według daty utworzenia",
       "byGroup": "Według limitu {{group}}",
       "byGroupReset": "Według czasu resetu {{group}}",
+      "byWeeklyReset": "Według czasu resetu tygodniowego limitu",
       "descTooltip": "Malejąco, kliknij dla rosnąco",
       "ascTooltip": "Rosnąco, kliknij dla malejąco",
       "toggleDirection": "Zmień kierunek",

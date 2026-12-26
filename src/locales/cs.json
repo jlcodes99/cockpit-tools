@@ -2702,6 +2702,7 @@
       "createdAt": "Podle data vytvoření",
       "byGroup": "Podle kvóty {{group}}",
       "byGroupReset": "Podle času resetu {{group}}",
+      "byWeeklyReset": "Podle času týdenního resetu kvóty",
       "descTooltip": "Sestupně, kliknutím přepnete na vzestupně",
       "ascTooltip": "Vzestupně, kliknutím přepnete na sestupně",
       "toggleDirection": "Přepnout směr řazení",

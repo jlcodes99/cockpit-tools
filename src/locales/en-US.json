@@ -2954,6 +2954,7 @@
       "createdAt": "By creation time",
       "byGroup": "By {{group}} quota",
       "byGroupReset": "By {{group}} reset time",
+      "byWeeklyReset": "By weekly reset time",
       "descTooltip": "Desc, click to switch to Asc",
       "ascTooltip": "Asc, click to switch to Desc",
       "toggleDirection": "Toggle sort direction",

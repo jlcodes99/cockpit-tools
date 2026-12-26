@@ -2702,6 +2702,7 @@
       "createdAt": "Par date de création",
       "byGroup": "Par quota de {{group}}",
       "byGroupReset": "Par heure de réinitialisation de {{group}}",
+      "byWeeklyReset": "Par heure de réinitialisation du quota hebdomadaire",
       "descTooltip": "Descendant, cliquer pour Ascendant",
       "ascTooltip": "Ascendant, cliquer pour Descendant",
       "toggleDirection": "Changer la direction",

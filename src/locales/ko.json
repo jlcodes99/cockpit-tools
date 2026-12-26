@@ -2702,6 +2702,7 @@
       "createdAt": "생성 시간순",
       "byGroup": "{{group}} 할당량순",
       "byGroupReset": "{{group}} 재설정 시간",
+      "byWeeklyReset": "주간 할당량 재설정 시간",
       "descTooltip": "내림차순, 오름차순으로 전환 클릭",
       "ascTooltip": "오름차순, 내림차순으로 전환 클릭",
       "toggleDirection": "정렬 방향 전환",

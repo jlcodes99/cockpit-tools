@@ -2702,6 +2702,7 @@
       "createdAt": "作成日時順",
       "byGroup": "{{group}} クォータ順",
       "byGroupReset": "{{group}} リセット時間順",
+      "byWeeklyReset": "週次クォータのリセット時間順",
       "descTooltip": "降順（クリックで昇順へ）",
       "ascTooltip": "昇順（クリックで降順へ）",
       "toggleDirection": "並べ替え順序を切り替え",

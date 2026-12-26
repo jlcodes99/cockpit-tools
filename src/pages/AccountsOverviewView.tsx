@@ -24,7 +24,10 @@ import { AntigravityErrorActions, AntigravityErrorDialog } from '../components/a
 import { formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
 import { ModalErrorMessage } from '../components/ModalErrorMessage';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
-import { ANTIGRAVITY_RESET_SORT_PREFIX } from '../utils/antigravityAccountSort';
+import {
+  ANTIGRAVITY_RESET_SORT_PREFIX,
+  ANTIGRAVITY_WEEKLY_RESET_SORT_BY,
+} from '../utils/antigravityAccountSort';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { AntigravityCommonSettings } from '../components/antigravity/AntigravityDesktopSettings';
 import { DiagnosticStatus, DiagnosticText } from '../components/DiagnosticDialog';
@@ -401,6 +404,10 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                       defaultValue: `按 ${group.name} 重置时间`,
                     }),
                   })),
+                  {
+                    value: ANTIGRAVITY_WEEKLY_RESET_SORT_BY,
+                    label: t('accounts.sort.byWeeklyReset', '按周额度重置时间'),
+                  },
                   {
                     value: 'custom',
                     label: t('common.shared.sort.custom'),

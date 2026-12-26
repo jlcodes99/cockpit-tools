@@ -2702,6 +2702,7 @@
       "createdAt": "按創建時間",
       "byGroup": "按 {{group}} 配額",
       "byGroupReset": "按 {{group}} 重置時間",
+      "byWeeklyReset": "按週額度重置時間",
       "descTooltip": "當前：降序，點擊切換為昇序",
       "ascTooltip": "當前：昇序，點擊切換為降序",
       "toggleDirection": "切換排序方向",

@@ -2749,6 +2749,7 @@
       "createdAt": "Berdasarkan waktu pembuatan",
       "byGroup": "Berdasarkan kuota {{group}}",
       "byGroupReset": "Berdasarkan waktu reset {{group}}",
+      "byWeeklyReset": "Berdasarkan waktu reset kuota mingguan",
       "descTooltip": "Menurun, klik untuk beralih ke menaik",
       "ascTooltip": "Menaik, klik untuk beralih ke menurun",
       "toggleDirection": "Ubah arah urutan",
