@@ -251,6 +251,7 @@ struct Fixture {
     handle: Handle,
     host: Arc<NetworkHost>,
     seen: Arc<Mutex<Vec<usize>>>,
+    captured: Arc<Mutex<Vec<Option<Value>>>>,
     deepseek_requests: Arc<Mutex<Vec<(usize, Option<Value>)>>>,
     upstream: JoinHandle<()>,
     _temp: tempfile::TempDir,
@@ -281,10 +282,31 @@ impl Fixture {
         deepseek: bool,
         reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
     ) -> Self {
+        Self::start_with_route_capture(policy, oauth, wire_api, deepseek, false, reply).await
+    }
+
+    async fn start_capturing(
+        policy: ExecutionPolicy,
+        oauth: bool,
+        reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
+    ) -> Self {
+        Self::start_with_route_capture(policy, oauth, WireApi::Responses, false, true, reply).await
+    }
+
+    async fn start_with_route_capture(
+        policy: ExecutionPolicy,
+        oauth: bool,
+        wire_api: WireApi,
+        deepseek: bool,
+        capture_body: bool,
+        reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let received = seen.clone();
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let captured_received = captured.clone();
         let deepseek_requests = Arc::new(Mutex::new(Vec::new()));
         let deepseek_received = deepseek_requests.clone();
         let reply = Arc::new(reply);
@@ -296,16 +318,20 @@ impl Fixture {
                         let (mut socket, peer) = accepted.unwrap();
                         assert!(peer.ip().is_loopback());
                         let received = received.clone();
+                        let captured_received = captured_received.clone();
                         let deepseek_received = deepseek_received.clone();
                         let reply = reply.clone();
                         connections.spawn(async move {
-                            let Ok((account, bytes, body)) = read_request(&mut socket, deepseek).await else { return; };
+                            let Ok((account, bytes, body)) = read_request(&mut socket, capture_body || deepseek).await else { return; };
                             let sequence = {
                                 let mut requests = received.lock().unwrap();
                                 let sequence = requests.len();
                                 requests.push(account);
                                 sequence
                             };
+                            if capture_body {
+                                captured_received.lock().unwrap().push(body.clone());
+                            }
                             let response = if deepseek {
                                 let oversized = body.is_none();
                                 deepseek_received.lock().unwrap().push((bytes, body));
@@ -369,6 +395,7 @@ impl Fixture {
             handle,
             host,
             seen,
+            captured,
             deepseek_requests,
             upstream,
             _temp: temp,
@@ -1095,4 +1122,81 @@ async fn switch_notice_http_only_decorates_compatible_clients_after_actual_switc
         }
         fixture.finish().await;
     }
+}
+
+fn compaction_metadata(kind: &str) -> String {
+    json!({"request_kind":kind,"thread_id":"compaction-thread"}).to_string()
+}
+
+#[tokio::test]
+async fn local_compaction_restores_tools_from_the_same_session() {
+    let fixture = Fixture::start_capturing(policy(), false, |_, _| success()).await;
+    let tools = json!([{"type":"function","name":"search","parameters":{"type":"object"}}]);
+    let normal = json!({
+        "model":"model",
+        "input":[{"role":"user","content":"turn"}],
+        "prompt_cache_key":"compaction-cache",
+        "client_metadata":{"x-codex-turn-metadata":compaction_metadata("turn")},
+        "tools":tools,
+        "parallel_tool_calls":true,
+        "stream":false
+    });
+    let compact = json!({
+        "model":"model",
+        "input":[{"role":"user","content":"summary"}],
+        "prompt_cache_key":"compaction-cache",
+        "client_metadata":{"x-codex-turn-metadata":compaction_metadata("compaction")},
+        "tools":[],
+        "stream":false
+    });
+
+    assert_eq!(fixture.request_with_body(normal, WATCHDOG).await.0, 200);
+    assert_eq!(fixture.request_with_body(compact, WATCHDOG).await.0, 200);
+    fixture.wait_idle().await;
+    let captured = fixture.captured.lock().unwrap().clone();
+    let body = captured[1].as_ref().unwrap();
+    assert_eq!(body["tools"], tools);
+    assert_eq!(body["parallel_tool_calls"], true);
+    assert_eq!(body["tool_choice"], "none");
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn local_compaction_retries_without_tools_after_a_pre_execution_400() {
+    let fixture = Fixture::start_capturing(policy(), false, |sequence, _| {
+        if sequence == 1 {
+            rejection(400, "unsupported_tool_choice")
+        } else {
+            success()
+        }
+    })
+    .await;
+    let normal = json!({
+        "model":"model",
+        "input":[{"role":"user","content":"turn"}],
+        "prompt_cache_key":"fallback-cache",
+        "client_metadata":{"x-codex-turn-metadata":compaction_metadata("turn")},
+        "tools":[{"type":"function","name":"search"}],
+        "parallel_tool_calls":false,
+        "stream":false
+    });
+    let compact = json!({
+        "model":"model",
+        "input":[{"role":"user","content":"summary"}],
+        "prompt_cache_key":"fallback-cache",
+        "client_metadata":{"x-codex-turn-metadata":compaction_metadata("compaction")},
+        "tools":[],
+        "stream":false
+    });
+
+    assert_eq!(fixture.request_with_body(normal, WATCHDOG).await.0, 200);
+    assert_eq!(fixture.request_with_body(compact, WATCHDOG).await.0, 200);
+    fixture.wait_idle().await;
+    let captured = fixture.captured.lock().unwrap().clone();
+    assert_eq!(captured.len(), 3);
+    assert_eq!(captured[1].as_ref().unwrap()["tools"].as_array().unwrap().len(), 1);
+    assert!(captured[1].as_ref().unwrap()["tool_choice"].is_string());
+    assert_eq!(captured[2].as_ref().unwrap()["tools"], json!([]));
+    assert!(captured[2].as_ref().unwrap().get("tool_choice").is_none());
+    fixture.finish().await;
 }
