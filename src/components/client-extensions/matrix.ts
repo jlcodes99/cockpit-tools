@@ -177,17 +177,31 @@ export function rowsFor(snapshot: Snapshot | null): Row[] {
       const search = [title, id, entry.description, ...labels].join(' ').toLowerCase();
       return { id, title, entry, sites, activeCount, platformCount: platformsOn.size, differs, search };
     })
-    .sort((a, b) => Number(b.entry.isBuiltin) - Number(a.entry.isBuiltin) || a.id.localeCompare(b.id));
+    .sort((a, b) => {
+      const builtin = Number(b.entry.isBuiltin) - Number(a.entry.isBuiltin);
+      if (builtin) return builtin;
+      if ('skillId' in a.entry && 'skillId' in b.entry && a.platformCount !== b.platformCount) {
+        return b.platformCount - a.platformCount;
+      }
+      return a.id.localeCompare(b.id);
+    });
 }
 
 /** Scoping the columns must leave unconfigured rows available for installation. */
-export function filterRows(rows: Row[], query: string, diff: boolean, onlyOn: Target[] | null): Row[] {
+export function filterRows(
+  rows: Row[],
+  query: string,
+  diff: boolean,
+  onlyOn: Target[] | 'installed' | null,
+): Row[] {
   const needle = query.trim().toLowerCase();
   return rows.filter(
     (r) =>
       (!diff || r.differs) &&
       (!needle || r.search.includes(needle)) &&
-      (!onlyOn || onlyOn.some((t) => isActive(r.sites.get(t.targetId)))),
+      (!onlyOn || (onlyOn === 'installed'
+        ? r.platformCount > 0
+        : onlyOn.some((t) => isActive(r.sites.get(t.targetId))))),
   );
 }
 

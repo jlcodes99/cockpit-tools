@@ -164,6 +164,48 @@ test('platform focus leaves missing entries searchable, only explicit active fil
   assert.equal(buildPlan(rows, [unreadable], new Map(), false).changes, 0);
 });
 
+test('skills rank and filter by installed platforms, not instances or source directories', () => {
+  const skill = (id: string, ...sites: string[]): SkillsSnapshot['entries'][number] => ({
+    skillId: id,
+    name: id,
+    description: '',
+    isBuiltin: id === 'cockpit-local',
+    hasVariantConflict: id === 'docs',
+    canonicalSourceTargetId: null,
+    placements: sites.map((targetId) => ({
+      targetId,
+      skillPath: '/fixture/' + id,
+      isSharedLink: false,
+      disabled: false,
+      fileCount: 1,
+      contentHash: 'A',
+      matchesCanonical: true,
+    })),
+  });
+  const rows = rowsFor({
+    targets: [...targets, target('cache', 'plugin_cache'), target('shared', 'agents')],
+    warnings: [],
+    entries: [
+      skill('archive', 'cache', 'shared'),
+      skill('docs', 'default', 'work', 'test'),
+      skill('backup', 'Claude'),
+      skill('tools', 'default', 'Claude'),
+      skill('cockpit-local'),
+      skill('empty'),
+    ],
+  });
+  const ids = (items: Row[]) => items.map((row) => row.id);
+  assert.deepEqual(ids(rows), ['cockpit-local', 'tools', 'backup', 'docs', 'archive', 'empty']);
+  assert.deepEqual(ids(filterRows(rows, '', false, 'installed')), ['tools', 'backup', 'docs']);
+  assert.deepEqual(ids(filterRows(rows, 'o', true, 'installed')), ['docs']);
+  assert.deepEqual(ids(filterRows(rows, '', false, [targets[3]])), ['tools', 'backup']);
+});
+
+test('MCP still sorts by server ID regardless of enabled platform count', () => {
+  const entries = [mcp.entries[0], { ...mcp.entries[1], serverId: 'alpha' }];
+  assert.deepEqual(rowsFor({ ...mcp, entries }).map((row) => row.id), ['alpha', 'GitHub']);
+});
+
 test('enabling in a batch never replaces a configured target or needs an unrelated source', () => {
   const rows = rowsFor(mcp);
   const plan = buildPlan(rows, targets.slice(0, 2), new Map(), false);
