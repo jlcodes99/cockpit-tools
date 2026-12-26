@@ -175,9 +175,10 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
   const windowed = visibleWindow(visible, focused ? [] : selectedLayout.pinned, limit, start);
   const columns = windowed.columns;
   const diffCount = rows.filter((r) => r.differs).length;
+  const installScope = focused?.targets ?? (mcp ? null : 'installed');
   const filtered = useMemo(
-    () => filterRows(rows, query, diff, onlyOn && focused ? focused.targets : null),
-    [rows, query, diff, onlyOn, focused],
+    () => filterRows(rows, query, diff, onlyOn ? installScope : null),
+    [rows, query, diff, onlyOn, installScope],
   );
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const index = Math.min(page, pages - 1);
@@ -525,7 +526,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
                 emptyLabel: t('clientExtensions.common.noMatchingTitle'),
               }}
             />
-            {focused && (
+            {installScope && (
               <button
                 type="button"
                 className="cx-filter"
