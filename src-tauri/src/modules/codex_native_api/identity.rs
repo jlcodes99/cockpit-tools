@@ -572,6 +572,19 @@ impl IdentityStore {
                 "x-codex-parent-thread-id",
             )?
         };
+        // thread/sample runs as an ephemeral non-user fork of the pinned
+        // thread: it names the origin in forked_from_thread_id (canonical
+        // metadata only) and marks itself via thread_source. A user fork
+        // is an independent conversation and must not inherit routing.
+        let forked_from_thread_id = match canonical {
+            Some(canonical)
+                if identity_value(canonical.get("thread_source"))?
+                    .is_some_and(|source| source != "user") =>
+            {
+                identity_value(canonical.get("forked_from_thread_id"))?
+            }
+            _ => None,
+        };
         let turn_id = if let Some(canonical) = canonical {
             identity_value(canonical.get("turn_id"))?
         } else {
@@ -896,11 +909,19 @@ impl IdentityStore {
         let state_account_id = preferred_account_id.clone();
         // Durable affinities retain handoff history, but do not bypass the host's
         // caller/model-scoped TTL routing cache or its user-controlled switch.
-        // Never borrow a parent choice through a shared root session ID.
+        // Never borrow a parent choice through a shared root session ID;
+        // only an explicitly named parent or derived-fork origin may pass
+        // its pinned choice to a derived request (see #4021).
         let thread_choice = if generated_session || parent_thread_id.as_deref() == thread_id.as_deref() {
             None
         } else {
-            thread_choice::selected(&connection, caller, thread_id.as_deref())?
+            thread_choice::selected_with_inheritance(
+                &connection,
+                caller,
+                thread_id.as_deref(),
+                parent_thread_id.as_deref(),
+                forked_from_thread_id.as_deref(),
+            )?
         };
         Ok(RequestIdentity {
             thread_choice,
