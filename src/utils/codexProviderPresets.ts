@@ -560,6 +560,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://brocod.ing",
     apiKeyUrl: "https://brocod.ing/keys",
   },
+  {
+    id: "martllm",
+    name: "MartLLM",
+    baseUrls: ["https://api.martllm.com/v1"],
+    modelCatalog: ["deepseek/deepseek-v4.1-flash", "z-ai/glm-5.3", "moonshotai/kimi-k3.1-pro"],
+    website: "https://martllm.com/",
+    apiKeyUrl: "https://martllm.com/signup?ref=agent:cockpit-tools&next=/dashboard/keys",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {
