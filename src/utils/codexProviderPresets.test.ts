@@ -308,3 +308,14 @@ test("presets without a declared vision catalog report no image support", () => 
   assert.deepEqual(codexApiProviderPresetVisionSupport(preset), {});
   assert.deepEqual(codexApiProviderPresetVisionSupport(null), {});
 });
+
+test("RawModels uses its versioned Responses endpoint without a local bridge", () => {
+  const preset = findCodexApiProviderPresetByBaseUrl("https://www.rawmodels.ai/v1/");
+  assert.ok(preset);
+  assert.equal(preset.id, "rawmodels");
+  assert.deepEqual(preset.modelCatalog, ["glm-5.3-raw", "deepseek-v4.1-flash-uncensored"]);
+  const profile = resolveCodexProviderCapabilityProfile({ baseUrl: preset.baseUrls[0] });
+  assert.equal(profile.wireApi, "responses");
+  assert.equal(profile.supportsDirect, true);
+  assert.equal(profile.requiresGateway, false);
+});

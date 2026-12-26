@@ -517,6 +517,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     apiKeyUrl: "https://console.trymorse.ai",
   },
   {
+    id: "rawmodels",
+    name: "RawModels",
+    baseUrls: ["https://www.rawmodels.ai/v1"],
+    modelCatalog: ["glm-5.3-raw", "deepseek-v4.1-flash-uncensored"],
+    website: "https://www.rawmodels.ai/docs",
+    apiKeyUrl: "https://www.rawmodels.ai/settings/api-keys",
+  },
+  {
     id: "impact-relay",
     name: "Impact Relay",
     baseUrls: ["https://api.impact-relay.com/v1"],
