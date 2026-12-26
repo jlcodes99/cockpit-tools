@@ -1507,3 +1507,241 @@ async fn completed_gpt_socket_can_continue_on_the_native_antigravity_bridge() {
     gateway.shutdown(Duration::from_secs(3)).await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), upstream).await.unwrap().unwrap();
 }
+
+// The existing PR build matrix runs the `acp_instance_tests` filter.
+#[tokio::test]
+async fn acp_instance_tests_native_delegate_ignores_output_token_limits_across_supported_protocols() {
+    let workspace = tempfile::tempdir().unwrap();
+    let mut gateway = super::super::server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        Arc::new(TransportHost(None)),
+        workspace.path().join("identity.sqlite"),
+        super::super::server::Options::default(),
+    )
+    .await
+    .unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap();
+    let base = format!("http://{}", gateway.addr);
+    let history = json!([
+        {"role": "user", "content": "alpha-token probe handoff"},
+        {"role": "assistant", "content": "prior answer"},
+        {"role": "user", "content": "beta-token probe handoff"},
+    ]);
+    for platform in ["workbuddy", "antigravity"] {
+        let model = format!("{platform}/fixture-model");
+
+        let response = client
+            .post(format!("{base}/v1/responses"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "input": "hello",
+                "max_output_tokens": 256,
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} responses json");
+        let payload: Value = response.json().await.unwrap();
+        assert_eq!(
+            payload["output"][0]["content"][0]["text"],
+            "early turn 1 after 0 compactions"
+        );
+
+        let response = client
+            .post(format!("{base}/v1/responses"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "input": "hello",
+                "max_output_tokens": 256,
+                "stream": true,
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} responses sse");
+        let sse = response.text().await.unwrap();
+        assert!(
+            sse.contains("response.output_text.delta") && sse.contains("response.completed"),
+            "{platform}: {sse}"
+        );
+
+        let response = client
+            .post(format!("{base}/v1/chat/completions"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "messages": history,
+                "max_tokens": 256,
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} chat multi-turn");
+        let payload: Value = response.json().await.unwrap();
+        assert_eq!(
+            payload["choices"][0]["message"]["content"],
+            "loaded=0 history=alpha-token,beta-token"
+        );
+
+        let response = client
+            .post(format!("{base}/v1/chat/completions"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "messages": [{"role": "user", "content": "hello"}],
+                "max_completion_tokens": 256,
+                "stream": true,
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} chat sse");
+        let sse = response.text().await.unwrap();
+        assert!(
+            sse.contains("chat.completion.chunk") && sse.contains("[DONE]"),
+            "{platform}: {sse}"
+        );
+
+        let response = client
+            .post(format!("{base}/v1/completions"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "prompt": "hello",
+                "max_tokens": 128,
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} legacy completions");
+        let payload: Value = response.json().await.unwrap();
+        assert_eq!(
+            payload["choices"][0]["text"],
+            "early turn 1 after 0 compactions"
+        );
+
+        let response = client
+            .post(format!("{base}/v1/messages"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "max_tokens": 256,
+                "messages": history,
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} claude messages");
+        let payload: Value = response.json().await.unwrap();
+        assert_eq!(
+            payload["content"][0]["text"],
+            "loaded=0 history=alpha-token,beta-token"
+        );
+
+        let response = client
+            .post(format!("{base}/v1/messages"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "max_tokens": 256,
+                "stream": true,
+                "messages": [{"role": "user", "content": "hello"}],
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} claude sse");
+        let sse = response.text().await.unwrap();
+        assert!(sse.contains("message_stop"), "{platform}: {sse}");
+
+        let response = client
+            .post(format!("{base}/v1beta/models/{model}:generateContent"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+                "generationConfig": {"maxOutputTokens": 256},
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} gemini generateContent");
+        let payload: Value = response.json().await.unwrap();
+        assert_eq!(
+            payload["candidates"][0]["content"]["parts"][0]["text"],
+            "early turn 1 after 0 compactions"
+        );
+
+        let response = client
+            .post(format!("{base}/api/chat"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "stream": false,
+                "messages": [{"role": "user", "content": "hello"}],
+                "options": {"num_predict": 256},
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{platform} ollama chat");
+        let payload: Value = response.json().await.unwrap();
+        assert_eq!(
+            payload["message"]["content"],
+            "early turn 1 after 0 compactions"
+        );
+
+        let response = client
+            .post(format!("{base}/v1/chat/completions"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "messages": [{"role": "user", "content": "hello"}],
+                "response_format": {"type": "unsupported_kind"},
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 400, "{platform} invalid compat format");
+
+        let response = client
+            .post(format!("{base}/v1/responses"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "previous_response_id": "resp_wb_missing",
+                "input": [
+                    {"type": "function_call_output", "call_id": "call_wb_missing", "output": "lost"}
+                ],
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 409, "{platform} expired native call");
+        let payload: Value = response.json().await.unwrap();
+        assert_eq!(payload["error"]["code"], "workbuddy_conversation_expired");
+
+        let response = client
+            .post(format!("{base}/v1/responses"))
+            .bearer_auth("fixture-key")
+            .json(&json!({
+                "model": model,
+                "input": [
+                    {"role": "user", "content": "earlier"},
+                    {"role": "assistant", "content": "prior"},
+                ],
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 409, "{platform} unrecoverable history without user turn");
+        let payload: Value = response.json().await.unwrap();
+        assert_eq!(payload["error"]["code"], "workbuddy_delegate_session_lost");
+    }
+    gateway.shutdown(Duration::from_secs(3)).await.unwrap();
+}
