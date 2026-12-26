@@ -407,6 +407,28 @@ fn oauth_reauth_matches_user_and_workspace(
         && organization_matches
 }
 
+fn oauth_reauth_workspace_conflicts(
+    target: &CodexAccount,
+    account_id: Option<&str>,
+    organization_id: Option<&str>,
+) -> bool {
+    // Same-email legacy imports may have only part of the workspace identity.
+    // Prefer saved token claims, falling back to the profile for missing fields.
+    let (_, account, org) = verified_oauth_identity_fields(target);
+    let conflicts = |stored: Option<&str>, received: Option<&str>| {
+        normalize_optional_ref(stored)
+            .zip(normalize_optional_ref(received))
+            .is_some_and(|(stored, received)| stored != received)
+    };
+    conflicts(
+        account.as_deref().or(target.account_id.as_deref()),
+        account_id,
+    ) || conflicts(
+        org.as_deref().or(target.organization_id.as_deref()),
+        organization_id,
+    )
+}
+
 fn resolve_reauth_target_account_id(
     target_account_id: Option<&str>,
     email: &str,
@@ -459,6 +481,13 @@ fn resolve_reauth_target_account_id(
         {
             return Err("CODEX_OAUTH_RESTART_REQUIRED: 新邮箱对应的账号记录与重新授权身份冲突".into());
         }
+    } else if is_oauth_identity_candidate(&target)
+        && oauth_reauth_workspace_conflicts(&target, account_id, organization_id)
+    {
+        return Err(
+            "CODEX_OAUTH_RESTART_REQUIRED: 重新授权的工作区与目标账号不匹配，请重新授权并选择原工作区。"
+                .into(),
+        );
     }
     // 历史混合记录保留原文件及引用；本次授权回到 OAuth 身份域独立保存。
     if !is_oauth_identity_candidate(&target) {
@@ -689,6 +718,117 @@ fn upsert_account_with_hints_and_reauth_target(
     );
 
     Ok(account)
+}
+
+#[cfg(test)]
+#[test]
+fn codex_reauth_checks_known_workspace_fields_and_prefers_saved_claims() {
+    let mut target = CodexAccount::new(
+        "legacy".into(),
+        "member@example.test".into(),
+        CodexTokens {
+            id_token: String::new(),
+            access_token: String::new(),
+            refresh_token: None,
+        },
+    );
+    let conflicts = |target: &CodexAccount| {
+        oauth_reauth_workspace_conflicts(target, Some("workspace"), Some("org"))
+    };
+    assert!(!conflicts(&target));
+    target.organization_id = Some("other-org".into());
+    assert!(conflicts(&target));
+    target.organization_id = None;
+    target.account_id = Some("cached".into());
+    let payload = URL_SAFE_NO_PAD.encode(br#"{"email":"member@example.test"}"#);
+    target.tokens.id_token = format!("header.{payload}.signature");
+    assert!(conflicts(&target));
+    let payload = URL_SAFE_NO_PAD
+        .encode(br#"{"https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}"#);
+    target.tokens.access_token = format!("header.{payload}.signature");
+    assert!(!conflicts(&target));
+}
+
+#[cfg(test)]
+#[test]
+fn codex_reauth_rejects_another_workspace_before_writing_either_account() {
+    // Keep the on-disk store and its environment overrides private to this test.
+    const CHILD: &str = "COCKPIT_TEST_CODEX_REAUTH_DIR";
+    let Some(root) = std::env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            child.creation_flags(0x08000000);
+        }
+        let output = child
+            .arg("codex_reauth_rejects_another_workspace_before_writing_either_account")
+            .env(CHILD, dir.path())
+            .env("COCKPIT_TOOLS_TEST_DATA_DIR", dir.path())
+            .env("COCKPIT_TOOLS_DATA_DIR", dir.path())
+            .env("CODEX_HOME", dir.path().join("profile"))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    };
+    assert_eq!(account::get_data_dir().unwrap(), PathBuf::from(root));
+    let tokens = |workspace: &str, refresh: &str| {
+        let payload = serde_json::json!({
+            "email": "member@example.test",
+            "https://api.openai.com/auth": {
+                "chatgpt_user_id": "same-user",
+                "chatgpt_account_id": workspace,
+                "chatgpt_plan_type": "team"
+            }
+        });
+        let token = format!(
+            "header.{}.signature",
+            URL_SAFE_NO_PAD.encode(payload.to_string())
+        );
+        CodexTokens {
+            id_token: token.clone(),
+            access_token: token,
+            refresh_token: Some(refresh.into()),
+        }
+    };
+    let a = upsert_account(tokens("workspace-a", "first")).unwrap();
+    let b = upsert_account(tokens("workspace-b", "second")).unwrap();
+    assert_ne!(a.id, b.id);
+    let mut index = load_account_index_checked().unwrap();
+    index.current_account_id = Some(b.id.clone());
+    save_account_index(&index).unwrap();
+    let snapshot = || {
+        let details = |id: &str| fs::read(get_accounts_dir().join(format!("{id}.json"))).unwrap();
+        (
+            serde_json::to_value(load_account_index_checked().unwrap()).unwrap(),
+            details(&a.id),
+            details(&b.id),
+        )
+    };
+    let before = snapshot();
+    let result = upsert_account_for_reauth(tokens("workspace-b", "wrong-target"), &a.id);
+    assert!(result.is_err_and(|err| err.starts_with("CODEX_OAUTH_RESTART_REQUIRED: ")));
+    assert_eq!(snapshot(), before);
+
+    let updated = upsert_account(tokens("workspace-b", "new-b")).unwrap();
+    assert_eq!(updated.id, b.id);
+    assert_eq!(
+        load_account(&a.id).unwrap().tokens.refresh_token,
+        a.tokens.refresh_token
+    );
+    let retry = upsert_account_for_reauth(tokens("workspace-a", "new-a"), &a.id).unwrap();
+    assert_eq!(retry.id, a.id);
+    assert_eq!(
+        load_account(&b.id).unwrap().tokens.refresh_token.as_deref(),
+        Some("new-b")
+    );
 }
 
 /// 更新索引中账号的 plan_type（供配额刷新时同步订阅标识）
