@@ -1249,6 +1249,8 @@ pub fn run() {
             commands::wakeup::confirm_wakeup_task,
             commands::wakeup::cancel_wakeup_task,
             commands::wakeup::check_wakeup_timeouts,
+            commands::wakeup::wakeup_cancel_scope,
+            commands::wakeup::wakeup_release_scope,
             // Update Commands
             commands::update::should_check_updates,
             commands::update::update_last_check_time,
