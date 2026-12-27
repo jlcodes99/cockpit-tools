@@ -280,7 +280,7 @@ fn sync_api_key_account_from_local_state(account: &mut CodexAccount, base_dir: &
 pub fn get_current_account() -> Option<CodexAccount> {
     let current_id = load_account_index().current_account_id?;
     let mut account = load_account(&current_id)?;
-    let base_dir = get_codex_home();
+    let base_dir = get_codex_home().ok()?;
 
     if account.is_api_key_auth() {
         sync_api_key_account_from_local_state(&mut account, &base_dir);
@@ -525,7 +525,9 @@ fn managed_projection_dirs_for_account(account_id: &str) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let index = load_account_index();
     if index.current_account_id.as_deref() == Some(account_id) {
-        dirs.push(get_codex_home());
+        if let Ok(codex_home) = get_codex_home() {
+            dirs.push(codex_home);
+        }
         if let Some(wsl_dir) = configured_codex_wsl_config_dir() {
             dirs.push(wsl_dir);
         }

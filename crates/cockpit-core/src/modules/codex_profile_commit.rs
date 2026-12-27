@@ -272,7 +272,7 @@ pub(super) fn write<T>(
         Target::Login
     } else if configured_codex_wsl_config_dir().as_deref() == Some(dir)
         && codex_client_policy::profile_key(dir)
-            != codex_client_policy::profile_key(&get_codex_home())
+            != codex_client_policy::profile_key(&get_codex_home()?)
     {
         Target::Wsl
     } else {

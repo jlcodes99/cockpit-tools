@@ -11,13 +11,15 @@ const MAX_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 2000;
 
 function commandFailure(result) {
-  return [result.stderr, result.stdout, result.error?.message]
+  const err = result?.error ?? result;
+  return [result?.stderr, result?.stdout, err?.message]
     .filter(Boolean)
     .join("\n")
-    .trim() || `gh exited with status ${result.status} (${result.signal || "no signal"})`;
+    .trim() || `gh exited with status ${result?.status} (${result?.signal || "no signal"})`;
 }
 
 function isRetryableFailure(result) {
+  const err = result?.error ?? result;
   const message = commandFailure(result);
   // Explicit HTTP errors take precedence over incidental words in a response.
   const httpStatus = /\bHTTP\s+(\d{3})\b/i.exec(message);
@@ -25,7 +27,7 @@ function isRetryableFailure(result) {
     const status = Number(httpStatus[1]);
     return status === 429 || (status >= 500 && status <= 599);
   }
-  return ["ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN"].includes(result.error?.code)
+  return ["ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN"].includes(err?.code)
     || /\b(?:unexpected EOF|EOF|i\/o timeout|TLS handshake timeout|connection reset by peer|socket hang up|context deadline exceeded|temporary failure in name resolution)\b/i.test(message);
 }
 

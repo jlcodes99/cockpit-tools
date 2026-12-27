@@ -311,7 +311,7 @@ pub fn update_api_key_credentials(
     }
 
     if was_current {
-        let codex_home = get_codex_home();
+        let codex_home = get_codex_home()?;
         write_account_bundle_to_dir(&codex_home, &account)?;
     }
 

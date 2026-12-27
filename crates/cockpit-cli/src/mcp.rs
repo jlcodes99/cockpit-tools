@@ -702,7 +702,11 @@ fn tool_result(result: Result<Outcome, RequestError>, field: Option<&str>) -> Ca
                 Some(field) => json!({ field: data }),
                 None => data,
             };
-            CallToolResult::structured(data)
+            if data.is_object() {
+                CallToolResult::structured(data)
+            } else {
+                CallToolResult::success(vec![rmcp::model::ContentBlock::text(data.to_string())])
+            }
         }
         Ok(Outcome::Error { code, message }) => {
             CallToolResult::structured_error(json!({ "code": code, "message": message }))
