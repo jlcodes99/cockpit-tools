@@ -73,6 +73,10 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
         .props.onChange({ target: { value: threadId } });
       assert.equal(formFields().some(item => item.props.role === 'alert'), false);
       toggles()[1].props.onChange({ target: { checked: true } });
+      const handoff = () => formFields().find(item => item.type === 'switch' && item.props.id.endsWith('-handoff'))?.props;
+      assert.equal(handoff().checked, false);
+      handoff().onChange({ target: { checked: true } });
+      assert.equal(handoff().checked, true);
       control('textarea').onChange({ target: { value: '   ' } });
       await submit();
       assert.equal(saved.length, 0);
@@ -80,18 +84,23 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
       control('textarea').onChange({ target: { value: 'continue' } });
       await submit();
       assert.deepEqual(saved, [['test', {
-        enabled: true, target: 'specific', prompt: 'continue', threadId, resumeAfterQuotaReset: true,
+        enabled: true, target: 'specific', prompt: 'continue', threadId, resumeAfterQuotaReset: true, resumeAfterQuotaSwitch: true,
       }]]);
       control('select').onChange('allRunning');
       assert.equal(toggles().length, 1);
       await submit();
       assert.deepEqual(saved[1], ['test', {
-        enabled: true, target: 'allRunning', prompt: 'continue', threadId, resumeAfterQuotaReset: false,
+        enabled: true, target: 'allRunning', prompt: 'continue', threadId, resumeAfterQuotaReset: false, resumeAfterQuotaSwitch: false,
       }]);
       control('select').onChange('specific');
       assert.equal(toggles()[1].props.checked, false);
       const pool = () => formFields().find(item => item.type === 'switch' && item.props.id.endsWith('-pool')).props;
       toggles()[1].props.onChange({ target: { checked: true } });
+      assert.equal(handoff().checked, false);
+      handoff().onChange({ target: { checked: true } });
+      elements(h.flush()).find(item => item.type === 'input' && item.props.id?.endsWith('-thread'))
+        .props.onChange({ target: { value: '734903c9-d134-4512-ab57-a31ea5d0000c' } });
+      assert.equal(handoff().checked, false);
       assert.equal(pool().disabled, true);
       control('select').onChange('allRunning');
       assert.equal(pool().disabled, false);
@@ -115,7 +124,7 @@ test('only desktop adds the fifth target and saves the configured prompt for tha
       assert.ok(view.some(item => item.props.children === 'codex.instances.sessionResume.allRunningHint'));
       view.find(item => item.type === 'form').props.onSubmit({ preventDefault() {} });
       await settlePromises();
-      assert.deepEqual(saved, [['test', { enabled: true, target: 'allRunning', prompt: 'continue', threadId: null, waitSeconds: 120, resumeAfterQuotaReset: false }]]);
+      assert.deepEqual(saved, [['test', { enabled: true, target: 'allRunning', prompt: 'continue', threadId: null, waitSeconds: 120, resumeAfterQuotaReset: false, resumeAfterQuotaSwitch: false }]]);
     }
     h.unmount();
   }

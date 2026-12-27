@@ -3952,6 +3952,8 @@
         "waitSeconds": "Espera máxima para que cada sesión esté lista (segundos)",
         "quotaRecovery": "Reanudar cuando se restablezca la cuota de esta cuenta",
         "quotaRecoveryHint": "Al actualizar la cuota, Cockpit registra el turno en curso de esta sesión. Si el turno falla por falta de cuota, Cockpit envía el mensaje de continuación una sola vez cuando se pueda volver a trabajar con la misma cuenta en el mismo espacio de trabajo. Se requiere una sesión de escritorio iniciada desde Cockpit.",
+        "quotaSwitch": "Reanudar también tras un cambio automático de cuenta",
+        "quotaSwitchHint": "Requiere cambio automático y actualización de cuota. La conversación seleccionada y su contexto podrían enviarse a otra cuenta o espacio de trabajo del ámbito permitido. No se activa con cambios manuales.",
         "allRunning": "Todas las sesiones en curso antes de detener la aplicación",
         "allRunningHint": "Solo para instancias de escritorio. Tras esperar la reanudación automática de Codex, se envía una vez la instrucción siguiente a cada sesión que siga interrumpida por esta parada.",
         "title": "Reanudar sesión",

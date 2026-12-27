@@ -42,6 +42,24 @@ pub(super) fn candidates(
     (candidates, excluded)
 }
 
+pub(super) fn recovery_reset(account: &CodexAccount, global: (i32, i32), now: i64) -> Option<i64> {
+    if account.quota_error.is_some() {
+        return None;
+    }
+    let quota = account.quota.as_ref()?;
+    let (short, week) = limits(account, global);
+    let metrics = extract_quota_metrics(account);
+    let blocked = metrics
+        .iter()
+        .filter(|m| metric_crossed_threshold(m, short, week))
+        .map(|m| match m.key {
+            "primary_window" => quota.hourly_reset_time,
+            "secondary_window" => quota.weekly_reset_time,
+            _ => None,
+        });
+    crate::modules::codex_session_resume::recovery_reset(blocked, now)
+}
+
 fn remaining(account: &CodexAccount) -> Option<i32> {
     let quota = account.quota.as_ref()?;
     if account.quota_error.is_some() {
@@ -247,6 +265,22 @@ mod tests {
         );
         a
     }
+    #[test]
+    fn timed_recovery_respects_scope_of_windows_and_individual_thresholds() {
+        let mut a = account("a", Some(8), 0);
+        a.quota.as_mut().unwrap().hourly_reset_time = Some(NOW + 120);
+        a.quota.as_mut().unwrap().weekly_reset_time = Some(NOW + 30);
+        assert_eq!(recovery_reset(&a, (5, 5), NOW), Some(NOW + 30));
+        a.auto_switch_thresholds = Some([10, 5]);
+        assert_eq!(recovery_reset(&a, (5, 5), NOW), Some(NOW + 120));
+        a.quota.as_mut().unwrap().hourly_reset_time = None;
+        assert_eq!(recovery_reset(&a, (5, 5), NOW), None);
+        a.quota.as_mut().unwrap().hourly_window_present = Some(false);
+        assert_eq!(recovery_reset(&a, (5, 5), NOW), Some(NOW + 30));
+        a.quota.as_mut().unwrap().weekly_percentage = 80;
+        assert_eq!(recovery_reset(&a, (5, 5), NOW), None);
+    }
+
     fn best(accts: &[CodexAccount], rules: Vec<CodexSwitchCriterion>) -> String {
         let order = CodexSwitchOrder {
             rules,

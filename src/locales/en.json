@@ -4206,6 +4206,8 @@
         "waitSeconds": "Maximum wait for each session to be ready (seconds)",
         "quotaRecovery": "Resume after this account's quota recovers",
         "quotaRecoveryHint": "During quota refresh, Cockpit tracks the running turn in this session. If it fails because quota is exhausted, Cockpit sends the prompt once when the same account and workspace can run again. Requires a desktop session launched by Cockpit.",
+        "quotaSwitch": "Also resume after an automatic account switch",
+        "quotaSwitchHint": "Requires automatic switching and quota refresh. The selected thread and its context may be sent to a different account or workspace within your switching scope. A manual switch never triggers this option.",
         "allRunning": "All sessions running before shutdown",
         "allRunningHint": "Desktop instances only. Wait for Codex to resume tasks, then send the prompt below once to each session still interrupted by this shutdown.",
         "title": "Session resume",

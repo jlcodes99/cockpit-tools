@@ -34,6 +34,136 @@ struct QuotaRequest {
     recovery: QuotaRecovery,
     #[serde(flatten)]
     desktop: QuotaDesktop,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    handoff: Option<QuotaHandoff>,
+}
+
+// Only the successful automatic switch path can create a handoff. The
+// original observation stays intact for the shared SQLite receipt.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuotaHandoff {
+    #[serde(skip)]
+    source: String,
+    target_fingerprint: String,
+    switched_at: i64,
+}
+
+pub(crate) struct SwitchObservation {
+    settings: ResumeSettings,
+    recovery: QuotaRecovery,
+    target: String,
+    handoff: QuotaHandoff,
+}
+
+fn fingerprint(user: &str, workspace: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    if user.trim().is_empty() || workspace.trim().is_empty() {
+        return None;
+    }
+    // Same UTF-8 JSON tuple as session_resume.js. No credentials or prompts.
+    let bytes = serde_json::to_vec(&[user, workspace]).ok()?;
+    Some(format!("{:x}", Sha256::digest(bytes)))
+}
+
+pub(crate) fn capture_quota_switch(source: &str, target: &str) -> Option<SwitchObservation> {
+    let (settings, recovery) =
+        codex_session_resume::quota_recovery_state(DEFAULT_INSTANCE_ID).ok()??;
+    if !settings.resume_after_quota_switch || source == target {
+        return None;
+    }
+    let observed = recovery.observed.as_ref()?;
+    let from = quota_desktop(&HashSet::from([source.to_owned()]))?;
+    if fingerprint(&from.expected_user_id, &from.expected_account_id)? != observed.account {
+        return None;
+    }
+    let to = codex_account::load_account(target)?;
+    let target_fingerprint = fingerprint(to.user_id.as_deref()?, to.account_id.as_deref()?)?;
+    if target_fingerprint == observed.account {
+        return None;
+    }
+    Some(SwitchObservation {
+        settings,
+        recovery,
+        target: target.to_owned(),
+        handoff: QuotaHandoff {
+            source: source.to_owned(),
+            target_fingerprint,
+            switched_at: chrono::Utc::now().timestamp(),
+        },
+    })
+}
+
+impl QuotaHandoff {
+    fn allows(&self, desktop: &QuotaDesktop) -> bool {
+        fingerprint(&desktop.expected_user_id, &desktop.expected_account_id).as_ref()
+            == Some(&self.target_fingerprint)
+            && codex_account::quota_switch_target_allowed(&self.source, &desktop.local_id)
+    }
+}
+
+pub(crate) fn finish_quota_switch(snapshot: SwitchObservation, switched_to: &str) {
+    if snapshot.target != switched_to {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let SwitchObservation {
+            settings,
+            recovery,
+            target,
+            handoff,
+        } = snapshot;
+        let Some(thread) = settings.thread_id else {
+            return;
+        };
+        let Some(observed) = recovery.observed.as_ref() else {
+            return;
+        };
+        let turn = observed.turn.clone();
+        // The launch may still be releasing its guard. Only retry discovery,
+        // never a submission, and never hold up the account switch itself.
+        let deadline = std::time::Instant::now() + settings.preparation_timeout();
+        let desktop = loop {
+            if codex_instance_start_cancelled(DEFAULT_INSTANCE_ID)
+                || std::time::Instant::now() >= deadline
+            {
+                return;
+            }
+            let ids = HashSet::from([target.clone()]);
+            let Ok(found) = tauri::async_runtime::spawn_blocking(move || quota_desktop(&ids)).await
+            else {
+                return;
+            };
+            if let Some(desktop) = found {
+                break desktop;
+            }
+            sleep(Duration::from_secs(1)).await;
+        };
+        let job = tauri::async_runtime::spawn_blocking(move || {
+            if !handoff.allows(&desktop)
+                || !matches!(codex_session_resume::quota_recovery_state(DEFAULT_INSTANCE_ID),
+                    Ok(Some((ref current, ref state))) if *current == settings && *state == recovery)
+            {
+                return None;
+            }
+            Some(ResumeJob {
+                pid: desktop.pid,
+                port: desktop.port,
+                settings,
+                anchor: Some(DesktopResumeAnchor {
+                    thread, last_turn: Some(turn), stop: None,
+                    quota: Some(QuotaRequest { recovery, desktop, handoff: Some(handoff) }),
+                }),
+                selected: Some(thread),
+                retry_id: None,
+            })
+        }).await;
+        if let Ok(Some(job)) = job {
+            if let Ok(outcome) = resume(DEFAULT_INSTANCE_ID, &job).await {
+                logger::log_info(&format!("[Codex Session Resume][Auto switch] {outcome}"));
+            }
+        }
+    });
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -171,25 +301,12 @@ pub(crate) fn schedule_desktop_quota_recovery(refreshed: Vec<String>) {
     });
 }
 
-async fn check_desktop_quota_recovery(refreshed: HashSet<String>) -> Result<(), String> {
-    let instance = DEFAULT_INSTANCE_ID;
-    let snapshot = tauri::async_runtime::spawn_blocking(move || {
-        let Some((settings, recovery)) = codex_session_resume::quota_recovery_state(instance)? else {
-            return Ok(None);
-        };
-        Ok::<_, String>(settings.thread_id.zip(quota_desktop(&refreshed))
-            .map(|(thread, desktop)| (settings, thread, QuotaRequest { recovery, desktop })))
-    })
-    .await
-    .map_err(|error| error.to_string())??;
-    let Some((settings, thread, quota)) = snapshot else {
-        return Ok(());
-    };
-    let (pid, port) = (quota.desktop.pid, quota.desktop.port);
+async fn probe_quota(thread: Uuid, quota: &QuotaRequest, watch_resets: bool) -> Result<Option<Value>, String> {
+    let port = quota.desktop.port;
     let client = activity::local_desktop_client().ok_or("Unable to connect to Codex Desktop")?;
     let script = format!(
         r#"({SCRIPT})("quota", {}, {}, {SESSION_RPC})"#,
-        json!({ "quota": quota }),
+        json!({ "quota": quota, "watchResets": watch_resets }),
         json!(thread)
     );
     let result = timeout(Duration::from_secs(23), async {
@@ -215,6 +332,89 @@ async fn check_desktop_quota_recovery(refreshed: HashSet<String>) -> Result<(), 
     .await
     .ok()
     .flatten();
+    Ok(result)
+}
+
+// Keep only the current default desktop's timer. The task owns no prompt
+// and never submits a turn. A fresh committed quota drives normal selection.
+fn wait_for_quota_reset(thread: Uuid, quota: QuotaRequest) {
+    use crate::modules::codex_quota_refresh_scheduler as scheduler;
+    static TIMER: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None);
+    let mut pending = TIMER.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(task) = pending.take() {
+        task.abort();
+    }
+    *pending = Some(tokio::spawn(async move {
+        let source = quota.desktop.local_id.clone();
+        let now = chrono::Utc::now().timestamp();
+        let Ok(resets) = tauri::async_runtime::spawn_blocking(move || {
+            codex_account::quota_switch_resets(&source, now)
+        })
+        .await
+        else {
+            return;
+        };
+        for (at, target) in resets {
+            let delay = at
+                .saturating_sub(chrono::Utc::now().timestamp())
+                .clamp(0, 86_400);
+            sleep(Duration::from_secs(delay as u64 + 1)).await;
+            if codex_instance_start_cancelled(DEFAULT_INSTANCE_ID) {
+                return;
+            }
+            let desktop = quota.desktop.clone();
+            let recovery = quota.recovery.clone();
+            let candidate = (at, target.clone());
+            let check = tauri::async_runtime::spawn_blocking(move || {
+                let Some((settings, current)) =
+                    codex_session_resume::quota_recovery_state(DEFAULT_INSTANCE_ID)
+                        .ok()
+                        .flatten()
+                else {
+                    return false;
+                };
+                settings.resume_after_quota_switch
+                    && current == recovery
+                    && quota_desktop(&HashSet::from([desktop.local_id.clone()])).as_ref()
+                        == Some(&desktop)
+                    && codex_account::quota_switch_resets(&desktop.local_id, now)
+                        .contains(&candidate)
+            })
+            .await;
+            if !matches!(check, Ok(true)) {
+                continue;
+            }
+            let Ok(Some(result)) = probe_quota(thread, &quota, true).await else {
+                return;
+            };
+            if status(&result) == Some("recovered") {
+                let _ = scheduler::refresh_active_account(&quota.desktop.local_id, None).await;
+                return;
+            }
+            if result["exhausted"].as_bool() != Some(true) {
+                return;
+            }
+            let _ = scheduler::refresh_active_account(&target, None).await;
+        }
+    }));
+}
+
+async fn check_desktop_quota_recovery(refreshed: HashSet<String>) -> Result<(), String> {
+    let instance = DEFAULT_INSTANCE_ID;
+    let snapshot = tauri::async_runtime::spawn_blocking(move || {
+        let Some((settings, recovery)) = codex_session_resume::quota_recovery_state(instance)? else {
+            return Ok(None);
+        };
+        Ok::<_, String>(settings.thread_id.zip(quota_desktop(&refreshed))
+            .map(|(thread, desktop)| (settings, thread, QuotaRequest { recovery, desktop, handoff: None })))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let Some((settings, thread, quota)) = snapshot else {
+        return Ok(());
+    };
+    let (pid, port) = (quota.desktop.pid, quota.desktop.port);
+    let result = probe_quota(thread, &quota, settings.resume_after_quota_switch).await?;
     let Some(result) = result else {
         return Ok(());
     };
@@ -234,6 +434,9 @@ async fn check_desktop_quota_recovery(refreshed: HashSet<String>) -> Result<(), 
                 .await
                 .map_err(|error| error.to_string())??;
             }
+        }
+        Some("waiting") if settings.resume_after_quota_switch && result["exhausted"].as_bool() == Some(true) => {
+            wait_for_quota_reset(thread, quota);
         }
         Some("recovered") => {
             let Some(observed) = &quota.recovery.observed else {
@@ -734,12 +937,14 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
                 r#"({SCRIPT})("send", {payload}, {}, {SESSION_RPC}, "cdp")"#, json!(thread)
             );
             let desktop = request.desktop.clone();
+            let handoff = request.handoff.clone();
             let pending = claim.clone();
             let mut approved = false;
             let authorize = async {
                 approved = tauri::async_runtime::spawn_blocking(move || {
                     let ids = HashSet::from([desktop.local_id.clone()]);
                     quota_desktop(&ids).as_ref() == Some(&desktop)
+                        && handoff.as_ref().is_none_or(|switch| switch.allows(&desktop))
                         && !codex_instance_start_cancelled(DEFAULT_INSTANCE_ID)
                         && codex_session_resume::quota_claim_is_current(&pending).unwrap_or(false)
                 }).await.unwrap_or(false);

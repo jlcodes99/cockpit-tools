@@ -3952,6 +3952,8 @@
         "waitSeconds": "Maximale Wartezeit, bis die jeweilige Sitzung bereit ist (Sekunden)",
         "quotaRecovery": "Fortsetzen, sobald für dieses Konto wieder Kontingent verfügbar ist",
         "quotaRecoveryHint": "Beim Aktualisieren des Kontingents erfasst Cockpit den laufenden Schritt dieser Sitzung. Scheitert er wegen eines erschöpften Kontingents, sendet Cockpit die Aufforderung einmal, sobald die Arbeit mit demselben Konto im selben Arbeitsbereich wieder möglich ist. Dafür muss Cockpit die Desktopsitzung gestartet haben.",
+        "quotaSwitch": "Auch nach automatischem Kontowechsel fortsetzen",
+        "quotaSwitchHint": "Erfordert automatischen Wechsel und Kontingentaktualisierung. Die ausgewählte Unterhaltung und ihr Kontext können an ein anderes zugelassenes Konto oder einen anderen Arbeitsbereich gesendet werden. Gilt nicht für manuelle Wechsel.",
         "allRunning": "Alle vor dem Beenden laufenden Sitzungen",
         "allRunningHint": "Nur für Desktopinstanzen. Cockpit wartet auf die automatische Wiederaufnahme durch Codex und sendet den folgenden Prompt einmal an jede dadurch noch unterbrochene Sitzung.",
         "title": "Sitzung fortsetzen",

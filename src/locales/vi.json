@@ -3952,6 +3952,8 @@
         "waitSeconds": "Thời gian chờ tối đa để mỗi phiên sẵn sàng (giây)",
         "quotaRecovery": "Tiếp tục khi hạn mức của tài khoản này được khôi phục",
         "quotaRecoveryHint": "Khi làm mới hạn mức, Cockpit theo dõi lượt đang chạy trong phiên này. Nếu lượt đó thất bại do hết hạn mức, Cockpit sẽ gửi lời nhắc tiếp tục đúng một lần khi có thể chạy lại bằng cùng tài khoản trong cùng không gian làm việc. Phiên trên máy tính phải được khởi chạy từ Cockpit.",
+        "quotaSwitch": "Tiếp tục cả sau khi tự động đổi tài khoản",
+        "quotaSwitchHint": "Cần bật tự động đổi tài khoản và làm mới hạn mức. Cuộc trò chuyện đã chọn và ngữ cảnh có thể được gửi đến tài khoản hoặc không gian làm việc khác trong phạm vi cho phép. Đổi thủ công không kích hoạt tùy chọn này.",
         "allRunning": "Tất cả phiên đang chạy trước khi dừng",
         "allRunningHint": "Chỉ dành cho phiên bản máy tính. Sau khi đợi Codex tự khôi phục, gửi lời nhắc bên dưới một lần đến mỗi phiên vẫn bị gián đoạn do lần dừng này.",
         "title": "Tiếp tục phiên",

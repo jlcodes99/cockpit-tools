@@ -57,7 +57,8 @@ pub(crate) mod wakeup;
 #[path = "codex_quota_resume.rs"]
 pub(crate) mod quota_resume;
 pub(crate) use resume::{
-    capture_desktop_resume_anchor, clear_desktop_resume_retry, retry_desktop_resume,
+    capture_desktop_resume_anchor, capture_quota_switch, finish_quota_switch,
+    clear_desktop_resume_retry, retry_desktop_resume,
     schedule_desktop_quota_recovery, observe_desktop_recovery, run_active_desktop_recovery, run_desktop_resume, schedule_desktop_resume,
     take_pending as cancel_pending_resume, DesktopResumeAnchor,
 };
