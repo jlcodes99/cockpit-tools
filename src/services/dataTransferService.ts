@@ -403,6 +403,9 @@ function firstLegacySample(value: unknown): Record<string, unknown> | null {
   if (Array.isArray(value)) {
     return value.find((item) => isRecord(item)) ?? null;
   }
+  if (isRecord(value) && Array.isArray(value.accounts)) {
+    return value.accounts.find((item) => isRecord(item)) ?? null;
+  }
   return isRecord(value) ? value : null;
 }
 
@@ -472,6 +475,13 @@ function buildAccountRef(platform: PlatformId, account: TransferAccountRecord): 
       ref.apiBaseUrl = normalizeString(account.api_base_url) ?? undefined;
       ref.apiProviderId = normalizeString(account.api_provider_id) ?? undefined;
       ref.apiProviderName = normalizeString(account.api_provider_name) ?? undefined;
+      break;
+    case 'claude_manager':
+      ref.email = normalizeString(account.email) ?? undefined;
+      ref.accountId = normalizeString(account.account_uuid) ?? undefined;
+      ref.organizationId = normalizeString(account.organization_uuid) ?? undefined;
+      ref.apiProviderId = normalizeString(account.api_provider_id) ?? undefined;
+      ref.apiBaseUrl = normalizeString(account.api_base_url) ?? undefined;
       break;
     case 'zed':
       ref.email = normalizeString(account.email) ?? undefined;
@@ -563,6 +573,13 @@ function scoreAccountRef(ref: DataTransferAccountRef, account: TransferAccountRe
       addStringScore(ref.accountId, account.account_id, 24);
       addStringScore(ref.userId, account.user_id, 20);
       addStringScore(ref.organizationId, account.organization_id, 12);
+      addStringScore(ref.email, account.email, 10);
+      addStringScore(ref.apiProviderId, account.api_provider_id, 8);
+      addStringScore(ref.apiBaseUrl, account.api_base_url, 6);
+      break;
+    case 'claude_manager':
+      addStringScore(ref.accountId, account.account_uuid, 24);
+      addStringScore(ref.organizationId, account.organization_uuid, 12);
       addStringScore(ref.email, account.email, 10);
       addStringScore(ref.apiProviderId, account.api_provider_id, 8);
       addStringScore(ref.apiBaseUrl, account.api_base_url, 6);
@@ -1409,6 +1426,7 @@ function detectLegacyPlatform(value: unknown): PlatformId | null {
     return 'zcode';
   }
   if ('uid' in sample || 'enterprise_id' in sample || 'dosage_notify_code' in sample) {
+    if (stringContains(sample.domain, 'workbuddy.ai')) return 'workbuddy_ai';
     if (stringContains(sample.domain, 'workbuddy')) return 'workbuddy';
     if (stringContains(sample.domain, 'minimax')) return 'minimaxcode';
     if (stringContains(sample.domain, 'codebuddy.cn')) return 'codebuddy_cn';

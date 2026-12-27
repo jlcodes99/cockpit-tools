@@ -30,8 +30,18 @@ export function resetCreditCount(
     return reported;
   }
   const count = credits.filter(credit => resetCreditState(credit, now) === 'available').length;
-  // Preserve an explicit upstream total when the response contains a subset.
-  return count > 0 ? reported ?? count : 0;
+  const expiredLocally = credits.filter((credit) => {
+    const status = creditStatus(credit);
+    return credit.redeemed_at == null
+      && (!status || status === 'available')
+      && credit.expires_at != null
+      && credit.expires_at <= now;
+  }).length;
+  // Preserve an explicit upstream total for subsets, minus credits that expired locally.
+  if (reported != null) {
+    return count > 0 ? Math.max(count, reported - expiredLocally) : 0;
+  }
+  return count;
 }
 
 /** Prefer individual unconsumed credits; the summary may become stale over time. */

@@ -35,6 +35,25 @@ export function accountExporter(command: string) {
   return load;
 }
 
+function findMatchingArrayEnd(source: string, startOfArray: number): number {
+  if (source[startOfArray] !== '[') return -1;
+  let depth = 0;
+  let quoted = false;
+  for (let i = startOfArray; i < source.length; i++) {
+    const char = source[i];
+    if (quoted && char === '\\') i++;
+    else if (char === '"') quoted = !quoted;
+    else if (!quoted) {
+      if (char === '[') depth++;
+      else if (char === ']') {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+    }
+  }
+  return -1;
+}
+
 // A JS number cannot preserve every account or billing ID. Keep the exact
 // serialized records when joining successful batches. Only read the stable ID.
 function exportRecords(json: string) {
@@ -43,7 +62,8 @@ function exportRecords(json: string) {
   // version and selection instead of borrowing the retry's current account.
   const field = source.startsWith('{') ? /"accounts"\s*:\s*(?=\[)/.exec(source) : null;
   const startOfArray = field ? field.index + field[0].length : 0;
-  const endOfArray = field ? source.lastIndexOf(']') + 1 : source.length;
+  const endOfArray = field ? findMatchingArrayEnd(source, startOfArray) : source.length;
+  if (endOfArray <= startOfArray) throw new Error('EXPORT_INVALID_BATCH');
   const array = source.slice(startOfArray, endOfArray);
   if (!array.startsWith('[') || !array.endsWith(']')) throw new Error('EXPORT_INVALID_BATCH');
   const records: string[] = [];
