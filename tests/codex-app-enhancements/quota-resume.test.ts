@@ -32,10 +32,13 @@ test('resume only a matching idle failed turn; missing reply does not trigger re
     const result = await invoke({thread:'t',turn:'last',prompt:'go'}, (_:unknown,run:Function) =>
       run(async (method:string,params:any)=>{
         if(method==='thread/read')return {result:{thread:{id:'t',archived:scenario==='archived',
+          model:scenario==='ready'?'configured-model':null,reasoningEffort:'medium',
           status:{type:scenario==='active'?'active':'idle',activeFlags:scenario==='approval'?['waitingOnApproval']:[]}}}};
         assert.equal(method,'turn/start');
         assert.equal(params.threadId,'t');
         assert.equal(params.input[0].text,'go');
+        assert.equal(params.model,scenario==='ready'?'configured-model':undefined);
+        assert.equal(params.effort,scenario==='ready'?'medium':undefined);
         sends++;
         return scenario==='uncertain'?null:{result:{turn:{id:'sent'}}};
       },true,async()=>({turn:++reads===2 && scenario==='changed'?'next':'last',

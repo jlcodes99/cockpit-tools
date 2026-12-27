@@ -249,6 +249,7 @@
       if (settings.expectedTurn !== anchor.turn || [...observed].some((id) => id !== anchor.turn)) {
         return { status: "changed" };
       }
+      let quotaThread;
       if (background) {
         const status = recoveryStatus(anchor);
         if (status) return { status };
@@ -257,6 +258,7 @@
         if (last?.id !== threadId) return { status: "notReady" };
         const blocked = blockedStatus(last);
         if (blocked) return { status: blocked };
+        if (switchingQuota) quotaThread = last;
         if (switchingQuota && last.canAcceptDirectInput === false) return { status: "notReady" };
         if ((quota || wakeup || switchingQuota) && !await emptyQueue()) return { status: "notReady", stage: "queue" };
         // A short native turn may have completed while the status read was
@@ -278,6 +280,7 @@
           if (finalThread?.id !== threadId || blockedStatus(finalThread) ||
               finalThread.canAcceptDirectInput === false || !empty || !same || invalidated) return { status: "notReady" };
           // A user turn may already be idle again by the time the queue read finishes.
+          if (quota) quotaThread = finalThread;
           const verified = recoveryStatus(await latestTurn(threadId));
           if (verified) return { status: verified };
           const age = usage ? Date.now() - usage.requestedAt : 0;
@@ -289,11 +292,17 @@
           data: { type: "navigate-to-route", path: `/local/${threadId}` },
         }));
       }
+      // Use only the last checked thread's model pair. Older servers may omit
+      // it. Keep approval and sandbox decisions with the native session.
+      const model = typeof quotaThread?.model === "string" && quotaThread.model.trim();
+      const effort = model && typeof quotaThread.reasoningEffort === "string" && quotaThread.reasoningEffort.trim();
       // The app-server may accept a turn even when its response is lost.
       attempted = true;
       const sent = await request("turn/start", {
         threadId, input: [{ type: "text", text: settings.prompt, text_elements: [] }],
         ...(quota || wakeup || switchingQuota ? { clientUserMessageId: settings.clientUserMessageId } : {}),
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
         ...(wakeup && settings.model ? { model: settings.model } : {}),
         ...(wakeup && settings.effort ? { effort: settings.effort } : {}),
         turnTrigger: "cockpit_resume",
