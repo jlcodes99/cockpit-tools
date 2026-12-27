@@ -104,11 +104,17 @@
 .workspace-shell .main-content.two-factor-query-page,
 .workspace-shell .main-content.cx-page {
   min-width: 0;
-  flex: 1 0 auto;
   margin-inline: auto;
   padding-inline: 0;
   width: 100%;
   max-width: 1440px;
+}
+.workspace-shell .main-content.two-factor-query-page {
+  flex: 1 0 auto;
+}
+/* Size the matrix to the available height so .cx-scroll can scroll its rows. */
+.workspace-shell .main-content.cx-page {
+  flex: 1 1 0;
 }
 
 .workspace-shell .mfa-vault-workspace .query-result-box { background: var(--ws-active); border-radius: var(--radius-sm); }
