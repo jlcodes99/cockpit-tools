@@ -1203,6 +1203,11 @@ async fn fetch_stripe_profile_with_client(
     }
 }
 
+/// Query usage with the saved session without editing credentials or selecting a profile.
+pub async fn fetch_usage_summary(account: &CursorAccount) -> Result<serde_json::Value, String> {
+    fetch_usage_summary_with_client(&build_cursor_http_client()?, &account.access_token).await
+}
+
 async fn fetch_usage_summary_with_client(
     client: &reqwest::Client,
     access_token: &str,
@@ -1512,7 +1517,7 @@ fn read_usage_percent(account: &CursorAccount) -> CursorUsagePercent {
     }
 }
 
-pub(crate) fn extract_quota_metrics(account: &CursorAccount) -> Vec<(String, i32)> {
+pub fn extract_quota_metrics(account: &CursorAccount) -> Vec<(String, i32)> {
     let usage = read_usage_percent(account);
     let mut metrics = Vec::new();
 

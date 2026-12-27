@@ -476,3 +476,107 @@ async fn gateway_switch_uses_only_the_matching_desktop_without_launching_or_reta
         assert!(!p.profile.join("auth.json").exists());
     }
 }
+
+#[test]
+fn standalone_quota_reads_local_windows_without_exposing_credentials_or_provider_payloads() {
+    let p = Profile::new(&[
+        json!({
+            "id":"local","email":"fixture@example.invalid","auth_mode":"oauth",
+            "created_at":1,"last_used":2,"usage_updated_at":42,"requires_reauth":true,
+            "tokens":{"access_token":"private-access","id_token":"private-id"},
+            "quota":{"hourly_percentage":65,"hourly_reset_time":2000000000,
+                "hourly_window_minutes":300,"weekly_window_present":false,"weekly_percentage":100,
+                "raw_data":{"private":"must-not-print"}}
+        }),
+        account("key"),
+    ]);
+    let path = p.data.join("codex_accounts/local.json");
+    let before = fs::read(&path).unwrap();
+    for (args, expected) in [
+        (vec!["quota", "codex"], "cached"),
+        (vec!["quota", "codex", "--refresh"], "stale"),
+    ] {
+        let output = p.run(&args);
+        assert!(output.status.success(), "{output:?}");
+        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(rows.len(), 2);
+        let local = rows.iter().find(|r| r["accountId"] == "local").unwrap();
+        assert_eq!(
+            local,
+            &json!({
+                "platform":"codex","accountId":"local","status":expected,"updatedAt":42,
+                "windows":[{"name":"hourly","usedPercent":35,"resetAt":2000000000,"windowMinutes":300}]
+            })
+        );
+        assert!(rows
+            .iter()
+            .any(|r| r["accountId"] == "key" && r["status"] == "unavailable"));
+        for bytes in [&output.stdout, &output.stderr] {
+            let text = String::from_utf8_lossy(bytes);
+            for secret in [
+                "private-access",
+                "private-id",
+                "fixture-key",
+                "must-not-print",
+            ] {
+                assert!(!text.contains(secret));
+            }
+        }
+    }
+    assert_eq!(before, fs::read(path).unwrap());
+    assert!(!p.profile.join("auth.json").exists());
+}
+
+#[test]
+fn standalone_quota_includes_all_supported_catalogs_and_normalizes_resets() {
+    let p = Profile::new(&[]);
+    let seed = |name: &str, mut row: Value| {
+        row["created_at"] = json!(1);
+        row["last_used"] = json!(2);
+        fs::create_dir_all(p.data.join(name)).unwrap();
+        let id = row["id"].as_str().unwrap();
+        fs::write(
+            p.data.join(name).join(format!("{id}.json")),
+            row.to_string(),
+        )
+        .unwrap();
+        fs::write(
+            p.data.join(format!("{name}.json")),
+            json!({"version":"1.0","accounts":[row]}).to_string(),
+        )
+        .unwrap();
+    };
+    seed(
+        "cursor_accounts",
+        json!({
+            "id":"cursor1","email":"a@example.invalid","access_token":"private-cursor",
+            "cursor_usage_raw":{"billingCycleEnd":2000000000000_i64,"individualUsage":{"plan":{"totalPercentUsed":35}}}
+        }),
+    );
+    seed(
+        "github_copilot_accounts",
+        json!({
+            "id":"gh1","github_login":"test","github_id":1,"github_access_token":"private-github",
+            "copilot_token":"private-copilot","copilot_quota_reset_date":"2033-05-18T03:33:20Z",
+            "copilot_quota_snapshots":{"premium_interactions":{"entitlement":100,"percent_remaining":65}}
+        }),
+    );
+    seed(
+        "accounts",
+        json!({
+            "id":"ag1","email":"a@example.invalid",
+            "token":{"access_token":"private-ag","refresh_token":"private-refresh","token_type":"Bearer","expires_in":1,"expiry_timestamp":1},
+            "quota":{"last_updated":1,"models":[{"name":"model","percentage":65,"reset_time":"2033-05-18T03:33:20Z"}]}
+        }),
+    );
+    let output = p.run(&["quota"]);
+    assert!(output.status.success(), "{output:?}");
+    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("private-"));
+    for (row, platform) in rows.iter().zip(["cursor", "copilot", "antigravity"]) {
+        assert_eq!(row["platform"], platform);
+        assert_eq!(row["windows"][0]["usedPercent"], 35);
+        assert_eq!(row["windows"][0]["resetAt"], 2000000000);
+    }
+}
