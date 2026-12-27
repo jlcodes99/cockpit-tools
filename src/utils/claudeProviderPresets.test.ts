@@ -100,23 +100,26 @@ test("Impact Relay Claude Desktop preset maps the desktop roles locally", () => 
 test("Anubis Router Claude Code preset uses bearer auth and its default models", () => {
   const preset = findClaudeApiProviderPresetById("anubis-router");
   assert.ok(preset);
-  assert.deepEqual(preset.baseUrls, ["https://api.anubisrouter.com/v1"]);
+  assert.deepEqual(preset.baseUrls, ["https://api.anubisrouter.com"]);
   assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
   assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "anthropic/claude-sonnet-5.5");
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_OPUS_MODEL, "anthropic/claude-opus-5.5");
   assert.deepEqual(preset.modelCatalog, [
     "anthropic/claude-sonnet-5.5",
     "anthropic/claude-haiku-5.5",
+    "anthropic/claude-opus-5.5",
   ]);
 });
 
 test("Anubis Router Claude Desktop preset maps local roles", () => {
   const preset = findClaudeDesktopGatewayProviderPresetById("anubis-router");
   assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.anubisrouter.com"]);
   assert.equal(preset.authScheme, "bearer");
   assert.equal(preset.connectionMode, "local_mapping");
   assert.deepEqual(
     preset.modelMappings.map((mapping) => mapping.upstreamModel),
-    ["anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5"],
+    ["anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5", "anthropic/claude-haiku-5.5"],
   );
   assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m !== true));
 });

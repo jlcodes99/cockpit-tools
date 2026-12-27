@@ -115,6 +115,9 @@ test("Anubis Router preset exposes its configured chat models", () => {
     "google/gemini-4-argon",
     "deepseek/deepseek-v4.1-flash",
   ]);
+  const profile = resolveCodexProviderCapabilityProfile({ baseUrl: "https://api.anubisrouter.com/v1/" });
+  assert.equal(profile.wireApi, "chat_completions");
+  assert.equal(profile.requiresGateway, true);
 });
 
 test("Atlas Cloud preset uses its native Responses endpoint directly", () => {
