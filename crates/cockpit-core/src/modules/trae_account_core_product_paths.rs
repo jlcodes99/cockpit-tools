@@ -214,14 +214,23 @@ fn registry_line_value(line: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
+fn windows_reg_query_output(args: &[&str]) -> Option<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+
+    let mut command = std::process::Command::new("reg.exe");
+    command.args(args);
+    command.creation_flags(CREATE_NO_WINDOW);
+    command.output().ok()
+}
+
+#[cfg(target_os = "windows")]
 fn reg_query_value(key: &str, value_name: &str) -> Option<String> {
-    let cmd = format!("reg query \"{}\" /v \"{}\"", key, value_name);
-    let output = windows_cmd_output_utf16(&["/u", "/c", cmd.as_str()])?;
+    let output = windows_reg_query_output(&["query", key, "/v", value_name])?;
     if !output.status.success() {
         return None;
     }
 
-    let stdout = decode_utf16le(output.stdout.as_slice());
+    let stdout = String::from_utf8_lossy(output.stdout.as_slice());
     let value_name_lower = value_name.to_ascii_lowercase();
     stdout.lines().find_map(|line| {
         let trimmed = line.trim();
@@ -316,15 +325,15 @@ pub(crate) fn windows_trae_install_base_paths(platform: TraePlatformKind) -> Vec
     let mut matched_keys = Vec::new();
 
     for root in uninstall_roots {
-        let cmd = format!("reg query \"{}\" /s /v DisplayName", root);
-        let Some(output) = windows_cmd_output_utf16(&["/u", "/c", cmd.as_str()]) else {
+        let Some(output) = windows_reg_query_output(&["query", root, "/s", "/v", "DisplayName"])
+        else {
             continue;
         };
         if !output.status.success() {
             continue;
         }
 
-        let stdout = decode_utf16le(output.stdout.as_slice());
+        let stdout = String::from_utf8_lossy(output.stdout.as_slice());
         let mut current_key: Option<String> = None;
         for line in stdout.lines() {
             let trimmed = line.trim();

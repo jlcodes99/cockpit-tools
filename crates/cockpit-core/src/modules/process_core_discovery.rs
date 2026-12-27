@@ -689,17 +689,31 @@ fn decode_utf16le(bytes: &[u8]) -> String {
 }
 
 #[cfg(target_os = "windows")]
+fn reg_query_output(args: &[&str]) -> std::io::Result<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+
+    let mut command = Command::new("reg.exe");
+    command.creation_flags(CREATE_NO_WINDOW).args(args);
+    let preview = format_command_preview(&command);
+    log_command_trace_exec(&preview);
+    let start = Instant::now();
+    let result = command.output();
+    log_command_trace_result(&preview, &result, start.elapsed());
+    result
+}
+
+#[cfg(target_os = "windows")]
 fn reg_query_value(key: &str, value_name: &str) -> Option<String> {
-    let cmd = if value_name == "(Default)" {
-        format!("reg query \"{}\" /ve", key)
+    let output = if value_name == "(Default)" {
+        reg_query_output(&["query", key, "/ve"])
     } else {
-        format!("reg query \"{}\" /v {}", key, value_name)
-    };
-    let output = cmd_output(&["/u", "/c", &cmd]).ok()?;
+        reg_query_output(&["query", key, "/v", value_name])
+    }
+    .ok()?;
     if !output.status.success() {
         return None;
     }
-    let stdout = decode_utf16le(&output.stdout);
+    let stdout = String::from_utf8_lossy(&output.stdout);
     let value_name_lower = value_name.to_lowercase();
     for line in stdout.lines() {
         let trimmed = line.trim();
@@ -767,15 +781,14 @@ fn detect_vscode_exec_path_by_registry() -> Option<std::path::PathBuf> {
     ];
     let keywords = ["visual studio code", "vs code", "vscode"];
     for root in uninstall_roots {
-        let cmd = format!("reg query \"{}\" /s /v DisplayName", root);
-        let output = match cmd_output(&["/u", "/c", &cmd]) {
+        let output = match reg_query_output(&["query", root, "/s", "/v", "DisplayName"]) {
             Ok(o) => o,
             Err(_) => continue,
         };
         if !output.status.success() {
             continue;
         }
-        let stdout = decode_utf16le(&output.stdout);
+        let stdout = String::from_utf8_lossy(&output.stdout);
         let mut current_key: Option<String> = None;
         let mut matched_keys: Vec<String> = Vec::new();
         for line in stdout.lines() {

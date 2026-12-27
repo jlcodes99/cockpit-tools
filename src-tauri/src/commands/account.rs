@@ -130,6 +130,98 @@ pub async fn create_pending_oauth_account(
 
 const ANTIGRAVITY_MAIL_PREVIEW_MAX_BYTES: usize = 512 * 1024;
 
+fn is_disallowed_mail_preview_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0xC0) == 64;
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || ip.is_documentation()
+        || is_cgnat
+}
+
+pub(crate) fn validate_mail_preview_url(url: &reqwest::Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("MAIL_URL_UNSUPPORTED_SCHEME".to_string());
+    }
+    let Some(host) = url.host() else {
+        return Err("MAIL_URL_INVALID".to_string());
+    };
+    match host {
+        url::Host::Domain(domain) => {
+            let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+            if normalized == "localhost"
+                || normalized.ends_with(".localhost")
+                || normalized.ends_with(".local")
+                || normalized.ends_with(".internal")
+            {
+                return Err("MAIL_URL_PRIVATE_HOST_BLOCKED".to_string());
+            }
+        }
+        url::Host::Ipv4(ip) => {
+            if is_disallowed_mail_preview_ipv4(ip) {
+                return Err("MAIL_URL_PRIVATE_HOST_BLOCKED".to_string());
+            }
+        }
+        url::Host::Ipv6(ip) => {
+            if let Some(mapped) = ip.to_ipv4_mapped() {
+                if is_disallowed_mail_preview_ipv4(mapped) {
+                    return Err("MAIL_URL_PRIVATE_HOST_BLOCKED".to_string());
+                }
+            }
+            let seg0 = ip.segments()[0];
+            let is_unique_local = (seg0 & 0xfe00) == 0xfc00;
+            let is_unicast_link_local = (seg0 & 0xffc0) == 0xfe80;
+            if ip.is_loopback()
+                || ip.is_unspecified()
+                || ip.is_multicast()
+                || is_unique_local
+                || is_unicast_link_local
+            {
+                return Err("MAIL_URL_PRIVATE_HOST_BLOCKED".to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn mail_preview_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("too many redirects");
+        }
+        if let Err(err) = validate_mail_preview_url(attempt.url()) {
+            return attempt.error(err);
+        }
+        attempt.follow()
+    })
+}
+
+pub(crate) async fn read_mail_preview_body_bounded(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<(String, bool), String> {
+    let mut buf = Vec::new();
+    let mut truncated = false;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("MAIL_PREVIEW_READ_FAILED: {}", e.without_url()))?
+    {
+        let remaining = max_bytes.saturating_sub(buf.len());
+        if chunk.len() > remaining {
+            buf.extend_from_slice(&chunk[..remaining]);
+            truncated = true;
+            break;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok((String::from_utf8_lossy(&buf).into_owned(), truncated))
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AntigravityMailPreviewFetchResult {
@@ -148,43 +240,33 @@ pub async fn fetch_account_note_mail_url(
         return Err("MAIL_URL_EMPTY".to_string());
     }
     let parsed = reqwest::Url::parse(mail_url).map_err(|_| "MAIL_URL_INVALID".to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("MAIL_URL_UNSUPPORTED_SCHEME".to_string());
-    }
+    validate_mail_preview_url(&parsed)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .redirect(reqwest::redirect::Policy::limited(5))
+        .redirect(mail_preview_redirect_policy())
         .user_agent("CockpitTools-MailPreview/1.0")
         .build()
-        .map_err(|e| format!("MAIL_PREVIEW_CLIENT_FAILED: {}", e))?;
+        .map_err(|e| format!("MAIL_PREVIEW_CLIENT_FAILED: {}", e.without_url()))?;
     let response = client
         .get(parsed)
         .send()
         .await
-        .map_err(|e| format!("MAIL_PREVIEW_REQUEST_FAILED: {}", e))?;
+        .map_err(|e| format!("MAIL_PREVIEW_REQUEST_FAILED: {}", e.without_url()))?;
     let status = response.status();
     let content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("MAIL_PREVIEW_READ_FAILED: {}", e))?;
-    let truncated = bytes.len() > ANTIGRAVITY_MAIL_PREVIEW_MAX_BYTES;
-    let visible = if truncated {
-        &bytes[..ANTIGRAVITY_MAIL_PREVIEW_MAX_BYTES]
-    } else {
-        &bytes[..]
-    };
     if !status.is_success() {
         return Err(format!("MAIL_PREVIEW_HTTP_FAILED:{}", status.as_u16()));
     }
+    let (body, truncated) =
+        read_mail_preview_body_bounded(response, ANTIGRAVITY_MAIL_PREVIEW_MAX_BYTES).await?;
     Ok(AntigravityMailPreviewFetchResult {
         status: status.as_u16(),
         content_type,
-        body: String::from_utf8_lossy(visible).into_owned(),
+        body,
         truncated,
     })
 }

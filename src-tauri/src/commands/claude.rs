@@ -35,7 +35,16 @@ pub(crate) fn posix_shell_quote(value: &str) -> String {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn powershell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+    let mut escaped = String::with_capacity(value.len() + 2);
+    escaped.push('\'');
+    for ch in value.chars() {
+        escaped.push(ch);
+        if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            escaped.push(ch);
+        }
+    }
+    escaped.push('\'');
+    escaped
 }
 
 #[cfg(target_os = "macos")]
@@ -43,6 +52,7 @@ fn escape_applescript(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
+        .replace('\r', "\\r")
         .replace('\n', "\\n")
 }
 
@@ -196,6 +206,7 @@ pub(crate) fn execute_claude_cli_command(
                 escape_applescript(command)
             )
         } else if is_ghostty {
+            let shell_command = format!("/bin/bash -lc '{}'", command.replace('\'', "'\\''"));
             format!(
                 "tell application \"Ghostty\"
                     activate
@@ -203,7 +214,7 @@ pub(crate) fn execute_claude_cli_command(
                     set command of cfg to \"{}\"
                     new window with configuration cfg
                 end tell",
-                escape_applescript(command)
+                escape_applescript(&shell_command)
             )
         } else {
             return Err(format!(
@@ -245,12 +256,12 @@ pub(crate) fn execute_claude_cli_command(
                 .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command]);
             command_process
         } else {
-            let mut command_process = Command::new("cmd");
+            let encoded = super::codex_instance::terminal::encode_powershell_command(command);
+            let mut command_process = Command::new(&shell);
             command_process
-                .creation_flags(CREATE_NO_WINDOW.0)
-                .args(["/C", "start", ""])
-                .arg(&shell)
-                .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command]);
+                .creation_flags(0x00000010)
+                .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded]);
+            let _ = CREATE_NO_WINDOW;
             command_process
         };
 
@@ -263,13 +274,14 @@ pub(crate) fn execute_claude_cli_command(
         use crate::commands::linux_terminal::command as terminal_command;
 
         let shell_command = format!("{}; exec bash", command);
-        let mut cmd = if terminal == "system" || terminal.is_empty() {
-            terminal_command("x-terminal-emulator")
-        } else {
-            terminal_command(&terminal)
-        };
+        let (program, args) =
+            super::codex_instance::terminal::resolve_linux_terminal_launch(
+                &terminal,
+                &shell_command,
+            )?;
+        let mut cmd = terminal_command(&program);
 
-        cmd.args(["-e", "bash", "-lc", &shell_command])
+        cmd.args(&args)
             .spawn()
             .or_else(|_| {
                 if terminal == "system" || terminal.is_empty() {
