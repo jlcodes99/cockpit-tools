@@ -19,16 +19,18 @@ function entry() {
     '../../utils/codexAccountProxy': { requestCodexAccountProxy: (id: string) => actions.push(id) },
     '../../services/codexProxyTargetService': { apiServiceProxyAccount: () => ({ id: 'api-only' }) },
     '../ResponsiveDisclosure': { ResponsiveDisclosure: 'menu' },
+    '../quick-actions/QuickActions': { QuickActions: 'shortcuts' },
     './CodexAccountPlanBadge': { CodexAccountPlanBadge: 'badge' },
     './CodexServiceGuide': { CodexServiceGuide: 'aside' },
   });
   const props = {
     active: true, guided: true, current: false, busy: false, expanded: false, imported: null,
+    card: false, classic: false, children: { type: 'connection', props: {} },
     state: { collection: { enabled: false }, running: false } as { collection: { enabled: boolean } | null; running: boolean } | null,
     failed: false, gateways: { total: 0, issues: 0 },
     summary: { total: 3, available: 1, abnormal: 1, cooldown: 1, unconfirmed: 0, quotaLimited: 0 },
     members: [], mask: (s: string) => s,
-    ...Object.fromEntries(['launch', 'cli', 'toggle', 'manage', 'openGateways', 'hide', 'refresh', 'panel', 'retry', 'add']
+    ...Object.fromEntries(['diagnostics', 'launch', 'cli', 'toggle', 'manage', 'openGateways', 'hide', 'refresh', 'panel', 'retry', 'add']
       .map(action => [action, () => actions.push(action)])),
     expand: (value: boolean) => { props.expanded = value; },
   };
@@ -59,24 +61,25 @@ test('service bar keeps launch, background enable, CLI and hide on separate acti
   assert.equal(actions.length, 6);
 });
 
-test('add account is beside launch and the overflow menu starts with Manage', t => {
-  const { props, actions, render, unmount } = entry();
+test('the service bar prioritizes adding accounts and keeps Manage in More unless pinned', t => {
+  const { props, actions, render, button, unmount } = entry();
   t.after(unmount);
   props.state = { collection: { enabled: true }, running: true };
   const controls = () => render().find(node => node.props.className === 'codex-shelf-actions').props.children.filter(Boolean);
-  const [split, add, more] = controls();
+  const [split, shortcuts] = controls();
   assert.equal(split.props.className, 'codex-shelf-split');
-  assert.equal(add.type, 'button');
+  assert.equal(shortcuts.type, 'shortcuts');
+  assert.equal(shortcuts.props.scope, 'codex.service.bar');
+  assert.equal(shortcuts.props.priority[0], 'add');
+  const [add, manage] = nodes(shortcuts).filter(node => node.type === 'button');
   assert.equal(add.props.title, 'common.shared.addAccount');
-  assert.equal(more.type, 'menu');
-  const choices = nodes(more).filter(node => node.type === 'button');
-  assert.equal(choices[0].props.title, 'codex.apiService.openPage');
-  assert.ok(!choices.some(choice => choice.props.title === 'common.shared.addAccount'));
+  assert.equal(manage.props.title, 'codex.apiService.openPage');
+  assert.equal(manage.props['data-quick-menu'], true);
   add.props.onClick();
-  choices[0].props.onClick();
+  manage.props.onClick();
   assert.deepEqual(actions, ['add', 'manage']);
   props.busy = true;
-  assert.equal(controls()[1].props.disabled, true);
+  assert.equal(button('common.shared.addAccount').disabled, true);
   props.state = { collection: null, running: false };
   assert.equal(render().filter(node => node.props.title === 'common.shared.addAccount').length, 1);
 });
@@ -109,6 +112,59 @@ test('a service running in the background is distinct from the instance using it
   assert.equal(status(), 'unconfigured');
   button('common.shared.addAccount').onClick();
   assert.deepEqual(actions, ['retry', 'add']);
+});
+
+test('the grid card exposes the connection without expanding and uses the shared launch and member actions', t => {
+  const { props, render, status, button, actions, unmount } = entry();
+  t.after(unmount);
+  props.card = true;
+  props.state = { collection: { enabled: true }, running: true };
+  const has = (type: string) => render().some(node => node.type === type);
+  assert.ok(has('connection'));
+  assert.equal(button('codex.localAccess.expandDetails'), undefined);
+  assert.equal(render().find(node => node.type === 'shortcuts').props.priority[0], 'add');
+  assert.equal(button('codex.apiService.openPage')['data-quick-menu'], true);
+  button('common.shared.addAccount').onClick();
+  button('codex.apiService.useInCodex').onClick();
+  button('codex.apiService.openPage').onClick();
+  assert.deepEqual(actions, ['add', 'launch', 'manage']);
+  const pool = () => render().find(n => n.props['data-state'] === 'all').props;
+  pool().onClick();
+  assert.equal(pool()['aria-pressed'], true);
+  assert.equal(has('connection'), false);
+  pool().onClick();
+  assert.equal(has('connection'), true);
+  props.state = null;
+  props.summary.total = 0;
+  assert.equal(status(), 'loading');
+  assert.equal(has('connection'), false);
+  props.failed = true;
+  button('common.retry').onClick();
+  props.failed = false;
+  props.state = { collection: null, running: false };
+  assert.equal(has('connection'), false);
+  assert.equal(render().filter(node => node.props.title === 'common.shared.addAccount').length, 1);
+  button('common.shared.addAccount').onClick();
+  assert.deepEqual(actions.slice(-2), ['retry', 'add']);
+});
+
+test('classic grid controls are direct actions with the same busy and current-service rules', t => {
+  const { props, actions, render, button, status, unmount } = entry();
+  t.after(unmount);
+  props.card = props.classic = props.current = true;
+  props.state = { collection: { enabled: true }, running: true };
+  assert.equal(status(), 'running');
+  assert.equal(render().some(n => n.type === 'shortcuts'), false);
+  assert.equal(render().filter(n => n.props.className === 'card-action-btn').length, 7);
+  for (const key of ['codex.localAccess.activateAction', 'common.cliQuickLaunch', 'common.shared.addAccount',
+    'codex.apiService.openPage', 'codex.localAccess.disableService', 'codex.localAccess.hideEntryAction']) {
+    button(key).onClick();
+  }
+  assert.deepEqual(actions, ['launch', 'cli', 'add', 'manage', 'toggle', 'hide']);
+  props.busy = true;
+  assert.equal(button('codex.localAccess.activateAction').disabled, true);
+  assert.equal(button('common.shared.addAccount').disabled, true);
+  assert.equal(button('codex.apiService.openPage').disabled, false);
 });
 
 function guide() {

@@ -1,3 +1,4 @@
+import { INTERFACE_LAYOUT_KEY, isInterfaceLayout } from './interfaceLayout';
 import { invoke } from '@tauri-apps/api/core';
 import { CODEX_PELICAN_MAX_PROMPT_LENGTH } from '../types/codexPelican';
 import { ALL_PLATFORM_IDS, type PlatformId } from '../types/platform';
@@ -185,6 +186,7 @@ const settings = {
     valid: (value: string) => value === 'antigravity' || value === 'antigravity_ide' || value === 'cli',
     portable: false,
   },
+  [INTERFACE_LAYOUT_KEY]: { valid: isInterfaceLayout },
   [WORKSPACE_COLLAPSE_KEY]: { valid: bool },
   [CODEX_API_ENTRY_GUIDE_KEY]: { valid: bool, portable: false },
   [WORKSPACE_CODEX_TOP_KEY]: { valid: topLayout, event: 'codex:top-layout-updated' },
@@ -239,6 +241,7 @@ const settings = {
 } satisfies Record<string, SettingSpec>;
 
 type FixedSettingKey = keyof typeof settings;
+export type QuickActionSettingKey = `agtools.quick_actions.v1.${string}`;
 export type PageSizeSettingKey = `agtools.${string}.accounts_page_size` | 'codex-image-account-picker-page-size';
 export type OverviewFilterFlagKey = `agtools.${string}.accounts_overview_filters.persist_enabled`;
 export type OverviewFilterValueKey = `agtools.${string}.accounts_overview_filters.${string}`;
@@ -250,7 +253,7 @@ export type AuthorizationBrowserSettingKey = `${typeof AUTHORIZATION_BROWSER_PRE
 type CodexAccountBrowserKey = `${typeof CODEX_ACCOUNT_BROWSER_PREFIX}${string}`;
 export type DurableUiSettingKey =
   FixedSettingKey | PageSizeSettingKey | OverviewFilterValueKey | ActiveGroupSettingKey | FlowNoticeSettingKey
-  | InstanceSortFieldKey | InstanceSortDirectionKey | CodexAccountBrowserKey | AuthorizationBrowserSettingKey;
+  | QuickActionSettingKey | InstanceSortFieldKey | InstanceSortDirectionKey | CodexAccountBrowserKey | AuthorizationBrowserSettingKey;
 type SettingKey = DurableUiSettingKey;
 const fixedKeys = Object.keys(settings) as FixedSettingKey[];
 export const PAGE_SIZE_PREFERENCE_CHANGED_EVENT = 'agtools:page-size-preference-changed';
@@ -306,6 +309,7 @@ function settingFor(key: string): SettingSpec | undefined {
   if (/^agtools\.[a-z0-9_]+\.accounts_page_size$/.test(key) || key === 'codex-image-account-picker-page-size') {
     return PAGE_SIZE_SPEC;
   }
+  if (/^agtools\.quick_actions\.v1\.[a-zA-Z0-9_.-]+$/.test(key)) return { valid: jsonObject };
   if (FILTER_FLAG_PATTERN.test(key)) return FILTER_FLAG_SPEC;
   if (FILTER_FIELD_PATTERN.test(key)) return FILTER_FIELD_SPEC;
   if (/^agtools\.group_tab_active\.[a-z0-9_-]+$/.test(key)) return ACTIVE_GROUP_SPEC;
@@ -495,6 +499,12 @@ export function applyDurableUiSnapshot(incoming: Snapshot, fromHydration = false
       next.values[key] = value;
       next.revisions![key] = revision;
     }
+  }
+  // Keep only the committed layout as a first-frame hint. The versioned snapshot wins.
+  const layout = next.values[INTERFACE_LAYOUT_KEY];
+  if (isInterfaceLayout(layout) && snapshot?.values[INTERFACE_LAYOUT_KEY] !== layout) {
+    try { legacyStorage()?.setItem(INTERFACE_LAYOUT_KEY, layout); }
+    catch (error) { console.warn('[Layout] Could not cache startup preference', error); }
   }
   snapshot = next;
   if (fromHydration) hydrated = true;

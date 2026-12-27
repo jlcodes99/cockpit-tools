@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Arayüz düzeni",
+    "classic": "Klasik",
+    "modern": "Yeni",
+    "shared": "Hesaplarınız, ayarlarınız ve verileriniz korunur.",
+    "hint": "Düzeni Ayarlar → Görünüm bölümünden değiştirebilirsiniz.",
+    "choose": "Arayüz düzenini seçin",
+    "classicSummary": "Pano ve kartlar üzerinde doğrudan işlemler",
+    "modernSummary": "Çalışma alanı ve özelleştirilebilir kısayollar"
+  },
   "workspaceUi": {
     "frequent": "Sık kullanılanlar",
     "recent": "Son kullanılanlar",
@@ -552,6 +562,22 @@
     "remainingQuota": "Kalan kota",
     "secondUnit": "sn",
     "diagnosticOriginal": "Özgün hata iletisi",
+    "quickActions": {
+      "customize": "Kısayolları özelleştir",
+      "pin": "Başa sabitle",
+      "unpin": "Sabitlemeyi kaldır",
+      "reorder": "Sıralamak için sürükle",
+      "auto": "Yer varsa göster",
+      "hide": "Diğer menüsünde tut",
+      "fill": "Boş alanı doldur",
+      "provider": "Sağlayıcı değiştir",
+      "path": "Başlatma yolu",
+      "failed": "Kaydedilemedi. Tekrar deneyin.",
+      "pinned": "Sabitlenenler",
+      "automatic": "Yer varsa göster",
+      "more": "Yalnızca Diğer menüsünde",
+      "shortOnSpace": "Yer açılana kadar Diğer menüsünde"
+    },
     "moreActions": "Diğer işlemler",
     "activeFilters": "Filtreler · {{count}}",
     "commonSettings": "Sık kullanılan ayarlar",

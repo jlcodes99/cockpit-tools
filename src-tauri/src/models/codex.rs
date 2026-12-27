@@ -447,6 +447,14 @@ pub struct CodexTeamQuotaHistory {
     pub weekly_percentage: Option<i32>,
 }
 
+/// A confirmed rollover, stored with the quota that replaced the old deadline.
+/// The observation stays fixed even when subsequent polls move the next reset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct CodexEarlyPrimaryReset {
+    pub observed_at: i64,
+    pub previous_reset_at: i64,
+}
+
 /// Codex 配额数据（5小时配额 + 周配额）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodexQuota {
@@ -454,6 +462,8 @@ pub struct CodexQuota {
     pub hourly_percentage: i32,
     /// 5小时配额重置时间 (Unix timestamp)
     pub hourly_reset_time: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) early_primary_reset: Option<CodexEarlyPrimaryReset>,
     /// 主窗口时长（分钟）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hourly_window_minutes: Option<i64>,
@@ -482,6 +492,55 @@ pub struct CodexQuota {
     /// 原始响应数据
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw_data: Option<serde_json::Value>,
+}
+
+impl CodexQuota {
+    /// A poll can echo the superseded deadline. Keep the official value for
+    /// display, but never use it to schedule a second wakeup.
+    pub(crate) fn scheduled_primary_reset(&self) -> Option<i64> {
+        self.hourly_reset_time.filter(|&at| {
+            self.early_primary_reset
+                .is_none_or(|event| event.previous_reset_at != at)
+        })
+    }
+
+    pub(crate) fn early_reset_since(
+        &self,
+        previous: &Self,
+        now: i64,
+    ) -> Option<CodexEarlyPrimaryReset> {
+        let short = |q: &Self| {
+            q.hourly_window_present != Some(false) && q.hourly_window_minutes.unwrap_or(300) == 300
+        };
+        if !short(previous) || !short(self) {
+            return None;
+        }
+        let Some(old) = previous.scheduled_primary_reset() else {
+            return previous.early_primary_reset;
+        };
+        if old <= now {
+            return None;
+        }
+        // The displayed remaining percentage is rounded up. Only an exact
+        // zero from the usage response confirms that the period is unused.
+        let used = |q: &Self| {
+            q.raw_data
+                .as_ref()?
+                .pointer("/rate_limit/primary_window/used_percent")?
+                .as_f64()
+        };
+        let was_used = used(previous).map_or(previous.hourly_percentage < 100, |v| v > 0.0);
+        if was_used
+            && used(self) == Some(0.0)
+            && self.hourly_reset_time.is_some_and(|next| next > old)
+        {
+            return Some(CodexEarlyPrimaryReset {
+                observed_at: now,
+                previous_reset_at: old,
+            });
+        }
+        previous.early_primary_reset
+    }
 }
 
 /// Codex 主动重置次数明细

@@ -1,3 +1,4 @@
+import { useInterfaceLayout } from '../components/layout/InterfaceLayout';
 import { DialogFrame, DialogSurface } from '../components/DialogFrame';
 import { useDialogControls } from '../hooks/useDialogControls';
 import { AccountListError } from '../components/AccountListError';
@@ -8,6 +9,7 @@ import { CodexSourceComparison } from '../components/codex/CodexPlatformAccount'
 import { acpSource } from '../services/acpCodexService';
 import { SelectionCompare } from '../components/workspace/features/SelectionCompare';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { Fragment, useEffect, useRef, useState } from "react";
 import { CodexResetHistory } from '../components/codex/CodexResetHistory';
@@ -56,6 +58,7 @@ export function CodexAccountsOverviewPanel(
 ) {
   // The gateway and its profile belong to this computer, even when SSH shares the account list.
   const local = !props.isRemoteEnvironment;
+  const { classic } = useInterfaceLayout();
   const serviceVisible = local && props.localAccessEntryVisible;
   const { message: hideEntryError, scrollKey: hideEntryErrorScrollKey, set: setHideEntryError } =
     useModalErrorState();
@@ -406,11 +409,11 @@ export function CodexAccountsOverviewPanel(
   const resetCreditDialogRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(resetCreditDialogRef, Boolean(resetCreditConfirmAccount));
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
-  const recycleBinButton = <AccountRecycleBinButton key="recycle" onOpen={() => setRecycleBinOpen(true)} />;
+  const recycleBinButton = <AccountRecycleBinButton data-quick="recycle" data-quick-label={t("common.recycleBin.title")} key="recycle" onOpen={() => setRecycleBinOpen(true)} />;
 
   const hasOverviewToolbar = overviewAccounts.length > 0 || codexGroups.length > 0;
   const cleanErrors = errorAccountIds.length > 0 && (
-    <button type="button" className="btn btn-danger icon-only codex-overview-clear-error-btn"
+    <button data-quick="clean" data-quick-menu type="button" className="btn btn-danger icon-only codex-overview-clear-error-btn"
       onClick={handleClearErrorAccounts}
       title={`${t("messages.cleanErrorAccountsAction")} (${errorAccountIds.length})`}>
       <CircleAlert size={14} />
@@ -419,13 +422,13 @@ export function CodexAccountsOverviewPanel(
   const selectedRelayIds = selected.size ? overviewAccounts
     .filter(account => selected.has(account.id) && canProbeRelay(account)).map(account => account.id) : [];
   const secondaryActions = [
-    selectedRelayIds.length > 0 && <RelayProbeSelection key="relay" ids={selectedRelayIds} />,
-    <button type="button" key="test" className="btn btn-secondary" onClick={() => useCodexPelicanStore.getState().open([...selected])}>
+    selectedRelayIds.length > 0 && <RelayProbeSelection data-quick="probe" data-quick-label={t("relayProbe.title")} key="relay" ids={selectedRelayIds} />,
+    <button data-quick="test" type="button" key="test" className="btn btn-secondary" onClick={() => useCodexPelicanStore.getState().open([...selected])}>
       <Play size={14} /><span>{t('pelican.title')}</span>
     </button>,
     recycleBinButton,
     hasDetectableFullQuotaWakeupAccounts && (
-      <button type="button" key="wake" className="btn btn-secondary codex-overview-full-quota-wakeup-btn"
+      <button data-quick="wake" data-quick-menu type="button" key="wake" className="btn btn-secondary codex-overview-full-quota-wakeup-btn"
         onClick={openFullQuotaWakeupTestModal}
         title={t("codex.wakeup.fullQuotaActionTitle")}>
         <Power size={14} />
@@ -439,6 +442,7 @@ export function CodexAccountsOverviewPanel(
     return () => window.removeEventListener(PELICAN_GROUPS_CHANGED, reload);
   }, [reloadCodexGroups]);
   useModalScrollLock(Boolean(quickSwitchAccountId || resetCreditConfirmAccount));
+  const serviceEntry = serviceVisible ? renderServiceEntry(Boolean(props.active && !props.showAddModal)) : null;
   return (
         <>
           <CodexRelayProbe accounts={overviewAccounts} present={resolvePresentation} mask={maskAccountText} />
@@ -654,21 +658,21 @@ export function CodexAccountsOverviewPanel(
               <AccountGuide platform="codex" active={props.active} ready={page.guideReady}
                 accounts={accounts} currentId={overviewCurrentAccountId} items={props.filteredAccounts} pagination={pagination}
                 open={props.showAddModal || props.batchImportOpen} close={props.closeCodexAddModal} busy={props.importing || props.addStatus === 'loading'} />
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={() => { void planOverview.reload(); handleRefreshAll(); }}
-                disabled={refreshingAll || planOverview.loading || overviewAccounts.length === 0}
-                title={t("common.shared.refreshAll", "刷新全部")}
-              >
-                <RefreshCw
-                  size={14}
-                  className={refreshingAll ? "loading-spinner" : ""}
-                />
-              </button>
-              <ResponsiveDisclosure>
-                {hasOverviewToolbar && secondaryActions}
+              <QuickActions variant="toolbar" scope="codex.toolbar">
+                <button data-quick="refresh"
+                  className="btn btn-secondary icon-only"
+                  onClick={() => { void planOverview.reload(); handleRefreshAll(); }}
+                  disabled={refreshingAll || planOverview.loading || overviewAccounts.length === 0}
+                  title={t("common.shared.refreshAll", "刷新全部")}
+                >
+                  <RefreshCw
+                    size={14}
+                    className={refreshingAll ? "loading-spinner" : ""}
+                  />
+                </button>
+                {!classic && hasOverviewToolbar && secondaryActions}
                 {local && (
-                  <button
+                  <button data-quick="usage"
                     type="button"
                     className="btn btn-secondary icon-only"
                     onClick={props.onOpenSessionUsage}
@@ -678,7 +682,7 @@ export function CodexAccountsOverviewPanel(
                     <BarChart3 size={14} aria-hidden="true" />
                   </button>
                 )}
-                <button
+                <button data-quick="privacy"
                   className="btn btn-secondary icon-only"
                   onClick={togglePrivacyMode}
                   title={
@@ -689,7 +693,7 @@ export function CodexAccountsOverviewPanel(
                 >
                   {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
-                <button
+                <button data-quick="export"
                   className="btn btn-secondary export-btn icon-only"
                   onClick={() => void handleExport(filteredIds)}
                   disabled={exporting || filteredIds.length === 0}
@@ -702,7 +706,7 @@ export function CodexAccountsOverviewPanel(
                   <Upload size={14} />
                 </button>
                 {!activeGroupId && (
-                  <button
+                  <button data-quick="groups"
                     className={`btn btn-secondary icon-only ${groupFilter.length > 0 ? "btn-filter-active" : ""}`}
                     onClick={() => setShowCodexGroupModal(true)}
                     title={
@@ -714,9 +718,9 @@ export function CodexAccountsOverviewPanel(
                     <FolderOpen size={14} />
                   </button>
                 )}
-                <QuickSettingsPopover type="codex" />
-                {hasOverviewToolbar && cleanErrors}
-              </ResponsiveDisclosure>
+                <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type="codex" />
+                {!classic && hasOverviewToolbar && cleanErrors}
+              </QuickActions>
             </div>
           </AccountOverviewToolbar>
 
@@ -802,6 +806,8 @@ export function CodexAccountsOverviewPanel(
               </div>
 
               <div className="codex-overview-selection-actions">
+                {classic && secondaryActions}
+                {classic && cleanErrors}
                 {selected.size > 0 && (
                   <>
                     <button
@@ -845,153 +851,159 @@ export function CodexAccountsOverviewPanel(
                 <CodexSourceComparison account={account} mask={maskAccountText} current={current} />
               )} />
           )}
-          {serviceVisible && renderServiceEntry(Boolean(props.active && !props.showAddModal))}
+          {overviewLayoutMode !== 'grid' && serviceEntry}
           <AccountListError error={store.error} retry={store.fetchAccounts} />
-          {loading && overviewAccounts.length === 0 ? (
-            <div className="loading-container">
-              <RefreshCw size={24} className="loading-spinner" />
-              <p>{t("common.loading", "加载中...")}</p>
-            </div>
-          ) : store.error && overviewAccounts.length === 0 && !serviceVisible ? null : overviewAccounts.length === 0 && !serviceVisible ? (
-            <div className="empty-state">
-              <Globe size={48} />
-              <h3>{t("common.shared.empty.title", "暂无账号")}</h3>
-              <p>
-                {t(
-                  "codex.empty.description",
-                  '点击"添加账号"开始管理您的 Codex 账号',
-                )}
-              </p>
-              <div
-                style={{
-                  display: "flex",
-                  gap: "12px",
-                  justifyContent: "center",
-                  marginTop: "16px",
-                }}
-              >
-                <button
-                  className="btn btn-primary"
-                  onClick={() => openCodexAddModal("tempLogin")}
-                >
-                  <Plus size={16} />
-                  {t("common.shared.addAccount", "添加账号")}
-                </button>
-                <EmptyGuide platform="codex" />
-                {recycleBinButton}
-                {local && (
+          {batchDeleteJob && (
+            <AccountRecycleJob
+              batchDeleteJob={batchDeleteJob}
+              batchDeleteBusy={batchDeleteBusy}
+              handlePauseBatchDelete={handlePauseBatchDelete}
+              handleResumeBatchDelete={handleResumeBatchDelete}
+              handleRetryFailedBatchDelete={handleRetryFailedBatchDelete}
+              handleClearBatchDelete={handleClearBatchDelete}
+            />
+          )}
+          {batchImportSessionId &&
+            !batchImportOpen &&
+            !batchImportResult && (
+              <div className="codex-batch-import-task">
+                <div className="codex-batch-import-task__copy">
+                  <strong>
+                    {t(
+                      "codex.batchImport.hiddenTask",
+                      "Codex 批量导入进行中",
+                    )}
+                  </strong>
+                  <span>
+                    {batchImportBusy
+                      ? t(
+                          "codex.batchImport.taskRunning",
+                          "进度 {{current}}/{{total}}",
+                        )
+                          .replace(
+                            "{{current}}",
+                            String(batchImportProgress?.current ?? 0),
+                          )
+                          .replace(
+                            "{{total}}",
+                            String(
+                              batchImportProgress?.total ??
+                                batchImportPreview?.total ??
+                                0,
+                            ),
+                          )
+                      : batchImportPreview
+                        ? t(
+                            "codex.batchImport.taskPreview",
+                            "已解析 {{total}} 个账号，可继续导入",
+                          ).replace(
+                            "{{total}}",
+                            String(batchImportPreview.total),
+                          )
+                        : t(
+                            "codex.batchImport.preparing",
+                            "正在准备导入任务...",
+                          )}
+                  </span>
+                </div>
+                <div className="codex-batch-import-task__actions">
                   <button
                     className="btn btn-secondary"
-                    onClick={() => window.dispatchEvent(new CustomEvent("app-request-navigate", { detail: "manual" }))}
+                    onClick={() => setBatchImportOpen(true)}
                   >
-                    <BookOpen size={16} />
-                    {t("manual.navTitle", "功能使用手册")}
+                    <FileText size={14} />
+                    <span>{t("codex.batchImport.reopen", "查看任务")}</span>
                   </button>
-                )}
+                  <button
+                    className="btn btn-secondary"
+                    onClick={handleDismissBatchImportTask}
+                    title={
+                      batchImportBusy
+                        ? t(
+                            "codex.batchImport.cancelAndDismiss",
+                            "取消并丢弃任务",
+                          )
+                        : t("codex.batchImport.dismissTask", "丢弃任务")
+                    }
+                  >
+                    <X size={14} />
+                    <span>
+                      {batchImportBusy
+                        ? t("common.cancel", "取消")
+                        : t("codex.batchImport.dismissTask", "丢弃")}
+                    </span>
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : filteredAccounts.length === 0 && !serviceVisible ? (
-            <div className="empty-state">
-              <h3>{t("common.shared.noMatch.title", "没有匹配的账号")}</h3>
-              {recycleBinButton}
-              <p>
-                {t("common.shared.noMatch.desc", "请尝试调整搜索或筛选条件")}
-              </p>
-              {hasActiveOverviewFilters && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={clearAllOverviewFilters}
-                >
-                  {t("codex.filters.clearAll", "清除筛选")}
-                </button>
+            )}
+          {!overviewAccounts.length || !filteredAccounts.length ? (
+            <div className={serviceEntry && overviewLayoutMode === 'grid' ? 'codex-accounts-grid codex-grid-feedback' : undefined}>
+              {overviewLayoutMode === 'grid' && serviceEntry}
+              {loading && overviewAccounts.length === 0 ? (
+                <div className="loading-container">
+                  <RefreshCw size={24} className="loading-spinner" />
+                  <p>{t("common.loading", "加载中...")}</p>
+                </div>
+              ) : store.error && overviewAccounts.length === 0 ? null : overviewAccounts.length === 0 ? (
+                <div className="empty-state">
+                  <Globe size={48} />
+                  <h3>{t("common.shared.empty.title", "暂无账号")}</h3>
+                  <p>
+                    {t(
+                      "codex.empty.description",
+                      '点击"添加账号"开始管理您的 Codex 账号',
+                    )}
+                  </p>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "12px",
+                      justifyContent: "center",
+                      marginTop: "16px",
+                    }}
+                  >
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => openCodexAddModal("tempLogin")}
+                    >
+                      <Plus size={16} />
+                      {t("common.shared.addAccount", "添加账号")}
+                    </button>
+                    <EmptyGuide platform="codex" />
+                    {recycleBinButton}
+                    {local && (
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => window.dispatchEvent(new CustomEvent("app-request-navigate", { detail: "manual" }))}
+                      >
+                        <BookOpen size={16} />
+                        {t("manual.navTitle", "功能使用手册")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <h3>{t("common.shared.noMatch.title", "没有匹配的账号")}</h3>
+                  {recycleBinButton}
+                  <p>
+                    {t("common.shared.noMatch.desc", "请尝试调整搜索或筛选条件")}
+                  </p>
+                  {hasActiveOverviewFilters && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={clearAllOverviewFilters}
+                    >
+                      {t("codex.filters.clearAll", "清除筛选")}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ) : (
             <>
-              {batchDeleteJob && (
-                <AccountRecycleJob
-                  batchDeleteJob={batchDeleteJob}
-                  batchDeleteBusy={batchDeleteBusy}
-                  handlePauseBatchDelete={handlePauseBatchDelete}
-                  handleResumeBatchDelete={handleResumeBatchDelete}
-                  handleRetryFailedBatchDelete={handleRetryFailedBatchDelete}
-                  handleClearBatchDelete={handleClearBatchDelete}
-                />
-              )}
-              {batchImportSessionId &&
-                !batchImportOpen &&
-                !batchImportResult && (
-                  <div className="codex-batch-import-task">
-                    <div className="codex-batch-import-task__copy">
-                      <strong>
-                        {t(
-                          "codex.batchImport.hiddenTask",
-                          "Codex 批量导入进行中",
-                        )}
-                      </strong>
-                      <span>
-                        {batchImportBusy
-                          ? t(
-                              "codex.batchImport.taskRunning",
-                              "进度 {{current}}/{{total}}",
-                            )
-                              .replace(
-                                "{{current}}",
-                                String(batchImportProgress?.current ?? 0),
-                              )
-                              .replace(
-                                "{{total}}",
-                                String(
-                                  batchImportProgress?.total ??
-                                    batchImportPreview?.total ??
-                                    0,
-                                ),
-                              )
-                          : batchImportPreview
-                            ? t(
-                                "codex.batchImport.taskPreview",
-                                "已解析 {{total}} 个账号，可继续导入",
-                              ).replace(
-                                "{{total}}",
-                                String(batchImportPreview.total),
-                              )
-                            : t(
-                                "codex.batchImport.preparing",
-                                "正在准备导入任务...",
-                              )}
-                      </span>
-                    </div>
-                    <div className="codex-batch-import-task__actions">
-                      <button
-                        className="btn btn-secondary"
-                        onClick={() => setBatchImportOpen(true)}
-                      >
-                        <FileText size={14} />
-                        <span>{t("codex.batchImport.reopen", "查看任务")}</span>
-                      </button>
-                      <button
-                        className="btn btn-secondary"
-                        onClick={handleDismissBatchImportTask}
-                        title={
-                          batchImportBusy
-                            ? t(
-                                "codex.batchImport.cancelAndDismiss",
-                                "取消并丢弃任务",
-                              )
-                            : t("codex.batchImport.dismissTask", "丢弃任务")
-                        }
-                      >
-                        <X size={14} />
-                        <span>
-                          {batchImportBusy
-                            ? t("common.cancel", "取消")
-                            : t("codex.batchImport.dismissTask", "丢弃")}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                )}
               {groupByTag && tagLayout.visible.length > 0 && (
                 <div className="tag-group-toolbar">
                   <button type="button" className="btn btn-secondary btn-sm" onClick={tagLayout.toggleAll}>
@@ -1051,6 +1063,9 @@ export function CodexAccountsOverviewPanel(
                     )}
                   {groupByTag ? (
                     <>
+                      {serviceEntry && <div className="codex-accounts-grid codex-service-group">
+                        {serviceEntry}
+                      </div>}
                       <div className="tag-group-list">
                         {tagLayout.visible.map(
                           ({ groupKey, items, totalCount }, index) => (
@@ -1066,6 +1081,7 @@ export function CodexAccountsOverviewPanel(
                     </>
                   ) : (
                     <div className="codex-accounts-grid">
+                      {serviceEntry}
                       {renderGridCards(paginatedAccounts)}
                     </div>
                   )}

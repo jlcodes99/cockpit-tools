@@ -1,3 +1,4 @@
+import { useInterfaceLayout } from '../layout/InterfaceLayout';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,6 +25,7 @@ type WelcomeProps = { remote: boolean; onNavigate: (page: Page) => void };
 // Let the main window render while waiting for the saved completion flag.
 export function WorkspaceWelcome(props: WelcomeProps) {
   const { guideRequested, requestGuide } = useWorkspace();
+  const { resolved, showChoice } = useInterfaceLayout();
   const seen = useDurableUiSetting(WORKSPACE_GUIDE_KEY) === '1';
   const [ready, setReady] = useState(areDurableUiSettingsHydrated);
   const [firstVisit, setFirstVisit] = useState(() => ready && !seen);
@@ -38,7 +40,8 @@ export function WorkspaceWelcome(props: WelcomeProps) {
     }).catch(error => console.warn('[Workspace] Could not load guide progress', error));
     return () => { mounted = false; };
   }, [ready]);
-  if (!guideRequested && !firstVisit) return null;
+  // Never start the workspace tour before an upgrading user picks a layout.
+  if (showChoice || (!guideRequested && (!resolved || !firstVisit))) return null;
   return (
     <WorkspaceTour key={props.remote ? 'remote' : 'local'} {...props} seen={seen} onClose={() => {
       setFirstVisit(false);

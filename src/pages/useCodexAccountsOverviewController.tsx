@@ -520,6 +520,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
       if (chatGptPlanSourceMemberIds(memberId, planOverview.accounts, localAccessAccountIdSet, accounts).length) {
         actions.push({
           id: "api-service-membership",
+          tone: "danger",
           label: t("codex.localAccess.removeAction", "移除 API 服务"),
           description: `${t("codex.localAccess.title", "API 服务")} · ${accountName}`,
           actionLabel: t("codex.localAccess.removeAction", "移除 API 服务"),

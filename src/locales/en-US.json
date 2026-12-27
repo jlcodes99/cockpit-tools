@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Interface layout",
+    "classic": "Classic",
+    "modern": "Modern",
+    "shared": "Both layouts share your accounts, settings and data.",
+    "hint": "Switch layouts anytime in Settings → Appearance.",
+    "choose": "Choose a layout",
+    "classicSummary": "Dashboard and direct card actions",
+    "modernSummary": "Workspace and customizable shortcuts"
+  },
   "workspaceUi": {
     "frequent": "Frequent",
     "recent": "Recent",
@@ -552,6 +562,22 @@
     "remainingQuota": "Remaining quota",
     "secondUnit": "sec",
     "diagnosticOriginal": "Original error",
+    "quickActions": {
+      "customize": "Customize shortcuts",
+      "pin": "Pin to front",
+      "unpin": "Unpin",
+      "reorder": "Drag to reorder",
+      "auto": "Show when space allows",
+      "hide": "Keep in More",
+      "fill": "Fill spare space",
+      "provider": "Switch provider",
+      "path": "Launch path",
+      "failed": "Could not save. Try again.",
+      "pinned": "Pinned",
+      "automatic": "Show when space allows",
+      "more": "More only",
+      "shortOnSpace": "In More until there is room"
+    },
     "moreActions": "More actions",
     "activeFilters": "Filters · {{count}}",
     "commonSettings": "Common settings",

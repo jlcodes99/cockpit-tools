@@ -5,7 +5,7 @@ import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { AccountCard, AccountTags } from '../components/platform/AccountAppearance';
 import { browserErrorKey } from '../services/authorizationBrowserService';
 import { openProxyManagement } from '../utils/proxyManagementNavigation'
-import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { CompactGroupColorPicker } from '../components/antigravity/CompactGroupColorPicker'
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
 import { formatAntigravityAutoSwitchQuotaReason } from '../utils/antigravitySwitchHistory';
@@ -2700,7 +2700,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           {accountTags}
           <div className="card-footer antigravity-card-footer">
             {renderQueryNotice(account)}
-            <CardCommands className="antigravity-card-actions">
+            <CardCommands platform={antigravityRuntimeTarget} className="antigravity-card-actions">
               {isPendingAntigravityAccount(account) && (
                 <button
                   type="button"
@@ -2720,7 +2720,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <AlertTriangle size={14} />
                 </button>
               )}
-              <button
+              <button data-quick="details"
                 type="button"
                 className="card-action-btn"
                 onClick={() => setShowQuotaModal(account.id)}
@@ -2728,7 +2728,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               >
                 <CircleAlert size={14} />
               </button>
-              <button data-card-more
+              <button data-quick="tags"
                 type="button"
                 className="card-action-btn"
                 onClick={() => openTagModal(account.id)}
@@ -2736,7 +2736,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               >
                 <Tag size={14} />
               </button>
-              <button data-card-more
+              <button data-quick="note"
                 type="button"
                 className={`card-action-btn ${hasAntigravityAccountNoteDetails(account) ? 'active' : ''}`}
                 onClick={() => openAccountNoteModal(account)}
@@ -2761,7 +2761,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <Play size={14} />
                 )}
               </button>
-              <button
+              <button data-quick="refresh"
                 className={`card-action-btn${refreshResult[account.id] === 'success' ? ' is-success' : refreshResult[account.id] === 'error' ? ' is-danger' : ''}`}
                 onClick={() => handleRefresh(account.id)}
                 disabled={refreshing.has(account.id)}
@@ -2777,7 +2777,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <RotateCw size={14} />
                 )}
               </button>
-              <button data-card-more
+              <button data-quick="export"
                 type="button"
                 className="card-action-btn export-btn"
                 onClick={() => handleExportSingle(account)}
@@ -2785,7 +2785,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               >
                 <Upload size={14} />
               </button>
-              <button data-card-more
+              <button data-quick="delete" data-quick-menu
                 type="button"
                 className="card-action-btn danger"
                 onClick={() => handleDelete(account.id)}
@@ -2915,51 +2915,51 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               quotaUnsupported={isAntigravityQuotaUnsupported(account)}
               t={t}
             />
-            <button
-              type="button"
-              className={`${styles.noteBtn} ${hasAntigravityAccountNoteDetails(account) ? styles.noteBtnActive : ''}`}
-              onClick={(event) => {
-                event.stopPropagation()
-                openAccountNoteModal(account)
-              }}
-              title={hasAntigravityAccountNoteDetails(account) ? t('accounts.accountNote.short', '账号备注') : t('accounts.accountNote.emptyTitle', '填写账号备注')}
-              aria-label={t('accounts.accountNote.title', '账号备注')}
-            >
-              <FileText size={12} />
-              <span>{hasAntigravityAccountNoteDetails(account) ? t('accounts.accountNote.short', '账号备注') : t('accounts.accountNote.addShort', '加备注')}</span>
-            </button>
-            <button
-              type="button"
-              className={styles.switchBtn}
-              data-guide-use={account.id}
-              onClick={(e) => {
-                e.stopPropagation()
-                handleSwitch(account.id)
-              }}
-              disabled={isSwitching}
-              title={
-                isCurrent
-                  ? t('accounts.actions.switch')
-                  : t('accounts.actions.switchTo')
-              }
-              aria-label={
-                isCurrent
-                  ? t('accounts.actions.switch')
-                  : t('accounts.actions.switchTo')
-              }
-            >
-              <Play size={12} />
-            </button>
+            <div className={styles.compactCommands} onClick={event => event.stopPropagation()}>
+              <button
+                type="button"
+                className={styles.switchBtn}
+                data-guide-use={account.id}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleSwitch(account.id)
+                }}
+                disabled={isSwitching}
+                title={
+                  isCurrent
+                    ? t('accounts.actions.switch')
+                    : t('accounts.actions.switchTo')
+                }
+                aria-label={
+                  isCurrent
+                    ? t('accounts.actions.switch')
+                    : t('accounts.actions.switchTo')
+                }
+              >
+                <Play size={12} />
+              </button>
+              <QuickActions scope={`${antigravityRuntimeTarget}.compact`} variant="compact"
+                priority={["note", "refresh", "details", "tags"]}>
+                <button type="button" data-quick="note" className={`${styles.noteBtn} ${hasAntigravityAccountNoteDetails(account) ? styles.noteBtnActive : ''}`}
+                  onClick={() => openAccountNoteModal(account)} title={t('accounts.accountNote.title')}>
+                  <FileText size={14} />
+                </button>
+                <button type="button" data-quick="refresh" className={styles.noteBtn} disabled={refreshing.has(account.id)}
+                  title={t('accounts.refreshQuota')} onClick={() => handleRefresh(account.id)}>
+                  <RotateCw size={14} className={refreshing.has(account.id) ? 'loading-spinner' : ''} />
+                </button>
+                <button type="button" data-quick="details" className={styles.noteBtn} title={t('accounts.actions.viewDetails')}
+                  onClick={() => setShowQuotaModal(account.id)}><CircleAlert size={14} /></button>
+                <button type="button" data-quick="tags" className={styles.noteBtn} title={t('accounts.editTags')}
+                  onClick={() => openTagModal(account.id)}><Tag size={14} /></button>
+                <button type="button" data-quick="export" className={styles.noteBtn} title={t('accounts.export')}
+                  onClick={() => handleExportSingle(account)}><Upload size={14} /></button>
+                <button type="button" data-quick="delete" data-quick-menu className={`${styles.noteBtn} danger`}
+                  title={t('common.recycleBin.move')} onClick={() => handleDelete(account.id)}><Trash2 size={14} /></button>
+              </QuickActions>
+            </div>
             <div className={styles.antigravityAccountMeta}>
               {renderQueryNotice(account)}
-              {issue?.kind === 'temporary' && (
-                <button type="button" className={styles.noteBtn} onClick={event => {
-                  event.stopPropagation()
-                  setShowQuotaModal(account.id)
-                }} title={t('accounts.actions.viewDetails')} aria-label={t('accounts.actions.viewDetails')}>
-                  <CircleAlert size={12} />
-                </button>
-              )}
               {creditsText && <span className={styles.antigravityCredits} title={creditsText}>{creditsText}</span>}
               <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
             </div>
@@ -3211,31 +3211,31 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <Play size={16} />
                 )}
               </button>
-              <button
-                className={`action-btn${refreshResult[account.id] === 'success' ? ' is-success' : refreshResult[account.id] === 'error' ? ' is-danger' : ''}`}
-                onClick={() => handleRefresh(account.id)}
-                disabled={refreshing.has(account.id)}
-                title={t('accounts.refreshQuota')}
-              >
-                {refreshing.has(account.id) ? (
-                  <RotateCw size={16} className="loading-spinner" />
-                ) : refreshResult[account.id] === 'success' ? (
-                  <Check size={18} className="text-success" />
-                ) : refreshResult[account.id] === 'error' ? (
-                  <X size={18} className="text-danger" />
-                ) : (
-                  <RotateCw size={16} />
-                )}
-              </button>
-              <ResponsiveDisclosure variant="row">
-                <button
+              <QuickActions variant="row" scope={`${antigravityRuntimeTarget}.row`}>
+                <button data-quick="refresh"
+                  className={`action-btn${refreshResult[account.id] === 'success' ? ' is-success' : refreshResult[account.id] === 'error' ? ' is-danger' : ''}`}
+                  onClick={() => handleRefresh(account.id)}
+                  disabled={refreshing.has(account.id)}
+                  title={t('accounts.refreshQuota')}
+                >
+                  {refreshing.has(account.id) ? (
+                    <RotateCw size={16} className="loading-spinner" />
+                  ) : refreshResult[account.id] === 'success' ? (
+                    <Check size={18} className="text-success" />
+                  ) : refreshResult[account.id] === 'error' ? (
+                    <X size={18} className="text-danger" />
+                  ) : (
+                    <RotateCw size={16} />
+                  )}
+                </button>
+                <button data-quick="details"
                   className="action-btn"
                   onClick={() => setShowQuotaModal(account.id)}
                   title={t('accounts.actions.viewDetails')}
                 >
                   <CircleAlert size={16} />
                 </button>
-                <button
+                <button data-quick="note"
                   type="button"
                   className={`action-btn ${hasAntigravityAccountNoteDetails(account) ? 'active' : ''}`}
                   onClick={() => openAccountNoteModal(account)}
@@ -3244,28 +3244,28 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 >
                   <FileText size={16} />
                 </button>
-                <button
+                <button data-quick="tags"
                   className="action-btn"
                   onClick={() => openTagModal(account.id)}
                   title={t('accounts.editTags', '编辑标签')}
                 >
                   <Tag size={16} />
                 </button>
-                <button
+                <button data-quick="export"
                   className="action-btn"
                   onClick={() => handleExportSingle(account)}
                   title={t('accounts.export')}
                 >
                   <Upload size={16} />
                 </button>
-                <button
+                <button data-quick="delete" data-quick-menu
                   className="action-btn danger"
                   onClick={() => handleDelete(account.id)}
                   title={t('common.recycleBin.move')}
                 >
                   <Trash2 size={16} />
                 </button>
-              </ResponsiveDisclosure>
+              </QuickActions>
             </div>
           </td>
         </tr>

@@ -20,12 +20,16 @@
 .background-skin-card { position: relative; min-width: 0; }
 .background-skin-card > .background-preset { width: 100%; }
 .background-skin-library .background-presets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.background-skin-card .background-skin-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline-end: 22px; text-align: start; }
+.background-skin-card .background-skin-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 .background-skin-check { position: absolute; inset-inline-start: 4px; top: 4px; padding: 2px; border-radius: 50%; background: var(--primary); color: var(--bg-card); box-sizing: content-box; }
-.background-skin-menu-trigger.btn { position: absolute; inset-inline-end: 4px; bottom: 6px; padding: 0; min-width: 20px; height: 20px; border-radius: var(--radius-sm); }
-.background-skin-menu { position: absolute; z-index: 10; inset-inline-end: 0; top: calc(100% + 4px); display: grid; gap: 4px; width: max-content; max-width: min(180px, calc(100vw - 48px)); padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); box-shadow: var(--shadow-md); }
-.background-skin-card:nth-child(3n + 1) .background-skin-menu { inset-inline-start: 0; inset-inline-end: auto; }
-.background-skin-menu .btn { justify-content: flex-start; font-size: 12px; white-space: normal; text-align: start; }
+.background-skin-card .quick-strip { display: flex; justify-content: center; margin-top: 4px; --quick-gap: 2px; }
+.background-skin-card .quick-strip .btn.icon-only {
+  width: var(--quick-size); min-width: 0; height: var(--quick-size); min-height: 0; padding: 0;
+  border-color: transparent; box-shadow: none; color: var(--ws-quiet); background: transparent;
+}
+.background-skin-card .quick-strip .btn.icon-only:hover:not(:disabled) { background: var(--ws-active); color: var(--ws-ink); }
+.background-skin-card .quick-strip .btn.btn-danger:not(:disabled) { color: var(--text-negative); }
+.background-skin-card .quick-strip .btn.icon-only:disabled { color: var(--text-disabled); }
 .background-skin-name-input { appearance: none; -webkit-appearance: none; font: inherit; width: 100%; min-width: 0; box-sizing: border-box; padding: 6px; background: var(--bg-input, var(--bg-card)); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .background-skin-name-input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .background-skin-name-input:disabled { opacity: 0.45; cursor: not-allowed; }

@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Layout da interface",
+    "classic": "Clássico",
+    "modern": "Moderno",
+    "shared": "Contas, configurações e dados são preservados.",
+    "hint": "Altere o layout em Configurações → Aparência.",
+    "choose": "Escolha o layout",
+    "classicSummary": "Painel com ações nos cartões",
+    "modernSummary": "Área de trabalho com atalhos personalizáveis"
+  },
   "workspaceUi": {
     "frequent": "Frequentes",
     "recent": "Recentes",
@@ -552,6 +562,22 @@
     "remainingQuota": "Cota restante",
     "secondUnit": "s",
     "diagnosticOriginal": "Erro original",
+    "quickActions": {
+      "customize": "Personalizar atalhos",
+      "pin": "Fixar no início",
+      "unpin": "Desafixar",
+      "reorder": "Arraste para reordenar",
+      "auto": "Mostrar se houver espaço",
+      "hide": "Manter em Mais",
+      "fill": "Usar espaço livre",
+      "provider": "Trocar provedor",
+      "path": "Caminho de inicialização",
+      "failed": "Falha ao salvar. Tente de novo.",
+      "pinned": "Fixados",
+      "automatic": "Se houver espaço",
+      "more": "Somente em Mais",
+      "shortOnSpace": "Em Mais até haver espaço"
+    },
     "moreActions": "Mais ações",
     "activeFilters": "Filtros · {{count}}",
     "commonSettings": "Configurações comuns",

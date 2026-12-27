@@ -447,17 +447,6 @@
   }
 }
 
-.workspace-shell .account-overview-toolbar .account-toolbar-more > .responsive-disclosure-panel {
-  padding: 6px;
-  background-color: var(--bg-surface);
-  border-radius: var(--radius-md);
-  gap: 2px;
-}
-.workspace-shell .account-overview-toolbar .account-toolbar-more .account-toolbar-action .btn.btn-secondary:not(:hover, .active, [aria-expanded="true"]) {
-  background: transparent;
-  border-color: transparent;
-  color: var(--ws-quiet);
-}
 .workspace-shell .account-table .sticky-action-cell { background-color: var(--bg-surface); }
 .workspace-shell .account-table tr:is(.current, .selected) .sticky-action-cell { background-color: var(--ws-active); }
 .workspace-shell .account-table tr:hover:not(.selected, .current) .sticky-action-cell {

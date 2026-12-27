@@ -246,6 +246,7 @@ export function CodexQuotaMiniRows({
   localized = false,
   foldAdditional = false,
   card = false,
+  classic = false,
   account,
   t,
 }: {
@@ -253,20 +254,22 @@ export function CodexQuotaMiniRows({
   localized?: boolean;
   foldAdditional?: boolean;
   card?: boolean;
+  classic?: boolean;
   account?: CodexAccount;
   t: Translate;
 }) {
   const skydive = getCodexSkydiveUsage(account);
   if (!items.length && !skydive) return null;
+  const modernCard = card && !classic;
   const rows = [];
   let credits = null;
   for (const item of items) {
-    const row = <CodexQuotaMiniRow key={item.key} card={card}
+    const row = <CodexQuotaMiniRow key={item.key} card={modernCard}
       item={localized && item.localizedLabel ? { ...item, label: item.localizedLabel } : item} t={t} />;
     if (card && item.key === "monthly_credits") credits = row;
     else rows.push(row);
   }
-  if (skydive) rows.push(<SkydiveQuotaRow key="skydive" usage={skydive} card={card} t={t} />);
+  if (skydive) rows.push(<SkydiveQuotaRow key="skydive" usage={skydive} card={modernCard} t={t} />);
   const fold = foldAdditional && rows.length > 3;
   return (
     <div className="codex-quota-mini-list">

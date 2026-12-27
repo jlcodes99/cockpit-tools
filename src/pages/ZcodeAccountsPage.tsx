@@ -202,7 +202,7 @@ export function ZcodeAccountsPage() {
       );
     },
     renderCardActionExtra: (account) => account.auth_mode === 'api_key' || account.auth_mode === 'oauth' ? (
-      <button
+      <button data-quick="connect-codex"
         type="button"
         className="card-action-btn"
         disabled={codexBindingId !== null}

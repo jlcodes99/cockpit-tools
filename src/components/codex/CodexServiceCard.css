@@ -1,0 +1,176 @@
+/* A single grid item. Filtering members never stretches adjacent accounts. */
+.codex-accounts-grid > .codex-service-card.codex-shelf {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-height: 0;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--ws-paper);
+  box-shadow: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.codex-service-group { margin-block-end: 14px; }
+.codex-service-card-hint { color: var(--text-secondary); margin: 0; line-height: 1.65; }
+.codex-accounts-grid.codex-grid-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.codex-accounts-grid.codex-grid-feedback > .codex-service-card {
+  flex: 1 1 305px;
+  max-width: 100%;
+}
+.codex-grid-feedback > :is(.empty-state, .loading-container) {
+  min-width: 0;
+  flex: 3 1 420px;
+  align-self: stretch;
+  justify-content: center;
+  overflow-wrap: anywhere;
+}
+.codex-accounts-grid.codex-grid-feedback > .codex-service-card:only-child { max-width: min(440px, 100%); }
+.codex-service-card-title,
+.codex-service-card-health,
+.codex-service-card-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.codex-service-card-title { flex-wrap: wrap; }
+.codex-service-card-title > strong {
+  flex: 1 0 auto;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 620;
+}
+.codex-service-card-title .codex-service-gateway {
+  max-width: 50%;
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 12px;
+  gap: 5px;
+}
+.codex-service-card-title .codex-shelf-state > span { display: inline; }
+.codex-service-card-title .workspace-icon-btn { width: 26px; height: 26px; }
+.codex-service-card .codex-service-card-health {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ws-edge);
+  padding-bottom: 9px;
+  gap: 4px 14px;
+}
+.codex-service-card-health .codex-shelf-count { min-height: 26px; padding: 0; gap: 6px; }
+.codex-service-card .codex-shelf-details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: none;
+  padding: 0;
+  flex: 1 0 auto;
+  justify-content: space-around;
+  gap: 14px;
+}
+.codex-service-card .codex-shelf-details > section {
+  min-width: 0;
+  width: 100%;
+  border: none;
+  padding: 0;
+}
+.codex-service-card .codex-shelf-details > section + section { border: 0; padding: 0; }
+.codex-service-card .codex-shelf-details h3 { display: none; }
+.codex-service-card .codex-shelf-details .codex-shelf-network {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.codex-service-card .codex-local-access-meta { display: grid; gap: 10px; }
+.codex-service-card .codex-local-access-code { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.codex-service-card .codex-shelf-network .codex-shelf-scope { margin-inline-end: auto; }
+.codex-service-card .codex-shelf-network .codex-account-proxy-card { flex-basis: 100%; }
+.codex-service-card .codex-shelf-network .codex-speed-control { min-width: 0; }
+.codex-service-card .codex-local-access-pool-row { display: grid; gap: 7px; }
+.codex-service-card .codex-shelf-pool .codex-local-access-pool-pill {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--ws-ground);
+  font-size: 12px;
+}
+.codex-service-card .codex-local-access-pool-pill > strong { margin-inline-end: auto; }
+.codex-service-card .codex-shelf-members { padding: 0; border: none; }
+.codex-service-card .codex-shelf-member-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(230px, 35vh);
+  overflow: auto;
+}
+.codex-service-card .codex-shelf-guide { flex-wrap: wrap; padding: 8px; }
+.codex-service-card .quota-error-inline { margin: 0; }
+.codex-service-card-controls {
+  border-top: 1px solid var(--ws-edge);
+  padding-top: 10px;
+  margin-top: auto;
+}
+.codex-service-card-controls .quick-strip { min-width: 0; flex: 1; }
+.codex-service-card-controls .codex-shelf-split { max-width: 54%; flex: none; }
+.classic-shell .codex-accounts-grid > .codex-service-card {
+  gap: 16px;
+  font-size: 12px;
+  padding: 12px 14px;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.classic-shell .codex-service-card-title > strong { font-size: 13px; }
+.classic-shell .codex-service-card-title .codex-service-gateway { background: var(--bg-secondary); font-size: 11px; }
+.classic-shell .codex-service-card .codex-service-card-health {
+  order: 2;
+  border: none;
+  padding: 0;
+}
+.classic-shell .codex-service-card-health .workspace-plain-btn {
+  width: 100%;
+  padding: 0;
+  justify-content: space-between;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.classic-shell .codex-service-card-health strong { color: var(--text-positive); }
+.classic-shell .codex-service-card-controls { order: 4; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.classic-shell .codex-service-card-controls .card-action-btn { width: 32px; height: 32px; }
+
+.codex-service-card .codex-service-card-controls.codex-shelf-main {
+  gap: 6px;
+  padding: 10px 0 0;
+}
+.codex-service-card-controls .codex-shelf-split .codex-shelf-primary span { display: inline; }
+.workspace-shell .codex-service-card { --shelf-unit: var(--ws-control); }
+.workspace-shell .codex-service-card .codex-shelf-primary.btn.btn-primary:not(:disabled, :hover) {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+}
+.codex-service-card-controls .codex-shelf-split .codex-shelf-primary { min-width: 0; }
+.codex-service-card .codex-shelf-member-list { overscroll-behavior: contain; }
+.codex-service-card .codex-shelf-member { width: 100%; }
+.classic-shell .codex-service-card .codex-local-access-pool-pill {
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: var(--radius-md);
+}
+.classic-shell .codex-service-card .codex-shelf-state {
+  padding: 4px 10px;
+  background: color-mix(in srgb, currentColor 8%, var(--bg-surface));
+  border-radius: var(--radius-full);
+}
+.classic-shell .codex-service-card .codex-shelf-state i { display: none; }
+.codex-service-card-title .codex-shelf-state { max-width: 100%; }
+.codex-accounts-grid .codex-service-card .codex-shelf-members { min-width: 0; }

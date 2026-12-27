@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Interfaccia",
+    "classic": "Classica",
+    "modern": "Moderna",
+    "shared": "Account, impostazioni e dati restano invariati.",
+    "hint": "Cambia interfaccia in Impostazioni → Aspetto.",
+    "choose": "Scegli il layout",
+    "classicSummary": "Riepilogo e azioni direttamente sulle schede",
+    "modernSummary": "Area di lavoro e scorciatoie personalizzabili"
+  },
   "workspaceUi": {
     "frequent": "Più usati",
     "recent": "Recenti",
@@ -552,6 +562,22 @@
     "remainingQuota": "Quota residua",
     "secondUnit": "s",
     "diagnosticOriginal": "Errore originale",
+    "quickActions": {
+      "customize": "Personalizza azioni rapide",
+      "pin": "Fissa in cima",
+      "unpin": "Rimuovi dalla cima",
+      "reorder": "Trascina per riordinare",
+      "auto": "Mostra se c’è spazio",
+      "hide": "Mantieni in Altro",
+      "fill": "Usa lo spazio libero",
+      "provider": "Cambia fornitore",
+      "path": "Percorso di avvio",
+      "failed": "Salvataggio non riuscito. Riprova.",
+      "pinned": "In primo piano",
+      "automatic": "Se c’è spazio",
+      "more": "Solo in Altro",
+      "shortOnSpace": "In Altro finché non c’è spazio"
+    },
     "moreActions": "Altre azioni",
     "activeFilters": "Filtri · {{count}}",
     "commonSettings": "Impostazioni comuni",

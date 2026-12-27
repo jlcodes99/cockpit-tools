@@ -12,29 +12,10 @@
 
 /* 使用通用的 page-header 样式，不再覆盖 */
 
-/* The sticky table header must stay below the open toolbar, including in WebKit. */
-.toolbar.codex-overview-tools:has(.account-toolbar-more > [aria-expanded="true"]) {
-  z-index: 50;
-}
-
-.codex-overview-tools .account-toolbar-more > .responsive-disclosure-panel {
-  background: var(--bg-surface);
-}
-
 .codex-accounts-page .account-table-container:has(.codex-overview-table) {
   isolation: isolate;
   position: relative;
   z-index: 0;
-}
-
-.codex-overview-tools .account-toolbar-more .account-toolbar-action,
-.codex-overview-tools .account-toolbar-more .account-toolbar-action > .btn {
-  width: 100%;
-  justify-content: flex-start;
-}
-
-.codex-overview-tools .account-toolbar-more .account-toolbar-action > .btn {
-  padding-inline: 8px;
 }
 
 @media (max-width: 1140px) {

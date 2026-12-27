@@ -1,0 +1,133 @@
+.workspace-settings .settings-row.interface-layout-setting { padding: 0 0 20px; border-bottom: none; }
+.interface-layout-options {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--radius-md);
+  background: var(--ws-ground);
+  border: 1px solid var(--ws-edge);
+}
+.interface-layout-options .btn {
+  min-width: 0;
+  height: 30px;
+  padding-inline: 12px;
+  gap: 6px;
+  color: var(--text-secondary);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.interface-layout-options .btn:not(:disabled):hover { background: var(--bg-hover); }
+.interface-layout-options .btn[aria-pressed="true"] {
+  color: var(--ws-ink);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+.interface-layout-options .btn:disabled { color: var(--text-disabled); }
+@container workspace-body (max-width: 630px) {
+  .workspace-settings .settings-row.interface-layout-setting {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .interface-layout-setting .row-control { max-width: 100%; }
+}
+.interface-layout-error { color: var(--text-negative); font-size: 13px; }
+
+.modal.interface-layout-dialog {
+  width: min(644px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: min(88vh, calc(100vh - 32px));
+}
+/* The focus trap initially targets the frame. Only its keyboard controls need rings. */
+.modal.interface-layout-dialog:focus-visible { outline: none; }
+.interface-layout-dialog > .modal-body {
+  padding: 18px var(--dialog-pad) 20px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container: layout-dialog / inline-size;
+}
+.interface-layout-shared,
+.interface-layout-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ws-quiet);
+  overflow-wrap: anywhere;
+}
+.interface-layout-hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+.interface-layout-hint > svg { flex-shrink: 0; }
+.interface-layout-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 16px;
+  margin-block: 16px 18px;
+}
+.interface-layout-choice {
+  appearance: none;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+  margin: 0;
+  padding: 10px 10px 14px;
+  text-align: start;
+  font: 400 13px/1.45 var(--font-sans);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.interface-layout-choice[aria-pressed="true"] {
+  border-color: var(--ws-brand);
+  box-shadow: inset 0 0 0 1px var(--ws-brand);
+  color: var(--ws-ink);
+}
+.interface-layout-choice:hover:not(:disabled) {
+  color: var(--ws-ink);
+  background: var(--ws-ground);
+  border-color: var(--ws-brand);
+}
+.interface-layout-choice:disabled { cursor: progress; color: var(--ws-quiet); }
+.interface-layout-choice:focus-visible { outline-offset: 3px; }
+.interface-layout-preview {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  margin-bottom: 7px;
+  border-radius: var(--radius-sm);
+}
+.interface-layout-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.interface-layout-name > strong { font-size: 15px; font-weight: 600; min-width: 0; }
+.interface-layout-name > svg { flex: none; }
+.interface-layout-name, .interface-layout-caption { padding-inline: 5px; }
+.interface-layout-caption { color: var(--ws-quiet); font-size: 12px; }
+.interface-layout-choice[aria-pressed="false"]:dir(rtl) .interface-layout-name svg,
+.interface-layout-preview:dir(rtl) { transform: scaleX(-1); }
+@container layout-dialog (max-width: 455px) {
+  .interface-layout-choices { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .interface-layout-choice {
+    display: grid;
+    grid-template-columns: minmax(80px, 36%) minmax(0, 1fr);
+    grid-template-rows: 1fr 1fr;
+    align-items: center;
+    padding: 10px;
+    column-gap: 8px;
+  }
+  .interface-layout-preview { grid-row: 1/3; margin: 0; }
+  .interface-layout-name { align-self: end; }
+  .interface-layout-caption { align-self: start; }
+}

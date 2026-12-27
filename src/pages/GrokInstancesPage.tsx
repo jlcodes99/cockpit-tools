@@ -742,7 +742,7 @@ export function GrokInstancesContent({
           t('instances.messages.launchPrepared', '启动命令已准备')
         }
         toolbarExtraActions={
-          <button
+          <button data-quick="cli"
             type="button"
             className={`btn btn-secondary grok-cli-status-button${
               cliStatus?.available ? ' is-ready' : ' is-missing'

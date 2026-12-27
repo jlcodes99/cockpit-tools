@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Układ interfejsu",
+    "classic": "Klasyczny",
+    "modern": "Nowy",
+    "shared": "Konta, ustawienia i dane zostaną zachowane.",
+    "hint": "Zmień układ w sekcji Ustawienia → Wygląd.",
+    "choose": "Wybierz układ",
+    "classicSummary": "Pulpit z działaniami na kartach",
+    "modernSummary": "Obszar roboczy z własnymi skrótami"
+  },
   "workspaceUi": {
     "frequent": "Często używane",
     "recent": "Ostatnio używane",
@@ -552,6 +562,22 @@
     "remainingQuota": "Pozostały limit",
     "secondUnit": "s",
     "diagnosticOriginal": "Oryginalny komunikat błędu",
+    "quickActions": {
+      "customize": "Dostosuj skróty",
+      "pin": "Przypnij na początku",
+      "unpin": "Odepnij",
+      "reorder": "Przeciągnij, aby zmienić kolejność",
+      "auto": "Pokaż, gdy jest miejsce",
+      "hide": "Zostaw w sekcji Więcej",
+      "fill": "Wypełnij wolne miejsce",
+      "provider": "Zmień dostawcę",
+      "path": "Ścieżka uruchamiania",
+      "failed": "Nie udało się zapisać. Spróbuj ponownie.",
+      "pinned": "Przypięte",
+      "automatic": "Gdy jest miejsce",
+      "more": "Tylko w sekcji Więcej",
+      "shortOnSpace": "W sekcji Więcej do czasu zwolnienia miejsca"
+    },
     "moreActions": "Więcej działań",
     "activeFilters": "Filtry · {{count}}",
     "commonSettings": "Częste ustawienia",

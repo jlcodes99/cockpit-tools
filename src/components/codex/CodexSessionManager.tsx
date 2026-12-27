@@ -1,11 +1,11 @@
-import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
+import { QuickActions } from '../quick-actions/QuickActions';
 import { SessionNavigator } from '../workspace/features/SessionNavigator';
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { confirm as confirmDialog, open as openFileDialog, save as saveFileDialog } from '@tauri-apps/plugin-dialog';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { Check, ChevronDown, ChevronRight, Copy, Download, Eye, FileText, Folder, FolderOpen, Minimize2, RefreshCw, RotateCcw, Search, Trash2, Upload, Wrench, X } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, ChevronRight, Copy, Download, Eye, FileText, Folder, FolderOpen, Minimize2, RefreshCw, RotateCcw, Search, Trash2, Upload, Wrench, X } from 'lucide-react';
 import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
 import { SingleSelectDropdown, type SingleSelectOption } from '../SingleSelectDropdown';
 import { useDialogControls } from '../../hooks/useDialogControls';
@@ -1716,18 +1716,27 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
         </div>
         <div className="codex-session-manager__actions">
           <div className="codex-session-manager__action-group is-maintenance">
-            <ResponsiveDisclosure>
-              <button
+            <QuickActions variant="tools" scope="codex.sessions.tools">
+              <button data-quick="refresh"
+                className="btn btn-secondary codex-session-manager__action-button"
+                type="button"
+                onClick={() => void handleRefresh()}
+                disabled={loading || deleting || syncing || syncingToInstance || repairingVisibility}
+              >
+                <RefreshCw size={14} className={loading ? 'icon-spin' : undefined} />
+                {t('common.refresh', '刷新')}
+              </button>
+              <button data-quick="sync"
                 className="btn btn-secondary codex-session-manager__action-button"
                 type="button"
                 onClick={() => void handleSyncSessions()}
                 disabled={syncing || syncingToInstance || repairingVisibility || deleting || loading}
                 title={t('codex.sessionManager.actions.syncSessions', '同步会话')}
               >
-                <RefreshCw size={14} className={syncing ? 'icon-spin' : undefined} />
+                <ArrowLeftRight size={14} className={syncing ? 'icon-spin' : undefined} />
                 {t('codex.sessionManager.actions.syncSessions', '同步会话')}
               </button>
-              <button
+              <button data-quick="import"
                 className="btn btn-secondary codex-session-manager__action-button"
                 type="button"
                 onClick={() => void handleOpenImportModal()}
@@ -1736,7 +1745,7 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
                 <Upload size={14} className={loadingImportPreview ? 'icon-spin' : undefined} />
                 {t('codex.sessionManager.actions.importSessions', '导入会话')}
               </button>
-              <button
+              <button data-quick="visibility"
                 className="btn btn-secondary codex-session-manager__action-button"
                 type="button"
                 onClick={() => handleOpenRepair('visibility')}
@@ -1745,7 +1754,7 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
                 <Eye size={14} />
                 {t('codex.sessionManager.actions.repairVisibility', '修复可见性')}
               </button>
-              <button
+              <button data-quick="index"
                 className="btn btn-secondary codex-session-manager__action-button"
                 type="button"
                 onClick={() => handleOpenRepair('history')}
@@ -1754,7 +1763,7 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
                 <Wrench size={14} />
                 {t('codex.sessionManager.actions.repairIndex')}
               </button>
-              <button
+              <button data-quick="trash"
                 className="btn btn-secondary codex-session-manager__action-button"
                 type="button"
                 onClick={() => void handleOpenRestoreModal()}
@@ -1763,16 +1772,7 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
                 <Trash2 size={14} />
                 {t('codex.sessionManager.actions.trash', '废纸篓')}
               </button>
-            </ResponsiveDisclosure>
-            <button
-              className="btn btn-secondary codex-session-manager__action-button"
-              type="button"
-              onClick={() => void handleRefresh()}
-              disabled={loading || deleting || syncing || syncingToInstance || repairingVisibility}
-            >
-              <RefreshCw size={14} className={loading ? 'icon-spin' : undefined} />
-              {t('common.refresh', '刷新')}
-            </button>
+            </QuickActions>
           </div>
           <SessionNavigator groups={groupedSessions} headings={folderHeadings}
               expanded={expandedGroups} setExpanded={setExpandedGroups} resolveLabel={resolveGroupLabel} />
@@ -1804,8 +1804,8 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
                   </span>
                 </span>
               </button>
-              {(selectedIds.length > 0) && <ResponsiveDisclosure>
-                <button
+              {(selectedIds.length > 0) && <QuickActions variant="tools" scope="codex.sessions.selection">
+                <button data-quick="copy"
                   className="btn btn-secondary codex-session-manager__action-button"
                   type="button"
                   onClick={() => void handleOpenSyncTargetModal()}
@@ -1817,7 +1817,7 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
                     ({selectedIds.length})
                   </span>
                 </button>
-                <button
+                <button data-quick="export"
                   className="btn btn-secondary codex-session-manager__action-button"
                   type="button"
                   onClick={() => void handleExportSessions()}
@@ -1829,7 +1829,7 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
                     ({selectedIds.length})
                   </span>
                 </button>
-                <button
+                <button data-quick="delete" data-quick-menu
                   className="btn btn-danger codex-session-manager__action-button"
                   type="button"
                   onClick={() => void handleMoveToTrash()}
@@ -1841,7 +1841,7 @@ export function CodexSessionManager({ initialView = 'list' }: { initialView?: Se
                     ({selectedIds.length})
                   </span>
                 </button>
-              </ResponsiveDisclosure>}
+              </QuickActions>}
             </div>
           )}
         </div>

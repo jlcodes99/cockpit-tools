@@ -9,6 +9,7 @@ import { ExternalAuthorizationAction } from '../components/authorization/Externa
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { isProviderProxyPlatform } from '../utils/proxyManagementNavigation';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { CURRENT_ACCOUNT_CHANGED_EVENT, type AccountSyncEventPayload } from '../utils/accountSyncEvents';
 import type { FlowNoticeSettingKey } from '../utils/durableUiSettings';
@@ -1023,7 +1024,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
 
             <div className="card-footer">
               <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
-              <CardCommands className="card-actions">
+              <CardCommands platform={platformId} className="card-actions">
                 <button
                   className="card-action-btn success"
                   data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
@@ -1036,14 +1037,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     <Play size={14} />
                   )}
                 </button>
-                <button data-card-more
+                <button data-quick="tags"
                   className="card-action-btn"
                   onClick={() => openTagModal(account.id)}
                   title={t('accounts.editTags', '编辑标签')}
                 >
                   <Tag size={14} />
                 </button>
-                <button
+                <button data-quick="refresh"
                   className="card-action-btn"
                   onClick={() => handleRefresh(account.id)}
                   disabled={refreshing === account.id}
@@ -1054,7 +1055,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     className={refreshing === account.id ? 'loading-spinner' : ''}
                   />
                 </button>
-                <button data-card-more
+                <button data-quick="export"
                   className="card-action-btn export-btn"
                   onClick={() =>
                     handleExportByIds([account.id], resolveSingleExportBaseName(account))
@@ -1063,7 +1064,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 >
                   <Upload size={14} />
                 </button>
-                <button data-card-more
+                <button data-quick="delete" data-quick-menu
                   className="card-action-btn danger"
                   onClick={() => handleDelete(account.id)}
                   title={t('common.delete', '删除')}
@@ -1185,26 +1186,26 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     <Play size={14} />
                   )}
                 </button>
-                <button
-                  className="action-btn"
-                  onClick={() => handleRefresh(account.id)}
-                  disabled={refreshing === account.id}
-                  title={t('common.refresh', '刷新')}
-                >
-                  <RotateCw
-                    size={14}
-                    className={refreshing === account.id ? 'loading-spinner' : ''}
-                  />
-                </button>
-                <ResponsiveDisclosure variant="row">
-                  <button
+                <QuickActions variant="row" scope={`${platformId}.row`}>
+                  <button data-quick="refresh"
+                    className="action-btn"
+                    onClick={() => handleRefresh(account.id)}
+                    disabled={refreshing === account.id}
+                    title={t('common.refresh', '刷新')}
+                  >
+                    <RotateCw
+                      size={14}
+                      className={refreshing === account.id ? 'loading-spinner' : ''}
+                    />
+                  </button>
+                  <button data-quick="tags"
                     className="action-btn"
                     onClick={() => openTagModal(account.id)}
                     title={t('accounts.editTags', '编辑标签')}
                   >
                     <Tag size={14} />
                   </button>
-                  <button
+                  <button data-quick="export"
                     className="action-btn"
                     onClick={() =>
                       handleExportByIds([account.id], resolveSingleExportBaseName(account))
@@ -1213,14 +1214,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                   >
                     <Upload size={14} />
                   </button>
-                  <button
+                  <button data-quick="delete" data-quick-menu
                     className="action-btn danger"
                     onClick={() => handleDelete(account.id)}
                     title={t('common.delete', '删除')}
                   >
                     <Trash2 size={14} />
                   </button>
-                </ResponsiveDisclosure>
+                </QuickActions>
               </div>
             </td>
           </tr>
@@ -1497,18 +1498,18 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               <AccountGuide platform={platformId} ready={page.guideReady}
                 accounts={accounts} currentId={currentAccountId} items={filteredAccounts} pagination={pagination}
                 open={showAddModal} close={closeAddModal} busy={addStatus === 'loading'} />
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={handleRefreshAll}
-                disabled={refreshingAll || accounts.length === 0}
-                title={t('common.shared.refreshAll', '刷新全部')}
-                aria-label={t('common.shared.refreshAll', '刷新全部')}
-              >
-                <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
-              </button>
-              <ResponsiveDisclosure>
+              <QuickActions variant="toolbar" scope={`${platformId}.toolbar`}>
+                <button data-quick="refresh"
+                  className="btn btn-secondary icon-only"
+                  onClick={handleRefreshAll}
+                  disabled={refreshingAll || accounts.length === 0}
+                  title={t('common.shared.refreshAll', '刷新全部')}
+                  aria-label={t('common.shared.refreshAll', '刷新全部')}
+                >
+                  <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
+                </button>
                 {isCnPlatform && (
-                  <button
+                  <button data-quick="check-in"
                     className="btn btn-secondary icon-only"
                     onClick={() => setShowCheckinModal(true)}
                     disabled={accounts.length === 0}
@@ -1518,7 +1519,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     <CalendarCheck size={14} />
                   </button>
                 )}
-                <button
+                <button data-quick="privacy"
                   className="btn btn-secondary icon-only"
                   onClick={togglePrivacyMode}
                   title={
@@ -1534,7 +1535,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 >
                   {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
-                <button
+                <button data-quick="import"
                   className="btn btn-secondary icon-only"
                   onClick={() => openAddModal('import')}
                   disabled={importing}
@@ -1543,7 +1544,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 >
                   <Download size={14} />
                 </button>
-                <button
+                <button data-quick="export"
                   className="btn btn-secondary export-btn icon-only"
                   onClick={() => void handleExport(filteredIds)}
                   disabled={exporting || filteredIds.length === 0}
@@ -1560,8 +1561,8 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 >
                   <Upload size={14} />
                 </button>
-                <QuickSettingsPopover type={platformId} />
-              </ResponsiveDisclosure>
+                <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type={platformId} />
+              </QuickActions>
             </div>
           </AccountOverviewToolbar>
 

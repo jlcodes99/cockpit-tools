@@ -78,6 +78,11 @@ test('the workbench keeps readable small text on paper, navigation and highlight
         readable(tokens, '--settings-ink', '--settings-active', skin);
         readable(tokens, '--settings-ink', '--settings-paper', skin);
       }
+      if (!dark) {
+        for (const tone of ['--ws-body', '--ws-caption']) {
+          for (const paper of ['--ws-paper', '--ws-ground', '--ws-active']) readable(palette, tone, paper);
+        }
+      }
       readable(palette, '--ws-on-brand', '--ws-brand');
       readable(palette, '--ws-instrument-text', '--ws-instrument');
       readable(palette, '--ws-signal', '--ws-instrument');

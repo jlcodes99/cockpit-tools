@@ -131,9 +131,9 @@ export function CodexPlatformAccount({ account, view, current, selected, mask, o
   }[view];
   const name = <><span className="codex-platform-icon" title={data.name} role="img" aria-label={data.name}>{data.icon}</span>
     <span className={styles.name + ' codex-platform-name'} title={label}>{label}</span></>;
-  const actions = <CardCommands card={view === "grid"} label={t("instances.actions.start")} className={styles.actions}>
+  const actions = <CardCommands platform={`codex.${acpSource(account)?.platform}.${view}`} card={view === "grid"} label={t("instances.actions.start")} className={styles.actions}>
     <button type="button" className={styles.button + (current ? '' : ' success')} title={t('instances.actions.start')} aria-label={t('instances.actions.start')} data-guide-use={account.id} onClick={onLaunch}><Play size={14} /></button>
-    <button data-card-more type="button" className={styles.button + ' danger'} title={t('codex.acpLaunch.removeTitle')} aria-label={t('codex.acpLaunch.removeTitle')} onClick={onDelete}><Trash2 size={14} /></button>
+    <button data-quick="delete" data-quick-menu type="button" className={styles.button + ' danger'} title={t('codex.acpLaunch.removeTitle')} aria-label={t('codex.acpLaunch.removeTitle')} onClick={onDelete}><Trash2 size={14} /></button>
   </CardCommands>;
   if (view === 'table') return <tr className={state}>
     <td>{checkbox}</td><td><div className="account-cell"><div className="account-main-line codex-platform-identity">{name}</div></div></td>

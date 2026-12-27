@@ -1,3 +1,4 @@
+import { useInterfaceLayout } from '../layout/InterfaceLayout';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -25,6 +26,8 @@ import { WorkspaceRail } from './features/WorkspaceRail';
 import { WorkspaceWelcome } from './WorkspaceWelcome';
 
 export interface WorkspaceNavProps {
+  classicNav?: React.ReactNode;
+  pauseWelcome?: boolean;
   narrowWindow: boolean;
   page: Page;
   setPage: (page: Page) => void;
@@ -135,12 +138,12 @@ export function WorkspaceNav(props: WorkspaceNavProps) {
   const brandTitle = props.hasBreakoutSession ? t('breakout.resumeGameNav') : appName;
   return (
     <>
-      <WorkspaceRail nav={nav} brand={appName} brandTitle={brandTitle} shell={props} source={source}
+      {props.classicNav ?? <WorkspaceRail nav={nav} brand={appName} brandTitle={brandTitle} shell={props} source={source}
         destinations={destinations} settings={settings} showJump={showJump} campaign={!!campaign}
-        tools={tools.flatMap(section => section.items)} update={<WorkspaceUpdate {...props} />} />
+        tools={tools.flatMap(section => section.items)} update={<WorkspaceUpdate {...props} />} />}
       {jump && <WorkspaceJump scope={scope} targets={targets} onClose={() => setJump(null)}
         onSearch={remote ? undefined : searchAccounts} />}
-      <WorkspaceWelcome remote={remote} onNavigate={setPage} />
+      {!props.classicNav && !props.pauseWelcome && <WorkspaceWelcome remote={remote} onNavigate={setPage} />}
     </>
   );
 }
@@ -154,6 +157,7 @@ export function useWorkspaceJumpTargets(
 ) {
   const { t } = useTranslation();
   const { openPageLink } = useWorkspace();
+  const { classic } = useInterfaceLayout();
   const disabledPlatforms = usePlatformLayoutStore(state => state.disabledPlatformIds);
   if (!entries) return [];
   const targets = new Map<string, JumpTarget>();
@@ -209,7 +213,7 @@ export function useWorkspaceJumpTargets(
       open: () => { openPageLink('settings', key); setPage('settings'); },
     });
   }
-  for (const { key, label, group, terms } of fieldDestinations(t)) {
+  for (const { key, label, group, terms } of fieldDestinations(t, classic)) {
     const id = 'settings:' + key;
     targets.set(id, { id, label, group, terms, searchOnly: true, icon: <Settings size={16} />,
       open: () => {

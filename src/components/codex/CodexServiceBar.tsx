@@ -12,13 +12,17 @@ import { resolveCodexHealthIssueDisplayName } from '../../utils/codexAccountDisp
 import { getCodexServiceAccountDisplay } from '../../utils/chatgptPlanOverview';
 import { requestCodexAccountProxy } from '../../utils/codexAccountProxy';
 import { apiServiceProxyAccount } from '../../services/codexProxyTargetService';
+import { QuickActions } from '../quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
 import { CodexAccountPlanBadge } from './CodexAccountPlanBadge';
 import { CodexServiceGuide } from './CodexServiceGuide';
 import type { AccountPoolHealthSummary, PoolMember, PoolMemberState } from './codexLocalAccessModalModel';
 import './CodexServiceBar.css';
+import './CodexServiceCard.css';
 
 interface Props {
+  card?: boolean;
+  classic?: boolean;
   active: boolean;
   guided: boolean;
   state: CodexLocalAccessState | null;
@@ -144,12 +148,120 @@ export function CodexServiceBar(props: Props) {
       <span>{label}</span><strong>{count}</strong>
     </button>
   );
-  const item = (Icon: typeof Play, text: string, onClick: () => void, disabled = false, danger = false) => (
-    <button type="button" className="workspace-plain-btn codex-shelf-choice" data-danger={danger || undefined}
+  const item = (id: string, Icon: typeof Play, text: string, onClick: () => void, disabled = false, danger = false) => (
+    <button type="button" data-quick={id} data-quick-menu={danger || id === 'toggle'} data-quick-alternate={id === 'toggle' || id === 'cli'} className="workspace-plain-btn codex-shelf-choice" data-danger={danger || undefined}
       title={text} onClick={onClick} disabled={disabled}>
       <Icon size={15} /><span>{text}</span>
     </button>
   );
+  const toggleService = collection && item('toggle', Power,
+    t(collection.enabled ? 'codex.localAccess.disableService' : 'workspaceUi.serviceOnly'),
+    props.toggle, unavailable, !!collection.enabled);
+  const launchCli = collection && item('cli', Terminal, t('common.cliQuickLaunch'), props.cli, unavailable || props.cliBusy);
+  const launchActions = (
+    <div className="codex-shelf-split">
+      <button type="button" className="btn btn-primary codex-shelf-primary" onClick={setup ? props.add : props.launch}
+        disabled={busy || (!setup && !collection)} title={actionTitle} aria-label={actionTitle}>
+        {props.starting ? <LoaderCircle size={15} className="spin" /> :
+          setup ? <FolderPlus size={15} /> : switching ? <ArrowLeftRight size={15} /> : <Play size={15} />}
+        <span className="workspace-truncate">{actionText}</span>
+      </button>
+      {collection && <ResponsiveDisclosure variant="row" label={t('workspaceUi.serviceLaunchOptions')} icon={<ChevronDown size={15} />}>
+        {item('use', Play, t('workspaceUi.serviceUse'), props.launch, unavailable)}
+        {toggleService}
+        {launchCli}
+      </ResponsiveDisclosure>}
+    </div>
+  );
+  const shortcuts = (
+    <QuickActions variant="service" scope="codex.service.bar" priority={['add', 'refresh', 'panel', 'cli']}>
+      {!setup && (
+        <button type="button" data-quick="add" data-quick-text className="workspace-plain-btn codex-shelf-add" onClick={props.add}
+          disabled={busy} title={t('common.shared.addAccount')} aria-label={t('common.shared.addAccount')}>
+          <FolderPlus size={15} /><span className="workspace-truncate">{t('common.shared.addAccount')}</span>
+        </button>
+      )}
+      <button type="button" data-quick="manage" data-quick-menu className="workspace-plain-btn codex-shelf-choice" onClick={props.manage}
+        title={t('codex.apiService.openPage')}>
+        <ArrowUpRight size={15} /><span>{t('accounts.groups.manage')}</span>
+      </button>
+      {item('refresh', RefreshCw, t('common.shared.refreshQuota'), props.refresh, unavailable)}
+      {item('panel', Database, t('codex.localAccess.dashboardAction'), props.panel, busy)}
+      {item('gateways', Waypoints, [gatewayName, gateways.total || '', gateways.issues ? warning : ''].filter(Boolean).join(' · '),
+        props.openGateways)}
+      {item('proxy', Shield, t('codex.proxy.management'), () => requestCodexAccountProxy(apiServiceProxyAccount(service).id))}
+      {launchCli}
+      {toggleService}
+      {item('hide', PanelTopClose, t('workspaceUi.serviceHide'), props.hide, busy, true)}
+    </QuickActions>
+  );
+  if (props.card) {
+    const classicAction = (Icon: typeof Play, label: string, click: () => void, disabled = busy) =>
+      <button type="button" className="card-action-btn" onClick={click} title={label} aria-label={label} disabled={disabled}>
+        <Icon size={15} />
+      </button>;
+    return (
+      <section className={'codex-shelf codex-service-card codex-account-card' + (current ? ' current' : '')}
+        aria-label={service} data-current={current || undefined}>
+        <header className="codex-service-card-title">
+          <strong title={service}>{service}</strong>
+          <button type="button" className="workspace-plain-btn codex-service-gateway"
+            title={gateways.issues ? warning : gatewayName} onClick={props.openGateways}>
+            <Waypoints size={14} />
+            <span className="workspace-truncate">{gateways.total ? t('codex.instanceGateways.entryCount', { count: gateways.total }) : gatewayName}</span>
+            {gateways.issues > 0 && <CircleAlert className="codex-shelf-warning" size={14} />}
+          </button>
+          {current && <span className="current-tag">{t('codex.current')}</span>}
+          <span className="codex-shelf-state" data-state={tone} title={status} role="status">
+            <i aria-hidden /><span className="workspace-truncate">{status}</span>
+          </span>
+          {props.classic && <button type="button" className="workspace-icon-btn" onClick={props.hide}
+            title={t('codex.localAccess.hideEntryAction')} aria-label={t('codex.localAccess.hideEntryAction')} disabled={busy}><X size={15} /></button>}
+        </header>
+        {failed && <button type="button" className="btn btn-secondary btn-sm" onClick={props.retry} title={t('common.retry')}>
+          <RefreshCw size={15} />{t('common.retry')}
+        </button>}
+        {props.imported !== null && <CodexServiceGuide active={active && props.guided} expanded expand={props.manage}
+          imported={props.imported} action={actionText} dismissImport={props.dismissImport} />}
+        {collection && summary.total > 0 && (
+          <div className="codex-service-card-health">
+            {props.classic
+              ? <button type="button" className="workspace-plain-btn" onClick={props.diagnostics}>
+                  <span>{t('codex.localAccess.accountPoolHealth.title')}</span>
+                  <strong>{summary.available === summary.total
+                    ? t('codex.localAccess.accountPoolHealth.allAvailable', { count: summary.total })
+                    : t('codex.localAccess.accountPoolHealth.availableRatio', { ...summary })}</strong>
+                </button>
+              : <>
+                  {metric('all', t('workspaceUi.serviceAccounts'), summary.total)}
+                  {metric('available', t(labels.available), summary.available)}
+                  {states.slice(1).map(key => {
+                    const count = key === 'paused' ? paused : summary[key];
+                    return count > 0 ? metric(key, t(labels[key]), count) : null;
+                  })}
+                </>}
+          </div>
+        )}
+        {!collection
+          ? setup && <p className="codex-service-card-hint">{t('codex.localAccess.configEmpty')}</p>
+          : !props.classic && filter && summary.total > 0
+          ? <PoolAccounts key={filter} filter={filter} members={members} mask={props.mask} select={setFilter}
+              diagnostics={props.diagnostics} add={props.add} close={() => setFilter(null)} busy={busy} />
+          : props.children}
+        <footer className="codex-service-card-controls codex-shelf-main">
+          {props.classic ? <>
+            {classicAction(FolderPlus, t('common.shared.addAccount'), props.add)}
+            {classicAction(Terminal, t('common.cliQuickLaunch'), props.cli, unavailable || props.cliBusy)}
+            {classicAction(Database, t('codex.localAccess.dashboardAction'), props.panel)}
+            {classicAction(ArrowUpRight, t('codex.apiService.openPage'), props.manage, false)}
+            {classicAction(RefreshCw, t('common.shared.refreshQuota'), props.refresh, unavailable)}
+            {classicAction(Play, setup ? t('codex.localAccess.activateAction') : actionTitle, props.launch, unavailable)}
+            {classicAction(Power, t(collection?.enabled ? 'codex.localAccess.disableService' : 'codex.localAccess.enableService'), props.toggle, unavailable)}
+          </> : <>{launchActions}{shortcuts}</>}
+        </footer>
+      </section>
+    );
+  }
   return (
     <section className="codex-shelf" aria-label={service} data-current={current || undefined}>
       <div className="codex-shelf-main">
@@ -189,38 +301,8 @@ export function CodexServiceBar(props: Props) {
           </button>}
           {failed && <button type="button" className="workspace-icon-btn" onClick={props.retry}
             aria-label={t('common.retry')} title={t('common.retry')}><RefreshCw size={15} /></button>}
-          <div className="codex-shelf-split">
-            <button type="button" className="btn btn-primary codex-shelf-primary" onClick={setup ? props.add : props.launch}
-              disabled={busy || (!setup && !collection)} title={actionTitle} aria-label={actionTitle}>
-              {props.starting ? <LoaderCircle size={15} className="spin" /> :
-                setup ? <FolderPlus size={15} /> : switching ? <ArrowLeftRight size={15} /> : <Play size={15} />}
-              <span className="workspace-truncate">{actionText}</span>
-            </button>
-            {collection && <ResponsiveDisclosure variant="row" label={t('workspaceUi.serviceLaunchOptions')} icon={<ChevronDown size={15} />}>
-              {item(Play, t('workspaceUi.serviceUse'), props.launch, unavailable)}
-              {item(Power, t(collection?.enabled ? 'codex.localAccess.disableService' : 'workspaceUi.serviceOnly'),
-                props.toggle, unavailable, !!collection?.enabled)}
-              {item(Terminal, t('common.cliQuickLaunch'), props.cli, unavailable || props.cliBusy)}
-            </ResponsiveDisclosure>}
-          </div>
-          {!setup && (
-            <button type="button" className="workspace-plain-btn codex-shelf-add" onClick={props.add}
-              disabled={busy} title={t('common.shared.addAccount')} aria-label={t('common.shared.addAccount')}>
-              <FolderPlus size={15} /><span className="workspace-truncate">{t('common.shared.addAccount')}</span>
-            </button>
-          )}
-          <ResponsiveDisclosure variant="row">
-            <button type="button" className="workspace-plain-btn codex-shelf-choice" onClick={props.manage}
-              title={t('codex.apiService.openPage')}>
-              <ArrowUpRight size={15} /><span>{t('accounts.groups.manage')}</span>
-            </button>
-            {item(RefreshCw, t('common.shared.refreshQuota'), props.refresh, unavailable)}
-            {item(Database, t('codex.localAccess.dashboardAction'), props.panel, busy)}
-            {item(Waypoints, [gatewayName, gateways.total || '', gateways.issues ? warning : ''].filter(Boolean).join(' · '),
-              props.openGateways)}
-            {item(Shield, t('codex.proxy.management'), () => requestCodexAccountProxy(apiServiceProxyAccount(service).id))}
-            {item(PanelTopClose, t('workspaceUi.serviceHide'), props.hide, busy, true)}
-          </ResponsiveDisclosure>
+          {launchActions}
+          {shortcuts}
           <button type="button" className="workspace-icon-btn codex-shelf-expand" aria-controls={detailsId}
             aria-expanded={expanded} title={detailsLabel} aria-label={detailsLabel} onClick={changeDetails}>
             {expanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}

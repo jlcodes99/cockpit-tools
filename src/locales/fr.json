@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Disposition",
+    "classic": "Classique",
+    "modern": "Moderne",
+    "shared": "Vos comptes, réglages et données sont conservés.",
+    "hint": "Modifiez la disposition dans Paramètres → Apparence.",
+    "choose": "Choisir une disposition",
+    "classicSummary": "Tableau de bord et actions sur les fiches",
+    "modernSummary": "Espace de travail et raccourcis personnalisables"
+  },
   "workspaceUi": {
     "frequent": "Fréquents",
     "recent": "Récents",
@@ -552,6 +562,22 @@
     "remainingQuota": "Quota restant",
     "secondUnit": "s",
     "diagnosticOriginal": "Erreur d’origine",
+    "quickActions": {
+      "customize": "Personnaliser les raccourcis",
+      "pin": "Épingler en tête",
+      "unpin": "Désépingler",
+      "reorder": "Glisser pour réorganiser",
+      "auto": "Afficher si possible",
+      "hide": "Garder dans Plus",
+      "fill": "Utiliser l’espace libre",
+      "provider": "Changer de fournisseur",
+      "path": "Chemin de lancement",
+      "failed": "Échec de l’enregistrement. Réessayez.",
+      "pinned": "Épinglés",
+      "automatic": "Selon l’espace disponible",
+      "more": "Dans Plus uniquement",
+      "shortOnSpace": "Dans Plus tant que l’espace manque"
+    },
     "moreActions": "Autres actions",
     "activeFilters": "Filtres · {{count}}",
     "commonSettings": "Réglages courants",

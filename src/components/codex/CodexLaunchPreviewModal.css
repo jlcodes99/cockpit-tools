@@ -947,24 +947,6 @@
   overflow-wrap: anywhere;
 }
 
-.codex-launch-preview-footer .responsive-disclosure-panel {
-  width: min(252px, calc(100vw - 110px));
-  gap: 2px;
-}
-
-.codex-launch-preview-footer .responsive-disclosure-panel .btn {
-  flex: 1;
-  background: transparent;
-  border-color: transparent;
-  text-align: start;
-  justify-content: flex-start;
-}
-
-.codex-launch-preview-footer .responsive-disclosure-panel .btn:hover:not(:disabled) {
-  background: var(--ws-active);
-  color: var(--ws-ink);
-}
-
 .codex-launch-preview-action-button.is-danger {
   color: var(--text-negative);
 }

@@ -8,6 +8,7 @@ import { providerModels, type ProtocolFilter } from '../workspace/features/provi
 import { WorkspaceIdentity } from '../workspace/WorkspaceAccountSummary';
 import { useClipboardFeedback } from "../../hooks/useClipboardFeedback";
 import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
+import { QuickActions } from '../quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
 import { canShowCodexProviderBalance } from "../../utils/codexDeepSeekAccess";
 import { ModelProviderUsagePanel } from "../model-provider/ModelProviderUsagePanel";
@@ -324,28 +325,28 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
         </div>
         <div className="toolbar-right">
           <button
-            className="btn btn-secondary icon-only"
-            onClick={() => void refreshAllProviderUsage()}
-            disabled={
-              providerUsageRefreshingAll ||
-              providers.every((provider) => !getSelectedProviderApiKey(provider))
-            }
-            title={t("common.shared.refreshQuota", "刷新配额")}
-          >
-            <RefreshCw
-              size={14}
-              className={providerUsageRefreshingAll ? "loading-spinner" : undefined}
-            />
-          </button>
-          <button
             className="btn btn-primary icon-only"
             onClick={openCreateModal}
             title={t("codex.modelProviders.add", "新增供应商")}
           >
             <Plus size={14} />
           </button>
-          <ResponsiveDisclosure>
-            <button
+          <QuickActions variant="toolbar" scope="codex.providers.toolbar">
+            <button data-quick="refresh"
+              className="btn btn-secondary icon-only"
+              onClick={() => void refreshAllProviderUsage()}
+              disabled={
+                providerUsageRefreshingAll ||
+                providers.every((provider) => !getSelectedProviderApiKey(provider))
+              }
+              title={t("common.shared.refreshQuota", "刷新配额")}
+            >
+              <RefreshCw
+                size={14}
+                className={providerUsageRefreshingAll ? "loading-spinner" : undefined}
+              />
+            </button>
+            <button data-quick="settings"
               className="btn btn-secondary icon-only"
               onClick={() => setShowQuickConfigModal(true)}
               title={t("codex.modelProviders.quickConfig.title", "当前 Codex 配置")}
@@ -353,7 +354,7 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
               <Settings size={14} />
             </button>
             {selectedProviderIds.size > 0 && (
-              <button
+              <button data-quick="delete" data-quick-menu
                 className="btn btn-danger icon-only"
                 onClick={() => void handleBatchDeleteProviders()}
                 disabled={deletingProviders}
@@ -362,7 +363,7 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
                 {deletingProviders ? <RefreshCw size={14} className="loading-spinner" /> : <Trash2 size={14} />}
               </button>
             )}
-          </ResponsiveDisclosure>
+          </QuickActions>
         </div>
       </AccountOverviewToolbar>
 
@@ -751,19 +752,17 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
                   </button>
                   <div className="card-actions">
                     <ProviderCommands>
-                      <button
+                      <button data-quick="config"
                         type="button"
                         className="card-action-btn"
-                        data-card-more
                         onClick={() => void handleOpenInstanceConfig(targetInstanceId)}
                         title={`${t("instances.form.codexQuickConfig.openConfig")} · ${targetInstanceName}`}
                         aria-label={`${t("instances.form.codexQuickConfig.openConfig")} · ${targetInstanceName}`}
                       >
                         <FileCode size={14} />
                       </button>
-                      <button
+                      <button data-quick="panel"
                         className="card-action-btn"
-                        data-card-more
                         onClick={() => setProviderDetailId(provider.id)}
                         title={t("codex.modelProviders.usage.detailTitle", "服务面板")}
                       >
@@ -797,7 +796,7 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
                           <Play size={14} />
                         )}
                       </button>}
-                      {showBalance && <button
+                      {showBalance && <button data-quick="refresh"
                         className="card-action-btn"
                         disabled={!primaryApiKey || usageState?.loading}
                         onClick={() =>
@@ -811,7 +810,7 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
                           className={usageState?.loading ? "loading-spinner" : undefined}
                         />
                       </button>}
-                      <button
+                      <button data-quick="test"
                         type="button"
                         className="card-action-btn"
                         disabled={!primaryApiKey}
@@ -820,7 +819,7 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
                       >
                         <Activity size={14} />
                       </button>
-                      <button
+                      <button data-quick="edit"
                         className="card-action-btn"
                         onClick={() => openEditModal(
                           provider, undefined, provider.apiKeys.length > 1 ? primaryApiKey?.id : undefined,
@@ -829,9 +828,8 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
                       >
                         <Pencil size={14} />
                       </button>
-                      <button
+                      <button data-quick="website"
                         className="card-action-btn"
-                        data-card-more
                         onClick={() => {
                           const targetUrl = normalizeApiKeyFunOfficialUrl(
                             provider.website ||
@@ -846,9 +844,8 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
                       >
                         <ExternalLink size={14} />
                       </button>
-                      <button
+                      <button data-quick="delete" data-quick-menu
                         className="card-action-btn danger"
-                        data-card-more
                         onClick={() => void handleDeleteProvider(provider)}
                         disabled={deletingProviders}
                         title={t("common.delete", "删除")}

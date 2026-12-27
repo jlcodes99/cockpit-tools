@@ -1,0 +1,89 @@
+/* Use a softer reading hierarchy on light surfaces. Keep the selected theme's
+   accent, plan badges, error text and dark palette intact. */
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell:has(> .app-background-layer) {
+  --ws-paper: color-mix(in srgb, var(--bg-surface) 89%, transparent);
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .workspace-rail {
+  --ws-quiet: color-mix(in srgb, var(--text-primary) 22%, var(--text-secondary));
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-rail .workspace-rail-link:not([aria-current="page"]),
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .workspace-platform-header .page-tabs.filter-tabs > .filter-tab:not(.active) {
+  font-weight: 480;
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .workspace-settings .row-title,
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .account-table .account-email-text {
+  color: var(--ws-body);
+  font-weight: 540;
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell :is([data-account-card] .card-top .account-email, .codex-service-card-title > strong) {
+  color: var(--ws-body);
+  font-weight: 590;
+  font-size: 14px;
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell [data-account-card] :is(.card-date, .account-last-used, .account-sub-line, .workspace-card-meta, .ag-quota-cell-reset, .quota-reset) {
+  color: var(--ws-caption);
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell [data-account-card] .quick-strip--card :is(.card-action-btn, .quick-trigger):not(.danger, :disabled, :hover, [aria-expanded="true"]) {
+  background: var(--ws-ground);
+  border-color: transparent;
+  color: var(--ws-quiet);
+}
+
+/* A restrained label, a clear reading, then lighter timing information. */
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .codex-overview-card .codex-card-identity {
+  font-size: 12px;
+  font-weight: 450;
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .codex-overview-card .codex-card-shortcut:not(:hover, :disabled, [aria-expanded="true"]) {
+  font-weight: 480;
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .codex-overview-card .codex-card-shortcut:not(.is-active, :hover, :disabled, [aria-expanded="true"]) {
+  color: var(--ws-quiet);
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell [data-account-card] :is(.codex-quota-mini .codex-quota-mini-label, .codex-card-credit-value, .windsurf-official-usage-label, .quota-label, .quota-name) {
+  color: var(--ws-quiet);
+  font-size: 12px;
+  font-weight: 500;
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell [data-account-card] :is(.codex-quota-mini .codex-quota-mini-pct, .codex-card-credit-value strong, .windsurf-official-usage-value, .quota-pct, .quota-value) {
+  font-size: 14px;
+  font-weight: 580;
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .codex-card-credit-value strong {
+  color: var(--ws-body);
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell [data-account-card] .codex-quota-mini .codex-quota-mini-reset,
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .codex-card-reset-time:not(:hover, [aria-expanded="true"]) > time,
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .codex-account-card .codex-subscription-footer-date {
+  font-weight: 400;
+  color: var(--ws-caption);
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell .codex-overview-card .codex-subscription-footer-main strong {
+  font-weight: 500;
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell [data-account-card] :is(.codex-quota-mini .codex-quota-mini-track, .quota-bar-track) {
+  height: 4px;
+}
+
+/* Both views share the same quota tones. Saturated fills are not text colors. */
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell :is(.quota-pct, .ag-quota-cell-pct, .qoder-table-quota-pct).high {
+  color: var(--text-positive);
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell :is(.quota-pct.medium, .quota-pct.low, .ag-quota-cell-pct.medium, .qoder-table-quota-pct.medium) {
+  color: var(--text-caution);
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell :is(.quota-pct.critical, .ag-quota-cell-pct.low, .ag-quota-cell-pct.critical, .qoder-table-quota-pct.critical) {
+  color: var(--text-negative);
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell :is(.codex-quota-mini-bar, .quota-bar, .ag-quota-bar-fill, .mini-progress-bar).high {
+  background: color-mix(in srgb, var(--success) 72%, var(--text-secondary));
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell :is(.codex-quota-mini-bar, .quota-bar, .ag-quota-bar-fill, .mini-progress-bar).medium {
+  background: color-mix(in srgb, var(--warning) 76%, var(--text-secondary));
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell :is(.codex-quota-mini-bar, .quota-bar, .mini-progress-bar).low {
+  background: color-mix(in srgb, var(--warning-strong) 80%, var(--text-secondary));
+}
+[data-workspace-ui]:not([data-theme="dark"]) .workspace-shell :is(.codex-quota-mini-bar.critical, .quota-bar.critical, .ag-quota-bar-fill.critical, .ag-quota-bar-fill.low, .mini-progress-bar.critical) {
+  background: color-mix(in srgb, var(--danger) 84%, var(--text-secondary));
+}

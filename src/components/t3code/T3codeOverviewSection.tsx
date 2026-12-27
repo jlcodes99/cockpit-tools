@@ -1,7 +1,7 @@
 import { AccountGuide, EmptyGuide } from '../account-guide/AccountGuide';
 import { getSnapshotPlanBadge } from '../../presentation/platformPlanBadge';
 import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
-import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
+import { QuickActions } from '../quick-actions/QuickActions';
 import { T3codeCommonSettings } from './T3codeCommonSettings';
 import { useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Eye, EyeOff, Play, Plus, RefreshCw, RotateCw, Search } from 'lucide-react';
@@ -148,18 +148,18 @@ export function T3codeOverviewSection({
             <LaunchIcon size={14} className={restarting ? 'loading-spinner' : undefined} aria-hidden="true" />
             {launchLabel}
           </button>
-          <button type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
-            disabled={loading || refreshingAll || busy} title={refreshLabel} aria-label={refreshLabel} onClick={onRefreshAll}>
-            <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : undefined} />
-          </button>
           <T3codeCommonSettings />
-          <ResponsiveDisclosure>
-            <button type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
+          <QuickActions variant="toolbar" scope="t3code.toolbar">
+            <button data-quick="refresh" type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
+              disabled={loading || refreshingAll || busy} title={refreshLabel} aria-label={refreshLabel} onClick={onRefreshAll}>
+              <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : undefined} />
+            </button>
+            <button data-quick="privacy" type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
               onClick={onTogglePrivacyMode} title={privacyLabel} aria-label={privacyLabel}>
               {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
-            <QuickSettingsPopover type="t3code" />
-          </ResponsiveDisclosure>
+            <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type="t3code" />
+          </QuickActions>
         </div>
       </AccountOverviewToolbar>
 

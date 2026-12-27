@@ -256,7 +256,7 @@ export function CodebuddyCnAccountsPage() {
       },
       onBatchProbe: () => { setProbeAccountId(null); setProbeOpen(true); },
       renderCardActionExtra: (account) => (
-        <button
+        <button data-quick="probe"
           type="button"
           className="card-action-btn"
           onClick={() => { setProbeOpen(false); setProbeAccountId(account.id); }}

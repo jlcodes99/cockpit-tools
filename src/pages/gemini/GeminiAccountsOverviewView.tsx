@@ -39,6 +39,7 @@ import { MultiSelectFilterDropdown } from '../../components/MultiSelectFilterDro
 import { PaginationControls } from '../../components/PaginationControls';
 import { PlatformOverviewTabsHeader } from '../../components/platform/PlatformOverviewTabsHeader';
 import { QuickSettingsPopover } from '../../components/QuickSettingsPopover';
+import { QuickActions } from '../../components/quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../../components/ResponsiveDisclosure';
 import { TagEditModal } from '../../components/TagEditModal';
 import {
@@ -263,7 +264,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
         </div>
 
         <div className="card-footer">
-          <CardCommands label={switchLabel} className="card-actions">
+          <CardCommands platform="gemini_desktop" label={switchLabel} className="card-actions">
             <button
               type="button"
               className={`card-action-btn ${!usesAccountPicker && !isCurrent ? 'success' : ''}`}
@@ -274,7 +275,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             >
               {isSwitching ? <RefreshCw size={14} className="loading-spinner" /> : usesAccountPicker ? <UsersRound size={14} /> : <Play size={14} />}
             </button>
-            <button
+            <button data-quick="refresh"
               type="button"
               className="card-action-btn"
               onClick={() => void controller.refresh(account.id)}
@@ -284,47 +285,45 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             >
               <RotateCw size={14} className={isRefreshing ? 'loading-spinner' : undefined} />
             </button>
-            <ResponsiveDisclosure variant="row">
-              {needsAuth && (
-                <button
-                  type="button"
-                  className="card-action-btn"
-                  onClick={authorize}
-                  title={t(presentation.status === 'pending' ? 'geminiDesktop.authorize' : 'common.reauthorize')}
-                  aria-label={t(presentation.status === 'pending' ? 'geminiDesktop.authorize' : 'common.reauthorize')}
-                >
-                  <ShieldCheck size={14} />
-                </button>
-              )}
-              <button
+            {needsAuth && (
+              <button data-quick="auth"
                 type="button"
                 className="card-action-btn"
-                onClick={() => setDialog({ kind: 'detail', accountId: account.id })}
-                title={t('accounts.actions.viewDetails')}
-                aria-label={t('accounts.actions.viewDetails')}
+                onClick={authorize}
+                title={t(presentation.status === 'pending' ? 'geminiDesktop.authorize' : 'common.reauthorize')}
+                aria-label={t(presentation.status === 'pending' ? 'geminiDesktop.authorize' : 'common.reauthorize')}
               >
-                <FileText size={14} />
+                <ShieldCheck size={14} />
               </button>
-              <button
-                type="button"
-                className="card-action-btn"
-                onClick={() => setDialog({ kind: 'tags', ids: [account.id] })}
-                title={t('accounts.editTags')}
-                aria-label={t('accounts.editTags')}
-              >
-                <Tag size={14} />
-              </button>
-              <button
-                type="button"
-                className="card-action-btn danger"
-                disabled={controller.busy !== null}
-                onClick={() => setDialog({ kind: 'delete', ids: [account.id] })}
-                title={t('common.delete')}
-                aria-label={t('common.delete')}
-              >
-                <Trash2 size={14} />
-              </button>
-            </ResponsiveDisclosure>
+            )}
+            <button data-quick="details"
+              type="button"
+              className="card-action-btn"
+              onClick={() => setDialog({ kind: 'detail', accountId: account.id })}
+              title={t('accounts.actions.viewDetails')}
+              aria-label={t('accounts.actions.viewDetails')}
+            >
+              <FileText size={14} />
+            </button>
+            <button data-quick="tags"
+              type="button"
+              className="card-action-btn"
+              onClick={() => setDialog({ kind: 'tags', ids: [account.id] })}
+              title={t('accounts.editTags')}
+              aria-label={t('accounts.editTags')}
+            >
+              <Tag size={14} />
+            </button>
+            <button data-quick="delete" data-quick-menu
+              type="button"
+              className="card-action-btn danger"
+              disabled={controller.busy !== null}
+              onClick={() => setDialog({ kind: 'delete', ids: [account.id] })}
+              title={t('common.delete')}
+              aria-label={t('common.delete')}
+            >
+              <Trash2 size={14} />
+            </button>
           </CardCommands>
         </div>
       </AccountCard>
@@ -412,18 +411,18 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             >
               {isSwitching ? <RefreshCw size={14} className="loading-spinner" /> : usesAccountPicker ? <UsersRound size={14} /> : <Play size={14} />}
             </button>
-            <button
-              type="button"
-              className="action-btn"
-              onClick={() => void controller.refresh(account.id)}
-              disabled={controller.busy !== null || !account.has_refresh_token}
-              title={t('common.shared.refreshQuota')}
-            >
-              <RotateCw size={14} className={isRefreshing ? 'loading-spinner' : undefined} />
-            </button>
-            <ResponsiveDisclosure variant="row">
+            <QuickActions variant="row" scope="gemini_desktop.row">
+              <button data-quick="refresh"
+                type="button"
+                className="action-btn"
+                onClick={() => void controller.refresh(account.id)}
+                disabled={controller.busy !== null || !account.has_refresh_token}
+                title={t('common.shared.refreshQuota')}
+              >
+                <RotateCw size={14} className={isRefreshing ? 'loading-spinner' : undefined} />
+              </button>
               {needsAuth && (
-                <button
+                <button data-quick="auth"
                   type="button"
                   className="action-btn"
                   onClick={authorize}
@@ -432,7 +431,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
                   <ShieldCheck size={14} />
                 </button>
               )}
-              <button
+              <button data-quick="details"
                 type="button"
                 className="action-btn"
                 onClick={() => setDialog({ kind: 'detail', accountId: account.id })}
@@ -440,7 +439,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
               >
                 <FileText size={14} />
               </button>
-              <button
+              <button data-quick="tags"
                 type="button"
                 className="action-btn"
                 onClick={() => setDialog({ kind: 'tags', ids: [account.id] })}
@@ -448,7 +447,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
               >
                 <Tag size={14} />
               </button>
-              <button
+              <button data-quick="delete" data-quick-menu
                 type="button"
                 className="action-btn danger"
                 disabled={controller.busy !== null}
@@ -457,7 +456,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
               >
                 <Trash2 size={14} />
               </button>
-            </ResponsiveDisclosure>
+            </QuickActions>
           </div>
         </td>
       </tr>
@@ -609,18 +608,18 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
                 : <UsersRound size={14} />}
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-secondary icon-only"
-            onClick={() => void controller.refresh()}
-            disabled={controller.busy !== null || controller.accounts.length === 0}
-            title={t('common.shared.refreshAll')}
-            aria-label={t('common.shared.refreshAll')}
-          >
-            <RefreshCw size={14} className={controller.refreshingAll ? 'loading-spinner' : undefined} />
-          </button>
-          <ResponsiveDisclosure>
-            <button
+          <QuickActions variant="toolbar" scope="gemini_desktop.toolbar">
+            <button data-quick="refresh"
+              type="button"
+              className="btn btn-secondary icon-only"
+              onClick={() => void controller.refresh()}
+              disabled={controller.busy !== null || controller.accounts.length === 0}
+              title={t('common.shared.refreshAll')}
+              aria-label={t('common.shared.refreshAll')}
+            >
+              <RefreshCw size={14} className={controller.refreshingAll ? 'loading-spinner' : undefined} />
+            </button>
+            <button data-quick="privacy"
               type="button"
               className="btn btn-secondary icon-only"
               onClick={controller.togglePrivacy}
@@ -629,8 +628,8 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             >
               {controller.privacy ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
-            <QuickSettingsPopover type={PLATFORM} />
-          </ResponsiveDisclosure>
+            <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type={PLATFORM} />
+          </QuickActions>
         </div>
       </AccountOverviewToolbar>
 

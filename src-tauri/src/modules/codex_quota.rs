@@ -1379,6 +1379,7 @@ fn parse_quota_from_usage(usage: &UsageResponse, raw_body: &str) -> Result<Codex
     Ok(CodexQuota {
         hourly_percentage,
         hourly_reset_time,
+        early_primary_reset: None,
         hourly_window_minutes,
         hourly_window_present: Some(primary_window.is_some()),
         weekly_percentage,
@@ -1524,6 +1525,7 @@ fn workbuddy_quota_unavailable() -> CodexQuota {
     CodexQuota {
         hourly_percentage: 0,
         hourly_reset_time: None,
+        early_primary_reset: None,
         hourly_window_minutes: None,
         hourly_window_present: Some(false),
         weekly_percentage: 0,
@@ -1662,6 +1664,7 @@ async fn fetch_new_api_quota(account: &CodexAccount) -> Result<FetchQuotaResult,
         quota: CodexQuota {
             hourly_percentage: percentage,
             hourly_reset_time: reset_time,
+            early_primary_reset: None,
             hourly_window_minutes: None,
             hourly_window_present: Some(true),
             weekly_percentage: 0,
@@ -2945,6 +2948,7 @@ mod quota_unauthorized_retry_tests {
             quota: CodexQuota {
                 hourly_percentage: 100,
                 hourly_reset_time: None,
+                early_primary_reset: None,
                 hourly_window_minutes: Some(300),
                 hourly_window_present: Some(true),
                 weekly_percentage,

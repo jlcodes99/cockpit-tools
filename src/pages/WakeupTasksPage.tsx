@@ -9,7 +9,7 @@ import {
   normalizeQuotaResetCooldownMinutes,
 } from '../utils/wakeupQuotaResetCooldown';
 import { DialogSectionNav } from '../components/DialogSectionNav';
-import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory, type LocalHistoryRead } from '../hooks/useLocalHistory';
@@ -2094,24 +2094,24 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
           <button className="btn btn-primary" onClick={openCreateModal}>
             <Plus size={16} /> {t('wakeup.newTask')}
           </button>
-          <ResponsiveDisclosure>
-            <button
+          <QuickActions variant="tools" scope="antigravity.wakeup.tools">
+            <button data-quick="test"
               className="btn btn-secondary"
               onClick={openTestModal}
             >
               {t('wakeup.runTest')}
             </button>
-            <button className="btn btn-secondary" onClick={openHistoryModal}>
+            <button data-quick="history" className="btn btn-secondary" onClick={openHistoryModal}>
               {historyRecords.length > 0 && !historyMigrating && !historyReadError
                 ? t('wakeup.historyCount', { count: historyRecords.length })
                 : t('wakeup.history')}
             </button>
             {accounts.length === 0 && (
-              <button className="btn btn-secondary" onClick={() => onNavigate?.('overview')}>
+              <button data-quick="add" className="btn btn-secondary" onClick={() => onNavigate?.('overview')}>
                 {t('wakeup.gotoAddAccount')}
               </button>
             )}
-          </ResponsiveDisclosure>
+          </QuickActions>
         </div>
       </div>
 
@@ -2170,20 +2170,22 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                     >
                       <Pencil size={14} />
                     </button>
-                    <button
-                      className="btn btn-secondary icon-only"
-                      onClick={() => handleToggleTask(task.id)}
-                      title={task.enabled ? t('wakeup.statusDisabled') : t('wakeup.statusEnabled')}
-                    >
-                      <Power size={14} />
-                    </button>
-                    <button
-                      className="btn btn-danger icon-only"
-                      onClick={() => handleDeleteTask(task.id)}
-                      title={t('common.delete')}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <QuickActions variant="card" scope="antigravity.wakeup.card" priority={['toggle']}>
+                      <button data-quick="toggle"
+                        className="btn btn-secondary icon-only"
+                        onClick={() => handleToggleTask(task.id)}
+                        title={task.enabled ? t('wakeup.statusDisabled') : t('wakeup.statusEnabled')}
+                      >
+                        <Power size={14} />
+                      </button>
+                      <button data-quick="delete" data-quick-menu
+                        className="btn btn-danger icon-only"
+                        onClick={() => handleDeleteTask(task.id)}
+                        title={t('common.delete')}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </QuickActions>
                   </div>
                 </div>
                 <div className="wakeup-task-meta">

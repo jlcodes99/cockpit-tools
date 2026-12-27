@@ -24,12 +24,14 @@ interface Props {
   hasNote: boolean;
   editNote: () => void;
   reset: ReactNode;
+  classic?: boolean;
+  note?: ReactNode;
   children: ReactNode;
 }
 
 export function CodexCardHeading({
   account, name, plan, summary, apiKey, mask, tags, member, canJoin,
-  busyAccountId, join, remove, hasNote, editNote, reset, children,
+  busyAccountId, join, remove, hasNote, editNote, reset, classic, note, children,
 }: Props) {
   const { t } = useTranslation();
   const context = workspaceMessage(summary, mask) || t('codex.card.profile');
@@ -41,6 +43,26 @@ export function CodexCardHeading({
     ? <Link2 size={15} /> : <Plus size={15} />;
   const poolText = t(member ? 'codex.card.joined' : 'codex.card.join');
   const poolLabel = member ? poolText + ' · ' + t('workspaceUi.serviceAccounts') : t('codex.localAccess.entryAction');
+  if (classic) return <>
+    <div className="account-sub-line">
+      {!apiKey && context && <span className="codex-login-subline" title={context}>{context}</span>}
+      {(member || canJoin) && <button type="button"
+        className={'group-account-badge ' + (member ? 'codex-local-access-inline-remove' : 'codex-local-access-inline-add')}
+        onClick={event => { event.stopPropagation(); if (member) remove(); else join(); }}
+        disabled={busyAccountId !== null}>
+        {busy ? <RefreshCw size={11} className="loading-spinner" /> : <Link2 size={11} />}
+        {t(member ? 'codex.localAccess.removeAction' : 'codex.localAccess.entryAction')}
+      </button>}
+      {note}
+      {reset}
+      {showProxy && <CodexAccountProxyButton account={account} />}
+    </div>
+    {children}
+    {tags.length > 0 && <div className="card-tags">
+      {tags.slice(0, 8).map((tag, i) => <span key={i} className="tag-pill" title={tag}>{tag}</span>)}
+      {tags.length > 8 && <span className="tag-pill more" title={tags.slice(8).join(' · ')}>+{tags.length - 8}</span>}
+    </div>}
+  </>;
   return <div className="codex-card-heading">
     <div className="codex-card-context">
       <CodexCardPopover className="codex-card-identity" heading={mask(name)} badge={plan}

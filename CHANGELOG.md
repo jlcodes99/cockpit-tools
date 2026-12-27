@@ -10,6 +10,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-27
+
+### Added
+
+- Choose Classic or Modern in a one-time dialog after upgrading. Classic brings back the dashboard, the original sidebar and individual buttons on account cards. Upgrades from versions before 1.7 default to Classic. Existing 1.7.0 users and new installations start in Modern. Both layouts share accounts, settings and Antigravity session usage. Switch anytime in Settings → Appearance → Interface layout. The app remembers your choice.
+- Pin, hide or reorder shortcuts in More. Each platform and view remembers its own layout. Customize launch previews, account cards and lists, model providers, API Service, instances, sessions, wake-up tasks, proxy resources and custom skins. Turn off automatic filling to show only primary actions and pinned shortcuts.
+
+### Changed
+
+- Modern light mode uses softer colors in the sidebar, on cards and on progress bars. Codex cards emphasize remaining quota and use lighter text for reset times and secondary actions.
+- API Service is back as the first card in the Codex account grid. In Modern, add accounts and view pool members directly on the card. Open Manage from More. You can also clear filters directly when a search has no matches.
+- Eligible Codex API key accounts now have a Switch provider shortcut in launch previews, account cards and lists. Shortcuts that do not fit move into More and return in the same order when space becomes available.
+
+### Fixed
+
+- Fixed missed Codex wake-ups when the five-hour quota resets early. Regular and staggered tasks honor the configured delay and run once per reset. Only the first account starts a staggered round.
+
 ## [1.7.0] - 2026-12-27
 
 ### Added

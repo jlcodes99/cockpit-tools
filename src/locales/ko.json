@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "화면 구성",
+    "classic": "기존 화면",
+    "modern": "새 화면",
+    "shared": "계정, 설정 및 데이터는 그대로 유지됩니다.",
+    "hint": "설정 → 모양에서 언제든지 화면 구성을 바꿀 수 있습니다.",
+    "choose": "화면 레이아웃 선택",
+    "classicSummary": "대시보드와 카드에 바로 표시되는 작업",
+    "modernSummary": "작업 공간과 맞춤형 바로 가기"
+  },
   "workspaceUi": {
     "frequent": "자주 사용",
     "recent": "최근 사용",
@@ -552,6 +562,22 @@
     "remainingQuota": "남은 할당량",
     "secondUnit": "초",
     "diagnosticOriginal": "오류 원문",
+    "quickActions": {
+      "customize": "빠른 작업 설정",
+      "pin": "맨 앞에 고정",
+      "unpin": "고정 해제",
+      "reorder": "드래그하여 순서 변경",
+      "auto": "공간이 있으면 표시",
+      "hide": "더보기에만 표시",
+      "fill": "남는 공간 자동 채우기",
+      "provider": "공급자 전환",
+      "path": "실행 경로",
+      "failed": "저장하지 못했습니다. 다시 시도하세요.",
+      "pinned": "고정됨",
+      "automatic": "공간이 있으면 표시",
+      "more": "더보기에만 표시",
+      "shortOnSpace": "공간이 부족해 더보기에 표시됨"
+    },
     "moreActions": "추가 작업",
     "activeFilters": "필터 · {{count}}",
     "commonSettings": "자주 쓰는 설정",

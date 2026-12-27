@@ -18,7 +18,7 @@ import {
   normalizeStartupDelayMinutes,
 } from './codexWakeupPresentation';
 import { DialogSectionNav } from '../DialogSectionNav';
-import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
+import { QuickActions } from '../quick-actions/QuickActions';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory } from '../../hooks/useLocalHistory';
 import {
   type Dispatch,
@@ -2407,14 +2407,14 @@ export function CodexWakeupContent({
           <button className="btn btn-primary" onClick={() => void openNewTaskModal()}>
             <Plus size={16} /> {t('codex.wakeup.addTask')}
           </button>
-          <ResponsiveDisclosure>
-            <button className="btn btn-secondary" onClick={() => openPresetModal('page')}>
+          <QuickActions variant="tools" scope="codex.wakeup.tools">
+            <button data-quick="presets" className="btn btn-secondary" onClick={() => openPresetModal('page')}>
               {t('codex.wakeup.managePresets')}
             </button>
-            <button className="btn btn-secondary" onClick={() => void openTestModal()} disabled={oauthAccounts.length === 0}>
+            <button data-quick="test" className="btn btn-secondary" onClick={() => void openTestModal()} disabled={oauthAccounts.length === 0}>
               {t('codex.wakeup.testNow')}
             </button>
-            <button className="btn btn-secondary" onClick={() => {
+            <button data-quick="history" className="btn btn-secondary" onClick={() => {
               setHistoryClearError(null);
               refreshHistory();
               setShowHistoryModal(true);
@@ -2423,7 +2423,7 @@ export function CodexWakeupContent({
                 ? `${t('codex.wakeup.historyTitle')} (${historyBatches.length})`
                 : t('codex.wakeup.historyTitle')}
             </button>
-          </ResponsiveDisclosure>
+          </QuickActions>
         </div>
       </div>
 
@@ -2472,35 +2472,37 @@ export function CodexWakeupContent({
                     >
                       <Eye size={14} />
                     </button>
-                    <button
-                      className="btn btn-secondary icon-only"
-                      onClick={() => void handleRunTask(task)}
-                      disabled={runningTaskId === task.id}
-                      title={t('codex.wakeup.testNow')}
-                    >
-                      {runningTaskId === task.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
-                    </button>
-                    <button
-                      className="btn btn-secondary icon-only"
-                      onClick={() => openEditTaskModal(task)}
-                      title={t('common.edit', '编辑')}
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      className="btn btn-secondary icon-only"
-                      onClick={() => void handleToggleTask(task)}
-                      title={task.enabled ? t('codex.wakeup.pauseOne') : t('codex.wakeup.resumeOne')}
-                    >
-                      <Power size={14} />
-                    </button>
-                    <button
-                      className="btn btn-danger icon-only"
-                      onClick={() => void handleDeleteTask(task)}
-                      title={t('common.delete')}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <QuickActions variant="card" scope="codex.wakeup.card" priority={['run', 'edit', 'toggle']}>
+                      <button data-quick="run"
+                        className="btn btn-secondary icon-only"
+                        onClick={() => void handleRunTask(task)}
+                        disabled={runningTaskId === task.id}
+                        title={t('codex.wakeup.testNow')}
+                      >
+                        {runningTaskId === task.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
+                      </button>
+                      <button data-quick="edit"
+                        className="btn btn-secondary icon-only"
+                        onClick={() => openEditTaskModal(task)}
+                        title={t('common.edit', '编辑')}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button data-quick="toggle"
+                        className="btn btn-secondary icon-only"
+                        onClick={() => void handleToggleTask(task)}
+                        title={task.enabled ? t('codex.wakeup.pauseOne') : t('codex.wakeup.resumeOne')}
+                      >
+                        <Power size={14} />
+                      </button>
+                      <button data-quick="delete" data-quick-menu
+                        className="btn btn-danger icon-only"
+                        onClick={() => void handleDeleteTask(task)}
+                        title={t('common.delete')}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </QuickActions>
                   </div>
                 </div>
                 <div className="wakeup-task-section wakeup-task-section-primary">

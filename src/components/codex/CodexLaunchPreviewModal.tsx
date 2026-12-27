@@ -1,13 +1,23 @@
-import { ResponsiveDisclosure } from "../ResponsiveDisclosure";
+import { QuickActions } from "../quick-actions/QuickActions";
 import { CodexAccountPlanBadge } from "./CodexAccountPlanBadge";
 import { CodexConfigMaintenance } from './CodexConfigMaintenance';
 import type { CodexServiceModelScope } from "../../utils/codexModelRoutingValue";
-import { formatAcpCodexError } from "../../services/acpCodexService";
+import { acpSource, formatAcpCodexError } from "../../services/acpCodexService";
 import { useCodexPlatformLaunch } from "./useCodexPlatformLaunch";
 import { resolveCodexAccountDisplayName } from "../../utils/codexAccountDisplayName";
 import { isCodexLaunchCancelled } from '../../utils/codexLaunchCancellation';
 import {
   ArrowRight,
+  ArrowLeftRight,
+  Database,
+  CalendarClock,
+  PanelTopClose,
+  Power,
+  Pencil,
+  Tag,
+  FileText,
+  Upload,
+  UserPlus,
   BarChart3,
   Check,
   ChevronDown,
@@ -125,6 +135,18 @@ import { CodexSessionVisibilityRepairModal } from "./CodexSessionVisibilityRepai
 import { CodexSpeedControl } from "./CodexSpeedControl";
 import { useLaunchPreviewChildReturnFocus } from "./useLaunchPreviewChildReturnFocus";
 import "./CodexLaunchPreviewModal.css";
+
+const PREVIEW_ICONS: Partial<Record<string, typeof Terminal>> = {
+  provider: ArrowLeftRight, cli: Terminal, "local-cli": Terminal, "refresh-quota": RefreshCw,
+  members: UserPlus, "api-service-membership": Server, "edit-credentials": Pencil,
+  "service-panel": Database, "usage-detail": Database, dashboard: Database, tags: Tag,
+  "account-note": FileText, export: Upload, "api-key-visibility": KeyRound, "oauth-binding": Link2,
+  subscription: CalendarClock, "issue-detail": CircleAlert, "toggle-service": Power, "hide-entry": PanelTopClose,
+  "full-page": ArrowRight, "clear-port": Wrench, "reset-credits": RefreshCw,
+};
+const PREVIEW_PRIORITY = ["provider", "members", "cli", "local-cli", "refresh-quota", "dashboard",
+  "usage-detail", "service-panel", "api-service-membership", "edit-credentials", "account-note"];
+const PREVIEW_MORE = ["reset-credits", "api-key-visibility", "toggle-service", "hide-entry", "clear-port", "oauth-binding"];
 
 export const DEFAULT_CODEX_INSTANCE_ID = "__default__";
 
@@ -1321,8 +1343,8 @@ export function CodexLaunchPreviewModal({
       action.id !== "speed" &&
       action.id !== "image-forward",
   );
-  const directActions = footerToolActions.filter((item) => item.id === "cli" || item.id === "local-cli" || item.control);
-  const moreActions = footerToolActions.filter((item) => !directActions.includes(item));
+  const subject = account ? acpSource(account)?.platform ?? (isApiKeySubject ? "api" : "oauth") : "service";
+  const previewScope = `codex.preview.${subject}.${mode}${remoteLabel ? ".remote" : ""}`;
   const subjectIcon =
     mode === "apiService" ? (
       <Server size={19} />
@@ -1665,38 +1687,26 @@ export function CodexLaunchPreviewModal({
     handleReauthorize(true);
   }, [handleReauthorize, manualRefreshResult?.requiresReauth]);
 
-  const renderFooterAction = (action: CodexLaunchPreviewAction) => (
-    <div
-      key={action.id}
-      className={`codex-launch-preview-action-item ${
-        action.control ? "has-control" : ""
-      }`}
-      title={action.description}
-    >
-      {action.control ? (
-        <>
-          <span className="codex-launch-preview-action-label">
-            {action.label}
-          </span>
-          {action.control}
-        </>
-      ) : (
-        <button
-          type="button"
-          className={`btn btn-secondary codex-launch-preview-action-button ${
-            action.tone === "danger" ? "is-danger" : ""
-          }`}
-          onClick={() => void handleAuxiliaryAction(action)}
-          disabled={busy || (action.id === "cli" && (configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false)) || action.disabled || !action.onAction}
-        >
-          {(action.id === "cli" || action.id === "local-cli") && <Terminal size={15} />}
-          {runningActionId === action.id
-            ? t("common.loading", "加载中...")
-            : action.label}
-        </button>
-      )}
-    </div>
-  );
+  const renderFooterAction = (action: CodexLaunchPreviewAction) => {
+    const Icon = PREVIEW_ICONS[action.id];
+    const label = action.id === "provider" ? t("common.quickActions.provider") : action.label;
+    return (
+      <button
+        key={action.id}
+        type="button"
+        data-quick={action.id}
+        data-quick-label={label}
+        data-quick-menu={PREVIEW_MORE.includes(action.id) || action.tone === "danger"}
+        className={`btn btn-secondary codex-launch-preview-action-button ${action.tone === "danger" ? "is-danger" : ""}`}
+        title={action.description || label}
+        onClick={() => void handleAuxiliaryAction(action)}
+        disabled={busy || (action.id === "cli" && (configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false)) || action.disabled || !action.onAction}
+      >
+        {Icon && <Icon size={15} />}
+        {runningActionId === action.id ? t("common.loading") : label}
+      </button>
+    );
+  };
 
   const providerAccessModeLabel =
     providerAccessMode === DEEPSEEK_ACCESS_MODE_DIRECT
@@ -2478,12 +2488,16 @@ export function CodexLaunchPreviewModal({
           <div className="modal-footer codex-launch-preview-footer">
             <div className="codex-launch-preview-footer-main">
               <div className="codex-launch-preview-footer-start">
-                {!awaitingAccount && moreActions.length > 0 && (
-                  <ResponsiveDisclosure variant="settings" showLabel closeOnAction>
-                    {moreActions.map(renderFooterAction)}
-                  </ResponsiveDisclosure>
+                {!awaitingAccount && (
+                  <QuickActions key={previewScope} scope={previewScope} variant="preview" priority={PREVIEW_PRIORITY}>
+                    {footerToolActions.filter(action => !action.control).map(renderFooterAction)}
+                  </QuickActions>
                 )}
-                {!awaitingAccount && directActions.map(renderFooterAction)}
+                {!awaitingAccount && footerToolActions.map(action => action.control && (
+                  <div key={action.id} className="codex-launch-preview-action-item has-control" title={action.description}>
+                    <span className="codex-launch-preview-action-label">{action.label}</span>{action.control}
+                  </div>
+                ))}
               </div>
               <div className="codex-launch-preview-footer-primary">
                 <button

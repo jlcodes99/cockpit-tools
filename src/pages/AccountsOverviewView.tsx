@@ -9,6 +9,7 @@ import { accountVerificationReason } from '../utils/accountFilters'
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { AntigravityAuthorizationActions } from '../components/antigravity/AntigravityAuthorizationActions';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AccountRecycleBinButton, AccountRecycleBinModal } from '../components/AccountRecycleBinModal';
@@ -473,21 +474,21 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
             <AccountGuide platform="antigravity" ready={props.guideReady}
               accounts={accounts} currentId={currentAccount?.id} items={filteredAccounts} pagination={pagination}
               open={showAddModal} close={closeAddModal} busy={importing || savingPendingOAuthAccount} />
-            <button
-              className="btn btn-secondary icon-only"
-              onClick={handleRefreshAll}
-              disabled={refreshingAll}
-              title={t('accounts.refreshAll')}
-              aria-label={t('accounts.refreshAll')}
-            >
-              <RefreshCw
-                size={14}
-                className={refreshingAll ? 'loading-spinner' : ''}
-              />
-            </button>
-            <ResponsiveDisclosure>
+            <QuickActions variant="toolbar" scope={`${antigravityRuntimeTarget}.toolbar`}>
+              <button data-quick="refresh"
+                className="btn btn-secondary icon-only"
+                onClick={handleRefreshAll}
+                disabled={refreshingAll}
+                title={t('accounts.refreshAll')}
+                aria-label={t('accounts.refreshAll')}
+              >
+                <RefreshCw
+                  size={14}
+                  className={refreshingAll ? 'loading-spinner' : ''}
+                />
+              </button>
               {antigravitySeamlessSwitchUnlocked && (
-                <button
+                <button data-quick="switch-history"
                   className="btn btn-secondary icon-only"
                   onClick={openSwitchHistoryModal}
                   title={t('accounts.switchHistory.title', '切换记录')}
@@ -496,7 +497,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                   <History size={14} />
                 </button>
               )}
-              <button
+              <button data-quick="privacy"
                 className="btn btn-secondary icon-only"
                 onClick={togglePrivacyMode}
                 title={
@@ -512,7 +513,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
               >
                 {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
-              <button
+              <button data-quick="export"
                 className="btn btn-secondary export-btn icon-only"
                 onClick={handleExport}
                 disabled={exporting || filteredAccounts.length === 0}
@@ -530,7 +531,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                 <Upload size={14} />
               </button>
               {!grouping.activeGroupId && (
-                <button
+                <button data-quick="groups"
                   className="btn btn-secondary icon-only"
                   onClick={() => grouping.setShowManageModal(true)}
                   title={t('accounts.groups.manageTitle')}
@@ -539,7 +540,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                   <FolderOpen size={14} />
                 </button>
               )}
-              <PlatformQuotaHistoryButton platform="antigravity" accounts={accounts.map((account) => {
+              <PlatformQuotaHistoryButton data-quick="history" data-quick-label={t("codex.quotaHistory.title")} platform="antigravity" accounts={accounts.map((account) => {
                 const tier = getAntigravityTierBadge(account.quota);
                 return {
                   value: account.id,
@@ -548,12 +549,12 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                   badge: <span className={`tier-badge ${tier.className}`} title={tier.rawTier || tier.label}>{tier.label}</span>,
                 };
               })} />
-              <QuickSettingsPopover
+              <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")}
                 key={antigravityRuntimeTarget}
                 type="antigravity"
                 antigravityRuntimeTarget={antigravityRuntimeTarget}
               />
-            </ResponsiveDisclosure>
+            </QuickActions>
           </div>
         </AccountOverviewToolbar>
 

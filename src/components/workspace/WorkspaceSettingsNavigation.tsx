@@ -1,3 +1,4 @@
+import { useInterfaceLayout } from '../layout/InterfaceLayout';
 import './workspaceSettings.css';
 import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
@@ -17,6 +18,7 @@ type SettingsNavigation = Pick<SettingsPageViewProps, 'activeTab' | 'setActiveTa
 };
 export function WorkspaceSettingsNavigation({ activeTab, setActiveTab, platforms, selectedPlatform, onPlatformChange }: SettingsNavigation) {
   const { t } = useTranslation();
+  const { classic } = useInterfaceLayout();
 
   const { scope, visit } = useWorkspace();
   const [finding, setFinding] = useState(false);
@@ -31,7 +33,7 @@ export function WorkspaceSettingsNavigation({ activeTab, setActiveTab, platforms
     },
   }));
   const destinations: JumpTarget[] = [
-    ...fieldDestinations(t).map(({ key, label, tab, group, terms }) => ({
+    ...fieldDestinations(t, classic).map(({ key, label, tab, group, terms }) => ({
       id: key, group, label, terms,
       icon: pages.find(page => page.key === tab)?.icon,
       open: () => { setPending({ key, tab }); setActiveTab(tab); },
@@ -95,7 +97,7 @@ export function WorkspaceSettingsNavigation({ activeTab, setActiveTab, platforms
         ))}
       </div>
       <div className="workspace-settings-tools">
-        <WorkspaceGuideSetting />
+        {!classic && <WorkspaceGuideSetting />}
         <button className="workspace-plain-btn workspace-settings-find" type="button"
           aria-label={t('workspaceUi.searchSettings')}
           title={t('workspaceUi.searchSettings')} aria-keyshortcuts={searchKeys} onClick={() => setFinding(true)}>

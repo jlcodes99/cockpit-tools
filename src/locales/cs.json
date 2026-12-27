@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Rozložení rozhraní",
+    "classic": "Klasické",
+    "modern": "Nové",
+    "shared": "Účty, nastavení i data zůstanou zachovány.",
+    "hint": "Rozložení můžete změnit v Nastavení → Vzhled.",
+    "choose": "Vyberte rozložení",
+    "classicSummary": "Přehled a akce přímo na kartách",
+    "modernSummary": "Pracovní plocha a vlastní zkratky"
+  },
   "workspaceUi": {
     "frequent": "Často používané",
     "recent": "Nedávné",
@@ -552,6 +562,22 @@
     "remainingQuota": "Zbývající kvóta",
     "secondUnit": "s",
     "diagnosticOriginal": "Původní znění chyby",
+    "quickActions": {
+      "customize": "Upravit rychlé akce",
+      "pin": "Připnout dopředu",
+      "unpin": "Odepnout",
+      "reorder": "Přetažením změnit pořadí",
+      "auto": "Zobrazit při dostatku místa",
+      "hide": "Ponechat pod Další",
+      "fill": "Vyplnit volné místo",
+      "provider": "Změnit poskytovatele",
+      "path": "Cesta ke spuštění",
+      "failed": "Uložení selhalo. Zkuste to znovu.",
+      "pinned": "Připnuté",
+      "automatic": "Při dostatku místa",
+      "more": "Jen v nabídce Další",
+      "shortOnSpace": "Dočasně v nabídce Další kvůli nedostatku místa"
+    },
     "moreActions": "Další akce",
     "activeFilters": "Filtry · {{count}}",
     "commonSettings": "Běžná nastavení",

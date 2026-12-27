@@ -3,7 +3,7 @@ import { subscribeCodexAccountAliases } from "../utils/codexAccountAlias";
 import { invoke } from "@tauri-apps/api/core";
 import type { CodexServiceModelScope } from "../utils/codexModelRoutingValue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pencil, Play, RefreshCw, Settings, X } from "lucide-react";
+import { History, Pencil, RefreshCw, Settings, X } from "lucide-react";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { useTranslation } from "react-i18next";
 import { PlatformInstancesContent } from "../components/platform/PlatformInstancesContent";
@@ -649,22 +649,22 @@ export function CodexInstancesContent({
   };
 
   const syncAllRecordsSettingsButton = (
-    <div className="codex-sync-records-actions">
+    <>
       {storeAccounts.length > 0 && (
-        <button type="button" className="btn btn-secondary icon-only"
+        <button data-quick="alias" type="button" className="btn btn-secondary icon-only"
           title={t("codex.accountAlias.edit")} aria-label={t("codex.accountAlias.edit")}
           aria-expanded={editingAlias} onClick={() => setEditingAlias(open => !open)}>
           <Pencil size={16} />
         </button>
       )}
-      <button type="button" className="btn btn-secondary icon-only"
+      <button data-quick="resume" type="button" className="btn btn-secondary icon-only"
         disabled={!instanceStore.instances.length}
         onClick={() => setShowResumeSettings(true)}
         title={t("codex.instances.sessionResume.title")}
         aria-label={t("codex.instances.sessionResume.title")}>
-        <Play size={16} />
+        <History size={16} />
       </button>
-      <button
+      <button data-quick="sync"
         type="button"
         className="btn btn-secondary icon-only"
         onClick={() => { setSyncRecordsMessage(null); setShowSyncSettingsModal(true); }}
@@ -679,7 +679,7 @@ export function CodexInstancesContent({
       >
         <Settings size={16} />
       </button>
-    </div>
+    </>
   );
 
   // An unbound default profile still has a local desktop sign-in. Display it

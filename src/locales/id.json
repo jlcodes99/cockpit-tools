@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Tata letak",
+    "classic": "Klasik",
+    "modern": "Baru",
+    "shared": "Akun, pengaturan, dan data tetap tersimpan.",
+    "hint": "Ubah tata letak kapan saja di Pengaturan → Tampilan.",
+    "choose": "Pilih tata letak",
+    "classicSummary": "Dasbor dengan tindakan langsung di kartu",
+    "modernSummary": "Ruang kerja dan pintasan yang bisa diatur"
+  },
   "workspaceUi": {
     "frequent": "Sering digunakan",
     "recent": "Terakhir digunakan",
@@ -552,6 +562,22 @@
     "remainingQuota": "Sisa kuota",
     "secondUnit": "dtk",
     "diagnosticOriginal": "Pesan kesalahan asli",
+    "quickActions": {
+      "customize": "Atur pintasan",
+      "pin": "Sematkan di depan",
+      "unpin": "Lepas sematan",
+      "reorder": "Seret untuk mengurutkan",
+      "auto": "Tampilkan jika muat",
+      "hide": "Simpan di Lainnya",
+      "fill": "Isi ruang kosong",
+      "provider": "Ganti penyedia",
+      "path": "Lokasi peluncuran",
+      "failed": "Gagal menyimpan. Coba lagi.",
+      "pinned": "Disematkan",
+      "automatic": "Jika ruang cukup",
+      "more": "Hanya di Lainnya",
+      "shortOnSpace": "Di Lainnya sampai tersedia ruang"
+    },
     "moreActions": "Tindakan lainnya",
     "activeFilters": "Filter aktif · {{count}}",
     "commonSettings": "Pengaturan umum",

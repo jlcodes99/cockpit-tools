@@ -283,7 +283,7 @@
   .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page) .account-table :is(.account-cell,.table-email-cell) { max-width: 215px; }
   .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page) .account-table .account-last-used { max-width: 136px; }
   .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page):not(.workbuddy-accounts-page) .account-table:not(.codex-overview-table) :is(.sticky-action-header,.sticky-action-cell) {
-    width: 132px; min-width: 132px;
+    width: clamp(132px, 16cqi, 176px); min-width: 132px;
   }
 }
 @container responsive-account-table (max-width: 840px) {

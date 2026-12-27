@@ -12,8 +12,15 @@ static STARTED: OnceLock<Mutex<bool>> = OnceLock::new();
 static RUNNING_TASKS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static ACTIVE_RUN_SCOPES: OnceLock<Mutex<HashMap<String, ActiveRunScope>>> = OnceLock::new();
 static STARTUP_TRIGGERED: OnceLock<Mutex<bool>> = OnceLock::new();
+static EARLY_RESET: tokio::sync::Notify = tokio::sync::Notify::const_new();
 const WAKEUP_QUOTA_REFRESH_TIMEOUT: Duration = Duration::from_secs(60);
 const PRIMARY_RESET_RECHECK_DELAY: Duration = Duration::from_secs(30);
+
+// Wake the existing scheduler only after the account write commits. Concurrent
+// notifications coalesce and never dispatch outside the normal task lease.
+pub(super) fn notify_early_reset() {
+    EARLY_RESET.notify_one();
+}
 
 fn started_flag() -> &'static Mutex<bool> {
     STARTED.get_or_init(|| Mutex::new(false))
@@ -122,8 +129,10 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
     let delay = i64::from(task.schedule.quota_reset_delay_minutes.unwrap_or(0)) * 60;
     let observed = accounts.iter().flat_map(|account| {
         let quota = account.quota.as_ref();
+        let early = quota.and_then(|value| value.early_primary_reset);
         [
-            (true, include_primary, quota.and_then(|value| value.hourly_reset_time)),
+            (true, include_primary, early.map(|event| event.observed_at)),
+            (true, include_primary, quota.and_then(CodexQuota::scheduled_primary_reset)),
             (false, include_secondary, quota.and_then(|value| value.weekly_reset_time)),
         ]
         .into_iter()
@@ -137,7 +146,11 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
     let retained = task.quota_reset_plan.as_ref().filter(|plan| {
         delay > 0 && plan.reset_at <= now
             && (if plan.primary { include_primary } else { include_secondary })
-            && accounts.iter().any(|account| account.id == plan.account_id)
+            && accounts.iter().any(|account| {
+                let early = account.quota.as_ref().and_then(|q| q.early_primary_reset);
+                account.id == plan.account_id
+                    && (!plan.primary || early.is_none_or(|event| event.previous_reset_at != plan.reset_at))
+            })
     });
     let retained = retained.map(|plan| (plan.account_id.as_str(), plan.primary, plan.reset_at));
     for (account_id, primary, reset_at) in observed.chain(retained) {
@@ -824,7 +837,10 @@ pub fn ensure_started(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             run_scheduler_once(&app).await;
-            sleep(Duration::from_secs(30)).await;
+            tokio::select! {
+                _ = sleep(Duration::from_secs(30)) => {}
+                _ = EARLY_RESET.notified() => {}
+            }
         }
     });
 }
@@ -832,3 +848,7 @@ pub fn ensure_started(app: AppHandle) {
 #[cfg(test)]
 #[path = "codex_wakeup_stack_test.rs"]
 mod stack_test;
+
+#[cfg(test)]
+#[path = "codex_wakeup_early_reset_tests.rs"]
+mod early_reset_tests;

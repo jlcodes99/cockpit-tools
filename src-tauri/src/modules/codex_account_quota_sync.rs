@@ -233,6 +233,7 @@ pub(crate) fn save_provider_usage_snapshot(
     let quota = current.quota.get_or_insert_with(|| crate::models::codex::CodexQuota {
         hourly_percentage: 0,
         hourly_reset_time: None,
+        early_primary_reset: None,
         hourly_window_minutes: None,
         hourly_window_present: Some(false),
         weekly_percentage: 0,
@@ -265,7 +266,7 @@ pub(crate) fn save_provider_usage_snapshot(
 
 pub(crate) fn save_refreshed_quota(
     original: &CodexAccount,
-    quota: crate::models::codex::CodexQuota,
+    mut quota: crate::models::codex::CodexQuota,
     plan_type: Option<String>,
     query_started: Instant,
 ) -> Result<CodexAccount, String> {
@@ -287,9 +288,12 @@ pub(crate) fn save_refreshed_quota(
     }
     let observed_at = chrono::Utc::now().timestamp_millis();
     let now = observed_at / 1000;
-    let recovery = current.quota.as_ref()
-        .filter(|_| !current.is_api_key_auth())
+    let previous = current.quota.as_ref().filter(|_| !current.is_api_key_auth());
+    let recovery = previous
         .and_then(|previous| crate::modules::codex_quota_recovery::Recovery::detect(previous, &quota));
+    quota.early_primary_reset = previous.and_then(|q| quota.early_reset_since(q, now));
+    let early_reset = quota.early_primary_reset.is_some()
+        && quota.early_primary_reset != previous.and_then(|q| q.early_primary_reset);
     current.replace_quota_preserving_team_history(quota, now);
     current.quota_error = None;
     current.usage_updated_at = Some(now);
@@ -317,6 +321,9 @@ pub(crate) fn save_refreshed_quota(
         }
     }
     drop(_guard);
+    if early_reset {
+        crate::modules::codex_wakeup_scheduler::notify_early_reset();
+    }
     let query_enabled = current.quota.as_ref().is_some_and(|quota| {
         quota.reset_credits_available.is_some_and(|n| n > 0)
             && quota.reset_credits.is_empty() && quota.reset_credits_next_expires_at.is_none()

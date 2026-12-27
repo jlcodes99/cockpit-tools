@@ -555,18 +555,18 @@ test('The workspace uses the linked platform and source ID even for accounts sha
   assert.doesNotMatch(JSON.stringify([wb, ag]), /private-unprinted/);
 });
 
-test('The workspace conceals saved secrets in text and tooltips, and only folds secondary commands on cards', async () => {
+test('The workspace conceals saved secrets and separates shortcuts on cards and table rows', async () => {
   const { SecretValue } = await vite.ssrLoadModule('/src/components/workspace/features/SecretValue.tsx') as typeof import('./features/SecretValue');
   const { CardCommands } = await vite.ssrLoadModule('/src/components/workspace/features/CardCommands.tsx') as typeof import('./features/CardCommands');
   const secret = render(h(SecretValue, { value: 'private-example-secret' }));
   assert.doesNotMatch(secret, /private-example-secret/);
   assert.match(secret, /aria-pressed="false"/);
   const output = (card: boolean) => render(h(CardCommands, {
-    card, className: 'test-row', label: 'Start',
+    card, platform: 'test', className: 'test-row', label: 'Start',
     children: [
       h('button', { key: 'start', 'data-card-primary': true, disabled: true }),
       h('button', { key: 'refresh' }, 'Refresh'),
-      h('button', { key: 'more', 'data-card-more': true }, 'Details'),
+      h('button', { key: 'more', 'data-quick': 'details' }, 'Details'),
     ],
   }));
   const grid = output(true);
@@ -574,8 +574,9 @@ test('The workspace conceals saved secrets in text and tooltips, and only folds 
   assert.match(grid, /Refresh/);
   assert.match(grid, /responsive-disclosure-trigger/);
   const row = output(false);
-  assert.match(row, /Details/);
-  assert.doesNotMatch(row, /responsive-disclosure-trigger|workspace-card-commands/);
+  assert.match(row, /data-quick-scope="test.row"/);
+  assert.match(grid, /data-quick-scope="test.card"/);
+  assert.doesNotMatch(row, /workspace-card-commands/);
   hydrate({ 'agtools.workspace.enabled.v1': '0' });
   assert.equal(output(true), grid);
 });
@@ -664,7 +665,7 @@ test('the relay occupies a normal platform slot, respects both saved switches an
 });
 
 
-test('SSH hides the local service bar and unavailable Antigravity routes without changing local preferences', async () => {
+test('SSH hides the local service entry and unavailable Antigravity routes without changing local preferences', async () => {
   const { OverviewTabsHeader } = await vite.ssrLoadModule('/src/components/OverviewTabsHeader.tsx');
   const { CodexAccountsPage } = await vite.ssrLoadModule('/src/pages/CodexAccountsPage.tsx');
   const { CodexProxyEngineProvider } = await vite.ssrLoadModule('/src/components/codex/CodexProxyEngineProvider.tsx');
@@ -675,13 +676,13 @@ test('SSH hides the local service bar and unavailable Antigravity routes without
   try {
     env.activeEnvironmentId = 'ssh-fixture';
     assert.doesNotMatch(agHeader(), /data-workspace-tab="(instances|wakeup|verification|antigravity-usage|antigravity-forecast)"/);
-    assert.doesNotMatch(codexPage(), /class="codex-shelf"/);
+    assert.doesNotMatch(codexPage(), /class="codex-shelf\b/);
     env.activeEnvironmentId = environment.LOCAL_ENVIRONMENT_ID;
     const header = agHeader();
     assert.match(header, /data-workspace-tab="instances"/);
     assert.match(header, /data-workspace-tab="verification".*data-workspace-tab="antigravity-forecast"/);
     assert.doesNotMatch(header, /installed-version-badge/);
-    assert.match(codexPage(), /class="codex-shelf"/);
+    assert.match(codexPage(), /class="codex-shelf codex-service-card\b/);
   } finally {
     env.activeEnvironmentId = oldEnv;
   }

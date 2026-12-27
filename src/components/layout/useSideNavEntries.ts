@@ -219,11 +219,12 @@ export function useSideNavEntries(sponsorEntryVisible = false) {
     return {
       platformGroups,
       pins,
+      dashboardEntries: remoteSidebarEntries,
       catalogEntries: remoteSidebarEntries,
       sidebarMenuEntries: remoteSidebarEntries,
       moreMenuEntries: [],
     };
   }
 
-  return { platformGroups, pins: rankedPins, catalogEntries: orderedEntriesWithChildren, sidebarMenuEntries, moreMenuEntries };
+  return { platformGroups, pins: rankedPins, dashboardEntries: orderedEntries, catalogEntries: orderedEntriesWithChildren, sidebarMenuEntries, moreMenuEntries };
 }

@@ -130,6 +130,11 @@ test('card Credits follow all quota windows and stay visible outside folded extr
     card: true, foldAdditional: true, account, t: translate, items: [...items, ...extra],
   }));
   assert.match(renderCard([]), /Weekly.*Skydive.*codex-card-credits/);
+  const classic = renderToStaticMarkup(createElement(CodexQuotaMiniRows, {
+    card: true, classic: true, account, t: translate, items,
+  }));
+  assert.match(classic, /Weekly.*Skydive.*Credits: 17,311\.83/);
+  assert.doesNotMatch(classic, /codex-card-credits/);
   const folded = renderCard([{ ...weekly, key: 'extra1' }, { ...weekly, key: 'extra2' }]);
   assert.match(folded, /Skydive.*<\/details>.*codex-card-credits/);
   assert.equal(folded.match(/codex-card-credits/g)?.length, 1);

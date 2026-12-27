@@ -196,7 +196,7 @@ export function WorkbuddyAccountsPage() {
     // 每张卡片操作栏里的探测入口：点一下直接带上该账号打开探测弹窗
     onBatchProbe: () => { setProbeAccountId(null); setProbeOpen(true); },
     renderCardActionExtra: (account) => (
-      <button
+      <button data-quick="probe"
         type="button"
         className="card-action-btn"
         onClick={() => { setProbeOpen(false); setProbeAccountId(account.id); }}

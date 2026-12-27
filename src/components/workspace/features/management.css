@@ -24,7 +24,7 @@
 .workspace-result-choices > button[aria-pressed=true] { background: var(--ws-active); color: var(--ws-ink); }
 .workspace-result-choices > button b { font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .workspace-shell .instances-list {
-  --ws-instance-columns: minmax(135px, 1fr) 92px minmax(200px, 1.7fr) 62px 198px;
+  --ws-instance-columns: minmax(135px, 1fr) 92px minmax(200px, 1.7fr) 62px clamp(185px, 21cqi, 272px);
   min-width: 0;
   max-width: 100%;
   background: var(--ws-paper);
@@ -33,7 +33,7 @@
   box-shadow: none;
 }
 .workspace-shell .instances-list.instances-list-codex {
-  --ws-instance-columns: minmax(136px,1fr) minmax(78px,0.58fr) minmax(220px,1.85fr) minmax(70px,0.52fr) 58px 177px;
+  --ws-instance-columns: minmax(136px,1fr) minmax(78px,0.58fr) minmax(220px,1.85fr) minmax(70px,0.52fr) 58px clamp(177px, 21cqi, 272px);
 }
 .app-container.workspace-shell .instances-list :is(.instance-item,.instances-list-header) {
   grid-template-columns: var(--ws-instance-columns);
@@ -149,6 +149,10 @@
 .workspace-shell .codex-session-manager .codex-session-manager__action-group.is-selection {
   justify-content: flex-end; border: 0; margin: 0; padding: 0; width: auto; max-width: 100%;
 }
+.workspace-shell .codex-session-manager .codex-session-manager__action-group.is-selection:has(.quick-strip) {
+  flex: 1 1 350px;
+}
+.workspace-shell .codex-session-manager .is-selection .quick-strip { justify-content: flex-end; }
 .workspace-shell .codex-session-manager :is(.codex-session-manager__action-button,.workspace-session-index .btn,.codex-session-manager__search-button) {
   height: var(--ws-control); border-radius: var(--radius-sm); font-size: 13px;
 }

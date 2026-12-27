@@ -25,6 +25,7 @@ export const settingsFields = {
     'settings.general.errorReporting',
   ],
   appearance: [
+    'interfaceLayout.title',
     'settings.general.theme',
     'settings.general.themeColor',
     'settings.general.uiScale',
@@ -68,12 +69,15 @@ export const settingsFields = {
 
 export type FieldTab = keyof typeof settingsFields;
 
-export function fieldDestinations(t: TFunction) {
+export function fieldDestinations(t: TFunction, classic = false) {
   const desktopCli = isPlatformRuntimeSupported('windows-or-macos');
   return (Object.keys(settingsFields) as FieldTab[]).flatMap(tab => settingsFields[tab]
+    .filter(key => !classic || key !== 'workspaceUi.replay')
     .filter(key => desktopCli || !key.startsWith('settings.commandLine.'))
     .map(key => ({
       key, tab, label: t(key), group: t('settings.tabs.' + tab),
-      terms: [key.slice(key.lastIndexOf('.') + 1)],
+      terms: key === 'interfaceLayout.title'
+        ? [t('interfaceLayout.classic'), t('interfaceLayout.modern')]
+        : [key.slice(key.lastIndexOf('.') + 1)],
     })));
 }

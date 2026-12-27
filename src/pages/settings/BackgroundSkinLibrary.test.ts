@@ -4,14 +4,14 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { loadHookModule } from '../../../tests/helpers/reactHookHarness';
 import { DEFAULT_APP_BACKGROUND } from '../../utils/appBackground';
 
-type EscapeKey = { key: string; preventDefault(): void; stopPropagation(): void };
 type View = {
   children?: ReactNode;
   className?: string;
   ref: { current: unknown };
   tabIndex?: number;
   onClick(): void;
-  onKeyDown(event: EscapeKey): void;
+  'data-quick'?: string;
+  'data-quick-menu'?: boolean;
   onSubmit(event: { preventDefault(): void }): void;
   onRename(id: string, name: string): void;
   onDelete(id: string): void;
@@ -63,7 +63,7 @@ function libraryFixture() {
     onDelete(id: string) { actions.push(`delete:${id}`); },
   }));
   view.props.ref.current = {
-    querySelectorAll: () => [{ dataset: { skinManage: skin.id }, focus: () => actions.push('manage') }],
+    querySelectorAll: () => [{ dataset: { skinManage: skin.id }, querySelector: () => ({ focus: () => actions.push('manage') }) }],
   };
   findIn(view, withClass('background-preset-upload'))!.ref.current = { focus: () => actions.push('add') };
 
@@ -101,24 +101,21 @@ test('renaming keeps focus on the skin while deleting moves it to Add skin', () 
   h.unmount();
 });
 
-test('the skin card handles Escape only while its menu is open', () => {
+test('skin shortcuts act on their own skin and leave deletion in More by default', () => {
   const { h } = skinHarness();
-  const props = h.render(() => h.exports.BackgroundSkinCard({
-    skin, selected: true, disabled: false, onSelect() {}, onReplace() {}, onRename() {}, onDelete() {},
-  })).props;
-  const trigger = () => findIn(h.flush(), withClass('background-skin-menu-trigger'))!;
   const actions: string[] = [];
-  trigger().ref.current = { focus: () => actions.push('focus') };
-  const escape = {
-    key: 'Escape', preventDefault: () => actions.push('preventDefault'), stopPropagation() {},
-  };
-  props.onKeyDown(escape);
-  assert.deepEqual(actions, []);
-
-  trigger().onClick();
-  assert.ok(findIn(h.flush(), withClass('background-skin-menu')));
-  h.flush().props.onKeyDown(escape);
-  assert.equal(findIn(h.flush(), withClass('background-skin-menu')), undefined);
-  assert.deepEqual(actions, ['preventDefault', 'focus']);
+  const view = h.render(() => h.exports.BackgroundSkinCard({
+    skin, selected: true, disabled: false, onSelect() { actions.push('select'); },
+    onReplace(id: string) { actions.push('replace ' + id); },
+    onRename(id: string) { actions.push('rename ' + id); },
+    onDelete(id: string) { actions.push('delete ' + id); },
+  }));
+  for (const id of ['replace', 'rename', 'delete']) {
+    const item = findIn(view, element => element.props['data-quick'] === id);
+    assert.ok(item);
+    assert.equal(Boolean(item['data-quick-menu']), id === 'delete');
+    item.onClick();
+  }
+  assert.deepEqual(actions, ['replace skin', 'rename skin', 'delete skin']);
   h.unmount();
 });

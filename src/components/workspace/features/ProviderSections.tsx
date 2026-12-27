@@ -5,7 +5,7 @@ import { CardCommands } from './CardCommands';
 
 export function ProviderCommands({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  return <CardCommands className="workspace-provider-commands" label={t('codex.modelProviders.enableAndStart')}>
+  return <CardCommands platform="codex.providers" className="workspace-provider-commands" label={t('codex.modelProviders.enableAndStart')}>
     {children}
   </CardCommands>;
 }

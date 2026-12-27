@@ -86,3 +86,32 @@ test('a queued first edit cannot overwrite a newer value from a different window
   await retried;
   assert.equal(api.readDurableUiSetting(work), '1');
 });
+
+test('quick actions share a surface preference without leaking across platforms and views', async () => {
+  const { api, writes } = setup();
+  const card = 'agtools.quick_actions.v1.codex.api.card';
+  const row = 'agtools.quick_actions.v1.codex.api.row';
+  const other = 'agtools.quick_actions.v1.cursor.card';
+  const value = JSON.stringify({ pinned: ['provider', 'cli'], hidden: ['tags'], autoFill: false });
+  let notifications = 0;
+  const unsubscribe = api.subscribeDurableUiSetting(card, () => notifications++);
+  const saving = api.saveDurableUiSetting(card, value, true);
+  await settlePromises();
+  assert.ok(notifications > 0);
+  assert.equal(api.readDurableUiSetting(card), value);
+  assert.equal(api.readDurableUiSetting(row), null);
+  assert.equal(api.readDurableUiSetting(other), null);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].key, card);
+  assert.equal(writes[0].value, value);
+  const snapshot = { values: { [card]: value }, revisions: { [card]: 1 } };
+  writes[0].reply.resolve(snapshot);
+  await saving;
+  assert.equal(setup(snapshot).api.readDurableUiSetting(card), value);
+  const failed = api.saveDurableUiSetting(card, '{"pinned":[],"hidden":[],"autoFill":true}', true);
+  await settlePromises();
+  writes[1].reply.reject(new Error('read only'));
+  await assert.rejects(failed, /read only/);
+  assert.equal(api.readDurableUiSetting(card), value);
+  unsubscribe();
+});

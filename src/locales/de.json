@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Oberfläche",
+    "classic": "Klassisch",
+    "modern": "Modernes Design",
+    "shared": "Konten, Einstellungen und Daten bleiben erhalten.",
+    "hint": "Unter Einstellungen → Darstellung kannst du das Layout wechseln.",
+    "choose": "Layout wählen",
+    "classicSummary": "Übersicht mit Aktionen direkt auf den Karten",
+    "modernSummary": "Arbeitsbereich mit anpassbaren Schnellaktionen"
+  },
   "workspaceUi": {
     "frequent": "Häufig genutzt",
     "recent": "Zuletzt genutzt",
@@ -552,6 +562,22 @@
     "remainingQuota": "Restkontingent",
     "secondUnit": "Sek.",
     "diagnosticOriginal": "Originale Fehlermeldung",
+    "quickActions": {
+      "customize": "Schnellaktionen anpassen",
+      "pin": "Vorne anheften",
+      "unpin": "Lösen",
+      "reorder": "Zum Sortieren ziehen",
+      "auto": "Bei Platz einblenden",
+      "hide": "Unter „Mehr“ belassen",
+      "fill": "Freien Platz nutzen",
+      "provider": "Anbieter wechseln",
+      "path": "Startpfad",
+      "failed": "Speichern fehlgeschlagen. Erneut versuchen.",
+      "pinned": "Angeheftet",
+      "automatic": "Bei genügend Platz",
+      "more": "Nur unter „Mehr“",
+      "shortOnSpace": "Aus Platzgründen unter „Mehr“"
+    },
     "moreActions": "Weitere Aktionen",
     "activeFilters": "Filter · {{count}}",
     "commonSettings": "Häufige Einstellungen",

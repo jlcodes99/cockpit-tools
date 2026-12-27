@@ -12,10 +12,13 @@ function setup({ ready = true, seen = false, remote = false } = {}) {
   const events: string[] = [];
   const hydration = deferred<void>();
   const result = deferred<void>();
+  let resolved = true;
+  let showChoice = false;
   let replay = false;
   let open = false;
   let writes = 0;
   const hook = loadHookModule(new URL('./WorkspaceWelcome.tsx', import.meta.url), {
+    '../layout/InterfaceLayout': { useInterfaceLayout: () => ({ resolved, showChoice }) },
     '../../hooks/useModalFocusTrap': { useModalFocusTrap: () => {} },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '../../hooks/useDurableUiSetting': { useDurableUiSetting: () => seen ? '1' : null },
@@ -49,6 +52,7 @@ function setup({ ready = true, seen = false, remote = false } = {}) {
   const button = (name: string) => nodes().find(item => item.props.className?.split(' ').includes(name))?.props;
   return {
     events, hydration, result, unmount: hook.unmount, flush: hook.flush, nodes, button,
+    resolveLayout: (value: boolean, choosing = false) => { resolved = value; showChoice = choosing; },
     status: () => ({ open, writes }),
     seen: () => { seen = true; }, replay: () => { replay = true; },
     visit: () => hook.render(() => hook.exports.WorkspaceWelcome(props)),
@@ -60,6 +64,20 @@ function setup({ ready = true, seen = false, remote = false } = {}) {
     next: () => button('btn-primary').onClick(),
   };
 }
+
+test('the workspace tour waits for the interface decision without blocking a manual replay', t => {
+  const app = setup();
+  t.after(app.unmount);
+  app.resolveLayout(false);
+  assert.equal(app.visit(), null);
+  app.resolveLayout(true, true);
+  assert.equal(app.flush(), null);
+  app.resolveLayout(true);
+  assert.equal(app.flush().props.seen, false);
+  app.resolveLayout(false);
+  app.replay();
+  assert.equal(app.flush().props.seen, false);
+});
 
 test('a cold launch waits for real guide history, and a returning user can replay it', async t => {
   const app = setup({ ready: false });

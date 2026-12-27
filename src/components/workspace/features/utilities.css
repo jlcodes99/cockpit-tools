@@ -120,11 +120,11 @@
   height: 34px; width: 34px; min-height: 34px; background: transparent; border: 1px solid var(--ws-edge);
   color: var(--ws-quiet); box-shadow: none; border-radius: var(--radius-sm);
 }
-.workspace-shell .wakeup-page .wakeup-task-actions .btn.icon-only:first-child {
+.workspace-shell .wakeup-page .wakeup-task-actions > .btn.icon-only:first-child {
   background: var(--ws-active); color: var(--ws-ink); margin-inline-end: auto; padding-inline: 10px;
   font-size: 12px; font-weight: 600; gap: 6px; width: auto; min-width: 34px; max-width: 48%;
 }
-.workspace-shell .wakeup-task-actions .btn:first-child::after {
+.workspace-shell .wakeup-task-actions > .btn:first-child::after {
   content: attr(title); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .workspace-shell .wakeup-page .wakeup-task-actions .btn.btn-danger.icon-only { color: var(--text-negative); }

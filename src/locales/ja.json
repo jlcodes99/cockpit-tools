@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "画面レイアウト",
+    "classic": "従来版",
+    "modern": "新版",
+    "shared": "アカウント、設定、データはそのまま引き継がれます。",
+    "hint": "「設定 → 外観」でいつでもレイアウトを切り替えられます。",
+    "choose": "画面レイアウトを選択",
+    "classicSummary": "ダッシュボードとカード上の操作ボタン",
+    "modernSummary": "ワークスペースとカスタマイズ可能なクイック操作"
+  },
   "workspaceUi": {
     "frequent": "よく使う項目",
     "recent": "最近使った項目",
@@ -552,6 +562,22 @@
     "remainingQuota": "残りの利用枠",
     "secondUnit": "秒",
     "diagnosticOriginal": "エラー原文",
+    "quickActions": {
+      "customize": "クイック操作の編集",
+      "pin": "先頭に固定",
+      "unpin": "固定を解除",
+      "reorder": "ドラッグして並べ替え",
+      "auto": "空きがあれば表示",
+      "hide": "「その他」に移動",
+      "fill": "空きスペースに自動表示",
+      "provider": "プロバイダー切替",
+      "path": "起動パス",
+      "failed": "保存できませんでした。もう一度お試しください。",
+      "pinned": "固定済み",
+      "automatic": "空きがあれば表示",
+      "more": "「その他」のみ",
+      "shortOnSpace": "空きができるまで「その他」に表示"
+    },
     "moreActions": "その他の操作",
     "activeFilters": "絞り込み · {{count}}",
     "commonSettings": "よく使う設定",

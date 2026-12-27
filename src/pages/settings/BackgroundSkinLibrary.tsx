@@ -1,8 +1,8 @@
-import { containsWithScrollbar } from '../../utils/scrollbarContainment';
+import { QuickActions } from '../../components/quick-actions/QuickActions';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Check, MoreHorizontal, Plus } from 'lucide-react';
+import { Check, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { BackgroundSurface } from '../../components/AppBackground';
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
@@ -21,46 +21,29 @@ interface SkinCardProps {
 export function BackgroundSkinCard({ skin, selected, disabled, onSelect, onReplace, onRename, onDelete }: SkinCardProps) {
   const { t } = useTranslation();
   const [url, setUrl] = useState<string | null>(null);
-  const [menu, setMenu] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const label = skin.name || t('settings.background.custom');
   useEffect(() => {
     const next = URL.createObjectURL(skin.image);
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [skin.image]);
-  useEffect(() => {
-    if (!menu) return;
-    const outside = (event: PointerEvent) => {
-      if (!containsWithScrollbar(root.current, event.target as Node)) setMenu(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [menu]);
-  return <div className="background-skin-card" ref={root} onKeyDown={event => {
-    if (event.key !== 'Escape' || !menu) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setMenu(false);
-    trigger.current?.focus();
-  }}>
+  return <div className="background-skin-card" data-skin-manage={skin.id}>
     <button type="button" className={`background-preset ${selected ? 'selected' : ''}`} disabled={disabled}
-      aria-pressed={selected} onClick={() => { setMenu(false); onSelect(skin.id); }}>
+      aria-pressed={selected} onClick={() => onSelect(skin.id)}>
       <span className="background-preset-swatch">
         <BackgroundSurface settings={{ ...skin.settings, strength: 85, blur: 0 }} imageUrl={url} />
         {selected && <Check className="background-skin-check" size={16} aria-hidden="true" />}
       </span>
       <span className="background-skin-name" title={label}>{label}</span>
     </button>
-    <button type="button" className="btn btn-secondary background-skin-menu-trigger" ref={trigger} disabled={disabled} data-skin-manage={skin.id}
-      aria-label={t('settings.background.manageSkin', { name: label })} aria-expanded={menu}
-      onClick={() => setMenu(!menu)}><MoreHorizontal size={16} /></button>
-    {menu && <div className="background-skin-menu">
-      <button type="button" className="btn btn-secondary" onClick={() => { setMenu(false); onReplace(skin.id); }}>{t('settings.background.replaceImage')}</button>
-      <button type="button" className="btn btn-secondary" onClick={() => { setMenu(false); onRename(skin.id, label); }}>{t('settings.background.rename')}</button>
-      <button type="button" className="btn btn-secondary" onClick={() => { setMenu(false); onDelete(skin.id); }}>{t('common.delete')}</button>
-    </div>}
+    <QuickActions scope="settings.skins" variant="compact" triggerLabel={t('settings.background.manageSkin', { name: label })}>
+      <button type="button" data-quick="replace" className="btn btn-secondary icon-only" disabled={disabled}
+        title={t('settings.background.replaceImage')} onClick={() => onReplace(skin.id)}><ImagePlus size={14} /></button>
+      <button type="button" data-quick="rename" className="btn btn-secondary icon-only" disabled={disabled}
+        title={t('settings.background.rename')} onClick={() => onRename(skin.id, label)}><Pencil size={14} /></button>
+      <button type="button" data-quick="delete" data-quick-menu className="btn btn-danger icon-only" disabled={disabled}
+        title={t('common.delete')} onClick={() => onDelete(skin.id)}><Trash2 size={14} /></button>
+    </QuickActions>
   </div>;
 }
 
@@ -79,8 +62,8 @@ export function BackgroundSkinLibrary({ skins, activeSkinId, onAdd, ...actions }
   const dialog = useRef<HTMLFormElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const closeEditor = (deleted = false) => {
-    const trigger = deleted ? undefined : Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[data-skin-manage]') ?? [])
-      .find(button => button.dataset.skinManage === editing?.id);
+    const trigger = deleted ? undefined : Array.from(root.current?.querySelectorAll<HTMLElement>('[data-skin-manage]') ?? [])
+      .find(card => card.dataset.skinManage === editing?.id)?.querySelector<HTMLButtonElement>('.quick-trigger');
     setEditing(null);
     const returnTarget = trigger && !trigger.disabled ? trigger : addButton.current;
     returnTarget?.focus();

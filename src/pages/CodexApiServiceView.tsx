@@ -1,7 +1,7 @@
 import { useDialogControls } from '../hooks/useDialogControls';
 import { ServiceBrief, ServiceUsage, ModelList, KeyIndex } from '../components/workspace/features/ServiceActivity';
 import { WorkspaceProtocolExample } from '../components/workspace/WorkspaceProtocolExample';
-import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { CodexKeyMonthlyTokenAlert } from '../components/codex/CodexKeyMonthlyTokenAlert';
 import { CodexClaudeCodeSettings } from "../components/codex/CodexClaudeCodeSettings";
 import { CodexApiModelRefreshButton } from "../components/codex/CodexApiModelRefreshButton";
@@ -424,8 +424,8 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
             </div>
           </div>
           <div className="codex-api-service-hero-actions">
-            <ResponsiveDisclosure>
-              {(activeTab !== "logs") && <button
+            <QuickActions variant="tools" scope="codex.api-service.tools">
+              {(activeTab !== "logs") && <button data-quick="refresh"
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => void reloadState()}
@@ -434,7 +434,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 <RefreshCw size={14} />
                 {t("codex.localAccess.refreshStats", "刷新统计")}
               </button>}
-              <button
+              <button data-quick="restart"
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => void handleRestartSidecar()}
@@ -447,7 +447,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 />
                 {t("codex.localAccess.restartAction")}
               </button>
-              <button
+              <button data-quick="test"
                 type="button"
                 className="btn btn-secondary"
                 onClick={handleOpenTestDialog}
@@ -465,7 +465,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 />
                 {t("codex.localAccess.testAction", "测试")}
               </button>
-            </ResponsiveDisclosure>
+            </QuickActions>
             <button
               type="button"
               className={`btn ${apiServiceIsCurrent ? "btn-secondary" : "btn-primary"}`}

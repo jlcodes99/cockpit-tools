@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "界面布局",
+    "classic": "经典版",
+    "modern": "新版",
+    "shared": "切换后保留账号、设置和数据。",
+    "hint": "可在「设置 → 外观」随时切换界面布局。",
+    "choose": "选择界面布局",
+    "classicSummary": "仪表盘，常用操作在卡片上平铺",
+    "modernSummary": "工作台和账号库，快捷操作可自定义"
+  },
   "workspaceUi": {
     "frequent": "常用",
     "recent": "最近使用",
@@ -552,6 +562,22 @@
     "remainingQuota": "剩余额度",
     "secondUnit": "秒",
     "diagnosticOriginal": "错误原文",
+    "quickActions": {
+      "customize": "自定义快捷操作",
+      "pin": "固定到前面",
+      "unpin": "取消固定",
+      "reorder": "拖动调整顺序",
+      "auto": "允许自动显示",
+      "hide": "收进更多",
+      "fill": "自动填充空位",
+      "provider": "切换供应商",
+      "path": "启动路径",
+      "failed": "保存失败，请重试",
+      "pinned": "已固定",
+      "automatic": "有空位时显示",
+      "more": "仅在更多中",
+      "shortOnSpace": "空间不足，已移至更多"
+    },
     "moreActions": "更多操作",
     "activeFilters": "筛选 · {{count}}",
     "commonSettings": "常用设置",

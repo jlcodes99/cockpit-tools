@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Diseño de la interfaz",
+    "classic": "Clásico",
+    "modern": "Moderno",
+    "shared": "Se conservan las cuentas, los ajustes y los datos.",
+    "hint": "Cambia el diseño en Ajustes → Apariencia.",
+    "choose": "Elige un diseño",
+    "classicSummary": "Panel con acciones en cada tarjeta",
+    "modernSummary": "Espacio de trabajo con accesos personalizables"
+  },
   "workspaceUi": {
     "frequent": "Frecuentes",
     "recent": "Recientes",
@@ -552,6 +562,22 @@
     "remainingQuota": "Cuota restante",
     "secondUnit": "s",
     "diagnosticOriginal": "Error original",
+    "quickActions": {
+      "customize": "Personalizar accesos",
+      "pin": "Fijar al inicio",
+      "unpin": "Desfijar",
+      "reorder": "Arrastra para reordenar",
+      "auto": "Mostrar si hay espacio",
+      "hide": "Dejar en Más",
+      "fill": "Aprovechar el espacio libre",
+      "provider": "Cambiar proveedor",
+      "path": "Ruta de inicio",
+      "failed": "No se pudo guardar. Inténtalo de nuevo.",
+      "pinned": "Fijados",
+      "automatic": "Si hay espacio",
+      "more": "Solo en Más",
+      "shortOnSpace": "En Más hasta que haya espacio"
+    },
     "moreActions": "Más acciones",
     "activeFilters": "Filtros · {{count}}",
     "commonSettings": "Ajustes frecuentes",

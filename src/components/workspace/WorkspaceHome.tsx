@@ -1,3 +1,5 @@
+import { ClassicDashboard } from '../layout/ClassicDashboard';
+import { useInterfaceLayout } from '../layout/InterfaceLayout';
 import './workspaceHome.css';
 import type { ReactNode } from 'react';
 import { BookOpen, Eye, EyeOff, Loader2, SlidersHorizontal } from 'lucide-react';
@@ -18,6 +20,7 @@ import type { WorkspaceCodexService } from './useWorkspaceCodexService';
 
 export interface WorkspaceHomeProps {
   accounts: WorkspaceAccount[];
+  totalAccounts?: number;
   codexService?: WorkspaceCodexService;
   platformCounts: Record<PlatformId, number>;
   pending: PlatformId[];
@@ -26,7 +29,7 @@ export interface WorkspaceHomeProps {
   privacy: boolean;
   onNavigate: (page: Page) => void;
   onOpenLayout: () => void;
-  renderPlatform: (id: PlatformId) => ReactNode;
+  renderPlatform: (id: PlatformId, hide?: ReactNode) => ReactNode;
   relayVisible: boolean;
 }
 
@@ -36,6 +39,8 @@ export function WorkspaceHome(props: WorkspaceHomeProps) {
   useDurableUiSetting('agtools.codex_plan_badge_style');
   const { view, setView, platform, setPlatform, showAccounts, requestGuide, visit } = useWorkspace();
   const { privacy, pending, onNavigate } = props;
+  const { classic } = useInterfaceLayout();
+  if (classic && view === 'home') return <ClassicDashboard {...props} />;
   const privacyLabel = t(privacy ? 'privacy.showSensitive' : 'privacy.hideSensitive');
   const directory = view === 'platforms';
   const starting = view === 'home' && !pending.length && !props.unavailable.length && !props.accounts.length

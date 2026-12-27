@@ -31,9 +31,13 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { useTranslation } from 'react-i18next';
 import { FolderOpen, RefreshCw } from 'lucide-react';
 import { WorkspaceProvider, WorkspacePreferenceNotice, useWorkspace } from './components/workspace/WorkspaceProvider';
+import { InterfaceLayoutDialog } from './components/layout/InterfaceLayoutDialog';
+import { InterfaceLayoutProvider, useInterfaceLayout } from './components/layout/InterfaceLayout';
+import { ClassicSideNav, useClassicSidebar } from './components/layout/ClassicSideNav';
 import { WorkspaceNav } from './components/workspace/WorkspaceNav';
 import { WorkspaceTools } from './components/workspace/WorkspaceTools';
 import './components/workspace/workspace.css';
+import './components/layout/InterfaceLayout.css';
 import { BootReadyMarker, VisibleBootPage } from './components/BootReadyMarker';
 import { GlobalModal } from './components/GlobalModal';
 import { AntigravityRecoveryDialog } from './components/antigravity/AntigravityRecoveryDialog';
@@ -739,6 +743,7 @@ function MainApp() {
   const { t, i18n } = useTranslation();
   const isLinux = /^linux\b/i.test(navigator.platform);
   const { view: workspaceView } = useWorkspace();
+  const { classic, showChoice: showLayoutChoice, initialize: initializeLayout } = useInterfaceLayout();
   const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia('(max-width: 1040px)').matches);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1040px)');
@@ -764,6 +769,11 @@ function MainApp() {
     } catch {}
     return 'dashboard';
   });
+  const sidebar = useClassicSidebar(narrowWindow);
+  const sharedDetail = page === 'settings' || page === 'antigravity-usage' || page === 'antigravity-forecast'
+    || page === 'codex-api-service' || page === 'manual' || page === 'mcp-manager' || page === 'skills-manager'
+    || page === '2fa' || (page === 'dashboard' && workspaceView !== 'home');
+  const shell = classic ? sidebar.className + (sharedDetail ? ' workspace-shell' : '') : 'workspace-shell';
   const applyStartupPreference = useCallback((preference?: string) => {
     const preferred = normalizeStartupPagePreference(preference);
     const antigravityTarget = resolveAntigravityStartupTarget(preference);
@@ -1453,13 +1463,14 @@ function MainApp() {
         if (cancelled) {
           return;
         }
+        initializeLayout(settings?.last_run_version);
         applyUpdateReminderPreference(settings?.remind_on_update ?? true, preferenceRevision);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [applyUpdateReminderPreference]);
+  }, [applyUpdateReminderPreference, initializeLayout]);
 
   useEffect(() => {
     const handleUpdateReminderChanged = (event: Event) => {
@@ -2648,6 +2659,7 @@ function MainApp() {
           `[StartupPerf][VersionJump] check_version_jump completed in ${(performance.now() - versionJumpInvokeStartedAt).toFixed(2)}ms; hasJump=${Boolean(jumpInfo)}`,
         );
         if (jumpInfo) {
+          initializeLayout(jumpInfo.previous_version);
           console.log('[App] Version jump detected:', jumpInfo.previous_version, '->', jumpInfo.current_version);
           (
             window as Window & {
@@ -2676,7 +2688,7 @@ function MainApp() {
 
     const timer = setTimeout(detectVersionJump, 1000);
     return () => clearTimeout(timer);
-  }, []);
+  }, [initializeLayout]);
 
   useEffect(() => {
     return subscribeTauriEvent<string>('settings:language_changed', (event) => {
@@ -3406,7 +3418,7 @@ function MainApp() {
   return (
     <div
       dir={i18n.dir()}
-      className={`app-container${isWindowsPlatform() ? ' app-container-windows' : ''}${isLinux ? ' app-container-linux' : ''} workspace-shell`}
+      className={`app-container${isWindowsPlatform() ? ' app-container-windows' : ''}${isLinux ? ' app-container-linux' : ''} ${shell}`}
     >
       <AppBackground />
       <ClientInitializationStatus />
@@ -3438,8 +3450,9 @@ function MainApp() {
         </Suspense>
         </div>
       )}
+      {showLayoutChoice && !showUpdateNotification && <InterfaceLayoutDialog />}
       {/* 版本跳跃通知（更新后首次启动） */}
-      {versionJumpInfo && (
+      {versionJumpInfo && !showLayoutChoice && (
         <Suspense fallback={null}>
           {showVersionJumpNotification && (
             <VersionJumpNotification
@@ -3667,6 +3680,17 @@ function MainApp() {
       )}
 
       <WorkspaceNav
+        pauseWelcome={showUpdateNotification || showVersionJumpNotification}
+        classicNav={classic ? <ClassicSideNav
+          page={page} setPage={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
+          classicCollapsed={sidebar.collapsed} onToggleClassicCollapsed={sidebar.toggle}
+          isClassicLayout={sidebar.expandedLayout}
+          easterEggClickCount={easterEggClickCount} onEasterEggTriggerClick={handleBreakoutEntryTriggerClick}
+          hasBreakoutSession={hasBreakoutSession} sponsorEntryVisible={sponsorEntryVisible}
+          updateActionState={updateAction.state} updateProgress={updateAction.progress}
+          onUpdateActionClick={handleQuickUpdateActionClick} updateRemindersEnabled={updateRemindersEnabled}
+          onOpenLogViewer={() => setLogViewerMode('expanded')}
+        /> : null}
         narrowWindow={narrowWindow}
         page={page}
         setPage={setPage}
@@ -3871,7 +3895,7 @@ function App() {
   const windowLabel = getCurrentWindow().label;
   const floating = windowLabel === 'floating-card' || windowLabel.startsWith('instance-floating-card-');
   return <>
-    {floating ? <Suspense fallback={null}><FloatingCardWindow /></Suspense> : <WorkspaceProvider><MainApp /></WorkspaceProvider>}
+    {floating ? <Suspense fallback={null}><FloatingCardWindow /></Suspense> : <InterfaceLayoutProvider><WorkspaceProvider><MainApp /></WorkspaceProvider></InterfaceLayoutProvider>}
     <CodexPathRecoveryDialog />
   </>;
 }

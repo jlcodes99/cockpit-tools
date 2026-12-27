@@ -1,44 +1,3 @@
-/* The primary action and refresh stay available even if the other commands fill a menu. */
-.workspace-shell .account-overview-toolbar .account-toolbar-more {
-  margin-inline-start: 0;
-}
-.workspace-shell .toolbar.account-overview-toolbar .account-toolbar-more > .responsive-disclosure-trigger {
-  background: var(--ws-ground);
-  color: var(--ws-quiet);
-  border: 1px solid var(--ws-edge);
-  justify-content: center;
-}
-@media (min-width: 1020px) {
-  .workspace-shell .toolbar.account-overview-toolbar .account-toolbar-more > .responsive-disclosure-trigger.icon-only {
-    width: auto;
-    padding-inline: 11px;
-    gap: 6px;
-  }
-  .workspace-shell .toolbar.account-overview-toolbar .account-toolbar-more > .responsive-disclosure-trigger.icon-only::after {
-    content: attr(title);
-    font-size: 13px;
-    max-width: 133px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-.workspace-shell .account-overview-toolbar .account-toolbar-more .account-toolbar-action .btn.btn-danger:not(:disabled) {
-  color: var(--text-negative);
-  background: transparent;
-  border-color: transparent;
-}
-.workspace-shell .account-overview-toolbar .account-toolbar-more .account-toolbar-action .btn.btn-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 10%, var(--ws-paper));
-}
-.workspace-shell .account-overview-toolbar .account-toolbar-more .account-toolbar-action > .btn {
-  font-size: 13px;
-  min-height: 36px;
-  box-shadow: none;
-}
-.workspace-shell .account-overview-toolbar .account-toolbar-more > .responsive-disclosure-panel {
-  max-width: min(345px, calc(100vw - 24px));
-}
 .workspace-shell .account-overview-toolbar .toolbar-right > .btn[data-guide-add] {
   background: var(--ws-brand);
   color: var(--ws-on-brand);
@@ -91,7 +50,7 @@
   border-color: transparent;
 }
 .workspace-shell .codex-overview-selection-bar .account-group-tab.active:hover { color: var(--ws-brand); }
-/* Keep account actions at the same coordinates across all table widths. */
+/* Row actions share a width within each table, including when a command is absent. */
 .workspace-shell .account-table .responsive-disclosure--row,
 .workspace-shell .account-table .responsive-disclosure--row > .responsive-disclosure-trigger {
   display: inline-flex;
@@ -135,7 +94,7 @@
 }
 [data-workspace-ui] .responsive-disclosure-row-popup > .action-btn.danger { color: var(--text-negative); }
 .workspace-shell .codex-accounts-page .account-table.codex-overview-table .sticky-action-header {
-  width: 174px;
+  width: clamp(174px, 19.5cqi, 274px);
   min-width: 0;
 }
 .workspace-shell .codex-accounts-page .codex-overview-table .codex-col-account { width: 28%; }
@@ -230,7 +189,7 @@
 .workspace-shell .codex-accounts-page .codex-overview-table .sticky-action-header { background: var(--ws-rail); }
 
 .workspace-shell .antigravity-overview .account-table .action-buttons { justify-content: flex-start; gap: 6px; }
-.workspace-shell .antigravity-overview .account-table .sticky-action-header { width: 145px; min-width: 145px; }
+.workspace-shell .antigravity-overview .account-table .sticky-action-header { width: clamp(145px, 18cqi, 252px); min-width: 145px; }
 .workspace-shell .antigravity-overview .account-cell .account-email-text { font: 600 14px/1.4 var(--font-sans); }
 .workspace-shell .antigravity-overview .account-table .ag-quota-cell {
   padding: 4px 6px;

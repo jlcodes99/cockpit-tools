@@ -129,6 +129,33 @@
   flex-wrap: wrap;
 }
 
+.compactCommands {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.compactCommands :is(.noteBtn, .switchBtn, :global(.quick-trigger.btn)) {
+  width: 27px;
+  min-width: 27px;
+  height: 27px;
+  min-height: 27px;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  padding: 0;
+  color: var(--ws-quiet);
+  background: transparent;
+}
+
+.compactCommands :is(.switchBtn, .noteBtnActive, .noteBtn:hover:not(:disabled), :global(.quick-trigger.btn):hover) {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+}
+
+.compactCommands .noteBtn:disabled { color: var(--text-disabled); cursor: not-allowed; }
+
 .antigravityAccountMeta {
   display: flex;
   align-items: center;

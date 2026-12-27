@@ -1811,13 +1811,13 @@ export function DashboardPage({
     minimaxcode: stats.minimaxcode,
   };
 
-  const renderPlatformCard = (platformId: PlatformId) => {
+  const renderPlatformCard = (platformId: PlatformId, hideCardButton: React.ReactNode = null) => {
     if (platformId === 'orca') {
       return (
         <OrcaDashboardCard
           key={platformId}
           maskAccountText={maskAccountText}
-          hideCardButton={null}
+          hideCardButton={hideCardButton}
           onNavigate={onNavigate}
         />
       );
@@ -1825,7 +1825,7 @@ export function DashboardPage({
     if (!isAccountPlatform(platformId)) {
       return null;
     }
-    if (platformId === 'gemini_desktop') return <GeminiDashboardCard key={platformId} onNavigate={onNavigate} maskAccountText={maskAccountText} hideCardButton={null} />;
+    if (platformId === 'gemini_desktop') return <GeminiDashboardCard key={platformId} onNavigate={onNavigate} maskAccountText={maskAccountText} hideCardButton={hideCardButton} />;
     if (platformId === 'antigravity') {
       return (
         <div className="main-card antigravity-card" key={platformId}>
@@ -1835,6 +1835,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshAgCard}
@@ -1881,6 +1882,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshCodexCard}
@@ -1934,6 +1936,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshClaudeCard}
@@ -1980,6 +1983,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshZedCard}
@@ -2026,6 +2030,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshGitHubCopilotCard}
@@ -2072,6 +2077,7 @@ export function DashboardPage({
               <h3>Windsurf</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshWindsurfCard}
@@ -2118,6 +2124,7 @@ export function DashboardPage({
               <h3>Kiro</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshKiroCard}
@@ -2164,6 +2171,7 @@ export function DashboardPage({
               <h3>Cursor</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshCursorCard}
@@ -2210,6 +2218,7 @@ export function DashboardPage({
               <h3>Grok CLI</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshGrokCard}
@@ -2254,6 +2263,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshCodebuddyCard}
@@ -2300,6 +2310,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshCodebuddyCnCard}
@@ -2346,6 +2357,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshQoderCard}
@@ -2392,6 +2404,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshQoderCnCard}
@@ -2438,6 +2451,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshZcodeCard}
@@ -2480,7 +2494,7 @@ export function DashboardPage({
         <T3codeDashboardCard
           key={platformId}
           maskAccountText={maskAccountText}
-          hideCardButton={null}
+          hideCardButton={hideCardButton}
           onNavigate={onNavigate}
         />
       );
@@ -2499,6 +2513,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={() => handleRefreshTraeCard(traePlatformId)}
@@ -2551,6 +2566,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={() => handleRefreshWorkbuddyCard(platformId)}
@@ -2610,6 +2626,7 @@ export function DashboardPage({
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">
+              {hideCardButton}
               <button
                 className="header-action-btn"
                 onClick={handleRefreshMinimaxCodeCard}
@@ -2665,6 +2682,7 @@ export function DashboardPage({
             <h3>{getPlatformLabel(platformId, t)}</h3>
           </div>
           <div className="header-action-group">
+            {hideCardButton}
           </div>
         </div>
 
@@ -2845,6 +2863,7 @@ export function DashboardPage({
 
       <WorkspaceHome
           accounts={allAccountCards}
+          totalAccounts={stats.total}
           codexService={codexService}
           platformCounts={platformCounts}
           pending={pendingPlatforms}

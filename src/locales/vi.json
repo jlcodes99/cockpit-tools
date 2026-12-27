@@ -1,4 +1,14 @@
 {
+  "interfaceLayout": {
+    "title": "Giao diện",
+    "classic": "Cổ điển",
+    "modern": "Mới",
+    "shared": "Tài khoản, cài đặt và dữ liệu đều được giữ lại.",
+    "hint": "Đổi bố cục trong Cài đặt → Giao diện bất cứ lúc nào.",
+    "choose": "Chọn bố cục giao diện",
+    "classicSummary": "Bảng điều khiển và thao tác ngay trên thẻ",
+    "modernSummary": "Không gian làm việc và lối tắt tùy chỉnh"
+  },
   "workspaceUi": {
     "frequent": "Thường dùng",
     "recent": "Gần đây",
@@ -552,6 +562,22 @@
     "remainingQuota": "Hạn mức còn lại",
     "secondUnit": "giây",
     "diagnosticOriginal": "Thông báo lỗi gốc",
+    "quickActions": {
+      "customize": "Tùy chỉnh thao tác nhanh",
+      "pin": "Ghim lên đầu",
+      "unpin": "Bỏ ghim",
+      "reorder": "Kéo để sắp xếp",
+      "auto": "Hiện khi còn chỗ",
+      "hide": "Giữ trong mục Thêm",
+      "fill": "Tự động lấp chỗ trống",
+      "provider": "Đổi nhà cung cấp",
+      "path": "Đường dẫn khởi chạy",
+      "failed": "Không lưu được. Hãy thử lại.",
+      "pinned": "Đã ghim",
+      "automatic": "Khi có chỗ trống",
+      "more": "Chỉ trong mục Thêm",
+      "shortOnSpace": "Trong mục Thêm cho đến khi đủ chỗ"
+    },
     "moreActions": "Thao tác khác",
     "activeFilters": "Bộ lọc · {{count}}",
     "commonSettings": "Cài đặt thường dùng",

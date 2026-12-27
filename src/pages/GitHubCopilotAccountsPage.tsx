@@ -8,6 +8,7 @@ import { AccountCard, AccountCardMeta, AccountTags } from '../components/platfor
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
 import { useState, useMemo, useCallback, Fragment } from 'react';
@@ -528,7 +529,7 @@ export function GitHubCopilotAccountsPage() {
 
           <div className="card-footer">
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
-            <CardCommands className="card-actions">
+            <CardCommands platform="github-copilot" className="card-actions">
               <button
                 className="card-action-btn success"
                 data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
@@ -541,14 +542,14 @@ export function GitHubCopilotAccountsPage() {
                   <Play size={14} />
                 )}
               </button>
-              <button data-card-more
+              <button data-quick="tags"
                 className="card-action-btn"
                 onClick={() => openTagModal(account.id)}
                 title={t('accounts.editTags', '编辑标签')}
               >
                 <Tag size={14} />
               </button>
-              <button
+              <button data-quick="refresh"
                 className="card-action-btn"
                 onClick={() => handleRefresh(account.id)}
                 disabled={refreshing === account.id}
@@ -559,14 +560,14 @@ export function GitHubCopilotAccountsPage() {
                   className={refreshing === account.id ? 'loading-spinner' : ''}
                 />
               </button>
-              <button data-card-more
+              <button data-quick="export"
                 className="card-action-btn export-btn"
                 onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
                 title={t('common.shared.export.title', '导出')}
               >
                 <Upload size={14} />
               </button>
-              <button data-card-more
+              <button data-quick="delete" data-quick-menu
                 className="card-action-btn danger"
                 onClick={() => handleDelete(account.id)}
                 title={t('common.delete', '删除')}
@@ -705,37 +706,37 @@ export function GitHubCopilotAccountsPage() {
               >
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
-              <button
-                className="action-btn"
-                onClick={() => handleRefresh(account.id)}
-                disabled={refreshing === account.id}
-                title={t('common.shared.refreshQuota', '刷新配额')}
-              >
-                <RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} />
-              </button>
-              <ResponsiveDisclosure variant="row">
-                <button
+              <QuickActions variant="row" scope="github-copilot.row">
+                <button data-quick="refresh"
+                  className="action-btn"
+                  onClick={() => handleRefresh(account.id)}
+                  disabled={refreshing === account.id}
+                  title={t('common.shared.refreshQuota', '刷新配额')}
+                >
+                  <RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} />
+                </button>
+                <button data-quick="tags"
                   className="action-btn"
                   onClick={() => openTagModal(account.id)}
                   title={t('accounts.editTags', '编辑标签')}
                 >
                   <Tag size={14} />
                 </button>
-                <button
+                <button data-quick="export"
                   className="action-btn"
                   onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
                   title={t('common.shared.export.title', '导出')}
                 >
                   <Upload size={14} />
                 </button>
-                <button
+                <button data-quick="delete" data-quick-menu
                   className="action-btn danger"
                   onClick={() => handleDelete(account.id)}
                   title={t('common.delete', '删除')}
                 >
                   <Trash2 size={14} />
                 </button>
-              </ResponsiveDisclosure>
+              </QuickActions>
             </div>
           </td>
         </tr>
@@ -957,17 +958,17 @@ export function GitHubCopilotAccountsPage() {
           <AccountGuide platform="github-copilot" ready={page.guideReady}
             accounts={accounts} currentId={currentAccountId} items={filteredAccounts} pagination={pagination}
             open={showAddModal} close={closeAddModal} busy={addStatus === 'loading'} />
-          <button
-            className="btn btn-secondary icon-only"
-            onClick={handleRefreshAll}
-            disabled={refreshingAll || accounts.length === 0}
-            title={t('common.shared.refreshAll', '刷新全部')}
-            aria-label={t('common.shared.refreshAll', '刷新全部')}
-          >
-            <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
-          </button>
-          <ResponsiveDisclosure>
-            <button
+          <QuickActions variant="toolbar" scope="github-copilot.toolbar">
+            <button data-quick="refresh"
+              className="btn btn-secondary icon-only"
+              onClick={handleRefreshAll}
+              disabled={refreshingAll || accounts.length === 0}
+              title={t('common.shared.refreshAll', '刷新全部')}
+              aria-label={t('common.shared.refreshAll', '刷新全部')}
+            >
+              <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
+            </button>
+            <button data-quick="privacy"
               className="btn btn-secondary icon-only"
               onClick={togglePrivacyMode}
               title={
@@ -983,7 +984,7 @@ export function GitHubCopilotAccountsPage() {
             >
               {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
-            <button
+            <button data-quick="import"
               className="btn btn-secondary icon-only"
               onClick={() => openAddModal('token')}
               disabled={importing}
@@ -992,7 +993,7 @@ export function GitHubCopilotAccountsPage() {
             >
               <Download size={14} />
             </button>
-            <button
+            <button data-quick="export"
               className="btn btn-secondary export-btn icon-only"
               onClick={() => void handleExport(filteredIds)}
               disabled={exporting || filteredIds.length === 0}
@@ -1001,8 +1002,8 @@ export function GitHubCopilotAccountsPage() {
             >
               <Upload size={14} />
             </button>
-              <QuickSettingsPopover type="github_copilot" />
-          </ResponsiveDisclosure>
+              <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type="github_copilot" />
+          </QuickActions>
         </div>
       </AccountOverviewToolbar>
 

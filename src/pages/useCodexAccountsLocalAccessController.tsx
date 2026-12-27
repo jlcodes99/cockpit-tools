@@ -1066,7 +1066,7 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
       if (!canDirectlyAddLocalAccessAccount(account)) return null;
       const label = t("codex.localAccess.entryAction", "添加至 API 服务");
       return (
-        <button
+        <button data-quick="api-pool"
           type="button"
           className={`${className} codex-official-add-action`}
           onClick={() => void handleAddLocalAccessAccount(account.id)}
