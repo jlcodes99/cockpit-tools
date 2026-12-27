@@ -38,6 +38,11 @@ import {
 } from '../services/codexAccountGroupService';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
+import {
+  isPrivacyModeEnabledByDefault,
+  maskSensitiveValue,
+  PRIVACY_MODE_CHANGED_EVENT,
+} from '../utils/privacy';
 import './AccountGroupModal.css';
 import './GroupAccountPickerModal.css';
 
@@ -640,7 +645,14 @@ export function UniversalGroupAccountPickerModal({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [privacyMode, setPrivacyMode] = useState(isPrivacyModeEnabledByDefault);
   const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const syncPrivacy = () => setPrivacyMode(isPrivacyModeEnabledByDefault());
+    window.addEventListener(PRIVACY_MODE_CHANGED_EVENT, syncPrivacy);
+    return () => window.removeEventListener(PRIVACY_MODE_CHANGED_EVENT, syncPrivacy);
+  }, []);
 
   useDialogSession(isOpen && targetGroup ? targetGroup.id : null, () => {
     setQuery('');
@@ -820,6 +832,7 @@ export function UniversalGroupAccountPickerModal({
                 if (planPlatform === 'gemini_desktop') {
                   displayName = getGeminiAccountIdentity(account as GeminiDesktopAccount) || t('common.unknown');
                 }
+                const maskedDisplayName = maskSensitiveValue(displayName, privacyMode);
                 const badge = planPlatform !== 'codex' && isPlanPlatform(planPlatform)
                   ? getPlatformPlanBadge(planPlatform, account as Parameters<typeof getPlatformPlanBadge>[1], t)
                   : undefined;
@@ -836,8 +849,8 @@ export function UniversalGroupAccountPickerModal({
                       onChange={() => toggleSelect(account.id)}
                     />
                     <div className="group-account-main">
-                      <span className="group-account-email" title={displayName}>
-                        {displayName}
+                      <span className="group-account-email" title={maskedDisplayName}>
+                        {maskedDisplayName}
                       </span>
                       <div className="group-account-meta">
                         {planPlatform === 'codex' ? <CodexAccountPlanBadge account={account as CodexAccount} /> : (

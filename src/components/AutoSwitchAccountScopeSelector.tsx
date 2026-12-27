@@ -7,6 +7,11 @@ import {
   type MultiSelectFilterOption,
 } from './MultiSelectFilterDropdown';
 import { normalizeAccountTag } from '../utils/accountFilters';
+import {
+  isPrivacyModeEnabledByDefault,
+  maskSensitiveValue,
+  PRIVACY_MODE_CHANGED_EVENT,
+} from '../utils/privacy';
 import './AutoSwitchAccountScopeSelector.css';
 
 const UNGROUPED_ACCOUNT_GROUP_FILTER_KEY = '__ungrouped__';
@@ -62,6 +67,13 @@ export function AutoSwitchAccountScopeSelector({
   const [typeFilter, setTypeFilter] = useState<string[]>([]);
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [groupFilter, setGroupFilter] = useState<string[]>([]);
+  const [privacyMode, setPrivacyMode] = useState(isPrivacyModeEnabledByDefault);
+
+  useEffect(() => {
+    const syncPrivacy = () => setPrivacyMode(isPrivacyModeEnabledByDefault());
+    window.addEventListener(PRIVACY_MODE_CHANGED_EVENT, syncPrivacy);
+    return () => window.removeEventListener(PRIVACY_MODE_CHANGED_EVENT, syncPrivacy);
+  }, []);
 
   const accountById = useMemo(() => {
     const map = new Map<string, AutoSwitchScopeAccount>();
@@ -341,6 +353,7 @@ export function AutoSwitchAccountScopeSelector({
         ) : (
           filteredAccounts.map((account) => {
             const isSelected = selectedSet.has(account.id);
+            const maskedLabel = maskSensitiveValue(account.label, privacyMode);
             return (
               <label
                 key={account.id}
@@ -355,8 +368,8 @@ export function AutoSwitchAccountScopeSelector({
                     )
                   }
                 />
-                <span className="settings-account-scope-item-label" title={account.label}>
-                  {account.label}
+                <span className="settings-account-scope-item-label" title={maskedLabel}>
+                  {maskedLabel}
                 </span>
                 {account.badge}
               </label>

@@ -1,5 +1,5 @@
 import { AutoCheckinLogHeader } from './AutoCheckinLogHeader';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory, type LocalHistoryRead } from '../../hooks/useLocalHistory';
 import {
@@ -25,6 +25,11 @@ import {
   WORKBUDDY_AUTO_CHECKIN_LOGS_CHANGED_EVENT,
 } from '../../services/workbuddyAutoCheckinService';
 import { Switch } from '../ui/Switch';
+import {
+  isPrivacyModeEnabledByDefault,
+  maskSensitiveValue,
+  PRIVACY_MODE_CHANGED_EVENT,
+} from '../../utils/privacy';
 
 export interface AutoCheckinConfigModalService {
   getLogsAsync: (
@@ -79,6 +84,13 @@ export function WorkbuddyAutoCheckinConfigModal({
     activeService.stageLegacyLogs,
   );
   const [saving, setSaving] = useState(false);
+  const [privacyMode, setPrivacyMode] = useState(isPrivacyModeEnabledByDefault);
+
+  useEffect(() => {
+    const syncPrivacy = () => setPrivacyMode(isPrivacyModeEnabledByDefault());
+    window.addEventListener(PRIVACY_MODE_CHANGED_EVENT, syncPrivacy);
+    return () => window.removeEventListener(PRIVACY_MODE_CHANGED_EVENT, syncPrivacy);
+  }, []);
   const [manualTesting, setManualTesting] = useState(false);
   const [expandedLogIds, setExpandedLogIds] = useState<Record<string, boolean>>({});
 
@@ -335,11 +347,13 @@ export function WorkbuddyAutoCheckinConfigModal({
 
                         {isExpanded && log.details && log.details.length > 0 && (
                           <div className="history-log-details">
-                            {log.details.map((item, idx) => (
+                            {log.details.map((item, idx) => {
+                              const maskedEmail = maskSensitiveValue(item.email, privacyMode);
+                              return (
                               <div key={idx} className="log-detail-row">
                                 <div className="detail-account-info">
-                                  <span className="detail-account" title={item.email}>
-                                    {item.email}
+                                  <span className="detail-account" title={maskedEmail}>
+                                    {maskedEmail}
                                   </span>
                                   {item.time && <span className="detail-time">{item.time}</span>}
                                 </div>
@@ -357,7 +371,8 @@ export function WorkbuddyAutoCheckinConfigModal({
                                       : item.message || t('common.shared.checkin.detailError')}
                                 </span>
                               </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>

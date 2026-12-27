@@ -1297,7 +1297,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       }
       loadVerificationHistory()
     })
-  }, [fetchAccounts, fetchCurrentAccount, grouping.reloadGroups, loadVerificationHistory, refreshQuota])
+  }, [antigravityRuntimeTarget, fetchAccounts, fetchCurrentAccount, grouping.reloadGroups, loadVerificationHistory, refreshQuota])
 
   const resetAddModalState = useCallback(() => {
     addDialog.reset()
