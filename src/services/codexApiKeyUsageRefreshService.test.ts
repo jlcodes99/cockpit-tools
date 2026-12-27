@@ -352,3 +352,36 @@ test('dashboard refreshes configured Chat and Anthropic balances and Moonshot ev
   assert.equal(removed.visible, false);
   assert.equal(removed.usage, undefined);
 });
+
+test('a late balance or failure cannot replace a newer reading for the same credential', async t => {
+  const slow = deferred<unknown>();
+  let calls = 0;
+  const { publications } = importStorage(t, () => ++calls === 1 ? slow.promise : { mode: 'deepseek', balance: 42 });
+  const account = importedKey('one', { api_base_url: 'https://api.deepseek.com/v1' });
+  const refresh = () => refreshCodexApiKeyUsageForAccounts([account], { force: true });
+  const first = refresh();
+  await settlePromises();
+  // Switch back to this credential and retry before the first request finishes.
+  assert.equal((await refresh()).one.summary?.balance, 42);
+  slow.reject(new Error('HTTP 503'));
+  assert.deepEqual(await first, {});
+  assert.equal(publications.length, 1);
+  assert.equal(readCodexApiKeyUsageCache().one.error, undefined);
+  assert.equal(readCodexApiKeyUsageCache().one.summary?.balance, 42);
+});
+
+test('the same key text in two providers keeps the matching account balance for each', async t => {
+  importStorage(t, () => assert.fail('must use cache'));
+  const a = await createCodexModelProvider({ name: 'A', baseUrl: 'https://a.example.test/v1', initialApiKey: 'fixture' });
+  const b = await createCodexModelProvider({ name: 'B', baseUrl: 'https://b.example.test/v1', initialApiKey: 'fixture' });
+  const accounts = [a, b].map(p => importedKey(p.id, {
+    api_base_url: p.baseUrl, api_provider_id: p.id, openai_api_key: 'fixture',
+  }));
+  const cache = {
+    [a.id]: { loading: false, updatedAt: 1, summary: { mode: 'deepseek', balance: 10, modelStatsCount: 0, latencyMs: 1 } },
+    [b.id]: { loading: false, updatedAt: 2, error: 'HTTP 503' },
+  };
+  const selected = selectedProviderUsage([a, b], p => p.apiKeys[0], {}, accounts, cache);
+  assert.equal(selected[a.id], cache[a.id]);
+  assert.equal(selected[b.id], cache[b.id]);
+});
