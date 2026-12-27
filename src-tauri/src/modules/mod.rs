@@ -174,6 +174,9 @@ mod cursor_usage;
 #[path = "../../../crates/cockpit-core/src/modules/cursor_account_recovery.rs"]
 pub(crate) mod cursor_account_recovery;
 pub mod cursor_instance;
+#[cfg(target_os = "macos")]
+#[path = "../../../crates/cockpit-core/src/modules/cursor_macos.rs"]
+pub(crate) mod cursor_macos;
 pub mod cursor_oauth;
 #[path = "../../../crates/cockpit-core/src/modules/data_paths.rs"]
 pub mod data_paths;
