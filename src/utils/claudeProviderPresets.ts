@@ -697,6 +697,22 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'voight',
+    name: 'Voight',
+    baseUrl: 'https://gateway.voight.xyz',
+    website: 'https://voight.xyz',
+    apiKeyUrl: 'https://dashboard.voight.xyz/keys',
+    modelCatalog: [
+      'z-ai/glm-5.4',
+      'z-ai/glm-5.3-flash',
+      'z-ai/glm-4.7',
+      'qwen/qwen3.8-27b',
+    ],
+    extraEnv: modelEnv('z-ai/glm-5.4', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'z-ai/glm-5.3-flash',
+    }),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [

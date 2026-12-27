@@ -560,6 +560,19 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://brocod.ing",
     apiKeyUrl: "https://brocod.ing/keys",
   },
+  {
+    id: "voight",
+    name: "Voight",
+    baseUrls: ["https://gateway.voight.xyz/v1"],
+    modelCatalog: [
+      "z-ai/glm-5.4",
+      "z-ai/glm-5.3-flash",
+      "z-ai/glm-4.7",
+      "qwen/qwen3.8-27b",
+    ],
+    website: "https://voight.xyz",
+    apiKeyUrl: "https://dashboard.voight.xyz/keys",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {

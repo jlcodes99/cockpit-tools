@@ -928,6 +928,21 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       'claude-haiku-5.5',
     ),
   },
+  {
+    id: 'voight',
+    name: 'Voight',
+    baseUrls: ['https://gateway.voight.xyz'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://voight.xyz',
+    apiKeyUrl: 'https://dashboard.voight.xyz/keys',
+    modelMappings: roleMappedRoutes(
+      'z-ai/glm-5.4',
+      'z-ai/glm-5.4',
+      'z-ai/glm-5.3-flash',
+      { supports1m: true },
+    ),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {
