@@ -48,6 +48,8 @@ const EMPTY_STATE: CodexWakeupState = {
 };
 
 let loadAllInFlight: Promise<void> | null = null;
+let stateRevision = 0;
+let runtimeRevision = 0;
 
 export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => ({
   runtime: null,
@@ -69,14 +71,16 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
       loading: current.runtime === null && current.state.tasks.length === 0,
       error: null,
     }));
+    const startStateRevision = stateRevision;
+    const startRuntimeRevision = runtimeRevision;
     loadAllInFlight = (async () => {
       try {
         const overview = await codexWakeupService.getCodexWakeupOverview();
-        set({
-          runtime: overview.runtime,
-          state: overview.state,
+        set((current) => ({
+          runtime: startRuntimeRevision === runtimeRevision ? overview.runtime : current.runtime,
+          state: startStateRevision === stateRevision ? overview.state : current.state,
           loading: false,
-        });
+        }));
       } catch (error) {
         set({ loading: false, error: String(error) });
       } finally {
@@ -86,6 +90,7 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
     return loadAllInFlight;
   },
   refreshRuntime: async (runtimeConfig) => {
+    const reqRuntimeRevision = ++runtimeRevision;
     try {
       const runtime = runtimeConfig
         ? await codexWakeupService.updateCodexWakeupRuntimeConfig(
@@ -93,13 +98,16 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
             runtimeConfig.nodePath,
           )
         : await codexWakeupService.getCodexWakeupCliStatus();
-      set({ runtime });
+      if (reqRuntimeRevision === runtimeRevision) {
+        set({ runtime });
+      }
     } catch (error) {
       set({ error: String(error) });
       throw error;
     }
   },
   saveState: async (enabled, tasks, modelPresets) => {
+    const reqStateRevision = ++stateRevision;
     set({ saving: true, error: null });
     try {
       const currentMigrations = useCodexWakeupStore.getState().state.model_preset_migrations;
@@ -109,7 +117,10 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
         modelPresets,
         currentMigrations,
       );
-      set({ state, saving: false });
+      set((current) => ({
+        state: reqStateRevision === stateRevision ? state : current.state,
+        saving: false,
+      }));
       return state;
     } catch (error) {
       set({ saving: false, error: String(error) });
@@ -117,6 +128,8 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
     }
   },
   runTask: async (taskId, runId) => {
+    const reqStateRevision = ++stateRevision;
+    const reqRuntimeRevision = ++runtimeRevision;
     set({ runningTaskId: taskId, error: null });
     try {
       const result = await codexWakeupService.runCodexWakeupTask(taskId, runId);
@@ -124,7 +137,11 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
         codexWakeupService.getCodexWakeupState(),
         codexWakeupService.getCodexWakeupCliStatus(),
       ]);
-      set({ state, runtime, runningTaskId: null });
+      set((current) => ({
+        state: reqStateRevision === stateRevision ? state : current.state,
+        runtime: reqRuntimeRevision === runtimeRevision ? runtime : current.runtime,
+        runningTaskId: null,
+      }));
       return result;
     } catch (error) {
       set({ runningTaskId: null, error: String(error) });
@@ -140,6 +157,7 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
     modelReasoningEffort,
     cancelScopeId,
   ) => {
+    const reqRuntimeRevision = ++runtimeRevision;
     set({ testing: true, error: null });
     try {
       const result = await codexWakeupService.testCodexWakeup(
@@ -152,7 +170,10 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
         cancelScopeId,
       );
       const runtime = await codexWakeupService.getCodexWakeupCliStatus();
-      set({ runtime, testing: false });
+      set((current) => ({
+        runtime: reqRuntimeRevision === runtimeRevision ? runtime : current.runtime,
+        testing: false,
+      }));
       return result;
     } catch (error) {
       set({ testing: false, error: String(error) });
@@ -166,10 +187,14 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
     await codexWakeupService.releaseCodexWakeupScope(cancelScopeId);
   },
   cancelStaggerRound: async (taskId) => {
+    const reqStateRevision = ++stateRevision;
     set({ saving: true, error: null });
     try {
       const state = await codexWakeupService.cancelCodexWakeupStaggerRound(taskId);
-      set({ state, saving: false });
+      set((current) => ({
+        state: reqStateRevision === stateRevision ? state : current.state,
+        saving: false,
+      }));
       return state;
     } catch (error) {
       set({ saving: false, error: String(error) });

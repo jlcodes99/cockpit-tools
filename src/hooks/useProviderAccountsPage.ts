@@ -839,6 +839,15 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   // ─── Selection ────────────────────────────────────────────────────────
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
+  useEffect(() => {
+    setSelected((prev) => {
+      if (prev.size === 0) return prev;
+      const existingIds = new Set(accounts.map((account) => account.id));
+      const next = new Set([...prev].filter((id) => existingIds.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [accounts]);
+
   const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -1130,11 +1139,14 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   const handleBatchDelete = useCallback(() => {
     if (selected.size === 0) return;
+    const existingIds = new Set(accounts.map((account) => account.id));
+    const ids = Array.from(selected).filter((id) => existingIds.has(id));
+    if (ids.length === 0) return;
     setDeleteConfirm({
-      ids: Array.from(selected),
-      message: t('messages.batchDeleteConfirm', { count: selected.size }),
+      ids,
+      message: t('messages.batchDeleteConfirm', { count: ids.length }),
     });
-  }, [selected, t]);
+  }, [accounts, selected, t]);
 
   const confirmDelete = useCallback(async () => {
     if (!deleteConfirm || deleting) return;

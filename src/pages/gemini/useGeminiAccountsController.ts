@@ -68,7 +68,7 @@ export function useGeminiAccountsController() {
   useEffect(() => saveGeminiOverviewPreferences(prefs), [prefs]);
 
   const mask = useCallback((value: string) => maskSensitiveValue(value, privacy), [privacy]);
-  const grouping = usePlatformAccountGroups('gemini_desktop');
+  const grouping = usePlatformAccountGroups('gemini_desktop', () => setSelected(new Set()));
   const groupedAccounts = useMemo(
     () => grouping.filterAccountsByGroup(accounts),
     [grouping.filterAccountsByGroup, accounts],
@@ -99,11 +99,24 @@ export function useGeminiAccountsController() {
   }, [groupedAccounts]);
 
   const paginatedIds = useMemo(() => pagination.pageItems.map(({ id }) => id), [pagination.pageItems]);
+  const visibleSelected = useMemo(() => {
+    if (selected.size === 0) return selected;
+    const matchingIds = new Set(filtered.map(({ id }) => id));
+    const matchingSelection = new Set([...selected].filter((id) => matchingIds.has(id)));
+    return matchingSelection.size === selected.size ? selected : matchingSelection;
+  }, [filtered, selected]);
+
+  useEffect(() => {
+    if (visibleSelected !== selected) {
+      setSelected((current) => (current === selected ? visibleSelected : current));
+    }
+  }, [visibleSelected, selected]);
+
   const selectedIds = useMemo(
-    () => accounts.filter(({ id }) => selected.has(id)).map(({ id }) => id),
-    [accounts, selected],
+    () => filtered.filter(({ id }) => visibleSelected.has(id)).map(({ id }) => id),
+    [filtered, visibleSelected],
   );
-  const allPaginatedSelected = paginatedIds.length > 0 && paginatedIds.every((id) => selected.has(id));
+  const allPaginatedSelected = paginatedIds.length > 0 && paginatedIds.every((id) => visibleSelected.has(id));
 
   const setPreference = <K extends keyof GeminiOverviewPreferences>(
     key: K,

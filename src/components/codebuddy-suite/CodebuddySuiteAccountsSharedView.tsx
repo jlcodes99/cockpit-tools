@@ -287,6 +287,7 @@ export function CodebuddySuiteAccountsSharedView<
     setSearchQuery,
     sortDirection,
     selected,
+    setSelected,
     toggleSelect,
     toggleSelectAll,
     tagFilter,
@@ -482,7 +483,7 @@ export function CodebuddySuiteAccountsSharedView<
   const quickReauth = platformKey === "workbuddy" && !!reauthTarget;
   const reauthLabel = reauthTarget ? maskAccountText(platformConfig.getDisplayEmail(reauthTarget)) : "";
 
-  const grouping = usePlatformAccountGroups(platformKey, () => toggleSelectAll(Array.from(selected)));
+  const grouping = usePlatformAccountGroups(platformKey, () => setSelected(new Set()));
 
   const orderedAccounts = sorting?.accounts ?? accounts;
   const dragHandle = sorting?.dragHandle;
@@ -1256,7 +1257,7 @@ export function CodebuddySuiteAccountsSharedView<
           hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
           disabled={paginatedIds.length === 0}
           onToggleSelectAll={() => toggleSelectAll(paginatedIds)}
-          onClearSelection={() => toggleSelectAll(Array.from(selected))}
+          onClearSelection={() => setSelected(new Set())}
           grouping={grouping}
           accounts={accounts}
           selectedIds={Array.from(selected)}
