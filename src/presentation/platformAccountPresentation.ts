@@ -1551,12 +1551,11 @@ export function buildWorkbuddyAccountPresentation(
     showProgress: false,
   }, ...credits.groups.map((group) => {
     const left = workbuddyCreditPercent(group.total, group.left, Math.floor);
-    const used = workbuddyCreditPercent(group.total, group.used, Math.round);
     return {
       key: group.kind,
       label: t(`workbuddy.credits.${group.kind}`),
-      percentage: used,
-      progressPercent: used,
+      percentage: left,
+      progressPercent: left,
       quotaClass: getRemainingQuotaClass(left),
       valueText: t("workbuddy.credits.remainingPercent", { percent: left }),
       resetAt: group.time,
@@ -1817,7 +1816,7 @@ export function buildQoderAccountPresentation(
         clampPercent(100 - addOnRemainingPercent),
       ),
       valueText: t("qoder.usageOverview.usedOfTotal", {
-        used: formatQuotaNumber(subscription.addOnQuota.remaining),
+        used: formatQuotaNumber(subscription.addOnQuota.used),
         total: formatQuotaNumber(subscription.addOnQuota.total),
         defaultValue: "{{used}} / {{total}}",
       }),
