@@ -1033,6 +1033,16 @@ fn persist_refreshed_account(
         let previous = current.clone();
         current.tokens = tokens;
         sync_identity_from_tokens(current);
+        if previous.user_id == current.user_id
+            && subscription_workspace_unchanged(&previous, current)
+            && crate::modules::codex_quota::keep_business_usage_plan(
+                &previous,
+                current.account_id.as_deref(),
+                current.plan_type.as_deref(),
+            )
+        {
+            current.plan_type = previous.plan_type.clone();
+        }
         if previous.subscription_query_last_success_at.is_some() {
             if subscription_workspace_unchanged(&previous, current) {
                 if crate::modules::codex_quota::has_confirmed_free_subscription(&previous) {
