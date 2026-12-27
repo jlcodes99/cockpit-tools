@@ -991,9 +991,9 @@
         "all": "Todas ({{count}})",
         "enterprise": "EMPRESA ({{count}})",
         "free": "GRATUITO ({{count}})",
-        "pro": "PRO (__MÁSCARA_0__)",
+        "pro": "PRO ({{count}})",
         "business": "NEGÓCIO ({{count}})",
-        "individual": "INDIVÍDUO (__MÁSCARA_0__)",
+        "individual": "INDIVÍDUO ({{count}})",
         "validAccounts": "Contas válidas ({{count}})"
       },
       "filterLabel": "Filtrar",
@@ -1507,7 +1507,7 @@
     "editChildPlatform": "Editar subplataforma",
     "setAsDefaultInGroup": "Definir como plataforma padrão deste grupo",
     "removeFromGroup": "Remover do grupo",
-    "sidebarSelectedUnlimited": "Selecionado ({count})",
+    "sidebarSelectedUnlimited": "Selecionado ({{count}})",
     "tipWithGroupsUnlimited": "Classifique manualmente as plataformas e grupos selecionados",
     "enabledToggle": "Ativado",
     "groupEnabledHint": "Ativar ou desativar todas as plataformas do grupo",
@@ -2905,8 +2905,8 @@
     "filterLabel": "Filtrar contas",
     "filter": {
       "all": "Todas ({{count}})",
-      "pro": "PRO (__MÁSCARA_0__)",
-      "ultra": "ULTRA (__MÁSCARA_0__)"
+      "pro": "PRO ({{count}})",
+      "ultra": "ULTRA ({{count}})"
     },
     "filters": {
       "all": "Todos"
@@ -4989,7 +4989,7 @@
       "quotaSkipped": "Ignorada",
       "quotaExhausted": "Ignorada por cota esgotada",
       "scheduleQuotaResetHint": "A tarefa é acionada com base no horário de redefinição da cota mais recente registrado na conta. O intervalo de atualização automática do Codex é mantido.",
-      "scheduleQuotaResetSummary": "Executar após redefinição de cota",
+      "scheduleQuotaResetSummary": "Executar após redefinição de cota ({{window}})",
       "quotaResetWindowLabel": "Condição de disparo da janela de redefinição",
       "quotaResetWindowHint": "primary_window normalmente corresponde à cota de 5 horas. Em usuários gratuitos, primary_window pode corresponder à cota semanal e variar conforme a assinatura.",
       "quotaResetDelayLabel": "Espera após redefinição",

@@ -984,11 +984,11 @@
       },
       "filter": {
         "all": "Wszystkie ({{count}})",
-        "enterprise": "PRZEDSIĘBIORSTWO (__MASKA_0__)",
-        "free": "GRATIS (__MASKA_0__)",
-        "pro": "PRO (__MASKA_0__)",
-        "business": "BIZNES (__MASKA_0__)",
-        "individual": "INDYWIDUALNE (__MASKA_0__)",
+        "enterprise": "PRZEDSIĘBIORSTWO ({{count}})",
+        "free": "GRATIS ({{count}})",
+        "pro": "PRO ({{count}})",
+        "business": "BIZNES ({{count}})",
+        "individual": "INDYWIDUALNE ({{count}})",
         "validAccounts": "Prawidłowe konta ({{count}})"
       },
       "filterLabel": "Filtr",
@@ -1507,7 +1507,7 @@
     "editChildPlatform": "Edytuj platformę podrzędną",
     "setAsDefaultInGroup": "Ustaw jako domyślną platformę w tej grupie",
     "removeFromGroup": "Usuń z grupy",
-    "sidebarSelectedUnlimited": "Wybrano ({count})",
+    "sidebarSelectedUnlimited": "Wybrano ({{count}})",
     "tipWithGroupsUnlimited": "Ręczne sortowanie wybranych platform i grup",
     "enabledToggle": "Włączone",
     "groupEnabledHint": "Włącz lub wyłącz wszystkie platformy w grupie",
@@ -1832,7 +1832,7 @@
       "force": {
         "title": "Wymuszony restart",
         "principle": "Identyfikuje procesy poprzez --user-data-dir i zamyka je siłą (SIGKILL / taskkill /F), a następnie uruchamia instancję docelową.",
-        "commandMac": "macOS/Linux: pkill -9 -f \"--katalog-danych-użytkownika __MASKA_0__\"",
+        "commandMac": "macOS/Linux: pkill -9 -f \"--user-data-dir <dir>\"",
         "commandWin": "Windows: taskkill /F /PID <pid> (dopasowanie do --user-data-dir)",
         "pros": "Może precyzyjnie zrestartować pojedynczą instancję.",
         "cons": "Może spowodować ostrzeżenie o „nieoczekiwanym zamknięciu”, ryzyko utraty niezapisanych danych."
@@ -2905,8 +2905,8 @@
     "filterLabel": "Filtruj konta",
     "filter": {
       "all": "Wszystkie ({{count}})",
-      "pro": "PRO (__MASKA_0__)",
-      "ultra": "ULTRA (__MASKA_0__)"
+      "pro": "PRO ({{count}})",
+      "ultra": "ULTRA ({{count}})"
     },
     "filters": {
       "all": "Wszystkie"
@@ -3391,7 +3391,7 @@
     },
     "format": {
       "noReply": "(Brak odpowiedzi)",
-      "durationMs": "__MASKA_0__ms",
+      "durationMs": "{{ms}}ms",
       "tokens": "tokeny={{prompt}}+{{completion}}={{total}}",
       "traceId": "identyfikator śledzenia={{traceId}}",
       "detailJoiner": ", ​",
@@ -4017,7 +4017,7 @@
         },
         "force": {
           "principle": "Identyfikuje procesy poprzez CODEX_HOME i zamyka je siłą (SIGKILL / taskkill /F), a następnie uruchamia instancję docelową.",
-          "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=__MASKA_0__\"",
+          "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"",
           "commandWin": "Windows: taskkill /F /PID <pid> (dopasowanie do CODEX_HOME)"
         }
       },
@@ -4775,8 +4775,8 @@
       "compact": "Widok kompaktowy"
     },
     "filter": {
-      "plus": "PLUS (__MASKA_0__)",
-      "team": "ZESPÓŁ (__MASKA_0__)"
+      "plus": "PLUS ({{count}})",
+      "team": "ZESPÓŁ ({{count}})"
     },
     "sort": {
       "weekly": "Limit tygodniowy",
@@ -4989,7 +4989,7 @@
       "quotaSkipped": "Pominięto",
       "quotaExhausted": "Pominięto z powodu wyczerpania limitu",
       "scheduleQuotaResetHint": "Zadanie uruchomi się według ostatniego zapisanego czasu resetu limitu konta. Interwał automatycznego odświeżania Codex pozostanie bez zmian.",
-      "scheduleQuotaResetSummary": "Uruchom po resecie limitu",
+      "scheduleQuotaResetSummary": "Uruchom po resecie limitu ({{window}})",
       "quotaResetWindowLabel": "Warunek wyzwalania okna resetu",
       "quotaResetWindowHint": "primary_window zwykle odpowiada limitowi 5-godzinnemu. U użytkowników darmowych primary_window może odpowiadać limitowi tygodniowemu i różnić się zależnie od subskrypcji.",
       "quotaResetDelayLabel": "Opóźnienie po resecie",
@@ -8387,7 +8387,7 @@
       "estimatedResetOn": "Szacowane użycie resetuje się {{date}}",
       "bonusUsageLine": "{{used}} użyto / łącznie {{total}}",
       "planUsageCoveredLine": "{{used}} używana / {{total}} uwzględniona w planie",
-      "expiryDays": "__MASKA_0__ dni",
+      "expiryDays": "{{days}} dni",
       "expiryUnknown": "—​",
       "resetNow": "Zresetuj wkrótce",
       "resetInHours": "Resetuje się za {{hours}}h",
@@ -8531,7 +8531,7 @@
     "historyEmpty": "Brak zapisów",
     "historyClear": "Wyczyść",
     "historyScoreShort": "Wynik {{score}}",
-    "historyLevelShort": "Poziom __MASKA_0__",
+    "historyLevelShort": "Poziom {{level}}",
     "historyDurationShort": "Czas {{duration}}",
     "historyReasonGameOver": "Koniec gry",
     "historyReasonManualExit": "Ręczne wyjście",

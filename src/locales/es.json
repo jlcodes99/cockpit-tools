@@ -1507,7 +1507,7 @@
     "editChildPlatform": "Editar subplataforma",
     "setAsDefaultInGroup": "Establecer como plataforma predeterminada de este grupo",
     "removeFromGroup": "Quitar del grupo",
-    "sidebarSelectedUnlimited": "Seleccionado ({count})",
+    "sidebarSelectedUnlimited": "Seleccionado ({{count}})",
     "tipWithGroupsUnlimited": "Ordene manualmente las plataformas y grupos seleccionados",
     "enabledToggle": "Activado",
     "groupEnabledHint": "Activar o desactivar todas las plataformas del grupo",
@@ -1832,7 +1832,7 @@
       "force": {
         "title": "Reinicio forzado",
         "principle": "Identifica procesos mediante --user-data-dir y los detiene por la fuerza (SIGKILL / taskkill /F), luego inicia la instancia de destino.",
-        "commandMac": "macOS/Linux: pkill -9 -f \"--dir-datos-de-usuario <dir>\"",
+        "commandMac": "macOS/Linux: pkill -9 -f \"--user-data-dir <dir>\"",
         "commandWin": "Windows: taskkill /F /PID <pid> (coincidencia con --user-data-dir)",
         "pros": "Puede reiniciar con precisión una sola instancia.",
         "cons": "Podría causar una advertencia de \"cierre inesperado\", riesgo de pérdida de datos no guardado."
@@ -4989,7 +4989,7 @@
       "quotaSkipped": "Omitida",
       "quotaExhausted": "Omitida por cuota agotada",
       "scheduleQuotaResetHint": "La tarea se activa según la última hora registrada de restablecimiento de la cuota de la cuenta. El intervalo de actualización automática de Codex se mantiene.",
-      "scheduleQuotaResetSummary": "Ejecutar tras restablecimiento de cuota",
+      "scheduleQuotaResetSummary": "Ejecutar tras restablecimiento de cuota ({{window}})",
       "quotaResetWindowLabel": "Condición de activación por ventana de reinicio",
       "quotaResetWindowHint": "primary_window suele corresponder a la cuota de 5 horas. En usuarios gratuitos, primary_window puede corresponder a la cuota semanal y variar según la suscripción.",
       "quotaResetDelayLabel": "Espera tras el reinicio",
