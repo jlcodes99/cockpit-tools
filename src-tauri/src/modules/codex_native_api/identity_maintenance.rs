@@ -557,19 +557,25 @@ pub(super) fn migrate_and_slim_on_open(
         || (metrics.freelist_bytes >= VACUUM_FREELIST_THRESHOLD_BYTES && metrics.auto_vacuum != 2);
 
     if needs_side_file_rebuild && path.is_file() {
-        let slim_path = path.with_extension("sqlite.slim.tmp");
+        static SLIM_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SLIM_TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let unique_ext = format!("sqlite.slim.{}.{}.tmp", std::process::id(), seq);
+        let slim_path = path.with_extension(unique_ext);
         let slim_wal = PathBuf::from(format!("{}-wal", slim_path.display()));
         let slim_shm = PathBuf::from(format!("{}-shm", slim_path.display()));
         match copy_live_state_to_slim_db(path, &connection, &slim_path) {
             Ok(()) => {
+                // Checkpoint original WAL before dropping connection so committed
+                // frames are flushed into the main DB file as well.
+                let _ = connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
                 drop(connection);
-                let wal_path = PathBuf::from(format!("{}-wal", path.display()));
-                let shm_path = PathBuf::from(format!("{}-shm", path.display()));
-                let _ = std::fs::remove_file(&wal_path);
-                let _ = std::fs::remove_file(&shm_path);
                 let _ = std::fs::remove_file(&slim_wal);
                 let _ = std::fs::remove_file(&slim_shm);
                 if std::fs::rename(&slim_path, path).is_ok() {
+                    let wal_path = PathBuf::from(format!("{}-wal", path.display()));
+                    let shm_path = PathBuf::from(format!("{}-shm", path.display()));
+                    let _ = std::fs::remove_file(&wal_path);
+                    let _ = std::fs::remove_file(&shm_path);
                     let reopened = Connection::open(path).map_err(|e| e.to_string())?;
                     reopened
                         .busy_timeout(Duration::from_secs(2))

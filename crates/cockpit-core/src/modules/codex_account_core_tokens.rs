@@ -497,6 +497,7 @@ fn discover_account_index(revision: Option<u64>) -> Result<Option<CodexAccountIn
 
 /// 读取单个账号详情
 pub fn load_account(account_id: &str) -> Option<CodexAccount> {
+    let account_id = account::validate_account_id(account_id).ok()?;
     if super::codex_account_index_store::deleted(&account::get_data_dir().ok()?, account_id).ok()? {
         return None;
     }
@@ -512,7 +513,8 @@ pub fn load_account(account_id: &str) -> Option<CodexAccount> {
 
 /// 保存单个账号详情
 pub fn save_account(account: &CodexAccount) -> Result<(), String> {
-    let path = get_accounts_dir().join(format!("{}.json", &account.id));
+    let account_id = account::validate_account_id(&account.id)?;
+    let path = get_accounts_dir().join(format!("{}.json", account_id));
     // Shared-core models cannot edit the desktop-only fields. Carry them forward from disk.
     crate::modules::secure_account_storage::write_account_file_preserving_fields(
         &path,
@@ -543,6 +545,7 @@ pub fn save_account(account: &CodexAccount) -> Result<(), String> {
 
 /// 删除单个账号
 pub fn delete_account_file(account_id: &str) -> Result<(), String> {
+    let account_id = account::validate_account_id(account_id)?;
     let path = get_accounts_dir().join(format!("{}.json", account_id));
     if path.exists() {
         fs::remove_file(&path).map_err(|e| format!("删除文件失败: {}", e))?;
@@ -964,6 +967,7 @@ pub fn update_account_plan_type_in_index(
 
 /// 删除账号
 pub fn remove_account(account_id: &str) -> Result<(), String> {
+    let account_id = account::validate_account_id(account_id)?;
     let mut index = load_account_index();
 
     // 从索引中移除

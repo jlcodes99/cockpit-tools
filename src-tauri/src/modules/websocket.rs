@@ -62,7 +62,11 @@ pub enum WsMessage {
     // ============ 请求（扩展 -> Tools） ============
     /// 请求获取账号列表
     #[serde(rename = "request.get_accounts")]
-    GetAccounts { request_id: String },
+    GetAccounts {
+        request_id: String,
+        #[serde(default)]
+        auth_token: Option<String>,
+    },
 
     /// 请求获取账号列表（包含 Token）
     #[serde(rename = "request.get_accounts_with_tokens")]
@@ -74,7 +78,11 @@ pub enum WsMessage {
 
     /// 请求获取当前账号
     #[serde(rename = "request.get_current_account")]
-    GetCurrentAccount { request_id: String },
+    GetCurrentAccount {
+        request_id: String,
+        #[serde(default)]
+        auth_token: Option<String>,
+    },
 
     /// 请求切换账号（真正的切换）
     #[serde(rename = "request.switch_account")]
@@ -82,6 +90,8 @@ pub enum WsMessage {
         account_id: String,
         #[serde(default)]
         request_id: Option<String>,
+        #[serde(default)]
+        auth_token: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         runtime_target: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +108,8 @@ pub enum WsMessage {
     #[serde(rename = "request.set_language")]
     SetLanguage {
         request_id: String,
+        #[serde(default)]
+        auth_token: Option<String>,
         language: String,
         source: Option<String>,
     },
@@ -127,7 +139,11 @@ pub enum WsMessage {
 
     /// 通知数据已变更
     #[serde(rename = "request.data_changed")]
-    NotifyDataChanged { source: String },
+    NotifyDataChanged {
+        source: String,
+        #[serde(default)]
+        auth_token: Option<String>,
+    },
 
     /// Ping（心跳）
     #[serde(rename = "ping")]
@@ -174,6 +190,8 @@ pub enum WsMessage {
     PluginSwitchAccountResponse {
         execution_id: String,
         request_id: Option<String>,
+        #[serde(default)]
+        auth_token: Option<String>,
         success: bool,
         effective_mode: String,
         from_email: Option<String>,
@@ -643,9 +661,43 @@ mod websocket_tests {
     }
 }
 
+/// Allow non-browser local clients (no Origin header) and trusted desktop/IDE
+/// webview origins while rejecting arbitrary browser origins (CSWSH defense).
+fn is_allowed_ws_origin(origin: &str) -> bool {
+    let normalized = origin.trim().to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+    normalized.starts_with("vscode-webview://")
+        || normalized.starts_with("vscode-file://")
+        || normalized == "tauri://localhost"
+}
+
 /// 处理单个客户端连接
 async fn handle_connection(server: Arc<WsServer>, stream: TcpStream, addr: SocketAddr) {
-    let ws_stream = match tokio_tungstenite::accept_async(stream).await {
+    let ws_stream = match tokio_tungstenite::accept_hdr_async(
+        stream,
+        |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+         resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+            if let Some(origin) = req.headers().get("origin") {
+                let origin_str = origin.to_str().unwrap_or("");
+                if !is_allowed_ws_origin(origin_str) {
+                    crate::modules::logger::log_warn(&format!(
+                        "[WS] 拒绝非可信 Origin 握手 {}: {}",
+                        addr, origin_str
+                    ));
+                    let err = tokio_tungstenite::tungstenite::http::Response::builder()
+                        .status(403)
+                        .body(Some("Forbidden origin".to_string()))
+                        .unwrap();
+                    return Err(err);
+                }
+            }
+            Ok(resp)
+        },
+    )
+    .await
+    {
         Ok(ws) => ws,
         Err(e) => {
             crate::modules::logger::log_error(&format!("[WS] 握手失败 {}: {}", addr, e));
@@ -747,10 +799,15 @@ async fn handle_client_message(
                 .map_err(|e| format!("发送 Pong 失败: {}", e))?;
         }
 
-        WsMessage::GetAccounts { request_id } => {
+        WsMessage::GetAccounts {
+            request_id,
+            auth_token,
+        } => {
             crate::modules::logger::log_info("[WS] 收到获取账号列表请求");
 
-            let response = match get_accounts_info() {
+            let response = match require_ws_auth(auth_token.as_deref(), "get_accounts")
+                .and_then(|_| get_accounts_info())
+            {
                 Ok((accounts, current_id)) => WsMessage::AccountsResponse {
                     request_id,
                     accounts,
@@ -798,10 +855,15 @@ async fn handle_client_message(
             }
         }
 
-        WsMessage::GetCurrentAccount { request_id } => {
+        WsMessage::GetCurrentAccount {
+            request_id,
+            auth_token,
+        } => {
             crate::modules::logger::log_info("[WS] 收到获取当前账号请求");
 
-            let response = match get_current_account_info() {
+            let response = match require_ws_auth(auth_token.as_deref(), "get_current_account")
+                .and_then(|_| get_current_account_info())
+            {
                 Ok(account) => WsMessage::CurrentAccountResponse {
                     request_id,
                     account,
@@ -823,10 +885,25 @@ async fn handle_client_message(
         WsMessage::SwitchAccount {
             account_id,
             request_id,
+            auth_token,
             runtime_target,
             launch_on_switch,
         } => {
             crate::modules::logger::log_info("[WS] 收到切换请求");
+
+            if let Err(error) = require_ws_auth(auth_token.as_deref(), "switch_account") {
+                let response = match request_id {
+                    Some(request_id) => WsMessage::ErrorResponse { request_id, error },
+                    None => WsMessage::SwitchError { message: error },
+                };
+                if let Ok(json) = serde_json::to_string(&response) {
+                    sender
+                        .send(Message::Text(json.into()))
+                        .await
+                        .map_err(|e| format!("发送响应失败: {}", e))?;
+                }
+                return Ok(());
+            }
 
             // 异步执行切换
             let server_clone = server.tx.clone();
@@ -908,12 +985,15 @@ async fn handle_client_message(
 
         WsMessage::SetLanguage {
             request_id,
+            auth_token,
             language,
             source,
         } => {
             crate::modules::logger::log_info(&format!("[WS] 收到语言设置请求: {}", language));
 
-            let response = match handle_set_language(&language, source.as_deref()) {
+            let response = match require_ws_auth(auth_token.as_deref(), "set_language")
+                .and_then(|_| handle_set_language(&language, source.as_deref()))
+            {
                 Ok(msg) => WsMessage::SuccessResponse {
                     request_id,
                     message: msg,
@@ -999,7 +1079,10 @@ async fn handle_client_message(
             }
         }
 
-        WsMessage::NotifyDataChanged { source } => {
+        WsMessage::NotifyDataChanged { source, auth_token } => {
+            if require_ws_auth(auth_token.as_deref(), "notify_data_changed").is_err() {
+                return Ok(());
+            }
             crate::modules::logger::log_info(&format!("[WS] 收到数据变更通知: {}", source));
             // 广播给其他客户端
             server.broadcast(WsMessage::DataChanged { source });
@@ -1008,6 +1091,7 @@ async fn handle_client_message(
         WsMessage::PluginSwitchAccountResponse {
             execution_id,
             request_id,
+            auth_token,
             success,
             effective_mode,
             from_email,
@@ -1017,6 +1101,9 @@ async fn handle_client_message(
             error_message,
             finished_at,
         } => {
+            if require_ws_auth(auth_token.as_deref(), "plugin_switch_account_response").is_err() {
+                return Ok(());
+            }
             let response_payload = PluginSwitchAccountResponsePayload {
                 execution_id,
                 request_id: request_id.clone(),

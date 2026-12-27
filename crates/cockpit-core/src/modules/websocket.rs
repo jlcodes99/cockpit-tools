@@ -575,9 +575,43 @@ mod websocket_tests {
     }
 }
 
+/// Allow non-browser local clients (no Origin header) and trusted desktop/IDE
+/// webview origins while rejecting arbitrary browser origins (CSWSH defense).
+fn is_allowed_ws_origin(origin: &str) -> bool {
+    let normalized = origin.trim().to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+    normalized.starts_with("vscode-webview://")
+        || normalized.starts_with("vscode-file://")
+        || normalized == "tauri://localhost"
+}
+
 /// 处理单个客户端连接
 async fn handle_connection(server: Arc<WsServer>, stream: TcpStream, addr: SocketAddr) {
-    let ws_stream = match tokio_tungstenite::accept_async(stream).await {
+    let ws_stream = match tokio_tungstenite::accept_hdr_async(
+        stream,
+        |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+         resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+            if let Some(origin) = req.headers().get("origin") {
+                let origin_str = origin.to_str().unwrap_or("");
+                if !is_allowed_ws_origin(origin_str) {
+                    crate::modules::logger::log_warn(&format!(
+                        "[WS] 拒绝非可信 Origin 握手 {}: {}",
+                        addr, origin_str
+                    ));
+                    let err = tokio_tungstenite::tungstenite::http::Response::builder()
+                        .status(403)
+                        .body(Some("Forbidden origin".to_string()))
+                        .unwrap();
+                    return Err(err);
+                }
+            }
+            Ok(resp)
+        },
+    )
+    .await
+    {
         Ok(ws) => ws,
         Err(e) => {
             crate::modules::logger::log_error(&format!("[WS] 握手失败 {}: {}", addr, e));

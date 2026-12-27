@@ -1138,14 +1138,28 @@ fn collect_trae_login_context(platform: trae_account::TraePlatformKind) -> TraeL
 
 fn mask_id_for_log(value: &str) -> String {
     let normalized = normalize_non_empty(Some(value)).unwrap_or_default();
-    if normalized.len() <= 12 {
+    let chars: Vec<char> = normalized.chars().collect();
+    if chars.len() <= 12 {
         return normalized;
     }
-    format!(
-        "{}***{}",
-        &normalized[..6],
-        &normalized[normalized.len() - 4..]
-    )
+    let prefix: String = chars.iter().take(6).collect();
+    let suffix: String = chars.iter().skip(chars.len() - 4).collect();
+    format!("{}***{}", prefix, suffix)
+}
+
+fn is_allowed_trae_host(host: &str) -> bool {
+    let normalized = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    const ALLOWED_SUFFIXES: [&str; 6] = [
+        "trae.ai",
+        "trae.cn",
+        "trae.com.cn",
+        "traeapi.us",
+        "marscode.com",
+        "marscode.cn",
+    ];
+    ALLOWED_SUFFIXES
+        .iter()
+        .any(|allowed| normalized == *allowed || normalized.ends_with(&format!(".{}", allowed)))
 }
 
 fn ensure_https_url(raw: &str) -> Result<Url, String> {
@@ -1156,7 +1170,23 @@ fn ensure_https_url(raw: &str) -> Result<Url, String> {
     } else {
         format!("https://{}", normalized.trim_start_matches('/'))
     };
-    Url::parse(with_scheme.as_str()).map_err(|e| format!("解析 Trae 登录地址失败: {}", e))
+    let parsed =
+        Url::parse(with_scheme.as_str()).map_err(|e| format!("解析 Trae 登录地址失败: {}", e))?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(format!("不允许的 Trae 登录地址协议或凭据: {}", with_scheme));
+    }
+    Ok(parsed)
+}
+
+fn ensure_trusted_trae_https_url(raw: &str) -> Result<Url, String> {
+    let parsed = ensure_https_url(raw)?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Trae 登录地址缺少主机名".to_string())?;
+    if !is_allowed_trae_host(host) {
+        return Err(format!("不允许的 Trae 登录主机: {}", host));
+    }
+    Ok(parsed)
 }
 
 fn find_available_callback_port() -> Result<u16, String> {
@@ -1670,7 +1700,22 @@ fn run_callback_server(
         )
         .or_else(|| normalize_non_empty(Some(fallback_login_host.as_str())));
         let login_host = match login_host {
-            Some(value) => value,
+            Some(value) => match ensure_trusted_trae_https_url(&value) {
+                Ok(parsed) => format!(
+                    "{}://{}",
+                    parsed.scheme(),
+                    parsed.host_str().unwrap_or_default()
+                ),
+                Err(err) => {
+                    let message = format!("回调参数 loginHost 非法: {}", err);
+                    let _ = request.respond(callback_html_response(
+                        callback_failure_html(message.as_str()),
+                        StatusCode(400),
+                    ));
+                    set_callback_result_if_matches(&login_id, Err(message));
+                    break;
+                }
+            },
             None => {
                 let message = "回调参数缺少 loginHost".to_string();
                 let _ = request.respond(callback_html_response(
@@ -2031,7 +2076,7 @@ fn candidate_api_origins(
 ) -> Vec<String> {
     let mut origins: Vec<String> = Vec::new();
 
-    if let Ok(url) = ensure_https_url(login_host) {
+    if let Ok(url) = ensure_trusted_trae_https_url(login_host) {
         if let Some(host) = url.host_str() {
             origins.push(format!("{}://{}", url.scheme(), host));
             if let Some(stripped) = host.strip_prefix("www.") {
@@ -2643,9 +2688,11 @@ pub async fn complete_login(
         if let Some(trace) = callback_payload.login_trace_id.as_deref() {
             if trace != login_trace_id {
                 logger::log_warn(&format!(
-                    "[Trae OAuth] 回调 trace 不匹配，继续处理: callback_trace={}, expected_trace={}",
-                    trace, login_trace_id
+                    "[Trae OAuth] 回调 trace 不匹配，拒绝完成登录: callback_trace={}, expected_trace={}",
+                    mask_id_for_log(trace),
+                    mask_id_for_log(&login_trace_id)
                 ));
+                return Err("Trae OAuth 回调 trace 校验失败，请重新发起登录".to_string());
             }
         }
 

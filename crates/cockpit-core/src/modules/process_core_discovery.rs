@@ -39,7 +39,7 @@ const WINDOWS_PROCESS_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Handles paths with spaces in .app bundles (e.g., "Visual Studio Code.app").
 #[cfg(target_os = "macos")]
 fn extract_macos_exe_from_cmdline(cmdline: &str) -> Option<String> {
-    let lower = cmdline.to_lowercase();
+    let lower = cmdline.to_ascii_lowercase();
     // For .app bundles: find the binary after Contents/MacOS/
     if let Some(contents_pos) = lower.find(".app/contents/macos/") {
         let after_macos = contents_pos + ".app/contents/macos/".len();
@@ -536,7 +536,7 @@ fn normalize_windows_candidate_path(raw: &str) -> Option<std::path::PathBuf> {
     }
 
     let mut normalized = text.trim_matches('"').trim_matches('\'').trim().to_string();
-    let lowered = normalized.to_lowercase();
+    let lowered = normalized.to_ascii_lowercase();
     if let Some(index) = lowered.find(".exe") {
         normalized.truncate(index + 4);
     }

@@ -52,9 +52,13 @@ if (process.platform === 'darwin' && hiddenProbe && app.dock) {
   app.dock.hide();
 }
 
-function writeJsonAtomic(file, data) {
+function writeJsonAtomic(file, data, options = {}) {
   const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  const writeOpts = options.mode ? { encoding: 'utf8', mode: options.mode } : 'utf8';
+  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, writeOpts);
+  if (options.mode && process.platform !== 'win32') {
+    fs.chmodSync(tmp, options.mode);
+  }
   fs.renameSync(tmp, file);
 }
 
@@ -100,8 +104,30 @@ function findCookie(cookies, name) {
   return cookies.find((cookie) => cookie.name === name && cookie.value);
 }
 
+function matchesAllowedHttpsHost(rawUrl, allowedHosts) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return allowedHosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+  } catch {
+    return false;
+  }
+}
+
+function isSafeExternalUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function isClaudeAppUrl(url) {
-  return /^https:\/\/([^/]+\.)?claude\.ai\b/i.test(String(url || ''));
+  return matchesAllowedHttpsHost(url, ['claude.ai']);
 }
 
 function sleep(ms) {
@@ -424,7 +450,7 @@ async function writeStatus(status, extra = {}, webContents = null, options = {})
       userDataDir,
       cookies,
       webProfile,
-    });
+    }, { mode: 0o600 });
   }
   return authenticated;
 }
@@ -511,7 +537,9 @@ app.whenReady().then(async () => {
     } catch (error) {
       lastError = String(error && error.message ? error.message : error);
     }
-    while (Date.now() - startedAt <= Math.max(1000, probeTimeoutMs)) {
+    let checkedOnce = false;
+    while (!checkedOnce || Date.now() - startedAt <= Math.max(1000, probeTimeoutMs)) {
+      checkedOnce = true;
       try {
         authenticated = await writeStatus('probe', {
           url: probeWin && !probeWin.webContents.isDestroyed() ? probeWin.webContents.getURL() : null,
@@ -561,7 +589,7 @@ app.whenReady().then(async () => {
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/([^/]+\.)?(claude\.ai|claude\.com|google\.com|googleusercontent\.com|apple\.com|anthropic\.com)\b/i.test(url)) {
+    if (matchesAllowedHttpsHost(url, ['claude.ai', 'claude.com', 'google.com', 'googleusercontent.com', 'apple.com', 'anthropic.com'])) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -577,7 +605,9 @@ app.whenReady().then(async () => {
         },
       };
     }
-    shell.openExternal(url).catch(() => {});
+    if (isSafeExternalUrl(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
     return { action: 'deny' };
   });
 

@@ -210,6 +210,12 @@ fn dpapi_decrypt(encrypted: &[u8]) -> Result<Vec<u8>, String> {
         CryptUnprotectData(&mut input, None, None, None, None, 0, &mut output)
             .map_err(|_| "DPAPI CryptUnprotectData 调用失败".to_string())?;
 
+        if output.pbData.is_null() || output.cbData == 0 {
+            if !output.pbData.is_null() {
+                LocalFree(HLOCAL(output.pbData as *mut _));
+            }
+            return Ok(Vec::new());
+        }
         let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
         LocalFree(HLOCAL(output.pbData as *mut _));
         Ok(result)
@@ -1083,7 +1089,7 @@ fn collect_running_process_exe_by_pid() -> HashMap<u32, String> {
                     Ok(v) => v,
                     Err(_) => continue,
                 };
-                let lower = cmdline.to_lowercase();
+                let lower = cmdline.to_ascii_lowercase();
                 let exe = if let Some(contents_pos) = lower.find(".app/contents/macos/") {
                     let after = contents_pos + ".app/contents/macos/".len();
                     let rest = &cmdline[after..];
@@ -1468,7 +1474,7 @@ fn detect_windsurf_exec_path() -> Option<PathBuf> {
                 .output()
             {
                 let cmdline = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                let lower = cmdline.to_lowercase();
+                let lower = cmdline.to_ascii_lowercase();
                 if let Some(contents_pos) = lower.find(".app/contents/macos/") {
                     let after = contents_pos + ".app/contents/macos/".len();
                     let rest = &cmdline[after..];

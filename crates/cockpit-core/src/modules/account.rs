@@ -247,8 +247,30 @@ pub(crate) fn list_after_cli_index_batches<T>(
     }
 }
 
+/// Validate an account ID before using it as a `<id>.json` filename component.
+pub(crate) fn validate_account_id(account_id: &str) -> Result<&str, String> {
+    if account_id.is_empty()
+        || account_id == "."
+        || account_id == ".."
+        || account_id.contains('/')
+        || account_id.contains('\\')
+        || account_id.contains(':')
+        || account_id.contains('\0')
+        || account_id.contains("..")
+    {
+        return Err(format!("非法的账号 ID: {}", account_id));
+    }
+    let candidate = format!("{}.json", account_id);
+    let mut components = std::path::Path::new(&candidate).components();
+    match (components.next(), components.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(account_id),
+        _ => Err(format!("非法的账号 ID: {}", account_id)),
+    }
+}
+
 /// 加载账号数据
 pub fn load_account(account_id: &str) -> Result<Account, String> {
+    let account_id = validate_account_id(account_id)?;
     let accounts_dir = get_accounts_dir()?;
     let account_path = accounts_dir.join(format!("{}.json", account_id));
 
@@ -614,6 +636,7 @@ pub fn delete_account(account_id: &str) -> Result<(), String> {
     save_account_index_locked(&index)?;
 
     let accounts_dir = get_accounts_dir()?;
+    let account_id = validate_account_id(account_id)?;
     let account_path = accounts_dir.join(format!("{}.json", account_id));
 
     if account_path.exists() {
@@ -646,6 +669,13 @@ pub fn delete_accounts(account_ids: &[String]) -> Result<(), String> {
     let accounts_dir = get_accounts_dir()?;
     let mut cleanup_error = None;
     for account_id in account_ids {
+        let account_id = match validate_account_id(account_id) {
+            Ok(id) => id,
+            Err(error) => {
+                cleanup_error.get_or_insert(error);
+                continue;
+            }
+        };
         let path = accounts_dir.join(format!("{account_id}.json"));
         if let Err(error) = remove_deleted_account_file(&path) {
             cleanup_error.get_or_insert(error);
