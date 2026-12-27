@@ -1833,7 +1833,7 @@ fn write_profile_file(profile_dir: &Path, account: &KiroAccount) -> Result<(), S
 
     let content = serde_json::to_string_pretty(&raw)
         .map_err(|e| format!("序列化 profile.json 失败: {}", e))?;
-    fs::write(&profile_path, content)
+    crate::modules::atomic_write::write_string_atomic(&profile_path, &content)
         .map_err(|e| format!("写入 profile.json 失败({}): {}", profile_path.display(), e))
 }
 

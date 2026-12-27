@@ -5,7 +5,8 @@ use rand::RngCore;
 use reqwest::blocking::Client;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
-use std::io::Cursor;
+use std::io::{Cursor, Read};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -286,6 +287,47 @@ impl GatewayConfig {
     }
 }
 
+const MAX_CONCURRENT_REQUESTS: usize = 32;
+const MAX_REQUEST_BODY_BYTES: usize = 32 * 1024 * 1024;
+
+struct ActiveRequestGuard(Arc<AtomicUsize>);
+
+impl Drop for ActiveRequestGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn try_acquire_request_slot(active_requests: &Arc<AtomicUsize>) -> Option<ActiveRequestGuard> {
+    active_requests
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            (current < MAX_CONCURRENT_REQUESTS).then_some(current + 1)
+        })
+        .ok()
+        .map(|_| ActiveRequestGuard(Arc::clone(active_requests)))
+}
+
+enum ReadBodyError {
+    Io,
+    TooLarge,
+}
+
+fn read_request_body_capped(
+    reader: &mut dyn Read,
+    max_bytes: usize,
+) -> Result<Vec<u8>, ReadBodyError> {
+    let mut body = Vec::new();
+    let limit = (max_bytes as u64).saturating_add(1);
+    reader
+        .take(limit)
+        .read_to_end(&mut body)
+        .map_err(|_| ReadBodyError::Io)?;
+    if body.len() > max_bytes {
+        return Err(ReadBodyError::TooLarge);
+    }
+    Ok(body)
+}
+
 fn run_gateway(
     server: Server,
     config: Arc<GatewayConfig>,
@@ -300,12 +342,29 @@ fn run_gateway(
         Ok(client) => client,
         Err(_) => return,
     };
+    let local_api_key = Arc::new(local_api_key);
+    let active_requests = Arc::new(AtomicUsize::new(0));
     loop {
         if stop_rx.try_recv().is_ok() {
             break;
         }
         match server.recv_timeout(Duration::from_millis(250)) {
-            Ok(Some(request)) => handle_request(request, &client, &config, &local_api_key),
+            Ok(Some(request)) => {
+                let Some(slot) = try_acquire_request_slot(&active_requests) else {
+                    let _ = request.respond(json_response(
+                        503,
+                        json!({ "error": { "message": "Claude local gateway is busy" } }),
+                    ));
+                    continue;
+                };
+                let client = client.clone();
+                let config = Arc::clone(&config);
+                let local_api_key = Arc::clone(&local_api_key);
+                thread::spawn(move || {
+                    let _slot = slot;
+                    handle_request(request, &client, &config, &local_api_key);
+                });
+            }
             Ok(None) => {}
             Err(_) => break,
         }
@@ -361,14 +420,23 @@ fn handle_request(
         ));
         return;
     }
-    let mut body = Vec::new();
-    if request.as_reader().read_to_end(&mut body).is_err() {
-        let _ = request.respond(json_response(
-            400,
-            json!({ "error": { "message": "Invalid request body" } }),
-        ));
-        return;
-    }
+    let body = match read_request_body_capped(request.as_reader(), MAX_REQUEST_BODY_BYTES) {
+        Ok(body) => body,
+        Err(ReadBodyError::TooLarge) => {
+            let _ = request.respond(json_response(
+                413,
+                json!({ "error": { "message": "Request body too large" } }),
+            ));
+            return;
+        }
+        Err(ReadBodyError::Io) => {
+            let _ = request.respond(json_response(
+                400,
+                json!({ "error": { "message": "Invalid request body" } }),
+            ));
+            return;
+        }
+    };
     let mapped_body = map_request_body(&body, config).unwrap_or(body);
     match forward_request(request, client, config, mapped_body) {
         Ok(response) => {
@@ -550,4 +618,38 @@ fn empty_response(status: u16) -> Response<Cursor<Vec<u8>>> {
         Some(0),
         None,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_request_body_capped_accepts_exact_limit_and_rejects_overflow() {
+        let exact = vec![b'a'; 16];
+        let mut cursor = Cursor::new(exact.clone());
+        assert_eq!(read_request_body_capped(&mut cursor, 16).ok(), Some(exact));
+
+        let too_large = vec![b'b'; 17];
+        let mut cursor = Cursor::new(too_large);
+        assert!(matches!(
+            read_request_body_capped(&mut cursor, 16),
+            Err(ReadBodyError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn request_slot_guard_enforces_cap_and_releases_on_drop() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let mut slots = Vec::new();
+        for _ in 0..MAX_CONCURRENT_REQUESTS {
+            slots.push(try_acquire_request_slot(&active).expect("slot should be available"));
+        }
+        assert!(try_acquire_request_slot(&active).is_none());
+        assert_eq!(active.load(Ordering::Acquire), MAX_CONCURRENT_REQUESTS);
+
+        drop(slots.pop());
+        assert_eq!(active.load(Ordering::Acquire), MAX_CONCURRENT_REQUESTS - 1);
+        assert!(try_acquire_request_slot(&active).is_some());
+    }
 }
