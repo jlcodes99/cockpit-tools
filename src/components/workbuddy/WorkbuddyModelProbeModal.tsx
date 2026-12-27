@@ -22,9 +22,10 @@ import {
   fetchWorkbuddyCloudModels,
   probeCodebuddyCnModel,
   probeWorkbuddyModel,
+  type ModelFreeQuota,
   type WorkbuddyCloudModel,
   type WorkbuddyModelProbeResult,
-  type ModelFreeQuota,
+  type WorkbuddyModelProbeStatus,
 } from '../../services/workbuddyService';
 import {
   clearWorkbuddyProbeRecord,
@@ -78,6 +79,71 @@ function loadSavedModels(): string[] {
 function saveModels(models: string[]) {
   try {
     localStorage.setItem(MODELS_STORAGE_KEY, JSON.stringify(models));
+  } catch {
+    /* ignore */
+  }
+}
+
+const MATRIX_STORAGE_KEY = 'agtools.workbuddy.probe_matrix.v1';
+const MATRIX_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+interface PersistedMatrixCell {
+  status: WorkbuddyModelProbeStatus | 'failed';
+  message?: string;
+  error?: string;
+}
+
+interface PersistedMatrixSnapshot {
+  checkedAt: number;
+  accountIds: string[];
+  models: string[];
+  cells: Record<string, PersistedMatrixCell>;
+}
+
+function loadMatrixSnapshots(): Record<string, PersistedMatrixSnapshot> {
+  try {
+    const raw = localStorage.getItem(MATRIX_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadMatrixSnapshot(platform: string): PersistedMatrixSnapshot | null {
+  const snapshot = loadMatrixSnapshots()[platform];
+  if (!snapshot || typeof snapshot.checkedAt !== 'number'
+    || !Array.isArray(snapshot.accountIds) || !Array.isArray(snapshot.models)
+    || !snapshot.cells || typeof snapshot.cells !== 'object') {
+    return null;
+  }
+  return snapshot;
+}
+
+function saveMatrixSnapshot(
+  platform: string,
+  accountIds: string[],
+  models: string[],
+  cells: Record<string, CellState>,
+) {
+  try {
+    const snapshots = loadMatrixSnapshots();
+    const persisted: Record<string, PersistedMatrixCell> = {};
+    for (const [key, cell] of Object.entries(cells)) {
+      if (cell.status === 'pending' || cell.status === 'running') continue;
+      persisted[key] = {
+        status: cell.status,
+        ...(cell.result?.message !== undefined ? { message: cell.result.message } : {}),
+        ...(cell.error !== undefined ? { error: cell.error } : {}),
+      };
+    }
+    snapshots[platform] = {
+      checkedAt: Date.now(),
+      accountIds,
+      models,
+      cells: persisted,
+    };
+    localStorage.setItem(MATRIX_STORAGE_KEY, JSON.stringify(snapshots));
   } catch {
     /* ignore */
   }
@@ -180,11 +246,47 @@ export function WorkbuddyModelProbeModal({
   const [activeCell, setActiveCell] = useState<string | null>(null);
   const [showResults, setShowResults] = useState(false);
   const [batch, setBatch] = useState<{ accounts: WorkbuddyAccount[]; models: string[] } | null>(null);
+  const [snapshotCheckedAt, setSnapshotCheckedAt] = useState<number | null>(null);
   const returnToSetup = () => {
     setActiveCell(null);
     setShowResults(false);
   };
   useModalFocusTrap(dialog, true);
+  useEffect(() => {
+    // 关闭弹窗/重启应用后恢复上次探测矩阵（只恢复已完成格子，不含回复正文）。
+    const snapshot = loadMatrixSnapshot(platform);
+    if (!snapshot || accounts.length === 0) return;
+    const matched = snapshot.accountIds
+      .map((id) => accounts.find((account) => account.id === id))
+      .filter((account): account is WorkbuddyAccount => Boolean(account));
+    if (matched.length === 0 || snapshot.models.length === 0) return;
+    const restored: Record<string, CellState> = {};
+    for (const [key, cell] of Object.entries(snapshot.cells)) {
+      const status = cell.status as WorkbuddyModelProbeStatus | 'failed';
+      restored[key] = {
+        status,
+        ...(cell.message !== undefined
+          ? {
+              result: {
+                status: status as WorkbuddyModelProbeStatus,
+                httpStatus: null,
+                conversationId: null,
+                message: cell.message,
+                reply: '',
+                keepConversation: false,
+                conversationDeleted: false,
+                cleanupError: null,
+              },
+            }
+          : {}),
+        ...(cell.error !== undefined ? { error: cell.error } : {}),
+      };
+    }
+    setBatch({ accounts: matched, models: snapshot.models });
+    setCells(restored);
+    setSnapshotCheckedAt(snapshot.checkedAt);
+    setShowResults(true);
+  }, []);
   useEscCloseTopmost(true, () => {
     if (!showResults || running) onClose();
     else if (activeCell) setActiveCell(null);
@@ -192,6 +294,12 @@ export function WorkbuddyModelProbeModal({
   }, dialog);
   const runTokenRef = useRef(0);
   const inFlightRef = useRef(false);
+  const cellsRef = useRef<Record<string, CellState>>({});
+  const updateCells = (updater: (previous: Record<string, CellState>) => Record<string, CellState>) => {
+    const next = updater(cellsRef.current);
+    cellsRef.current = next;
+    setCells(next);
+  };
 
   const probeModelFn = platform === 'codebuddy_cn' ? probeCodebuddyCnModel : probeWorkbuddyModel;
   const fetchModelsFn = platform === 'codebuddy_cn' ? fetchCodebuddyCnCloudModels : fetchWorkbuddyCloudModels;
@@ -322,7 +430,9 @@ export function WorkbuddyModelProbeModal({
     setBatch({ accounts: scopedAccounts, models: runnableModels });
     setActiveCell(null);
     setShowResults(true);
+    cellsRef.current = initial;
     setCells(initial);
+    setSnapshotCheckedAt(null);
     setProgress({ done: 0, total: pairs.length });
     setRunning(true);
 
@@ -334,7 +444,7 @@ export function WorkbuddyModelProbeModal({
         cursor += 1;
         const { account, model } = pairs[index];
         const key = cellKey(account.id, model);
-        setCells((previous) => ({ ...previous, [key]: { status: 'running' } }));
+        updateCells((previous) => ({ ...previous, [key]: { status: 'running' } }));
         try {
           const result = await probeModelFn(account.id, model, keepConversation);
           if (result.status === 'rate_limited' || result.status === 'error') {
@@ -350,14 +460,14 @@ export function WorkbuddyModelProbeModal({
             clearWorkbuddyProbeRecord(account.id, model);
           }
           if (runTokenRef.current === token) {
-            setCells((previous) => ({
+            updateCells((previous) => ({
               ...previous,
               [key]: { status: result.status as CellStatus, result },
             }));
           }
         } catch (error) {
           if (runTokenRef.current === token) {
-            setCells((previous) => ({
+            updateCells((previous) => ({
               ...previous,
               [key]: {
                 status: 'failed',
@@ -367,7 +477,15 @@ export function WorkbuddyModelProbeModal({
           }
         }
         done += 1;
-        if (runTokenRef.current === token) setProgress({ done, total: pairs.length });
+        if (runTokenRef.current === token) {
+          setProgress({ done, total: pairs.length });
+          saveMatrixSnapshot(
+            platform,
+            scopedAccounts.map((account) => account.id),
+            runnableModels,
+            cellsRef.current,
+          );
+        }
       }
     };
 
@@ -379,6 +497,13 @@ export function WorkbuddyModelProbeModal({
       inFlightRef.current = false;
       if (runTokenRef.current === token) {
         setRunning(false);
+        setSnapshotCheckedAt(Date.now());
+        saveMatrixSnapshot(
+          platform,
+          scopedAccounts.map((account) => account.id),
+          runnableModels,
+          cellsRef.current,
+        );
         const [pair] = pairs;
         if (pairs.length === 1 && pair) setActiveCell(cellKey(pair.account.id, pair.model));
       }
@@ -421,6 +546,19 @@ export function WorkbuddyModelProbeModal({
         <div className="modal-body workbuddy-model-probe-body">
           {showResults && batch ? (
             <div className="wb-probe-results">
+              {snapshotCheckedAt && !running && (
+                <div className="wb-probe-snapshot-meta">
+                  <span>
+                    {t('workbuddy.modelProbe.lastRunAt', { time: formatShortTime(snapshotCheckedAt) })}
+                    {Date.now() - snapshotCheckedAt > MATRIX_MAX_AGE_MS
+                      ? ` · ${t('workbuddy.modelProbe.staleWarning')}`
+                      : ''}
+                  </span>
+                  <button type="button" className="wb-probe-quiet" onClick={returnToSetup}>
+                    {t('workbuddy.modelProbe.run')}
+                  </button>
+                </div>
+              )}
               {(activePair || running) && <div className="wb-probe-results-head">
                 {activePair && (
                   <button type="button" className="wb-probe-quiet" onClick={() => setActiveCell(null)}>
