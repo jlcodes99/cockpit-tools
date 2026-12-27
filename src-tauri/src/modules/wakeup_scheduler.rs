@@ -1777,6 +1777,7 @@ async fn run_task_with_models(
             let details = ConfirmationDetails {
                 task_name: task.name.clone(),
                 account_count: accounts.len(),
+                session_count: None,
                 model: Some(models.join(", ")),
                 prompt: Some(prompt.clone()),
                 timeout: Duration::from_secs(task.confirm_timeout_minutes as u64 * 60),

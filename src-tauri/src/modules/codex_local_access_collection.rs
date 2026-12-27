@@ -363,11 +363,10 @@ fn save_collection_to_path(
                     next.account_speeds = current.get("accountSpeeds").cloned()
                         .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
                         .unwrap_or_default();
-                    prune_account_speeds(&mut next);
                     next.account_concurrency_limits = current.get("accountConcurrencyLimits").cloned()
                         .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
                         .unwrap_or_default();
-                    prune_account_concurrency_limits(&mut next);
+                    normalize_account_concurrency_limits(&mut next);
                     if let Some(updated_at) = current.get("updatedAt").and_then(Value::as_i64) {
                         next.updated_at = next.updated_at.max(updated_at);
                     }
@@ -1931,8 +1930,7 @@ fn sanitize_collection_structure(
     changed |= normalize_bound_oauth_quota_reserve(&mut collection.bound_oauth_quota_reserve, has_bound_oauth_account);
 
     changed |= prune_account_quota_floors(collection);
-    changed |= prune_account_speeds(collection);
-    changed |= prune_account_concurrency_limits(collection);
+    changed |= normalize_account_concurrency_limits(collection);
 
     let original_custom_routing_rules = std::mem::take(&mut collection.custom_routing_rules);
     let normalized_custom_routing_rules = normalize_custom_routing_rules(

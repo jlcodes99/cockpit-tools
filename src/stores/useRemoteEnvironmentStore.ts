@@ -11,6 +11,7 @@ import type {
   RemoteEnvironmentDraft,
   SshConfigHostEntry,
 } from '../types/remoteEnvironment';
+import { remoteTargetKey } from '../types/remoteEnvironment';
 import type { Page } from '../types/navigation';
 import type { PlatformId } from '../types/platform';
 
@@ -67,21 +68,18 @@ function writeStoredActiveEnvId(id: string) {
 
 function patchEnvironmentAgentState(
   environments: RemoteEnvironment[],
-  envId: string,
+  source: RemoteEnvironment | undefined,
   agent: RemoteAgentKind,
   state: RemoteAgentState,
+  saveError?: string | null,
 ): RemoteEnvironment[] {
-  return environments.map((env) =>
-    env.id === envId
-      ? {
-          ...env,
-          agent_states: {
-            ...env.agent_states,
-            [agent]: state,
-          },
-        }
-      : env,
-  );
+  if (!source) return environments;
+  const current = environments.find(env => env.id === source.id);
+  if (!current || remoteTargetKey(current) !== remoteTargetKey(source)) return environments;
+  const result = saveError ? { ...state, status_save_error: saveError } : state;
+  return environments.map(env => env === current
+    ? { ...env, agent_states: { ...env.agent_states, [agent]: result } }
+    : env);
 }
 
 export type RemoteBindingFilterMode = 'all' | 'bound';
@@ -127,6 +125,10 @@ interface RemoteEnvironmentStoreState {
 
 const opKey = (envId: string, agent: RemoteAgentKind) => `${envId}:${agent}`;
 
+let environmentRequest = 0;
+let sshHostsRequest = 0;
+const probes = new Map<string, { target: string; task: Promise<RemoteAgentProbeResult> }>();
+
 export const useRemoteEnvironmentStore = create<RemoteEnvironmentStoreState>((set, get) => ({
   activeEnvironmentId: readStoredActiveEnvId(),
   environments: [],
@@ -145,9 +147,18 @@ export const useRemoteEnvironmentStore = create<RemoteEnvironmentStoreState>((se
   },
 
   fetchEnvironments: async () => {
+    const request = ++environmentRequest;
+    const before = get().environments;
     set({ loading: true, error: null });
     try {
       const environments = await remoteEnvService.listRemoteEnvironments();
+      if (request !== environmentRequest) return get().environments;
+      // A save, delete, binding or agent operation already supplied newer data.
+      // Discard the old list before it can reset the selected server to local.
+      if (get().environments !== before) {
+        set({ loading: false, loaded: true });
+        return get().environments;
+      }
       const currentActive = get().activeEnvironmentId;
       const validActive =
         currentActive === LOCAL_ENVIRONMENT_ID ||
@@ -165,13 +176,17 @@ export const useRemoteEnvironmentStore = create<RemoteEnvironmentStoreState>((se
       });
       return environments;
     } catch (err) {
-      set({ error: String(err), loading: false, loaded: true });
+      if (request === environmentRequest) {
+        set({ error: get().environments === before ? String(err) : null, loading: false, loaded: true });
+      }
       return get().environments;
     }
   },
 
   fetchSshConfigHosts: async (customPath) => {
+    const request = ++sshHostsRequest;
     const hosts = await remoteEnvService.listRemoteSshConfigHosts(customPath);
+    if (request !== sshHostsRequest) return get().sshConfigHosts;
     set({ sshConfigHosts: hosts });
     return hosts;
   },
@@ -221,33 +236,36 @@ export const useRemoteEnvironmentStore = create<RemoteEnvironmentStoreState>((se
     return await remoteEnvService.testRemoteEnvironmentConnection(envId);
   },
 
-  probeAgent: async (envId, agent) => {
+  probeAgent: (envId, agent) => {
     const key = opKey(envId, agent);
-    set((state) => ({
-      probingKeys: { ...state.probingKeys, [key]: true },
-    }));
-    try {
-      const result = await remoteEnvService.probeRemoteAgent(envId, agent);
-      set((state) => ({
-        environments: patchEnvironmentAgentState(
-          state.environments,
-          envId,
-          agent,
-          result.state,
-        ),
-        probingKeys: { ...state.probingKeys, [key]: false },
-      }));
+    const source = get().environments.find(env => env.id === envId);
+    const target = source ? remoteTargetKey(source) : '';
+    const pending = probes.get(key);
+    if (pending?.target === target) return pending.task;
+
+    const task = remoteEnvService.probeRemoteAgent(envId, agent).then(result => {
+      const current = get().environments.find(env => env.id === envId);
+      // A plain list reload creates new objects, even if this agent never changed.
+      if (probes.get(key)?.task === task && current
+        && JSON.stringify(current.agent_states[agent]) === JSON.stringify(source?.agent_states[agent])) {
+        set(state => ({
+          environments: patchEnvironmentAgentState(state.environments, source, agent, result.state),
+        }));
+      }
       return result;
-    } catch (err) {
-      set((state) => ({
-        probingKeys: { ...state.probingKeys, [key]: false },
-      }));
-      throw err;
-    }
+    }).finally(() => {
+      if (probes.get(key)?.task !== task) return;
+      probes.delete(key);
+      set(state => ({ probingKeys: { ...state.probingKeys, [key]: false } }));
+    });
+    probes.set(key, { target, task });
+    set(state => ({ probingKeys: { ...state.probingKeys, [key]: true } }));
+    return task;
   },
 
   switchAgentAccount: async (envId, agent, accountId) => {
     const key = opKey(envId, agent);
+    const source = get().environments.find(env => env.id === envId);
     set((state) => ({
       switchingKeys: { ...state.switchingKeys, [key]: true },
     }));
@@ -256,9 +274,10 @@ export const useRemoteEnvironmentStore = create<RemoteEnvironmentStoreState>((se
       set((state) => ({
         environments: patchEnvironmentAgentState(
           state.environments,
-          envId,
+          source,
           agent,
           result.state,
+          result.status_save_error,
         ),
         switchingKeys: { ...state.switchingKeys, [key]: false },
       }));
@@ -273,6 +292,7 @@ export const useRemoteEnvironmentStore = create<RemoteEnvironmentStoreState>((se
 
   importRemoteAccount: async (envId, agent) => {
     const key = opKey(envId, agent);
+    const source = get().environments.find(env => env.id === envId);
     set((state) => ({
       importingKeys: { ...state.importingKeys, [key]: true },
     }));
@@ -281,9 +301,10 @@ export const useRemoteEnvironmentStore = create<RemoteEnvironmentStoreState>((se
       set((state) => ({
         environments: patchEnvironmentAgentState(
           state.environments,
-          envId,
+          source,
           agent,
           result.state,
+          result.status_save_error,
         ),
         importingKeys: { ...state.importingKeys, [key]: false },
       }));

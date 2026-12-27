@@ -240,6 +240,31 @@ impl AppServerPoller {
     }
 }
 
+// The profile write and the app-server's currently loaded login are separate
+// observations. This one-shot diagnostic must never change the switch result.
+async fn check_desktop_login(observation: ProfileOAuthIdentityObservation, url: Option<String>) {
+    let result = match observation {
+        ProfileOAuthIdentityObservation::Mismatched { .. } => "profile_mismatch",
+        ProfileOAuthIdentityObservation::Unknown { .. } => "profile_unknown",
+        ProfileOAuthIdentityObservation::Matched { observed, .. } => {
+            let Some(url) = url else { return };
+            let expression = format!("({})({}, {}, {})",
+                include_str!("codex_app_enhancements/session_login_check.js"),
+                activity::SESSION_RPC, json!(observed.user_id), json!(observed.account_id));
+            let value = timeout(Duration::from_secs(6), activity::evaluate_owned_target(&url, &expression))
+                .await.ok().flatten();
+            match value.as_ref().and_then(Value::as_str) {
+                Some("matched") => "matched",
+                Some("mode_mismatch") => "desktop_mode_mismatch",
+                Some("user_mismatch") => "desktop_user_mismatch",
+                Some("workspace_mismatch") => "desktop_workspace_mismatch",
+                _ => "desktop_unknown",
+            }
+        }
+    };
+    logger::log_info(&format!("[Codex Switch] desktop_login_check={result}"));
+}
+
 pub(super) async fn capture_auth_network(
     instance_id: String,
     profile_key: String,
@@ -247,12 +272,22 @@ pub(super) async fn capture_auth_network(
     bind_account_id: Option<String>,
     targets: Vec<CdpTarget>,
     gate: std::sync::Arc<tokio::sync::Semaphore>,
+    check_login: bool,
 ) {
     let started = crate::modules::codex_device_restrictions::now();
     let before =
         observe_profile_oauth_identity(profile_dir.clone(), bind_account_id.clone(), gate.clone())
             .await;
     let mut windows = JoinSet::new();
+    if check_login {
+        let url = targets.iter().find(|t| t.url.starts_with("app://-/index.html"))
+            .and_then(|t| t.websocket_url.clone());
+        let observation = before.clone();
+        windows.spawn(async move {
+            check_desktop_login(observation, url).await;
+            None
+        });
+    }
     for target in targets {
         let instance_id = instance_id.clone();
         let profile_key = profile_key.clone();

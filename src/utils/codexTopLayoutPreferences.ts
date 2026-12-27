@@ -1,4 +1,4 @@
-import { readDurableUiSetting, saveDurableUiSetting } from './durableUiSettings';
+import { readDurableUiSetting, saveDurableUiSetting, WORKSPACE_CODEX_TOP_KEY } from './durableUiSettings';
 import type { CodexTab } from '../components/CodexOverviewTabsHeader';
 
 export type CodexTopTabPlacement = 'top' | 'more';
@@ -71,7 +71,7 @@ export function moveCodexTopLayoutTab(
 
 /** Strict read for callers that must surface unavailable or corrupt storage. */
 export function loadCodexTopLayoutPreference(): CodexTopLayoutPreference {
-  const raw = readDurableUiSetting(CODEX_TOP_LAYOUT_STORAGE_KEY);
+  const raw = readDurableUiSetting(WORKSPACE_CODEX_TOP_KEY) ?? readDurableUiSetting(CODEX_TOP_LAYOUT_STORAGE_KEY);
   if (!raw) return createDefaultCodexTopLayout();
   const parsed: unknown = JSON.parse(raw);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
@@ -93,5 +93,5 @@ export function readCodexTopLayoutPreference(): CodexTopLayoutPreference {
 /** Failure propagates; only persisted changes are broadcast to other mounted views. */
 export async function writeCodexTopLayoutPreference(layout: CodexTopLayoutPreference): Promise<void> {
   const normalized = normalizeCodexTopLayout(layout);
-  await saveDurableUiSetting(CODEX_TOP_LAYOUT_STORAGE_KEY, JSON.stringify({ order: normalized.order }));
+  await saveDurableUiSetting(WORKSPACE_CODEX_TOP_KEY, JSON.stringify({ order: normalized.order }));
 }

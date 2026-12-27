@@ -57,11 +57,14 @@
     item.default_reasoning_level = defaultReasoningEffort;
     item.supported_reasoning_levels = levels;
   };
-  const applyVisionMetadata = (item, official) => {
+  const applyInputMetadata = (item, official) => {
     if (!item || typeof item !== "object") return;
     const meta = modelMeta[String(official || "").trim().toLowerCase()];
     const supportsImage = Boolean(meta && meta.vision);
     const modalities = supportsImage ? ["text", "image"] : ["text"];
+    const hasAudio = [item.inputModalities, item.input_modalities]
+      .some(inputs => Array.isArray(inputs) && inputs.includes("audio"));
+    if (meta?.audio === true || (meta?.audio == null && hasAudio)) modalities.push("audio");
     // Same dual-shape rule as reasoning metadata: the app reads one of these
     // depending on release, and a missing value would hide image input.
     item.inputModalities = modalities;
@@ -105,7 +108,7 @@
       isDefault: official === selectedModel,
     };
     applyReasoningMetadata(item);
-    applyVisionMetadata(item, official);
+    applyInputMetadata(item, official);
     return item;
   };
   const patchItem = (item) => {
@@ -123,7 +126,7 @@
     item.slug = official;
     item.id = official;
     applyReasoningMetadata(item);
-    applyVisionMetadata(item, official);
+    applyInputMetadata(item, official);
     return true;
   };
   // 只认真正的模型描述符：每一项都必须有 slug，并带模型展示字段。

@@ -386,6 +386,52 @@ fn preload_event(mut event: Value) -> Value {
     event
 }
 
+// Classification is for diagnostics only. Unrecognized envelopes are not
+// evidence that replay is safe. Never log upstream-supplied strings or IDs.
+#[derive(Debug, Default, PartialEq)]
+struct PreloadEvidence {
+    event: &'static str,
+    output_items: bool,
+    output_tokens: bool,
+    tool_call: bool,
+    delta: bool,
+    audio_field: bool,
+    execution_flag: bool,
+}
+
+fn preload_evidence(event: &Value) -> PreloadEvidence {
+    const KNOWN: &[&str] = &[
+        "response.created", "response.queued", "response.in_progress", "response.completed",
+        "response.done", "response.failed", "response.incomplete", "response.cancelled",
+        "response.output_item.added", "response.output_item.done", "response.output_text.delta",
+        "response.function_call_arguments.delta", "response.audio.delta", "response.metadata",
+        "codex.response.metadata", "error",
+    ];
+    let mut evidence = PreloadEvidence {
+        event: KNOWN.iter().copied().find(|kind| event["type"] == *kind).unwrap_or("other"),
+        ..Default::default()
+    };
+    let is_call = |item: &Value| item["type"].as_str().is_some_and(|kind| kind.ends_with("_call"));
+    for obj in [event, &event["response"], &event["body"], &event["body"]["response"],
+                &event["metadata"], &event["response"]["metadata"], &event["error"]] {
+        if !obj.is_object() { continue; }
+        for items in [obj["output"].as_array(), obj["output_items"].as_array()].into_iter().flatten() {
+            evidence.output_items |= !items.is_empty();
+            evidence.tool_call |= items.iter().any(is_call);
+        }
+        evidence.output_items |= obj["item"].is_object();
+        evidence.tool_call |= is_call(&obj["item"]) || obj["function_call"].is_object()
+            || obj["tool_calls"].as_array().is_some_and(|calls| !calls.is_empty());
+        evidence.delta |= !obj["delta"].is_null();
+        evidence.audio_field |= !obj["audio"].is_null();
+        evidence.execution_flag |= obj["execution_started"] == true || obj["executed"] == true;
+        evidence.output_tokens |= [&obj["output_tokens"], &obj["usage"]["output_tokens"],
+            &obj["usage"]["completion_tokens"], &obj["usage"]["reasoning_tokens"]]
+            .iter().any(|count| count.as_u64().is_some_and(|n| n > 0));
+    }
+    evidence
+}
+
 pub(super) async fn prime(
     state: &AppState,
     socket: &mut super::super::websocket_io::UpstreamSocket,
@@ -502,6 +548,14 @@ where
                             && !super::super::bootstrap::handshake(&event)
                         {
                             // Never replay possible model/tool output on another transport.
+                            let evidence = preload_evidence(&event);
+                            tracing::info!(target: "codex_api", request_id=tracker.diagnostic_request_id(),
+                                chunk_index=index + 1, chunk_count=plan.ranges.len() - 1, event_count=events,
+                                event_type=evidence.event, response_started, output_items=evidence.output_items,
+                                output_tokens=evidence.output_tokens, tool_call=evidence.tool_call,
+                                delta=evidence.delta, audio_field=evidence.audio_field,
+                                execution_flag=evidence.execution_flag, replay=false,
+                                "[NativeAPI][websocket] bootstrap=seed_output");
                             return Err(ServiceError::new(502, "websocket_context_seed_output",
                             "Upstream generated unexpected output during non-generating context preload"));
                         }
@@ -633,6 +687,25 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preload_diagnostics_distinguish_tool_output_from_unknown_audio_fields_without_content() {
+        let output = preload_evidence(&json!({"type":"response.completed","response":{
+            "output":[{"type":"function_call","name":"private","arguments":"private"}],
+            "usage":{"output_tokens":4}
+        }}));
+        assert_eq!(output, PreloadEvidence {
+            event:"response.completed", output_items:true, output_tokens:true, tool_call:true,
+            ..Default::default()
+        });
+        let unknown = preload_evidence(&json!({"type":"private","response":{
+            "audio":{"private":"private"},"output":[],"usage":{"output_tokens":0}
+        }}));
+        assert_eq!(unknown, PreloadEvidence { event:"other", audio_field:true, ..Default::default() });
+        let partial = preload_evidence(&json!({"body":{"response":{"executed":true,"delta":"private"}}}));
+        assert!(partial.delta && partial.execution_flag);
+        assert!(!format!("{output:?}{unknown:?}{partial:?}").contains("private"));
+    }
 
     #[test]
     fn explicit_input_rejection_preserves_audio_too_large_error_event() {

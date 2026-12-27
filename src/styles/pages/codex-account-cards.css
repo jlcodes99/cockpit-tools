@@ -2254,12 +2254,6 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   cursor: not-allowed;
 }
 
-@media (max-width: 640px) {
-  .codex-group-entry-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* 空状态 */
 .codex-accounts-page .empty-state {
   display: flex;

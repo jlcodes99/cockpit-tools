@@ -35,6 +35,20 @@ struct ExtensionCredential {
     pub refresh_token: Option<String>,
     #[serde(rename = "projectId", alias = "project_id")]
     pub project_id: Option<String>,
+    #[serde(flatten)]
+    grant: SyncedGrant,
+}
+
+/// Extension storage and WebSocket sync may provide the same optional
+/// client markers as a pasted export. Do not keep other unknown fields.
+#[derive(Debug, Clone, Copy)]
+pub struct SyncedGrant(pub(crate) Option<LoginMode>);
+
+impl<'de> Deserialize<'de> for SyncedGrant {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self(import_grant(&value)))
+    }
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -403,20 +417,31 @@ pub(crate) async fn import_from_system_credential(
     Ok(account)
 }
 
-// Remote imports, extension sync and the WebSocket API keep their unified flow.
-pub(crate) async fn unified_import_token(
+// Synced grants keep their CLI ownership check. Only a rejected, unmarked
+// grant can try the other client. Missing CLI or transport errors stay errors.
+pub(crate) async fn import_synced_token(
     refresh_token: String,
     expected: Option<&str>,
+    hint: Option<LoginMode>,
 ) -> Result<(models::TokenData, String), String> {
-    import_token(refresh_token, expected, Some(LoginMode::Unified)).await
+    import_token_with_source(refresh_token, expected, hint, false).await
 }
 
 fn grant_rejected(error: &str) -> bool {
+    // Some agy builds report an unrecognized seeded grant only as a sign-in
+    // prompt. Match the specific usage error, never a generic renewal failure.
+    if error.lines().eq([
+        "ANTIGRAVITY_RENEWAL_FAILED",
+        "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.",
+    ]) {
+        return true;
+    }
     matches!(
         error.lines().next().unwrap_or_default().split(':').next(),
         Some(
             "error_code=invalid_grant"
                 | "error_code=unauthorized_client"
+                | "error_code=invalid_client"
                 | "error_code=invalid_token"
                 | "invalid_grant"
         )
@@ -442,6 +467,15 @@ pub(crate) async fn import_token(
     expected: Option<&str>,
     hint: Option<LoginMode>,
 ) -> Result<(models::TokenData, String), String> {
+    import_token_with_source(refresh_token, expected, hint, true).await
+}
+
+async fn import_token_with_source(
+    refresh_token: String,
+    expected: Option<&str>,
+    hint: Option<LoginMode>,
+    allow_direct_legacy: bool,
+) -> Result<(models::TokenData, String), String> {
     let refreshed = detect_grant(hint, |mode| refresh_import(&refresh_token, mode)).await;
     let (mut token, email) = match refreshed {
         Ok(token) => {
@@ -449,7 +483,7 @@ pub(crate) async fn import_token(
             (token, email)
         }
         Err(error)
-            if hint != Some(LoginMode::Unified)
+            if allow_direct_legacy && hint != Some(LoginMode::Unified)
                 && matches!(
                     error.as_str(),
                     "ANTIGRAVITY_UNIFIED_CLI_REQUIRED" | "ANTIGRAVITY_UNIFIED_CLI_OUTDATED"
@@ -860,34 +894,36 @@ fn import_refresh_token(entry: &serde_json::Value) -> Option<String> {
 
 // A compact export may contain only email + refresh_token, just like the
 // paste box. Missing metadata is not proof of a legacy grant.
-fn import_grant(entry: &serde_json::Value) -> Option<LoginMode> {
+pub(crate) fn import_grant(entry: &serde_json::Value) -> Option<LoginMode> {
     let token = entry
         .get("token")
         .filter(|value| value.is_object())
         .unwrap_or(entry);
-    let client = token["oauth_client_key"]
-        .as_str()
-        .or_else(|| entry["oauth_client_key"].as_str());
+    let client = [token, entry].into_iter().find_map(|source| {
+        ["oauth_client_key", "oauthClientKey"].into_iter().find_map(|key|
+            source[key].as_str().map(str::trim).filter(|value| !value.is_empty()))
+    });
     if entry["unified"] == true
         || token["unified"] == true
         || modules::oauth::is_unified_oauth_metadata(
             client,
             token["granted_scopes"]
                 .as_str()
-                .or_else(|| token["scope"].as_str()),
+                .or_else(|| token["grantedScopes"].as_str())
+                .or_else(|| token["scope"].as_str())
+                .or_else(|| entry["granted_scopes"].as_str())
+                .or_else(|| entry["grantedScopes"].as_str())
+                .or_else(|| entry["scope"].as_str()),
             token["id_token"]
                 .as_str()
-                .or_else(|| entry["id_token"].as_str()),
+                .or_else(|| token["idToken"].as_str())
+                .or_else(|| entry["id_token"].as_str())
+                .or_else(|| entry["idToken"].as_str()),
         )
     {
         return Some(LoginMode::Unified);
     }
-    if client.is_some_and(|key| {
-        key.trim()
-            .eq_ignore_ascii_case(modules::oauth::DEFAULT_OAUTH_CLIENT_KEY)
-    }) || entry["unified"] == false
-        || token["unified"] == false
-    {
+    if client.is_some() || entry["unified"] == false || token["unified"] == false {
         return Some(LoginMode::Legacy);
     }
     None
@@ -973,6 +1009,34 @@ pub struct FileImportFailure {
 
 #[cfg(test)]
 mod import_json_tests {
+    #[test]
+    fn extension_and_websocket_respect_explicit_grants_and_detect_unmarked_tokens() {
+        use crate::modules::websocket::WsMessage;
+        for (extra, expected) in [
+            (serde_json::json!({}), None),
+            (serde_json::json!({"oauthClientKey":"  "}), None),
+            (serde_json::json!({"oauthClientKey":"legacy_client"}), Some(LoginMode::Legacy)),
+            (serde_json::json!({"oauthClientKey":"antigravity_unified","token":{"oauth_client_key":" "}}), Some(LoginMode::Unified)),
+            (serde_json::json!({"unified":false}), Some(LoginMode::Legacy)),
+            (serde_json::json!({"oauthClientKey":"antigravity_enterprise"}), Some(LoginMode::Legacy)),
+            (serde_json::json!({"oauth_client_key":"antigravity_unified"}), Some(LoginMode::Unified)),
+        ] {
+            let mut payload = serde_json::json!({
+                "email":"test@example.invalid", "refresh_token":"fixture","request_id":"test"
+            });
+            payload.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            for source in [payload.clone(), serde_json::json!({"accounts":{"key":payload}})] {
+                let items = parse_extension_credentials_payload(&source.to_string()).unwrap();
+                assert_eq!(items.into_values().next().unwrap().grant.0, expected);
+            }
+            let msg = serde_json::json!({"type":"request.add_account","payload":payload});
+            let WsMessage::AddAccount { grant, .. } = serde_json::from_value(msg).unwrap() else {
+                panic!("expected account import");
+            };
+            assert_eq!(grant.0, expected);
+        }
+    }
+
     #[test]
     fn reimporting_a_login_preserves_the_other_grant_only_in_local_storage() {
         use crate::models::{Account, TokenData};
@@ -1072,6 +1136,7 @@ mod import_json_tests {
     #[tokio::test]
     async fn bare_token_only_changes_grant_on_refresh_rejection() {
         use LoginMode::*;
+        let signed_out = "ANTIGRAVITY_RENEWAL_FAILED\nError: Please sign in to view account usage. Launch the CLI without arguments to sign in.";
         for (hint, reason, expected) in [
             (
                 None,
@@ -1079,6 +1144,16 @@ mod import_json_tests {
                 vec![Unified, Legacy],
             ),
             (None, "[transient_transport]", vec![Unified]),
+            (None, signed_out, vec![Unified, Legacy]),
+            (None, "error_code=invalid_client: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE", vec![Unified, Legacy]),
+            (None, "error_code=access_denied: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE", vec![Unified]),
+            (None, "ANTIGRAVITY_RENEWAL_FAILED\nvalidation_required", vec![Unified]),
+            (None, "ANTIGRAVITY_RENEWAL_FAILED\nterms of service", vec![Unified]),
+            (None, "ANTIGRAVITY_UNIFIED_CLI_REQUIRED", vec![Unified]),
+            (None, "ANTIGRAVITY_UNIFIED_CLI_OUTDATED", vec![Unified]),
+            (Some(Unified), signed_out, vec![Unified]),
+            (Some(Legacy), signed_out, vec![Legacy]),
+            (None, "ANTIGRAVITY_RENEWAL_FAILED", vec![Unified]),
             (None, "ANTIGRAVITY_RENEWAL_FAILED\nstatus=429", vec![Unified]),
             (Some(Legacy), "invalid_grant", vec![Legacy]),
             (Some(Unified), "invalid_grant", vec![Unified]),
@@ -1436,7 +1511,7 @@ pub async fn import_from_extension_credentials(
             continue;
         }
 
-        match unified_import_token(refresh_token, Some(&email)).await {
+        match import_synced_token(refresh_token, Some(&email), item.grant.0).await {
             Ok((mut token, verified_email)) => {
                 token.project_id = item.project_id.clone();
                 match modules::add_account(verified_email, None, token) {

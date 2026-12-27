@@ -75,7 +75,30 @@ pub async fn trae_get_instance_defaults(
 pub async fn trae_list_instances(
     platform_id: Option<String>,
 ) -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    use modules::trae_account::TraePlatformKind;
+    static TRAE: InstanceList<InstanceProfileView> = InstanceList::new();
+    static SOLO: InstanceList<InstanceProfileView> = InstanceList::new();
+    static CN: InstanceList<InstanceProfileView> = InstanceList::new();
+    static SOLO_CN: InstanceList<InstanceProfileView> = InstanceList::new();
     let platform = parse_platform(platform_id)?;
+    let reader = match platform {
+        TraePlatformKind::Trae => &TRAE,
+        TraePlatformKind::TraeSolo => &SOLO,
+        TraePlatformKind::TraeCn => &CN,
+        TraePlatformKind::TraeSoloCn => &SOLO_CN,
+    };
+    reader
+        .read(platform.provider_key(), move || {
+            read_instance_list(platform)
+        })
+        .await
+}
+
+fn read_instance_list(
+    platform: modules::trae_account::TraePlatformKind,
+) -> Result<Vec<InstanceProfileView>, String> {
+    let entries = modules::process::collect_trae_process_entries_for_platform(platform);
     let store = modules::trae_instance::load_instance_store_for_platform(platform)?;
     let default_dir =
         modules::trae_instance::get_default_trae_user_data_dir_for_platform(platform)?;
@@ -87,7 +110,12 @@ pub async fn trae_list_instances(
         .into_iter()
         .map(|instance| {
             let running_pid =
-                resolve_running_pid(platform, instance.last_pid, Some(&instance.user_data_dir));
+                modules::process::resolve_trae_pid_from_entries_for_platform(
+                    instance.last_pid,
+                    Some(&instance.user_data_dir),
+                    &entries,
+                    platform,
+                );
             let running = running_pid.is_some();
             let initialized = is_profile_initialized(&instance.user_data_dir);
             let mut view = InstanceProfileView::from_profile(instance, running, initialized);
@@ -96,7 +124,12 @@ pub async fn trae_list_instances(
         })
         .collect();
 
-    let default_pid = resolve_running_pid(platform, default_settings.last_pid, None);
+    let default_pid = modules::process::resolve_trae_pid_from_entries_for_platform(
+        default_settings.last_pid,
+        None,
+        &entries,
+        platform,
+    );
     result.push(InstanceProfileView {
         id: DEFAULT_INSTANCE_ID.to_string(),
         name: String::new(),

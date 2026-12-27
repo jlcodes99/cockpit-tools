@@ -173,27 +173,28 @@ async fn dispatch_inner(
             }
         }
     } else { None };
-    let choice = if acp {
-        let thread = match &continuation {
-            Some(entry) => Some(entry.thread_id.clone()),
-            None => super::identity::acp_ids(&input.headers, &input.body)?.0,
-        };
-        if let Some(thread) = thread {
+    let (choice, prediction) = if acp {
+        let resolved = async {
+            let (thread, origin, inherit, is_prediction) = super::identity::acp_choice_context(
+                &input.headers, &input.body, continuation.as_ref().map(|entry| entry.thread_id.as_str()),
+            )?;
+            if thread.is_none() && !is_prediction { return Ok((None, None)); }
             let identity = state.identity.clone();
             let caller = input.caller.id.clone();
-            let resolved = async {
-                let saved = super::blocking::run_tracked(&state, move || identity.acp_thread_choice(&caller, &thread)).await?;
-                super::identity::thread_choice::resolve(&state, &input.caller, saved).await
-            }.await;
-            match resolved {
-                Ok(value) => value,
-                Err(error) => {
-                    input.tracker.fail(&error).await;
-                    return Err(error);
-                }
+            let (saved, prediction) = super::blocking::run_tracked(&state, move || {
+                identity.acp_thread_choice(&caller, thread.as_deref(), origin.as_deref(), inherit, is_prediction)
+            }).await?;
+            let choice = super::identity::thread_choice::resolve(&state, &input.caller, saved).await?;
+            Ok::<_, ServiceError>((choice, prediction))
+        }.await;
+        match resolved {
+            Ok(value) => value,
+            Err(error) => {
+                input.tracker.fail(&error).await;
+                return Err(error);
             }
-        } else { None }
-    } else { None };
+        }
+    } else { (None, None) };
     let member = choice.as_deref().or_else(|| continuation.as_ref().and_then(|entry| entry.preferred.as_deref()));
     // A native compaction acts on an existing upstream session. A different
     // member can take the next prompt, but has no such session to compact.
@@ -209,6 +210,12 @@ async fn dispatch_inner(
             state.host.workbuddy_delegate_route(&input.caller, public_model, member, require_member, effort, &[]),
         ) => selected.unwrap_or_else(|_| Err(ServiceError::new(504, "workbuddy_grant_timeout", "Dedicated native grant lookup timed out"))),
     };
+    if let (Some(prediction), Ok(Some(selection))) = (&prediction, &selected) {
+        if let Err(error) = prediction.check(&state, &selection.route).await {
+            input.tracker.fail(&error).await;
+            return Err(error);
+        }
+    }
     if let (Some(requested), Ok(route)) = (&choice, &selected) {
         if route.as_ref().is_none_or(|v| &v.route.account_id != requested) {
             let error = mapping::choice_unavailable();
@@ -228,7 +235,9 @@ async fn dispatch_inner(
         Ok(Some(selection)) => {
             // This delegate owns a separate transport and a potentially long-lived actor.
             input.tracker.large_upload = None;
-            return Box::pin(super::workbuddy_delegate::dispatch(state, input, selection, compact, local, choice.is_some())).await;
+            return Box::pin(super::workbuddy_delegate::dispatch(
+                state, input, selection, compact, local, choice.is_some(), prediction,
+            )).await;
         }
         Err(error) => {
             input.tracker.fail(&error).await;

@@ -826,7 +826,7 @@ async fn activate_provider_gateway_after_switch_if_needed(
 
 // The account list can retain A after the default instance was switched to B
 // from the provider manager. Importing A must not undo that explicit switch.
-fn imported_account_owns_default_profile(home: &Path, account: &CodexAccount) -> Result<bool, String> {
+pub(crate) fn imported_account_owns_default_profile(home: &Path, account: &CodexAccount) -> Result<bool, String> {
     use crate::modules::{codex_instance, codex_local_access};
     let settings = codex_instance::load_default_settings()?;
     if !settings.follow_local_account {

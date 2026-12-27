@@ -24,6 +24,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ResultSegments } from '../components/workspace/features/ResultSegments';
 import { useSideNavEntries } from '../components/layout/useSideNavEntries';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import {
@@ -63,6 +64,7 @@ import {
   type Column,
   type Kind,
   type Row,
+  type SkillOrder,
   type Target,
 } from '../components/client-extensions/matrix';
 import * as api from '../services/clientExtensionsService';
@@ -120,6 +122,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
     useInventory(kind);
   const [query, setQuery] = useState('');
   const [diff, setDiff] = useState(false);
+  const [activity, setActivity] = useState<'all' | 'active' | 'inactive'>('all');
   const [scope, setScope] = useState('');
   const [onlyOn, setOnlyOn] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
@@ -137,7 +140,8 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
     }
   });
   const scroll = useRef<HTMLDivElement>(null);
-  const rows = useMemo(() => rowsFor(data), [data]);
+  const [skillOrder, setSkillOrder] = useState<SkillOrder>('name');
+  const rows = useMemo(() => rowsFor(data, mcp ? 'name' : skillOrder), [data, mcp, skillOrder]);
   const { sidebarMenuEntries, moreMenuEntries } = useSideNavEntries();
   const inventory = data?.targets ?? noTargets;
   const all = useMemo(
@@ -175,10 +179,14 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
   const windowed = visibleWindow(visible, focused ? [] : selectedLayout.pinned, limit, start);
   const columns = windowed.columns;
   const diffCount = rows.filter((r) => r.differs).length;
-  const filtered = useMemo(
+  const matching = useMemo(
     () => filterRows(rows, query, diff, onlyOn && focused ? focused.targets : null),
     [rows, query, diff, onlyOn, focused],
   );
+  const activityFilter = !focused ? activity : 'all';
+  const filtered = useMemo(() => activityFilter === 'all' ? matching
+    : matching.filter(row => (row.activeCount > 0) === (activityFilter === 'active')), [matching, activityFilter]);
+  const activeRows = !focused ? matching.reduce((total, row) => total + Number(row.activeCount > 0), 0) : 0;
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const index = Math.min(page, pages - 1);
   const displayed = filtered.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE);
@@ -199,7 +207,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
 
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
-  }, [query, diff, index, onlyOn]);
+  }, [query, diff, index, onlyOn, activityFilter, skillOrder]);
   const resetRows = () => {
     setPage(0);
     setChecked([]);
@@ -209,8 +217,9 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
     setStart(0);
     setExpanded(null);
     setScope(key);
+    setActivity('all');
     setOnlyOn(false);
-    if (onlyOn) resetRows();
+    if (onlyOn || activityFilter !== 'all') resetRows();
   };
   const open = (next: Modal | null) => {
     clearDialogError();
@@ -491,6 +500,14 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
           </button>
         </div>
       </header>
+      {!focused && rows.length > 0 && (
+        <ResultSegments<typeof activity> name={t('common.status')} value={activity}
+          onChange={value => { setActivity(value); resetRows(); }} items={[
+            { value: 'all', label: t('accounts.filters.all'), count: matching.length },
+            { value: 'active', label: t(mcp ? 'common.enabled' : 'clientExtensions.matrix.installed'), count: activeRows },
+            { value: 'inactive', label: t(mcp ? 'workspaceUi.notEnabled' : 'clientExtensions.status.notInstalled'), count: matching.length - activeRows },
+          ]} />
+      )}
       <section className="cx-sheet">
         <div className="cx-tools">
           <label className="cx-search">
@@ -507,6 +524,25 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
             />
           </label>
           <div className="cx-tools-end">
+            {!mcp && (
+              <SingleSelectDropdown
+                className="cx-picker cx-sort-picker"
+                ariaLabel={t('common.shared.sortLabel')}
+                variant="compact"
+                menuWidth={230}
+                value={skillOrder}
+                options={[
+                  { value: 'name', label: t('common.shared.sort.name') },
+                  { value: 'installed', label: t('clientExtensions.matrix.installedFirst') },
+                  { value: 'platforms', label: t('clientExtensions.matrix.mostPlatforms') },
+                ]}
+                onChange={(value) => {
+                  setSkillOrder(value as SkillOrder);
+                  setPage(0);
+                  setExpanded(null);
+                }}
+              />
+            )}
             {focused && (
               <IconButton label={t('clientExtensions.matrix.platforms')} onClick={() => focus('')}>
                 <ChevronLeft size={16} />
@@ -709,14 +745,22 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
             </table>
           )}
           {!data && reading ? (
-            <div className="cx-empty">
+            <div className="cx-empty" role="status">
               <Loader2 size={20} className="cx-spin" />
               {t('common.loading')}
+            </div>
+          ) : data && rows.length === 0 ? (
+            <div className="cx-empty" role="status">
+              {mcp ? <PlugZap size={24} /> : <Blocks size={24} />}
+              <strong>{t(mcp ? 'clientExtensions.common.emptyMcp' : 'clientExtensions.common.emptySkills')}</strong>
+              <button type="button" className="cx-text" onClick={add} disabled={busy}>
+                {t(mcp ? 'clientExtensions.mcp.addServer' : 'clientExtensions.matrix.addSkill')}
+              </button>
             </div>
           ) : (
             data &&
             !displayed.length && (
-              <div className="cx-empty">
+              <div className="cx-empty" role="status">
                 <Search size={24} />
                 <strong>{t('clientExtensions.common.noMatchingTitle')}</strong>
                 <button
@@ -724,6 +768,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
                   onClick={() => {
                     setQuery('');
                     setDiff(false);
+                    setActivity('all');
                     setOnlyOn(false);
                     resetRows();
                   }}

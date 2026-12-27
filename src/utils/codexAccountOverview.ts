@@ -264,7 +264,7 @@ export function buildCodexOverviewSortOptions(
     },
     {
       value: "weekly_reset",
-      label: t("codex.sort.weeklyReset", "按周配额重置时间"),
+      label: t("common.shared.sort.weeklyReset"),
     },
     {
       value: "hourly_reset",

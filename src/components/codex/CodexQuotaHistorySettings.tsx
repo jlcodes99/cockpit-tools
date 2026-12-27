@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { createPortal } from "react-dom";
-import { Database, HardDrive, List, RefreshCw, Trash2, X } from "lucide-react";
+import { ChevronDown, Database, HardDrive, List, RefreshCw, Trash2, X } from "lucide-react";
 import { useEscCloseTopmost } from "../../hooks/useEscClose";
 import { useModalFocusTrap } from "../../hooks/useModalFocusTrap";
 import { useModalScrollLock } from "../../hooks/useModalScrollLock";
@@ -141,6 +141,7 @@ function QuotaHistoryStorageControls({ onClose }: { onClose: () => void }) {
   const latestStats = useRef(0);
   const settingsErrorRef = useRef<HTMLParagraphElement>(null);
   const cleanupErrorRef = useRef<HTMLParagraphElement>(null);
+  const cleanupPanel = useRef<HTMLDetailsElement>(null);
   const eligible = accounts.filter((account) => !isCodexApiKeyAccount(account));
   const privacy = isPrivacyModeEnabledByDefault();
   const accountOptions = eligible.map((account) => ({
@@ -187,7 +188,10 @@ function QuotaHistoryStorageControls({ onClose }: { onClose: () => void }) {
   }, [loadSettings, loadStats]);
   useEffect(() => {
     if (settingsError) settingsErrorRef.current?.scrollIntoView({ block: "nearest" });
-    if (cleanupError) cleanupErrorRef.current?.scrollIntoView({ block: "nearest" });
+    if (cleanupError && cleanupPanel.current) {
+      cleanupPanel.current.open = true;
+      cleanupErrorRef.current?.scrollIntoView({ block: "nearest" });
+    }
   }, [settingsError, cleanupError]);
 
   const updateDraft = (change: Partial<Draft>) => {
@@ -306,7 +310,7 @@ function QuotaHistoryStorageControls({ onClose }: { onClose: () => void }) {
         </div>}
         {!draft && !settingsFailed && <p role="status">{t("common.loading")}</p>}
         {draft && <>
-          <section className="quota-history-storage__section">
+          <section className="quota-history-storage__section quota-history-storage__default">
             <h3>{t(key("defaultAccount"))}</h3>
             <SingleSelectDropdown variant="compact" className="quota-history-storage__select"
               value={eligible.find((account) => account.id === draft.defaultAccountId)?.id ?? ""}
@@ -354,64 +358,72 @@ function QuotaHistoryStorageControls({ onClose }: { onClose: () => void }) {
             </div>
           </section>
         </>}
-        <section className="quota-history-storage__section quota-history-storage__cleanup">
-          <h3><Trash2 size={15} aria-hidden="true" />{t(key("cleanup"))}</h3>
-          <div className="quota-history-storage__grid">
-            <div className="quota-history-storage__field">
-              <span>{t(key("cleanupAccounts"))}</span>
-              <SingleSelectDropdown variant="compact" className="quota-history-storage__select" value={cleanupAccount}
-                ariaLabel={t(key("cleanupAccounts"))} disabled={!!busy}
-                options={[{ value: "", label: t(key("allAccounts")) }, ...accountOptions]}
-                onChange={(value) => { clearPreview(); setCleanupAccount(value); }} />
+        <details className="quota-history-storage__cleanup" ref={cleanupPanel}
+          onToggle={event => {
+            if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "nearest" });
+          }}>
+          <summary>
+            <Trash2 size={16} aria-hidden="true" />{t(key("cleanup"))}
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className="quota-history-storage__section">
+            <div className="quota-history-storage__grid">
+              <div className="quota-history-storage__field">
+                <span>{t(key("cleanupAccounts"))}</span>
+                <SingleSelectDropdown variant="compact" className="quota-history-storage__select" value={cleanupAccount}
+                  ariaLabel={t(key("cleanupAccounts"))} disabled={!!busy}
+                  options={[{ value: "", label: t(key("allAccounts")) }, ...accountOptions]}
+                  onChange={(value) => { clearPreview(); setCleanupAccount(value); }} />
+              </div>
+              <div className="quota-history-storage__field">
+                <span>{t(key("cleanupRange"))}</span>
+                <SingleSelectDropdown variant="compact" className="quota-history-storage__select" value={cleanupKind}
+                  ariaLabel={t(key("cleanupRange"))} disabled={!!busy}
+                  options={(["expired", "dates", "all"] as const).map((kind) => ({ value: kind, label: t(key(kind)) }))}
+                  onChange={(value) => { clearPreview(); setCleanupKind(value as CleanupKind); }} />
+              </div>
             </div>
-            <div className="quota-history-storage__field">
-              <span>{t(key("cleanupRange"))}</span>
-              <SingleSelectDropdown variant="compact" className="quota-history-storage__select" value={cleanupKind}
-                ariaLabel={t(key("cleanupRange"))} disabled={!!busy}
-                options={(["expired", "dates", "all"] as const).map((kind) => ({ value: kind, label: t(key(kind)) }))}
-                onChange={(value) => { clearPreview(); setCleanupKind(value as CleanupKind); }} />
-            </div>
+            {cleanupKind === "dates" && <div className="quota-history-storage__grid">
+              <label className="quota-history-storage__field">{t(key("fromDate"))}
+                <input type="date" value={fromDate} disabled={!!busy}
+                  onChange={(event) => { clearPreview(); setFromDate(event.target.value); }} />
+              </label>
+              <label className="quota-history-storage__field">{t(key("toDate"))}
+                <input type="date" value={toDate} disabled={!!busy}
+                  onChange={(event) => { clearPreview(); setToDate(event.target.value); }} />
+              </label>
+              {fromDate && toDate && !validDates && <span role="alert" className="quota-history-storage__error quota-history-storage__date-error">
+                {t(key("invalidDates"))}
+              </span>}
+            </div>}
+            {cleanupError && <p className="quota-history-storage__error" role="alert" ref={cleanupErrorRef}>
+              {t(key("cleanupFailed"))}
+            </p>}
+            {preview ? <div className="quota-history-storage__row quota-history-storage__preview">
+              <span role="status">{t(key("previewCount"), { records: number.format(preview.count) })}</span>
+              <div className="quota-history-storage__preview-actions">
+                <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={clearPreview}>{t("common.cancel")}</button>
+                <button type="button" className="btn btn-danger btn-sm" disabled={!!busy || preview.count === 0}
+                  onClick={() => void run("delete", async () => {
+                    const count = await invoke<number>("codex_quota_history_cleanup", { range: preview.range });
+                    setPreview(undefined);
+                    setNotice(count);
+                    void loadStats();
+                  })}>{t(busy === "delete" ? "common.loading" : key("confirmCleanup"))}</button>
+              </div>
+            </div> : <div className="quota-history-storage__row">
+              <button type="button" className="btn btn-secondary btn-sm"
+                disabled={!!busy || (cleanupKind === "dates" && !validDates)}
+                onClick={() => void run("preview", async () => {
+                  setPreview(await invoke<CleanupPreview>("codex_quota_history_cleanup_preview", {
+                    accountId: cleanupAccount || null,
+                    selection: cleanupKind === "dates" ? { kind: "dates", from, to } : { kind: cleanupKind },
+                  }));
+                })}>{t(busy === "preview" ? "common.loading" : key("preview"))}</button>
+              {typeof notice === "number" && <span role="status">{t(key("deleted"), { records: number.format(notice) })}</span>}
+            </div>}
           </div>
-          {cleanupKind === "dates" && <div className="quota-history-storage__grid">
-            <label className="quota-history-storage__field">{t(key("fromDate"))}
-              <input type="date" value={fromDate} disabled={!!busy}
-                onChange={(event) => { clearPreview(); setFromDate(event.target.value); }} />
-            </label>
-            <label className="quota-history-storage__field">{t(key("toDate"))}
-              <input type="date" value={toDate} disabled={!!busy}
-                onChange={(event) => { clearPreview(); setToDate(event.target.value); }} />
-            </label>
-            {fromDate && toDate && !validDates && <span role="alert" className="quota-history-storage__error quota-history-storage__date-error">
-              {t(key("invalidDates"))}
-            </span>}
-          </div>}
-          {cleanupError && <p className="quota-history-storage__error" role="alert" ref={cleanupErrorRef}>
-            {t(key("cleanupFailed"))}
-          </p>}
-          {preview ? <div className="quota-history-storage__row quota-history-storage__preview">
-            <span role="status">{t(key("previewCount"), { records: number.format(preview.count) })}</span>
-            <div className="quota-history-storage__preview-actions">
-              <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={clearPreview}>{t("common.cancel")}</button>
-              <button type="button" className="btn btn-danger btn-sm" disabled={!!busy || preview.count === 0}
-                onClick={() => void run("delete", async () => {
-                  const count = await invoke<number>("codex_quota_history_cleanup", { range: preview.range });
-                  setPreview(undefined);
-                  setNotice(count);
-                  void loadStats();
-                })}>{t(busy === "delete" ? "common.loading" : key("confirmCleanup"))}</button>
-            </div>
-          </div> : <div className="quota-history-storage__row">
-            <button type="button" className="btn btn-secondary btn-sm"
-              disabled={!!busy || (cleanupKind === "dates" && !validDates)}
-              onClick={() => void run("preview", async () => {
-                setPreview(await invoke<CleanupPreview>("codex_quota_history_cleanup_preview", {
-                  accountId: cleanupAccount || null,
-                  selection: cleanupKind === "dates" ? { kind: "dates", from, to } : { kind: cleanupKind },
-                }));
-              })}>{t(busy === "preview" ? "common.loading" : key("preview"))}</button>
-            {typeof notice === "number" && <span role="status">{t(key("deleted"), { records: number.format(notice) })}</span>}
-          </div>}
-        </section>
+        </details>
         {settingsError && <p className="quota-history-storage__error" role="alert" ref={settingsErrorRef}>{t(key("saveFailed"))}</p>}
       </div>
       <footer className="modal-footer quota-history-storage__footer">

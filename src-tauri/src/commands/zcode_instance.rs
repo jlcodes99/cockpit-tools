@@ -18,7 +18,15 @@ fn default_view() -> Result<InstanceProfileView, String> {
     let settings = store.default_settings;
     let dir = modules::zcode_instance::get_default_user_data_dir()?;
     let pid = modules::zcode_instance::resolve_pid(None, settings.last_pid);
-    Ok(InstanceProfileView {
+    Ok(default_view_for(&dir, settings, pid))
+}
+
+fn default_view_for(
+    dir: &Path,
+    settings: crate::models::instance::DefaultInstanceSettings,
+    pid: Option<u32>,
+) -> InstanceProfileView {
+    InstanceProfileView {
         id: DEFAULT_INSTANCE_ID.to_string(),
         name: String::new(),
         user_data_dir: dir.to_string_lossy().to_string(),
@@ -29,10 +37,10 @@ fn default_view() -> Result<InstanceProfileView, String> {
         last_launched_at: None,
         last_pid: pid,
         running: pid.is_some(),
-        initialized: modules::zcode_instance::is_profile_initialized(&dir, true),
+        initialized: modules::zcode_instance::is_profile_initialized(dir, true),
         is_default: true,
         follow_local_account: false,
-    })
+    }
 }
 
 fn inject_bound_account(root: Option<&Path>, account_id: Option<&str>) -> Result<(), String> {
@@ -54,19 +62,35 @@ pub async fn zcode_get_instance_defaults() -> Result<modules::instance::Instance
 
 #[tauri::command]
 pub async fn zcode_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("zcode", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::zcode_instance::load_instance_store()?;
+    let dir = modules::zcode_instance::get_default_user_data_dir()?;
+    let entries = modules::zcode_instance::collect_process_entries();
     let mut values: Vec<InstanceProfileView> = store
         .instances
         .into_iter()
         .map(|profile| {
-            let pid = modules::zcode_instance::resolve_pid(
+            let pid = modules::zcode_instance::resolve_pid_from_entries(
                 Some(Path::new(&profile.user_data_dir)),
                 profile.last_pid,
+                &dir,
+                &entries,
             );
             to_view(profile, pid)
         })
         .collect();
-    values.push(default_view()?);
+    let pid = modules::zcode_instance::resolve_pid_from_entries(
+        None,
+        store.default_settings.last_pid,
+        &dir,
+        &entries,
+    );
+    values.push(default_view_for(&dir, store.default_settings, pid));
     Ok(values)
 }
 

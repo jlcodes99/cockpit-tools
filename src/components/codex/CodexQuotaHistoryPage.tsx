@@ -152,6 +152,7 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName, poolIds, p
     <>
       <SingleSelectDropdown variant="compact" value={accountId} onChange={setPreferredAccountId}
         className="codex-quota-history__account"
+        search={{ label: t('workspaceUi.searchAccounts'), emptyLabel: t('workspaceUi.noMatches') }}
         ariaLabel={t("codex.quotaHistory.account")}
         options={eligible.map((account) => ({ value: account.id, label: resolveDisplayName(account), badge: <CodexAccountPlanBadge account={account} /> }))} />
       <div className="codex-quota-history__periods" role="group" aria-label={t("codex.quotaHistory.title")}>
@@ -286,6 +287,7 @@ function QuotaHistoryChart({ points, period, interval }: {
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language;
+  const [isolated, setIsolated] = useState<(typeof SERIES)[number]['key'] | null>(null);
   const [active, setActive] = useState<number | null>(null);
   const chartRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(QUOTA_PLOT.width);
@@ -326,12 +328,19 @@ function QuotaHistoryChart({ points, period, interval }: {
         <div className="codex-quota-history__metrics">
           {SERIES.map((line) => {
             const remaining = selected[line.key];
-            return <div key={line.key} className={`codex-quota-history__metric codex-quota-history__${line.css}`}>
+            const content = <>
               <span><i aria-hidden="true" />{t(line.label)}</span>
               <strong data-missing={remaining === null}>
                 {remaining === null ? t("codex.quotaHistory.noValue") : percent.format(remaining / 100)}
               </strong>
-            </div>;
+            </>;
+            const className = 'codex-quota-history__metric codex-quota-history__' + line.css;
+            return (
+              <button key={line.key} type="button" className={className + ' workspace-history-legend'}
+                aria-pressed={isolated === line.key} onClick={() => setIsolated(isolated === line.key ? null : line.key)}>
+                {content}
+              </button>
+            );
           })}
         </div>
         <time dateTime={new Date(selected.observedAt).toISOString()}>{detailTime.format(selected.observedAt)}</time>
@@ -354,6 +363,7 @@ function QuotaHistoryChart({ points, period, interval }: {
         {active !== null && <line x1={x(selected.observedAt)} x2={x(selected.observedAt)} y1={top} y2={y(0)}
           className="codex-quota-history__cursor" />}
         {series.map((line) => {
+          if (isolated && isolated !== line.key) return null;
           const remaining = selected[line.key];
           return <g key={line.key} className={`codex-quota-history__${line.css}`}>
             <path d={line.path} />

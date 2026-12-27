@@ -471,21 +471,23 @@ async fn long_session(platform: &str) -> String {
 fn acp_idle_limits_distinguish_tool_wait_from_generation() {
     let mut core = Core::default();
     let start = core.last_activity;
-    assert!(!core.expired_at(start + Duration::from_secs(600)));
-    assert!(core.expired_at(start + READY_IDLE));
+    assert!(!core.expired_at(start + Duration::from_secs(3599), true));
+    assert!(core.expired_at(start + Duration::from_secs(3600), true));
+    assert!(!core.expired_at(start + Duration::from_secs(899), false));
+    assert!(core.expired_at(start + Duration::from_secs(900), false));
     core.ready = false;
     core.turn_idle_timeout = Duration::from_secs(300);
-    assert!(!core.expired_at(start + Duration::from_secs(124)));
-    assert!(core.expired_at(start + Duration::from_secs(300)));
+    assert!(!core.expired_at(start + Duration::from_secs(299), true));
+    assert!(core.expired_at(start + Duration::from_secs(300), true));
     core.compacting = true;
-    assert!(!core.expired_at(start + Duration::from_secs(301)));
-    assert!(core.expired_at(start + COMPACT_TIMEOUT));
+    assert!(!core.expired_at(start + Duration::from_secs(599), true));
+    assert!(core.expired_at(start + COMPACT_TIMEOUT, true));
     core.compacting = false;
     core.pending.insert("call".into(), Pending {
         rpc_id: json!("rpc"), item: Value::Null, announced: true, delivered: None, sequence: 0,
     });
-    assert!(!core.expired_at(start + Duration::from_secs(1200)));
-    assert!(core.expired_at(start + TOOL_IDLE));
+    assert!(!core.expired_at(start + Duration::from_secs(1799), true));
+    assert!(core.expired_at(start + TOOL_IDLE, true));
 }
 
 #[test]

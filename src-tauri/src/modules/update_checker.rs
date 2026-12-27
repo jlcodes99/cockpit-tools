@@ -63,6 +63,7 @@ impl Default for UpdateSettings {
 pub struct VersionJumpInfo {
     pub previous_version: String,
     pub current_version: String,
+    pub language: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -324,11 +325,13 @@ pub fn check_version_jump() -> Result<Option<VersionJumpInfo>, String> {
     // Update the stored version
     settings.last_run_version = current.clone();
     save_update_settings_unlocked(&settings)?;
+    drop(_guard);
 
     logger::log_info(&format!("检测到版本跳跃: {} -> {}", previous, current));
 
     Ok(Some(VersionJumpInfo {
         previous_version: previous,
         current_version: current,
+        language: super::config::get_user_config().language,
     }))
 }

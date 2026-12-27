@@ -58,6 +58,19 @@ export function CodexTopLayoutPage({
     <main className="codex-tool-page codex-top-layout-page" aria-labelledby="codex-top-layout-title">
       <CodexToolPageHeader title={t('codex.more.topLayoutTitle')} titleId="codex-top-layout-title"
         description={t('codex.more.topLayoutDesc')} icon={<PanelTop size={22} />} onBack={onBack} />
+      <div className="workspace-layout-preview">
+        {[true, false].map(top => {
+          const section = top ? normalizedOrder.slice(0, CODEX_TOP_TAB_LIMIT) : normalizedOrder.slice(CODEX_TOP_TAB_LIMIT);
+          if (!section.length) return null;
+          return <div key={String(top)}>
+            <strong>{t(top ? 'codex.more.locationTop' : 'codex.more.locationMore')}</strong>
+            <div>{section.map(id => {
+              const page = pages.find(item => item.id === id);
+              return page && <span key={id} title={page.label}>{page.icon}<span className="workspace-truncate">{page.label}</span></span>;
+            })}</div>
+          </div>;
+        })}
+      </div>
       <div className="codex-top-layout-page-card">
         <div className="codex-top-layout-body">
           <div className={`codex-top-layout-list${draggingTab ? ' is-sorting' : ''}`}
@@ -86,7 +99,7 @@ export function CodexTopLayoutPage({
                     </button>
                     <span className="codex-top-layout-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                     {meta.icon}
-                    <span>{meta.label}</span>
+                    <span title={meta.label}>{meta.label}</span>
                   </div>
                   <div className="codex-top-layout-order">
                     <button
@@ -110,10 +123,18 @@ export function CodexTopLayoutPage({
                       <ArrowDown size={14} />
                     </button>
                   </div>
-                  <span className={`codex-top-layout-location${isTop ? ' is-top' : ''}`}>
+                  {normalizedOrder.length > CODEX_TOP_TAB_LIMIT ? (
+                    <button type="button" className="btn btn-secondary workspace-layout-move"
+                      onClick={() => moveTab(index, (isTop ? CODEX_TOP_TAB_LIMIT : CODEX_TOP_TAB_LIMIT - 1) - index)}
+                      title={t(isTop ? 'workspaceUi.sendMore' : 'workspaceUi.sendTop') + ' · ' + meta.label}
+                      aria-label={t(isTop ? 'workspaceUi.sendMore' : 'workspaceUi.sendTop') + ' · ' + meta.label}>
+                      {isTop ? <MoreHorizontal size={14} /> : <PanelTop size={14} />}
+                      <span className="workspace-truncate">{t(isTop ? 'workspaceUi.sendMore' : 'workspaceUi.sendTop')}</span>
+                    </button>
+                  ) : <span className={`codex-top-layout-location${isTop ? ' is-top' : ''}`}>
                     {isTop ? <PanelTop size={14} /> : <MoreHorizontal size={14} />}
                     {t(isTop ? 'codex.more.locationTop' : 'codex.more.locationMore')}
-                  </span>
+                  </span>}
                 </div>
               );
             })}

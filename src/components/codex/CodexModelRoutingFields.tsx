@@ -7,10 +7,13 @@ import { GitBranch, Info, Plus, RefreshCw, SlidersHorizontal, Trash2, X } from "
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useEscClose } from "../../hooks/useEscClose";
+import { useEscCloseTopmost } from "../../hooks/useEscClose";
+import { useModalFocusTrap } from "../../hooks/useModalFocusTrap";
+import { CodexAccountPlanBadge } from "./CodexAccountPlanBadge";
 import { updateCodexApiKeyCredentials } from "../../services/codexService";
 import { listModelProviderModels } from "../../services/modelProviderUsageService";
 import type {
+  CodexAccount,
   CodexApiProviderMode,
   CodexExperimentalModelDefinition,
   CodexProviderWireApi,
@@ -576,12 +579,13 @@ export function CodexModelRoutingEditor({
         const name = getAccountDisplayText?.(account) ||
           resolveCodexAccountDisplayName(account, t("common.apiKeyAccount"));
         const catalogCount = account.api_model_catalog?.length ?? 0;
+        const count = catalogCount > 0
+          ? t("codex.api.modelCatalog.count", { count: catalogCount })
+          : t("common.noData");
         return {
           value: account.id,
-          label:
-            catalogCount > 0
-              ? `${name} · ${catalogCount} 个模型`
-              : `${name} · 未获取列表`,
+          label: `${name} · ${count}`,
+          badge: <CodexAccountPlanBadge account={account as CodexAccount} />,
         };
       }),
     [getAccountDisplayText, providerAccounts, t],
@@ -989,22 +993,27 @@ export function CodexModelRoutingEditor({
                           }`}
                           aria-disabled={disabled}
                           key={model}
-                          onClick={() => toggleModelSelection(route.id, model, models)}
-                          title={isSelected ? t("instances.form.modelRouting.deselectModel") : t("instances.form.modelRouting.selectModel")}
                         >
-                          <span className="codex-model-routing-card__pill-checkbox">
-                            {isSelected ? "✓" : ""}
-                          </span>
-                          {formatted}
+                          <button
+                            type="button"
+                            className="codex-model-routing-card__pill-toggle"
+                            disabled={disabled}
+                            aria-pressed={isSelected}
+                            onClick={() => toggleModelSelection(route.id, model, models)}
+                            title={`${isSelected ? t("instances.form.modelRouting.deselectModel") : t("instances.form.modelRouting.selectModel")} · ${formatted}`}
+                          >
+                            <span className="codex-model-routing-card__pill-checkbox" aria-hidden="true">
+                              {isSelected ? "✓" : ""}
+                            </span>
+                            <span className="codex-model-routing-card__pill-name">{formatted}</span>
+                          </button>
                           {isExtra && (
                             <button
                               type="button"
                               className="codex-model-routing-card__pill-remove"
                               disabled={disabled}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                removeManualModel(route.id, model);
-                              }}
+                              onClick={() => removeManualModel(route.id, model)}
+                              aria-label={`${t("common.delete")} · ${formatted}`}
                               title={t("common.delete", "删除")}
                             >
                               <X size={10} />
@@ -1126,7 +1135,9 @@ export function CodexModelRoutingModal({
     );
   }, [open, sourceRoutesKey]);
 
-  useEscClose(open, onClose);
+  const dialog = useRef<HTMLDivElement>(null);
+  useEscCloseTopmost(open, onClose, dialog);
+  useModalFocusTrap(dialog, open);
 
   const handleApply = useCallback(() => {
     if (currentStateRef.current.disabled || !currentStateRef.current.open) return;
@@ -1138,7 +1149,14 @@ export function CodexModelRoutingModal({
 
   return createPortal(
     <div className="modal-overlay codex-model-routing-overlay">
-      <div className="modal codex-model-routing-modal">
+      <div
+        ref={dialog}
+        className="modal codex-model-routing-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("instances.form.modelRouting.title")}
+        tabIndex={-1}
+      >
         <div className="modal-header">
           <div>
             <h2>{t("instances.form.modelRouting.title")}</h2>
@@ -1294,32 +1312,29 @@ export function CodexModelRoutingSummary({
                 resolveCodexAccountDisplayName(provider, t("common.apiKeyAccount")) : "";
               const modelsCount = collectRouteUpstreamModels(route, provider).length;
               return (
-                <div
+                <button
+                  type="button"
                   className="codex-model-routing-summary__row"
                   key={route.id}
-                  aria-disabled={disabled}
-                  onClick={() => {
-                    if (!disabled) setModalOpen(true);
-                  }}
+                  disabled={disabled}
+                  onClick={() => setModalOpen(true)}
                   title={t("common.edit")}
                 >
-                  <div className="codex-model-routing-summary__row-left">
-                    <code className="codex-model-routing-summary__namespace">
+                  <span className="codex-model-routing-summary__row-left">
+                    <code className="codex-model-routing-summary__namespace" title={route.namespace}>
                       {route.namespace ? `${route.namespace}/` : "—"}
                     </code>
-                    <span className="codex-model-routing-summary__account-name">
+                    <span className="codex-model-routing-summary__account-name" title={accountName}>
                       {accountName || t("instances.form.modelRouting.unnamedAccount")}
                     </span>
-                  </div>
-                  <div className="codex-model-routing-summary__row-right">
+                    {provider && <CodexAccountPlanBadge account={provider as CodexAccount} />}
+                  </span>
+                  <span className="codex-model-routing-summary__row-right">
                     <span className="codex-model-routing-summary__models-count">
-                      {t("codex.api.modelCatalog.count", {
-                        count: modelsCount,
-                        defaultValue: "{{count}} 个模型",
-                      })}
+                      {t("codex.api.modelCatalog.count", { count: modelsCount })}
                     </span>
-                  </div>
-                </div>
+                  </span>
+                </button>
               );
             })}
           </div>

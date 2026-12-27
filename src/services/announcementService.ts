@@ -9,8 +9,8 @@ export async function markAnnouncementAsRead(id: string): Promise<void> {
   await invoke('announcement_mark_as_read', { id });
 }
 
-export async function markAllAnnouncementsAsRead(): Promise<void> {
-  await invoke('announcement_mark_all_as_read');
+export async function markAllAnnouncementsAsRead(ids: string[]): Promise<void> {
+  await invoke('announcement_mark_all_as_read', { ids });
 }
 
 export async function forceRefreshAnnouncements(): Promise<AnnouncementState> {

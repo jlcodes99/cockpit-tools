@@ -1,0 +1,31 @@
+.pelican-monitor { min-width: 0; }
+.pelican-monitor-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.pelican-monitor-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+.pelican-monitor-fields > label, .pelican-monitor-picker > * { min-width: 0; }
+.pelican-monitor-fields input { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.pelican-monitor-controls, .pelican-monitor-controls > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pelican-monitor-controls > div { flex: 1 1 auto; min-width: 0; }
+.pelican-monitor-history { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
+.pelican-monitor-log {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 6px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.pelican-monitor-state { font-weight: 600; }
+.pelican-monitor-state:is([data-state="recovered"],[data-state="normal"]) { color: var(--success); }
+.pelican-monitor-state[data-state="suspect"] { color: var(--danger); }
+.pelican-monitor-state[data-state="pending"] { color: var(--warning); }
+.pelican-monitor-model { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.pelican-monitor-window { grid-column: 1 / -1; color: var(--text-secondary); font-size: 12px; }
+@media (max-width: 680px) {
+  .pelican-monitor-fields, .pelican-monitor-log { grid-template-columns: minmax(0, 1fr); }
+  .pelican-monitor-controls > div { flex-basis: 100%; }
+}

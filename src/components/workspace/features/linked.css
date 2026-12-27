@@ -1,0 +1,287 @@
+/* T3 Code and Orca use the same platform, quota and runtime columns. */
+.workspace-shell .t3code-overview-list .t3code-overview-group-header {
+  background: var(--ws-rail);
+  min-height: 43px;
+  padding-block: 6px;
+}
+.workspace-shell .t3code-overview-list .t3code-overview-heading { font-size: 13px; gap: 8px; }
+.workspace-shell .t3code-overview-list .t3code-overview-count { color: var(--ws-ink); background: var(--ws-paper); border: none; }
+.workspace-shell .t3code-overview-list .t3code-overview-entry { background: var(--ws-paper); min-height: 54px; }
+.workspace-shell .t3code-overview-list .t3code-overview-entry.is-default { background: var(--ws-paper); }
+.workspace-shell .t3code-overview-list .t3code-overview-entry:hover { background: var(--ws-tint); }
+.workspace-shell .t3code-overview-entry .t3code-overview-default-tag {
+  color: var(--ws-ink);
+  border: none;
+  background: var(--ws-active);
+  font-weight: 600;
+}
+.workspace-shell .t3code-overview-entry .t3code-overview-entry-actions { gap: 6px; flex-wrap: wrap; }
+.workspace-shell .t3code-overview-list .t3code-overview-action.btn { box-shadow: none; font-weight: 550; white-space: normal; }
+.workspace-shell .t3code-overview-list .t3code-quota-list.is-compact .t3code-quota-row { border: 0; background: var(--ws-ground); }
+.workspace-shell .t3code-overview-list .t3code-quota-empty { color: var(--ws-quiet); }
+.workspace-shell .t3code-overview-list .t3code-overview-aligned > * { min-width: 0; }
+.workspace-shell .t3code-overview-list .t3code-overview-columns { min-height: 36px; color: var(--ws-quiet); }
+.workspace-shell .t3code-overview-list .t3code-overview-runtime { gap: 6px; }
+@container workspace-body (max-width: 870px) {
+  .workspace-shell .t3code-overview-list .t3code-overview-aligned { gap: 8px; padding-inline: 12px; }
+  .workspace-shell .t3code-overview-list .t3code-overview-group-header { padding-inline: 12px; }
+}
+
+/* Keep the partner introduction and link visible next to the key workspace. */
+.app-container.workspace-shell .apikey-fun-page {
+  --ak-primary: var(--ws-ink);
+  --ak-ink: var(--text-primary);
+  --ak-muted: var(--ws-quiet);
+  --ak-glass-bg: var(--ws-paper);
+  --ak-glass-bg-hover: var(--ws-tint);
+  --ak-line: var(--ws-edge);
+  --ak-glass-border: var(--ws-edge);
+  --ak-glass-shadow: none;
+  --ak-glass-inset-glow: none;
+  --ak-glass-shadow-hover: none;
+  --ak-radius-lg: var(--radius-lg);
+  --ak-radius-md: var(--radius-md);
+  --ak-radius-sm: var(--radius-sm);
+  gap: 14px;
+  padding-block: 0 24px;
+  font-family: var(--font-sans);
+  animation: none;
+}
+.workspace-shell .apikey-fun-page .apikey-fun-header-brand {
+  border: none;
+  border-radius: var(--radius-lg);
+  color: var(--ws-instrument-text);
+  background: var(--ws-instrument);
+  box-shadow: none;
+  padding: 17px 20px;
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+}
+.workspace-shell .apikey-fun-header-brand::before,
+.workspace-shell .apikey-fun-header-brand::after { display: none; }
+.workspace-shell .apikey-fun-header-brand .apikey-fun-brand-main { gap: 14px; }
+.workspace-shell .apikey-fun-header-brand .apikey-fun-brand-actions { align-self: center; width: auto; max-width: 44%; }
+.workspace-shell .apikey-fun-header-brand .apikey-fun-brand-logo { width: 38px; height: 38px; padding: 5px; box-shadow: none; transform: none; }
+.workspace-shell .apikey-fun-brand-text h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: normal;
+  color: var(--ws-instrument-text);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+.workspace-shell .apikey-fun-brand-text p { font-size: 12px; color: var(--ws-instrument-text); line-height: 1.55; max-width: 950px; margin-top: 5px; opacity: .86; }
+.workspace-shell .apikey-fun-header-brand:not(.is-campaign) .apikey-fun-brand-main {
+  align-items: center;
+  width: 100%;
+}
+.workspace-shell .apikey-fun-header-brand:not(.is-campaign) .apikey-fun-brand-logo { flex: none; }
+.workspace-shell .apikey-fun-header-brand:not(.is-campaign) .apikey-fun-brand-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 1;
+  width: 100%;
+  gap: 3px 16px;
+  min-width: 0;
+  white-space: nowrap;
+  container: relay-heading / inline-size;
+}
+.workspace-shell .apikey-fun-header-brand:not(.is-campaign) h1 {
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-shell .apikey-fun-intro {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--ws-instrument-text) 24%, transparent);
+  color: color-mix(in srgb, var(--ws-instrument-text) 84%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.workspace-shell .apikey-fun-intro strong { color: var(--ws-signal); font-weight: 600; }
+.workspace-shell .apikey-fun-intro-copy {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  container: relay-copy / inline-size;
+}
+.workspace-shell .apikey-fun-intro-short { display: none; }
+/* The available text width depends on both the translated title and the action. */
+@container relay-copy (max-width: 31em) {
+  .workspace-shell .apikey-fun-intro-full { display: none; }
+  .workspace-shell .apikey-fun-intro-short { display: inline; }
+}
+@container relay-heading (max-width: 530px) {
+  .workspace-shell .apikey-fun-intro { font-size: 12px; gap: 6px; padding-inline-start: 12px; }
+}
+@container relay-heading (max-width: 490px) {
+  .workspace-shell .apikey-fun-intro { flex-basis: 100%; border: 0; padding: 0; }
+}
+.workspace-shell .apikey-fun-header-brand.is-campaign .apikey-fun-eyebrow-container { margin: 0; }
+.workspace-shell .apikey-fun-brand-text .apikey-fun-eyebrow { color: var(--ws-signal); background: transparent; border: none; font-size: 12px; }
+.app-container.workspace-shell .apikey-fun-header-brand .btn.apikey-fun-register-btn { background: var(--ws-instrument-text); color: var(--ws-instrument); white-space: normal; box-shadow: none; }
+.app-container.workspace-shell .apikey-fun-header-brand .btn.apikey-fun-register-btn:hover:not(:disabled) { background: var(--ws-signal); color: var(--ws-instrument); }
+.app-container.workspace-shell .apikey-fun-header-brand .btn.apikey-fun-register-btn:disabled { opacity: .6; }
+.workspace-shell .apikey-fun-page .apikey-fun-dashboard-grid { gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(310px, 32%); }
+.workspace-shell .apikey-fun-page :is(.apikey-fun-main-col,.apikey-fun-sidebar-col) { gap: 14px; min-width: 0; }
+.workspace-shell .apikey-fun-page .apikey-fun-dashboard-panel { display: flex; flex-direction: column; padding: 16px 18px; min-width: 0; gap: 14px; backdrop-filter: none; }
+.workspace-shell .apikey-fun-page .apikey-fun-dashboard-panel:hover { background: var(--ws-paper); box-shadow: none; border-color: var(--ws-edge); }
+.workspace-shell .apikey-fun-page .apikey-fun-form-grid { margin-bottom: 0; }
+.workspace-shell .apikey-fun-page .apikey-fun-models-panel .workspace-search {
+  flex: 0 1 252px;
+  margin-inline-start: auto;
+  width: 100%;
+  max-width: 100%;
+  height: 32px;
+  background: var(--ws-ground);
+}
+.workspace-shell .apikey-fun-models-panel .apikey-fun-panel-head { align-items: center; justify-content: start; }
+.workspace-shell .apikey-fun-page .apikey-fun-panel-head { gap: 10px; flex-wrap: wrap; margin: 0; }
+.workspace-shell .apikey-fun-page .apikey-fun-dashboard-panel h2 { font-size: 15px; font-weight: 650; }
+.workspace-shell .apikey-fun-page :is(.apikey-fun-secret-input input,.apikey-fun-rename-input) { background: var(--ws-ground); color: var(--text-primary); border-color: var(--ws-edge); border-radius: var(--radius-sm); box-shadow: none; }
+.workspace-shell .apikey-fun-page :is(.apikey-fun-secret-input input,.apikey-fun-rename-input):focus { border-color: var(--ws-ink); }
+.workspace-shell .apikey-fun-page .btn { min-height: var(--ws-control); font-weight: 550; box-shadow: none; transform: none; }
+.app-container.workspace-shell .apikey-fun-page .btn.apikey-fun-save-btn:not(:disabled) { background: var(--ws-brand); color: var(--ws-on-brand); box-shadow: none; }
+.app-container.workspace-shell .apikey-fun-page .btn.apikey-fun-save-btn:hover:not(:disabled) { background: var(--ws-instrument); color: var(--ws-instrument-text); box-shadow: none; }
+.workspace-shell .apikey-fun-page .apikey-fun-target-btn { background: var(--ws-paper); border: 1px solid var(--ws-edge); color: var(--ws-quiet); }
+.workspace-shell .apikey-fun-page .apikey-fun-target-btn:hover:not(:disabled) { background: var(--ws-active); border-color: var(--ws-edge); color: var(--ws-ink); box-shadow: none; }
+.app-container.workspace-shell .apikey-fun-page .btn:disabled { box-shadow: none; background: var(--ws-ground); color: var(--text-disabled); border-color: var(--ws-edge); opacity: 1; }
+.workspace-shell .apikey-fun-page .apikey-fun-usage-grid { gap: 1px; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--ws-edge); background: var(--ws-edge); }
+.workspace-shell .apikey-fun-page .apikey-fun-usage-card { min-height: 72px; padding: 12px 16px; gap: 6px; background: var(--ws-paper); border-radius: 0; border: none; transform: none; box-shadow: none; }
+.workspace-shell .apikey-fun-page .apikey-fun-usage-card.primary { background: var(--ws-tint); }
+.workspace-shell .apikey-fun-page .apikey-fun-usage-card span { color: var(--ws-quiet); font-size: 12px; letter-spacing: normal; font-weight: 500; }
+.workspace-shell .apikey-fun-page .apikey-fun-usage-card strong { color: var(--text-primary); font-size: 19px; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.workspace-shell .apikey-fun-page .apikey-fun-usage-card.primary strong { color: var(--ws-ink); }
+.workspace-shell .apikey-fun-page :is(.apikey-fun-key-preview,.apikey-fun-model-count) { background: var(--ws-active); color: var(--ws-ink); border: none; font-weight: 550; min-width: 0; }
+.workspace-shell .apikey-fun-page :is(.apikey-fun-empty-keys,.apikey-fun-model-empty) { color: var(--ws-quiet); border-color: var(--ws-edge); background: var(--ws-ground); }
+.workspace-shell .apikey-fun-page .apikey-fun-key-item { background: var(--ws-ground); border-color: transparent; box-shadow: none; padding: 10px; }
+.workspace-shell .apikey-fun-page .apikey-fun-key-item.active { border-color: var(--ws-brand); background: var(--ws-tint); }
+.workspace-shell .apikey-fun-page .apikey-fun-key-item:hover { background: var(--ws-active); transform: none; }
+.workspace-shell .apikey-fun-page .apikey-fun-model-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 214px), 1fr)); gap: 4px 10px; }
+.workspace-shell .workspace-relay-model.workspace-plain-btn { min-height: 34px; width: 100%; justify-content: space-between; padding-inline: 10px; gap: 6px; font: 12px/1.5 var(--font-mono); color: var(--text-primary); background: var(--ws-ground); }
+.workspace-shell .workspace-relay-model > svg { flex-shrink: 0; color: var(--ws-quiet); }
+.workspace-shell .workspace-relay-model:hover:not(:disabled) { background: var(--ws-active); color: var(--ws-ink); }
+.workspace-shell .workspace-relay-model:disabled { color: var(--text-disabled); }
+@container workspace-body (max-width: 860px) {
+  .workspace-shell .apikey-fun-page .apikey-fun-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container workspace-body (max-width: 610px) {
+  .workspace-shell .apikey-fun-page .apikey-fun-header-brand { flex-direction: column; align-items: flex-start; }
+  .workspace-shell .apikey-fun-header-brand .apikey-fun-brand-actions { align-self: start; max-width: 100%; }
+  .workspace-shell .apikey-fun-page .apikey-fun-usage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.workspace-shell .apikey-fun-page .apikey-fun-brand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.workspace-shell .apikey-fun-page .apikey-fun-brand-main { min-width: 0; flex: 1 1 55%; }
+.workspace-shell .apikey-fun-page .apikey-fun-brand-text { min-width: 0; overflow-wrap: anywhere; }
+.workspace-shell .apikey-fun-page.is-configured .apikey-fun-header-brand:not(.is-campaign) { padding-block: 13px; }
+.workspace-shell .apikey-fun-page.is-configured .apikey-fun-brand-logo { width: 32px; height: 32px; }
+.workspace-shell .apikey-fun-page .apikey-fun-brand-actions .btn {
+  min-height: var(--ws-control);
+  width: auto;
+  height: auto;
+  padding: 8px 12px;
+  font: 620 13px/1.35 var(--font-sans);
+  border-radius: var(--radius-sm);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.workspace-shell .apikey-fun-header-brand .apikey-fun-pin {
+  flex: none;
+  color: var(--ws-instrument-text);
+  gap: 6px;
+  white-space: normal;
+  font-size: 13px;
+  background: none;
+}
+.workspace-shell .apikey-fun-header-brand .apikey-fun-pin[aria-pressed="true"] { color: var(--ws-signal); }
+.workspace-shell .apikey-fun-header-brand .apikey-fun-pin:hover:not(:disabled) {
+  color: var(--ws-instrument-text);
+  background: color-mix(in srgb, var(--ws-instrument-text) 14%, transparent);
+}
+.workspace-shell .apikey-fun-header-brand .apikey-fun-pin:disabled { opacity: .55; }
+.workspace-shell .apikey-fun-header-brand button:focus-visible { outline-color: var(--ws-signal); }
+.workspace-shell .apikey-fun-page.is-configured .apikey-fun-usage-grid { order: -1; }
+.workspace-shell .apikey-fun-page .apikey-fun-usage-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+.workspace-shell .apikey-fun-page .apikey-fun-usage-card :is(span, strong),
+.workspace-shell .apikey-fun-page .apikey-fun-panel-head h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-shell .apikey-fun-page .apikey-fun-config-panel .apikey-fun-panel-head { align-items: center; }
+.workspace-shell .apikey-fun-config-panel .apikey-fun-panel-head > div:first-child { margin-inline-end: auto; }
+.workspace-shell .apikey-fun-connect-hint { color: var(--ws-quiet); font-size: 13px; margin: 0; line-height: 1.6; }
+.workspace-shell .apikey-fun-page .apikey-fun-key-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px 5px;
+  flex-shrink: 0;
+}
+.workspace-shell .apikey-fun-key-list .apikey-fun-key-item-actions {
+  border-block-start: 1px solid var(--ws-edge);
+  padding-top: 4px;
+  gap: 6px;
+}
+.workspace-shell .apikey-fun-key-item-actions .apikey-fun-key-delete { margin-inline-start: auto; }
+.workspace-shell .apikey-fun-page .apikey-fun-key-item-actions > button {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--ws-quiet);
+  border-radius: var(--radius-sm);
+}
+.workspace-shell .apikey-fun-key-item-actions > button:hover:not(:disabled) { color: var(--ws-ink); background: var(--ws-active); }
+.workspace-shell .apikey-fun-key-item-actions > .apikey-fun-key-delete:hover:not(:disabled) { color: var(--text-negative); }
+.workspace-shell .apikey-fun-page .apikey-fun-key-list { max-height: min(49vh, 410px); gap: 7px; }
+.workspace-shell .apikey-fun-page .apikey-fun-key-meta small {
+  color: var(--ws-quiet);
+  line-height: 1.4;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-shell .apikey-fun-page .apikey-fun-key-select { width: 100%; text-align: start; }
+.workspace-shell .apikey-fun-page .apikey-fun-message { overflow-wrap: anywhere; }
+.workspace-shell .apikey-fun-page .apikey-fun-target-actions { flex-wrap: wrap; min-width: 0; }
+.workspace-shell .apikey-fun-page .apikey-fun-target-btn { white-space: normal; height: auto; }
+@container workspace-body (max-width: 730px) {
+  .workspace-shell .apikey-fun-page .apikey-fun-header-brand { flex-wrap: wrap; }
+  .workspace-shell .apikey-fun-page .apikey-fun-brand-actions { max-width: 100%; justify-content: start; }
+  .workspace-shell .apikey-fun-page .apikey-fun-usage-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@container workspace-body (max-width: 560px) {
+  .workspace-shell .apikey-fun-page .apikey-fun-models-panel .workspace-search { flex-basis: 100%; }
+}
+
+@container workspace-body (min-width: 861px) {
+  .workspace-shell .apikey-fun-page.is-configured .apikey-fun-dashboard-grid:has(.apikey-fun-usage-grid) {
+    align-items: stretch;
+  }
+  .workspace-shell .apikey-fun-page.is-configured .apikey-fun-dashboard-grid:has(.apikey-fun-usage-grid) .apikey-fun-key-list {
+    flex: 1 1 0;
+    min-height: 120px;
+  }
+}

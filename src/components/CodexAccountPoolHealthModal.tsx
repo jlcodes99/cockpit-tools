@@ -1,3 +1,4 @@
+import { DialogSurface } from './DialogFrame';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, Clock3, Copy, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
@@ -536,7 +537,7 @@ export function CodexAccountPoolHealthModal({
 
   return (
     <div className="modal-overlay codex-account-pool-health-overlay">
-      <div
+      <DialogSurface onDismiss={handleClose}
         className="modal codex-account-pool-health-modal"
         role="dialog"
         aria-modal="true"
@@ -931,7 +932,7 @@ export function CodexAccountPoolHealthModal({
             </button>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

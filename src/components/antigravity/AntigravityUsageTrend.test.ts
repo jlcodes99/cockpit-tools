@@ -18,13 +18,15 @@ function bucket(index: number): TimeBucketPoint {
 
 function chart(size: number, width = 960) {
   const h = loadHookModule(new URL('./AntigravityUsageTrend.tsx', import.meta.url), {
+    '../SingleSelectDropdown': { SingleSelectDropdown: () => null },
     'react-i18next': { useTranslation: () => ({
       t: (_: string, fallback: string) => fallback, i18n: { language: 'en' },
     }) },
   }, { ResizeObserver: class { observe() {} disconnect() {} } });
+  let metric = 'totalTokens';
   const series = Array.from({ length: size }, (_, index) => bucket(index));
   const render = () => h.render(() => {
-    const section = h.exports.AntigravityUsageTrend({ series });
+    const section = h.exports.AntigravityUsageTrend({ series, metric, onMetricChange: (next: string) => { metric = next; } });
     const ref = section.props.children[1].props.ref;
     if (ref) ref.current = { clientWidth: width };
     return section;
@@ -61,8 +63,8 @@ test('the cost tooltip and accessible value use the active bucket, including sub
   const view = chart(3);
   t.after(view.close);
   view.series[0].estimatedCostUsd = 0.0032;
-  const tabs = view.render().props.children[0].props.children[1].props.children;
-  tabs.find((button: { props: { children: string } }) => button.props.children === 'API Equiv. Cost').props.onClick();
+  const picker = view.render().props.children[0].props.children[1].props;
+  picker.onChange(picker.options.find((option: { label: string }) => option.label === 'API Equiv. Cost').value);
   view.svg().onFocus();
   assert.match(view.svg()['aria-valuetext'], /\$0\.0032/);
   assert.match(view.markup(), /__tooltip.*API Equiv\. Cost.*\$0\.0032/);

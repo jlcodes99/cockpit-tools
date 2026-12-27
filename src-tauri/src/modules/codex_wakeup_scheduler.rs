@@ -481,6 +481,7 @@ async fn run_task(
         }
     };
     let context = codex_wakeup::TaskRunContext {
+        session_task: task.session_ids.as_ref().map(|_| std::sync::Arc::new(task.clone())),
         stagger_claim_id: stagger_claim.as_ref().map(|claim| claim.id.clone()),
         trigger_type: trigger_type.to_string(),
         task_id: Some(task.id.clone()),

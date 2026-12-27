@@ -609,40 +609,12 @@
   min-width: 0;
 }
 
-.antigravity-add-modal .add-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.antigravity-add-modal .add-tab {
-  appearance: none;
-  min-width: 0;
-  font-family: inherit;
-  line-height: 1.3;
-}
-
-.antigravity-add-modal .add-tab svg,
-.antigravity-auth-target > :not(strong) {
-  flex: none;
-}
-
-.antigravity-add-modal .add-tab span,
+.antigravity-auth-target > :not(strong) { flex: none; }
 .antigravity-auth-target strong {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.antigravity-add-modal .add-tab:not(.active):hover {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-
-@media (max-width: 680px) {
-  .antigravity-add-modal .add-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .antigravity-auth-target {
@@ -1526,4 +1498,29 @@
 .antigravity-login-mode-warning > svg {
   flex: none;
   margin-top: 2px;
+}
+
+.account-list-error.action-message {
+  color: var(--text-negative);
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.account-list-error-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+
+.account-list-error-detail > span {
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow-y: auto;
+}
+
+.account-list-error > .btn {
+  flex: none;
 }

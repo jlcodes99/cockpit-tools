@@ -684,7 +684,7 @@ export function CodexSessionVisibilityRepairModal({
       <div
         ref={dialog} tabIndex={-1} role="dialog" aria-modal="true"
         aria-label={t(isHistoryRepair ? "codex.sessionManager.actions.repairIndex" : "codex.sessionManager.repairModal.title")}
-        className="modal codex-local-access-hide-confirm-modal codex-api-switch-notice-modal"
+        className="modal codex-api-switch-notice-modal"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="modal-header">

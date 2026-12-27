@@ -79,6 +79,7 @@ export function useT3codeWorkspaceController() {
 
   const [isFlowNoticeCollapsed, setIsFlowNoticeCollapsed] = useDurableUiBooleanSetting(
     T3CODE_FLOW_NOTICE_COLLAPSED_KEY,
+    Boolean(workspace?.providerInstances.length),
   );
   const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(() =>
     isPrivacyModeEnabledByDefault(),

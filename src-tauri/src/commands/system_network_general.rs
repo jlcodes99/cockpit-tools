@@ -365,7 +365,14 @@ pub fn diagnostics_capture_event(event: modules::diagnostics::DiagnosticsClientE
 
 /// 获取通用设置配置
 #[tauri::command]
-pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String> {
+pub async fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String> {
+    // The OS login-item query can block. Do not run it on the WebView thread.
+    tokio::task::spawn_blocking(move || read_general_config(app))
+        .await
+        .map_err(|error| format!("General settings task failed: {error}"))?
+}
+
+fn read_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String> {
     let started = Instant::now();
     let user_config = config::get_user_config();
     let app_auto_launch_enabled =
@@ -413,6 +420,7 @@ pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String
         codebuddy_auto_refresh_minutes: user_config.codebuddy_auto_refresh_minutes,
         codebuddy_cn_auto_refresh_minutes: user_config.codebuddy_cn_auto_refresh_minutes,
         workbuddy_auto_refresh_minutes: user_config.workbuddy_auto_refresh_minutes,
+        workbuddy_ai_auto_refresh_minutes: user_config.workbuddy_ai_auto_refresh_minutes,
         minimax_code_auto_refresh_minutes: user_config.minimax_code_auto_refresh_minutes,
         qoder_auto_refresh_minutes: user_config.qoder_auto_refresh_minutes,
         qoder_cn_auto_refresh_minutes: user_config.qoder_cn_auto_refresh_minutes,
@@ -627,7 +635,9 @@ pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String
         trae_solo_cn_quota_alert_enabled: user_config.trae_solo_cn_quota_alert_enabled,
         trae_solo_cn_quota_alert_threshold: user_config.trae_solo_cn_quota_alert_threshold,
         workbuddy_quota_alert_enabled: user_config.workbuddy_quota_alert_enabled,
+        workbuddy_ai_quota_alert_enabled: user_config.workbuddy_ai_quota_alert_enabled,
         workbuddy_quota_alert_threshold: user_config.workbuddy_quota_alert_threshold,
+        workbuddy_ai_quota_alert_threshold: user_config.workbuddy_ai_quota_alert_threshold,
         minimax_code_quota_alert_enabled: user_config.minimax_code_quota_alert_enabled,
         minimax_code_quota_alert_threshold: user_config.minimax_code_quota_alert_threshold,
     };

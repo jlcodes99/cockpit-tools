@@ -1,4 +1,3 @@
-import { useModernAccounts } from './platform/AccountAppearance';
 import type { TFunction } from 'i18next';
 import type { AgQuotaDisplayItem } from '../presentation/platformAccountPresentation';
 import { formatResetTimeDisplay, getQuotaClass } from '../utils/account';
@@ -36,7 +35,6 @@ export function AntigravityQuotaSection({
   quotaUnsupported = false,
   t,
 }: Props) {
-  const modern = useModernAccounts();
   const fallbackTargets = nowMs == null
     ? [...items, ...modelItems].map((item) => parseStaticCountdownTargetMs(item.resetTime))
     : [];
@@ -117,7 +115,7 @@ export function AntigravityQuotaSection({
     if (!hasShortWindow) {
       return renderCell(weekly, weeklyTitle, weeklyItem, { fullWidth: totalCells === 1 });
     }
-    if (isList || !modern) {
+    if (isList) {
       return [renderCell(short, shortTitle, shortItem), renderCell(weekly, weeklyTitle, weeklyItem)];
     }
     return (

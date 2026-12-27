@@ -139,12 +139,6 @@
   color: var(--danger);
 }
 
-.orca-native-settings-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 /* Overview list & groups */
 .orca-overview-list {
   display: flex;

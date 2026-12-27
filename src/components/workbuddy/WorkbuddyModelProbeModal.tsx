@@ -1,3 +1,4 @@
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 /**
  * WorkBuddy / CodeBuddy CN 模型可用性批量探测弹窗
  *
@@ -17,11 +18,13 @@ import { buildCodebuddyAccountPresentation, buildWorkbuddyAccountPresentation } 
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import {
   fetchCodebuddyCnCloudModels,
+  fetchBuddyModelFreeQuota,
   fetchWorkbuddyCloudModels,
   probeCodebuddyCnModel,
   probeWorkbuddyModel,
   type WorkbuddyCloudModel,
   type WorkbuddyModelProbeResult,
+  type ModelFreeQuota,
 } from '../../services/workbuddyService';
 import {
   clearWorkbuddyProbeRecord,
@@ -102,6 +105,52 @@ function formatShortTime(timestamp: number): string {
   return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+export function ProbeFreeQuota({ platform, accountId, model }: {
+  platform: WorkbuddyProbePlatform; accountId: string; model: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const [attempt, setAttempt] = useState(0);
+  const [quota, setQuota] = useState<ModelFreeQuota | 'failed' | 'loading' | null>('loading');
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    let active = true;
+    setQuota('loading');
+    void fetchBuddyModelFreeQuota(platform, accountId, model).then(result => {
+      if (active) { setNow(Date.now()); setQuota(result); }
+    }, () => { if (active) setQuota('failed'); });
+    return () => { active = false; };
+  }, [platform, accountId, model, attempt]);
+  const resetAt = typeof quota === 'object' ? quota?.resetAt : null;
+  useEffect(() => {
+    if (!resetAt || resetAt <= now) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(60_000, resetAt - now));
+    return () => window.clearTimeout(timer);
+  }, [resetAt, now]);
+  if (!quota || (resetAt && resetAt <= now)) return null;
+  if (quota === 'loading') return <span className="wb-probe-hint" role="status">{t('common.loading')}</span>;
+  if (quota === 'failed') return (
+    <div className="wb-probe-session-meta" role="alert">
+      <span>{t('workbuddy.modelProbe.freeQuotaFailed')}</span>
+      <button type="button" className="btn btn-secondary compact" onClick={() => setAttempt(n => n + 1)}>{t('common.retry')}</button>
+    </div>
+  );
+  const minutes = resetAt ? Math.ceil((resetAt - now) / 60_000) : 0;
+  const unit = (value: number, name: 'hour' | 'minute') => new Intl.NumberFormat(i18n.resolvedLanguage, {
+    style: 'unit', unit: name, unitDisplay: 'short',
+  }).format(value);
+  const duration = [minutes >= 60 && unit(Math.floor(minutes / 60), 'hour'),
+    minutes % 60 > 0 && unit(minutes % 60, 'minute')].filter(Boolean).join(' ');
+  return (
+    <div className="wb-probe-session-meta">
+      <span>
+        {quota.remainPercent === 0 ? t('workbuddy.modelProbe.freeQuotaExhausted')
+          : t('workbuddy.modelProbe.freeQuotaRemain', { percent: quota.remainPercent.toLocaleString(i18n.resolvedLanguage) })}
+        {duration && t('workbuddy.modelProbe.freeQuotaReset', { duration })}
+      </span>
+    </div>
+  );
+}
+
 export function WorkbuddyModelProbeModal({
   accounts,
   currentAccountId,
@@ -135,6 +184,7 @@ export function WorkbuddyModelProbeModal({
     setActiveCell(null);
     setShowResults(false);
   };
+  useModalFocusTrap(dialog, true);
   useEscCloseTopmost(true, () => {
     if (!showResults || running) onClose();
     else if (activeCell) setActiveCell(null);
@@ -251,6 +301,7 @@ export function WorkbuddyModelProbeModal({
   }, [cells]);
 
   const diagnostic = (message: string) => {
+    if (message === 'WORKBUDDY_PROBE_RATE_LIMITED') return t('workbuddy.modelProbe.status_rate_limited');
     if (message.startsWith('WORKBUDDY_PROBE_')) {
       return t('workbuddy.modelProbe.protocolFailure') + ' (' + message + ')';
     }
@@ -346,7 +397,7 @@ export function WorkbuddyModelProbeModal({
   return (
     <div className="modal-overlay wb-probe-overlay">
       <div
-        ref={dialog}
+        ref={dialog} tabIndex={-1}
         className="modal-content workbuddy-model-probe-modal"
         role="dialog"
         aria-modal="true"
@@ -393,7 +444,11 @@ export function WorkbuddyModelProbeModal({
                       {t(`workbuddy.modelProbe.${activeStatus.key}`)}
                     </span>
                   </div>
-                  {activePair.cell?.result?.message && <p>{diagnostic(activePair.cell.result.message)}</p>}
+                  {activePair.cell?.result && (
+                    <ProbeFreeQuota key={activeCell} platform={platform} accountId={activePair.accountId} model={activePair.model} />
+                  )}
+                  {activePair.cell?.result?.message && activePair.cell.result.message !== 'WORKBUDDY_PROBE_RATE_LIMITED'
+                    && <p>{diagnostic(activePair.cell.result.message)}</p>}
                   {activePair.cell?.error && <p>{diagnostic(activePair.cell.error)}</p>}
                   {activePair.cell?.result?.reply && (
                     <div className="wb-probe-response">

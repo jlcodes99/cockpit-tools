@@ -1,3 +1,4 @@
+import { DialogSurface } from './DialogFrame';
 import { useCodexCountryProgress } from './useCodexCountryProgress';
 import { countryProgressLines } from '../utils/codexCountryProgress';
 import { codexCountryErrorKey, codexCountryErrorValues } from '../utils/codexProxyCountry';
@@ -913,7 +914,7 @@ export function CodexInstanceLaunchProgressModal() {
 
   return createPortal(
     <div className="modal-overlay codex-switch-progress-overlay">
-      <div className="modal-content codex-switch-progress-modal codex-instance-launch-modal">
+      <DialogSurface aria-labelledby="codex-launch-progress-title" className="modal-content codex-switch-progress-modal codex-instance-launch-modal">
         <div className="codex-switch-progress-header">
           <div
             className={`codex-switch-progress-icon ${
@@ -946,7 +947,7 @@ export function CodexInstanceLaunchProgressModal() {
             )}
           </div>
           <div className="codex-switch-progress-heading">
-            <h2>{title}</h2>
+            <h2 id="codex-launch-progress-title">{title}</h2>
             <p>{authFailure ? accountLabel : instanceLabel}</p>
           </div>
           <button
@@ -1271,7 +1272,7 @@ export function CodexInstanceLaunchProgressModal() {
             )}
           </div>
         )}
-      </div>
+      </DialogSurface>
     </div>,
     document.body,
   );

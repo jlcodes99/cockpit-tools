@@ -326,7 +326,91 @@ pub fn update_quota(
         }
     }
     write(&account)?;
+    drop(_guard);
+    if let Err(error) = alert_if_low(&account) {
+        super::logger::log_warn(&format!("[WorkBuddy AI] Credit alert: {error}"));
+    }
     Ok(account)
+}
+
+fn remaining_percent(account: &WorkbuddyAccount, now_ms: i64) -> Option<i32> {
+    if account.quota_query_last_error.is_some() {
+        return None;
+    }
+    let credits = super::automation::workbuddy_credits::read(account, now_ms);
+    let total = credits.packages.iter().map(|p| p.total).sum::<Option<f64>>()?;
+    let remaining = credits.remaining_credits?;
+    (total > 0.0 && total.is_finite() && remaining.is_finite())
+        .then(|| (remaining * 100.0 / total).floor() as i32)
+}
+
+fn alert_if_low(account: &WorkbuddyAccount) -> Result<(), String> {
+    let cfg = super::config::get_user_config();
+    let threshold = cfg.workbuddy_ai_quota_alert_threshold;
+    if !cfg.workbuddy_ai_quota_alert_enabled || threshold <= 0 {
+        return Ok(());
+    }
+    let now = chrono::Utc::now();
+    let Some(percent) = remaining_percent(account, now.timestamp_millis()) else {
+        return Ok(());
+    };
+    if percent >= threshold || current_id()?.as_deref() != Some(account.id.as_str()) {
+        return Ok(());
+    }
+    static ALERTS: LazyLock<Mutex<std::collections::HashMap<String, i64>>> =
+        LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+    {
+        let mut recent = ALERTS.lock().map_err(|e| e.to_string())?;
+        recent.retain(|_, sent| now.timestamp() - *sent < 600);
+        if recent.contains_key(&account.id) {
+            return Ok(());
+        }
+        recent.insert(account.id.clone(), now.timestamp());
+    }
+    let recommended = list_available()
+        .unwrap_or_else(|error| {
+            super::logger::log_warn(&format!("[WorkBuddy AI] Credit suggestions: {error}"));
+            Vec::new()
+        })
+        .into_iter()
+        .filter(|other| other.id != account.id)
+        .filter_map(|other| {
+            let left = remaining_percent(&other, now.timestamp_millis())?;
+            (left >= threshold).then_some((left, other.id, other.email))
+        })
+        .max_by_key(|item| item.0);
+    super::account::dispatch_quota_alert(&super::account::QuotaAlertPayload {
+        platform: PLATFORM.into(),
+        current_account_id: account.id.clone(),
+        current_email: account.email.clone(),
+        threshold,
+        threshold_display: None,
+        lowest_percentage: percent,
+        low_models: vec!["WorkBuddy AI".into()],
+        recommended_account_id: recommended.as_ref().map(|item| item.1.clone()),
+        recommended_email: recommended.map(|item| item.2),
+        triggered_at: now.timestamp(),
+    });
+    Ok(())
+}
+
+#[test]
+fn workbuddy_ai_alert_requires_fresh_credits_with_known_capacity() {
+    let mut account: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
+        "id": "workbuddy_ai_test", "email": "test@example.org", "access_token": "",
+        "created_at": 0, "last_used": 0,
+        "quota_raw": {"userResource":{"data":{"resourceSummary":{"Packages":[
+            {"CycleTotalCapacity":100, "CycleRemainCapacity":0},
+            {"CycleTotalCapacity":100, "CycleRemainCapacity":39}
+        ]}}}}
+    })).unwrap();
+    assert_eq!(remaining_percent(&account, 0), Some(19));
+    account.quota_query_last_error = Some("offline".into());
+    assert_eq!(remaining_percent(&account, 0), None);
+    account.quota_query_last_error = None;
+    let rows = &mut account.quota_raw.as_mut().unwrap()["userResource"]["data"]["resourceSummary"]["Packages"];
+    rows[1]["CycleTotalCapacity"] = Value::Null;
+    assert_eq!(remaining_percent(&account, 0), None);
 }
 
 pub fn update_tags(id: &str, tags: Vec<String>) -> Result<WorkbuddyAccount, String> {
@@ -419,10 +503,21 @@ pub fn import_json(content: &str) -> Result<Vec<WorkbuddyAccount>, String> {
     Ok(accounts)
 }
 
+fn resolve_auth_path(root: &Path, shared: &Path) -> Result<PathBuf, String> {
+    const NAME: &str = "workbuddy-desktop-ai.info";
+    let local = root.join("auth").join(NAME);
+    // 5.13 leaves the pre-migration login on disk, even after an explicit logout.
+    if workbuddy_account::uses_instance_auth(&local)? {
+        return Ok(local);
+    }
+    Ok(shared.join(NAME))
+}
+
 fn auth_path() -> Result<PathBuf, String> {
-    workbuddy_account::get_workbuddy_shared_auth_dir()
-        .map(|dir| dir.join("workbuddy-desktop-ai.info"))
-        .ok_or_else(|| "WORKBUDDY_AI_AUTH_PATH_UNAVAILABLE".into())
+    let root = super::workbuddy_session_transfer::get_default_workbuddy_ai_config_dir()?;
+    let shared = workbuddy_account::get_workbuddy_shared_auth_dir()
+        .ok_or("WORKBUDDY_AI_AUTH_PATH_UNAVAILABLE")?;
+    resolve_auth_path(&root, &shared)
 }
 
 fn decode(raw: &str, prepare: bool) -> Result<Value, String> {
@@ -435,7 +530,7 @@ fn decode(raw: &str, prepare: bool) -> Result<Value, String> {
 
 pub fn current_id() -> Result<Option<String>, String> {
     let path = auth_path()?;
-    if workbuddy_account::workbuddy_logout_marker_path(&path).exists() {
+    if workbuddy_account::workbuddy_logout_marker_path(&path).try_exists().map_err(|e| e.to_string())? {
         return Ok(None);
     }
     let Some(raw) = read_optional(&path)? else {
@@ -449,12 +544,13 @@ pub fn current_id() -> Result<Option<String>, String> {
 
 pub fn import_local() -> Result<WorkbuddyAccount, String> {
     let path = auth_path()?;
-    if workbuddy_account::workbuddy_logout_marker_path(&path).exists() {
+    let marker = workbuddy_account::workbuddy_logout_marker_path(&path);
+    if marker.try_exists().map_err(|e| e.to_string())? {
         return Err("WORKBUDDY_AI_NO_LOCAL_LOGIN".into());
     }
     let raw = read_optional(&path)?.ok_or("WORKBUDDY_AI_NO_LOCAL_LOGIN")?;
     let session = decode(&raw, true)?;
-    if workbuddy_account::workbuddy_logout_marker_path(&path).exists() {
+    if marker.try_exists().map_err(|e| e.to_string())? || auth_path()? != path {
         return Err("WORKBUDDY_AI_NO_LOCAL_LOGIN".into());
     }
     store_session(session)
@@ -762,9 +858,9 @@ pub fn switch(id: &str) -> Result<(), String> {
         .try_lock()
         .map_err(|_| "WORKBUDDY_AI_SWITCH_IN_PROGRESS")?;
     let executable = resolve_executable()?;
-    let path = auth_path()?;
     load(id)?;
     stop(&executable)?;
+    let path = auth_path()?;
     let _guard = WRITE.lock().map_err(|error| error.to_string())?;
     let account = load(id)?;
     let session = account
@@ -798,6 +894,68 @@ pub fn switch(id: &str) -> Result<(), String> {
         return Err(SWITCHED_MISSING_APP_PATH.into());
     }
     launch(&executable)
+}
+
+#[test]
+fn ai_switch_uses_the_migrated_login_even_with_a_stale_shared_copy() {
+    let Some(dir) = crate::modules::account_storage_tests::isolated_data(concat!(
+        module_path!(), "::ai_switch_uses_the_migrated_login_even_with_a_stale_shared_copy"
+    )) else { return };
+    let root = dir.join(".workbuddy-ai");
+    let shared = dir.join("shared");
+    let resolve = || resolve_auth_path(&root, &shared).unwrap();
+    let session = |uid: &str| serde_json::json!({"account": {"uid": uid, "enterpriseId": "team"}});
+    let legacy = shared.join("workbuddy-desktop-ai.info");
+    let live = root.join("auth/workbuddy-desktop-ai.info");
+    write_client_session_with_transfer(&resolve(), &session("old"), None).unwrap();
+    assert_eq!(resolve(), legacy);
+    let unchanged = fs::read(&legacy).unwrap();
+    fs::create_dir_all(live.parent().unwrap()).unwrap();
+    fs::write(&live, session("current").to_string()).unwrap();
+    fs::write(workbuddy_account::workbuddy_logout_marker_path(&legacy), "").unwrap();
+    assert_eq!(resolve(), live);
+    let previous = decode(&fs::read_to_string(resolve()).unwrap(), false).unwrap();
+    assert_eq!(extract_session_scope(&previous).unwrap().0, "current");
+    let database = rusqlite::Connection::open(root.join("workbuddy.db")).unwrap();
+    database.execute_batch(
+        "CREATE TABLE sessions (id TEXT, user_id TEXT, deleted_at INTEGER, transport TEXT);
+         INSERT INTO sessions VALUES ('one', 'current', -1, 'local'), ('two', 'old', -1, 'local'),
+            ('three', 'current', -1, 'cloud');",
+    ).unwrap();
+    let target: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
+        "id":"test","email":"next@example.invalid","uid":"next","enterprise_id":"team",
+        "access_token":"fixture","created_at":1,"last_used":1
+    })).unwrap();
+    let report = write_client_session_with_transfer(
+        &resolve(), &session("next"), Some((&root, &target)),
+    ).unwrap();
+    assert_eq!(report.updated_session_rows, 1);
+    let owner = |id: &str| database.query_row(
+        "SELECT user_id FROM sessions WHERE id=?1", [id], |row| row.get::<_, String>(0),
+    ).unwrap();
+    assert_eq!(owner("one"), "next");
+    assert_eq!(owner("two"), "old");
+    assert_eq!(owner("three"), "current");
+    assert_eq!(decode(&fs::read_to_string(&live).unwrap(), false).unwrap(), session("next"));
+    assert_eq!(fs::read(legacy).unwrap(), unchanged);
+}
+
+#[test]
+fn ai_migration_or_logout_never_reactivates_an_old_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join(".workbuddy-ai");
+    let shared = dir.path().join("shared");
+    let live = root.join("auth/workbuddy-desktop-ai.info");
+    fs::create_dir_all(live.parent().unwrap()).unwrap();
+    fs::create_dir_all(&shared).unwrap();
+    fs::write(shared.join("workbuddy-desktop-ai.info"), "old").unwrap();
+    for marker in [live.with_extension("info.migrated"), workbuddy_account::workbuddy_logout_marker_path(&live)] {
+        fs::write(&marker, "{}").unwrap();
+        let selected = resolve_auth_path(&root, &shared).unwrap();
+        assert_eq!(selected, live);
+        assert!(read_optional(&selected).unwrap().is_none());
+        fs::remove_file(marker).unwrap();
+    }
 }
 
 fn inferred_streak(previous: i64, current: i64, count: Option<i32>) -> Option<i32> {

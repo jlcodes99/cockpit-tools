@@ -34,6 +34,7 @@ export const TRAE_AUTO_CHECKIN_CONFIG_CHANGED_EVENT = 'trae-auto-checkin-config-
 export const TRAE_AUTO_CHECKIN_LOGS_CHANGED_EVENT = 'trae-auto-checkin-logs-changed';
 /** 后台签到成功后额度已刷新，前端应重取账号列表 */
 export const TRAE_AUTO_CHECKIN_ACCOUNTS_CHANGED_EVENT = 'trae-auto-checkin-accounts-changed';
+export const TRAE_AUTO_CHECKIN_STATUS_CHANGED_EVENT = 'trae-auto-checkin-status-changed';
 
 export type TraeAutoCheckinCycleResult = 'disabled' | 'waiting' | 'completed' | 'retry';
 

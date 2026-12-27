@@ -12,6 +12,7 @@ export interface SingleSelectOption {
   value: string;
   label: string;
   title?: string;
+  searchText?: string;
   leadingIcon?: ReactNode;
   badge?: ReactNode;
   disabled?: boolean;
@@ -27,6 +28,7 @@ interface SingleSelectDropdownProps {
   disabled?: boolean;
   ariaLabel?: string;
   placeholder?: string;
+  triggerLabel?: string;
   search?: { label: string; emptyLabel: string };
   menuPlacement?: "down" | "up";
   menuWidth?: number;
@@ -43,6 +45,7 @@ export function SingleSelectDropdown({
   disabled = false,
   ariaLabel,
   placeholder,
+  triggerLabel,
   search,
   menuPlacement = "down",
   menuWidth,
@@ -137,10 +140,11 @@ export function SingleSelectDropdown({
     setOpen(false);
   }, [disabled]);
 
-  const currentLabel = selectedOption?.label ?? placeholder ?? "";
+  const currentLabel = triggerLabel ?? selectedOption?.label ?? placeholder ?? "";
   const normalizedQuery = search ? query.trim().toLowerCase() : "";
   const visibleOptions = normalizedQuery
-    ? options.filter((option) => option.label.toLowerCase().includes(normalizedQuery))
+    ? options.filter((option) => option.label.toLowerCase().includes(normalizedQuery)
+        || option.searchText?.toLowerCase().includes(normalizedQuery))
     : options;
 
   return (
@@ -175,7 +179,7 @@ export function SingleSelectDropdown({
         }}
         disabled={disabled}
       >
-        {selectedOption?.leadingIcon && (
+        {!triggerLabel && selectedOption?.leadingIcon && (
           <span className="single-select-dropdown-leading-icon" aria-hidden="true">
             {selectedOption.leadingIcon}
           </span>
@@ -183,7 +187,7 @@ export function SingleSelectDropdown({
         <span className="single-select-dropdown-value" title={currentLabel}>
           {currentLabel}
         </span>
-        {selectedOption?.badge}
+        {!triggerLabel && selectedOption?.badge}
         <span className="single-select-dropdown-arrow">
           <ChevronDown size={16} />
         </span>

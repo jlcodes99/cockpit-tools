@@ -12,6 +12,7 @@ const TOKEN_FILE_NAME: &str = "jetski-standalone-oauth-token";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ObservedAntigravityIdentity {
+    pub grant: Option<crate::modules::antigravity_unified_oauth::LoginMode>,
     pub email: Option<String>,
     pub refresh_token: Option<String>,
     pub label: Option<String>,
@@ -49,6 +50,7 @@ pub(crate) fn parse_antigravity_token_identity(raw: &str) -> Result<ObservedAnti
     });
 
     Ok(ObservedAntigravityIdentity {
+        grant: import::import_grant(&parsed),
         email,
         refresh_token,
         label,
@@ -212,7 +214,8 @@ pub(crate) async fn import_remote_account(
         .refresh_token
         .ok_or_else(|| "Remote Antigravity token file is missing refresh_token".to_string())?;
 
-    let (token, email) = import::unified_import_token(refresh_token, None).await?;
+    let (token, email) =
+        import::import_synced_token(refresh_token, None, observed.grant).await?;
     let imported = tokio::task::spawn_blocking(move || account::upsert_account(email, None, token))
         .await
         .map_err(|e| e.to_string())??;
@@ -230,6 +233,21 @@ pub(crate) async fn import_remote_account(
         ..Default::default()
     };
     Ok((imported.id, imported.email, state))
+}
+
+#[test]
+fn remote_import_uses_the_credential_marker_not_the_filename() {
+    use crate::modules::antigravity_unified_oauth::LoginMode;
+    for (marker, expected) in [
+        (serde_json::Value::Null, None),
+        (serde_json::json!("antigravity_enterprise"), Some(LoginMode::Legacy)),
+        (serde_json::json!("antigravity_unified"), Some(LoginMode::Unified)),
+    ] {
+        let data = serde_json::json!({"token":{"refresh_token":"sample","oauth_client_key":marker}});
+        let observed = parse_antigravity_token_identity(&data.to_string()).unwrap();
+        assert_eq!(observed.grant, expected);
+        assert_eq!(observed.refresh_token.as_deref(), Some("sample"));
+    }
 }
 
 #[cfg(test)]

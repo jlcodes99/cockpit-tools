@@ -562,14 +562,69 @@
   background: color-mix(in srgb, var(--primary) 10%, transparent);
 }
 
-.modal.antigravity-account-note-modal {
-  width: min(520px, calc(100vw - 32px));
+.modal.antigravity-account-note-modal,
+.modal.codex-profile-note-modal {
+  width: min(800px, calc(100vw - 32px));
+  max-width: 800px;
+  max-height: calc(100vh - 32px);
 }
 
-.antigravity-account-note-body {
+.modal .modal-body.account-note-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  align-content: start;
+  gap: 14px 20px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.account-note-editor > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-note-editor > .codex-account-note-field:not(.account-note-wide) { grid-column: auto; }
+
+.account-note-editor :is(.antigravity-account-note-field, .codex-account-note-field) {
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.account-note-editor .account-note-reauthorize {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-radius: var(--radius-md);
+}
+
+.account-note-reauthorize small { flex: 1 1 240px; min-width: 0; }
+.account-note-editor .account-note-reauthorize .btn { min-height: 32px; }
+
+.modal .account-note-editor textarea {
+  width: 100%;
+  min-height: 70px;
+  font-weight: 400;
+}
+
+.account-note-editor .codex-account-note-input-row { gap: 5px; }
+.account-note-editor .codex-account-note-input-row .codex-account-note-input { min-width: 0; }
+.account-note-editor .codex-account-note-otp-preview { flex-wrap: wrap; }
+.account-note-editor .codex-account-note-field-error { color: var(--danger); }
+
+@media (max-height: 680px) and (min-width: 701px) {
+  .modal .modal-body.account-note-editor { row-gap: 10px; padding-block: 12px; }
+  .account-note-editor .account-note-reauthorize { padding-block: 4px; }
+  .modal .account-note-editor textarea { min-height: 58px; padding-block: 7px; }
+}
+
+@media (max-width: 700px) {
+  .modal .modal-body.account-note-editor { grid-template-columns: minmax(0, 1fr); }
 }
 
 .antigravity-account-note-desc {

@@ -1,0 +1,53 @@
+.orca-native-settings-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.orca-native-settings-inline .orca-native-settings-select,
+.orca-native-settings-inline .single-select-dropdown-trigger {
+  min-width: 0;
+}
+
+.orca-native-settings-inline > .btn-icon {
+  flex: none;
+  width: var(--ws-control, 34px);
+  height: var(--ws-control, 34px);
+}
+
+.orca-native-settings-inline > .qs-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+.settings-row.orca-launch-path {
+  flex-wrap: wrap;
+}
+
+.settings-row.orca-launch-path > .row-label {
+  flex: 0 1 12rem;
+}
+
+.settings-row.orca-launch-path > .row-control {
+  flex: 1 1 34rem;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.orca-launch-path .settings-input--path {
+  flex: 1 1 18rem;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.orca-launch-path-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}

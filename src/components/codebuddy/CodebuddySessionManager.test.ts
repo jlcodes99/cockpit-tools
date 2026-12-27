@@ -19,6 +19,8 @@ test('session search stays editable during a lookup and ignores superseded resul
       i18n: { language: 'en' },
       t: (key: string, options?: { error?: string }) => options?.error ?? key,
     }) },
+    '../workspace/features/SessionNavigator': {},
+    '../../hooks/useDurableUiSetting': { useDurableUiSetting: () => null },
     '../SingleSelectDropdown': { SingleSelectDropdown: Dropdown },
     '../../services/codebuddySessionService': {
       codebuddyListSessionOverview(_: string, query: { keyword?: string; status?: string }) {
@@ -74,6 +76,8 @@ test('session ID copy waits for the clipboard and offers the full ID on failure'
     'react-i18next': { useTranslation: () => ({
       i18n: { language: 'en' }, t: (key: string) => key,
     }) },
+    '../workspace/features/SessionNavigator': {},
+    '../../hooks/useDurableUiSetting': { useDurableUiSetting: () => null },
     '../SingleSelectDropdown': { SingleSelectDropdown: () => null },
     '../../services/codebuddySessionService': {
       codebuddyListSessionOverview: async () => ({ sessions, warnings: [] }),

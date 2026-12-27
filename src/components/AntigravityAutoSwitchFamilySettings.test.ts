@@ -9,11 +9,15 @@ function inputs(node: any): any[] {
   return [...(node.type === 'input' ? [node.props] : []), ...inputs(node.props?.children)];
 }
 
-async function openQuickSettings(loadWakeup = async () => false) {
+async function openQuickSettings(loadWakeup = async () => false, hooks: {
+  beforeInvoke?: (command: string) => void;
+  listAccounts?: () => Promise<unknown[]>;
+} = {}) {
   const Empty = () => null;
   const Family = () => null;
   const Dropdown = () => null;
   const imports: Record<string, unknown> = Object.fromEntries([
+    ['./AccountRefreshSettings', 'AccountRefreshSettings'],
     ['./QoderCnLaunchDialog', 'QoderLaunchPathFields'], ['./PlatformLaunchPathField', 'PlatformLaunchPathField'],
     ['./t3code/T3codeNativeSettings', 'T3codeNativeSettingsPanel'], ['./orca/OrcaNativeSettings', 'OrcaNativeSettingsPanel'],
     ['./codex/CodexAppEnhancementSettings', 'CodexAppEnhancementSettings'],
@@ -34,6 +38,10 @@ async function openQuickSettings(loadWakeup = async () => false) {
   const t = (key: string, fallback?: unknown) => typeof fallback === 'string' ? fallback : key;
   Object.assign(imports, {
     './SingleSelectDropdown': { SingleSelectDropdown: Dropdown },
+    './PlatformSettingsFind': { PlatformSettingsFind: Empty },
+    './DialogSectionNav': { DialogSectionNav: Empty },
+    './ui/Switch': { Switch: 'input' },
+    '../utils/platformMeta': { renderPlatformIcon: () => null, getPlatformLabel: () => 'Antigravity' },
     '../services/antigravityWakeupStateService': {
       WAKEUP_TASKS_UPDATED: 'wakeup-tasks-updated',
       loadAntigravityWakeupState: loadWakeup,
@@ -46,12 +54,13 @@ async function openQuickSettings(loadWakeup = async () => false) {
     'react-i18next': { useTranslation: () => ({ t }) },
     'react-dom': { createPortal: (node: unknown) => node },
     '@tauri-apps/api/core': { invoke: async (command: string, args: any) => {
+      hooks.beforeInvoke?.(command);
       if (command === 'get_general_config') return { ...stored };
       if (command === 'patch_general_config') { patches.push(JSON.parse(JSON.stringify(args.updates))); Object.assign(stored, args.updates); return; }
       throw new Error(`Unexpected command: ${command}`);
     } },
     '@tauri-apps/plugin-dialog': {},
-    '../services/accountService': { listAccounts: async () => [] },
+    '../services/accountService': { listAccounts: hooks.listAccounts ?? (async () => []) },
     '../services/codexService': {},
     '../services/accountGroupService': { getAccountGroups: async () => [] },
     '../services/codexAccountGroupService': {},
@@ -59,7 +68,8 @@ async function openQuickSettings(loadWakeup = async () => false) {
     '../stores/useRemoteConfigStore': { useRemoteConfigStore: () => null },
     '../hooks/usePlatformRuntimeSupport': { usePlatformRuntimeSupport: () => false },
     '../hooks/useAntigravityQuotaCapsuleSyncStatus': { useAntigravityQuotaCapsuleSyncStatus: () => null },
-    '../hooks/useEscClose': { useEscClose: () => {} },
+    '../hooks/useEscClose': { useEscCloseTopmost: () => {} },
+    '../hooks/useModalFocusTrap': { useModalFocusTrap: () => {} },
     '../utils/claudeQuotaDisplayPreference': { setClaudeQuotaDisplayRemainingEnabled: () => {} },
     '../utils/currentAccountRefresh': {
       refreshLimit: () => 999,
@@ -79,7 +89,12 @@ async function openQuickSettings(loadWakeup = async () => false) {
   find(h.render(render), 'button').props.onClick();
   h.flush();
   await settlePromises();
-  return { h, find, Family, Dropdown, patches, stored, events };
+  const byRole = (role: string): any => {
+    const visit = (node: any): any => Array.isArray(node) ? node.map(visit).find(Boolean)
+      : node?.props?.role === role ? node : node?.props?.children && visit(node.props.children);
+    return visit(h.flush());
+  };
+  return { h, find, byRole, Family, Dropdown, patches, stored, events };
 }
 
 test('the active quick-settings dialog saves family changes through patch_general_config', async () => {
@@ -245,3 +260,48 @@ for (const variant of ['general', 'quick-settings']) {
     h.unmount();
   });
 }
+
+test('slow account listing and a failed picker read do not block the rest of quick settings', async t => {
+  const slow = deferred<unknown[]>();
+  let calls = 0;
+  const { h, byRole, find, Family, patches } = await openQuickSettings(undefined, {
+    listAccounts: () => ++calls === 1 ? slow.promise : Promise.resolve([]),
+  });
+  t.after(h.unmount);
+  assert.ok(find(h.flush(), Family));
+  assert.ok(byRole('status'));
+  slow.reject(new Error('unavailable'));
+  await settlePromises();
+  const retry = find(byRole('alert'), 'button');
+  assert.equal(retry.props.children, 'common.retry');
+  retry.props.onClick();
+  h.flush();
+  await settlePromises();
+  assert.equal(calls, 2);
+  assert.ok(!byRole('alert'));
+  assert.ok(find(h.flush(), Family));
+  assert.deepEqual(patches, []);
+});
+
+test('config load failure can be retried and a failed optimistic save stays visible after readback', async t => {
+  let reads = 0;
+  const { h, byRole, find, Family, stored, patches } = await openQuickSettings(undefined, {
+    beforeInvoke(command) {
+      if (command === 'get_general_config' && ++reads === 1) throw new Error('read failed');
+      if (command === 'patch_general_config') throw new Error('save failed');
+    },
+  });
+  t.after(h.unmount);
+  const retry = find(byRole('alert'), 'button');
+  assert.equal(retry.props.children, 'common.retry');
+  retry.props.onClick();
+  await settlePromises();
+  assert.ok(!byRole('alert'));
+  const family = find(h.flush(), Family);
+  await family.props.onChange({ auto_switch_claude_enabled: false });
+  await settlePromises();
+  assert.equal(stored.auto_switch_claude_enabled, true);
+  assert.ok(byRole('alert'));
+  assert.equal(find(h.flush(), Family).props.config.auto_switch_claude_enabled, true);
+  assert.deepEqual(patches, []);
+});

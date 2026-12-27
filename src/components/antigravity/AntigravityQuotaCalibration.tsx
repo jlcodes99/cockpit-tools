@@ -15,7 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { analyzeAntigravityQuotaCapacity } from '../../services/antigravityTokenUsageService';
-import { getAntigravityTierBadge } from '../../utils/account';
+import { getPlatformPlanBadge, platformPlanBadgeClasses } from '../../presentation/platformPlanBadge';
 import type {
   QuotaCalibrationRequest,
   QuotaCalibrationResponse,
@@ -81,11 +81,18 @@ function TierHeroCard({
   return (
     <article
       className={`ag-cal-tier-card is-${estimate.tier} ${selected ? 'is-selected' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
       onClick={onSelectTierDetail}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onSelectTierDetail();
+      }}
     >
       <div className="ag-cal-tier-card__head">
         <div className="ag-cal-tier-card__title-wrap">
-          <span className={`ag-cal-tier-pill is-${estimate.tier}`}>{tierLabel}</span>
           <strong className="ag-cal-tier-card__title">
             {t('antigravityTokenUsage.calibration.smart.tierCardTitle', {
               tier: tierLabel,
@@ -201,13 +208,15 @@ function TierHeroCard({
 
 export function AntigravityQuotaCalibration({
   onInspectAccount,
+  initiallyMasked = false,
 }: {
   onInspectAccount?: (accountId: string) => void;
+  initiallyMasked?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language || 'en';
 
-  const [maskEmails, setMaskEmails] = useState<boolean>(false);
+  const [maskEmails, setMaskEmails] = useState(initiallyMasked);
   const [selectedTier, setSelectedTier] = useState<string>('');
   const [showAllModels, setShowAllModels] = useState<boolean>(false);
   const [rangePreset, setRangePreset] = useState<CalibrationRangePreset>('14d');
@@ -300,6 +309,12 @@ export function AntigravityQuotaCalibration({
 
   const displayEmail = (email: string) =>
     maskEmails ? maskQuotaCalibrationEmail(email) : email;
+  const planBadge = (account: SmartAccountUsageBreakdown) => {
+    const badge = getPlatformPlanBadge('antigravity', {
+      quota: { subscription_tier: account.subscriptionTier ?? undefined },
+    }, t);
+    return <span className={platformPlanBadgeClasses('antigravity', badge.className)} title={badge.title}>{badge.label}</span>;
+  };
 
   return (
     <div className="ag-cal-root">
@@ -452,8 +467,8 @@ export function AntigravityQuotaCalibration({
                     <article key={acc.accountId} className="ag-cal-carpool-card">
                       <div className="ag-cal-carpool-card__head">
                         <div className="ag-cal-carpool-card__identity">
-                          <span className="ag-cal-tier-pill is-ultra">Ultra</span>
-                          <strong title={emailText}>{emailText}</strong>
+                          <strong className="workspace-truncate" title={emailText}>{emailText}</strong>
+                          {planBadge(acc)}
                           <span className="ag-cal-carpool-badge">
                             <Users size={11} />
                             {t('antigravityTokenUsage.calibration.smart.carpoolTag', 'Family / Shared')}
@@ -732,9 +747,6 @@ export function AntigravityQuotaCalibration({
                 </thead>
                 <tbody>
                   {accountBreakdowns.map((acc) => {
-                    const tierBadge = getAntigravityTierBadge({
-                      subscription_tier: acc.subscriptionTier ?? undefined,
-                    });
                     const emailText = displayEmail(acc.email);
                     const winSpend = acc.windowLocalSpendUsd ?? acc.last7dLocalSpendUsd;
                     const winTokens = acc.windowLocalTokens ?? acc.last7dLocalTokens;
@@ -754,7 +766,7 @@ export function AntigravityQuotaCalibration({
                       >
                         <td className="is-left is-primary" title={emailText}>
                           <span className="ag-cal-acc-cell">
-                            <span>{emailText}</span>
+                            <span className="workspace-truncate">{emailText}</span>
                             {acc.isSharedCarpool ? (
                               <span
                                 className="ag-cal-carpool-badge is-inline"
@@ -769,14 +781,7 @@ export function AntigravityQuotaCalibration({
                             ) : null}
                           </span>
                         </td>
-                        <td className="is-left">
-                          <span
-                            className={`tier-badge ${tierBadge.className}`}
-                            title={tierBadge.rawTier || tierBadge.label}
-                          >
-                            {tierBadge.label}
-                          </span>
-                        </td>
+                        <td className="is-left">{planBadge(acc)}</td>
                         <td>
                           {acc.h5Remaining != null ? `${acc.h5Remaining}%` : '—'}
                         </td>

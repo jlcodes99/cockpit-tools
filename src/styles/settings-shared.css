@@ -43,7 +43,7 @@
 }
 
 /* Shared toggle switch (available even before SettingsPage lazy-loads) */
-:where(.switch) {
+:where(.switch, .qs-switch) {
   position: relative;
   display: inline-block;
   width: 44px;
@@ -51,14 +51,14 @@
   flex-shrink: 0;
 }
 
-:where(.switch) input {
+:where(.switch, .qs-switch) input {
   opacity: 0;
   width: 0;
   height: 0;
   position: absolute;
 }
 
-:where(.slider) {
+:where(.slider, .qs-switch-slider) {
   position: absolute;
   cursor: pointer;
   inset: 0;
@@ -67,7 +67,7 @@
   border-radius: 999px;
 }
 
-:where(.slider)::before {
+:where(.slider, .qs-switch-slider)::before {
   position: absolute;
   content: "";
   height: 20px;
@@ -80,20 +80,57 @@
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.14);
 }
 
-:where(.switch) input:checked + :where(.slider) {
+:where(.switch, .qs-switch) input:checked + :where(.slider, .qs-switch-slider) {
   background-color: var(--primary);
 }
 
-:where(.switch) input:checked + :where(.slider)::before {
+:where(.switch, .qs-switch) input:checked + :where(.slider, .qs-switch-slider)::before {
   transform: translateX(20px);
 }
 
-:where(.switch) input:focus-visible + :where(.slider) {
+:where(.switch, .qs-switch) input:focus-visible + :where(.slider, .qs-switch-slider) {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-:where(.switch) input:disabled + :where(.slider) {
+:where(.switch, .qs-switch) input:disabled + :where(.slider, .qs-switch-slider) {
   cursor: not-allowed;
   opacity: 0.52;
+}
+
+/* The two settings entry points share a switch geometry and palette. */
+:is(.workspace-settings, .qs-modal) :is(.switch, .qs-switch) {
+  width: 40px;
+  height: 22px;
+  flex: none;
+}
+:is(.workspace-settings, .qs-modal) :is(.slider, .qs-switch-slider) {
+  background: color-mix(in srgb, var(--text-secondary) 24%, var(--bg-surface));
+  border-radius: var(--radius-full);
+}
+:is(.workspace-settings, .qs-modal) :is(.slider, .qs-switch-slider)::before {
+  width: 18px;
+  height: 18px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+:is(.workspace-settings, .qs-modal) input:checked + :is(.slider, .qs-switch-slider) {
+  background: var(--ws-ink);
+}
+[data-theme="dark"] :is(.workspace-settings, .qs-modal) :is(.slider, .qs-switch-slider)::before {
+  background: var(--text-primary);
+}
+[data-theme="dark"] :is(.workspace-settings, .qs-modal) input:checked + :is(.slider, .qs-switch-slider) {
+  background: color-mix(in srgb, var(--primary) 86%, var(--bg-primary));
+}
+:is(.workspace-settings, .qs-modal) input:checked + :is(.slider, .qs-switch-slider)::before {
+  transform: translateX(18px);
+}
+:is(.workspace-settings, .qs-modal) :is(.switch, .qs-switch):hover input:not(:disabled) + :is(.slider, .qs-switch-slider) {
+  outline: 2px solid var(--primary-light);
+  outline-offset: 1px;
+}
+:is(.workspace-settings, .qs-modal) input:focus-visible + :is(.slider, .qs-switch-slider) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }

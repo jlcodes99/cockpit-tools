@@ -31,6 +31,7 @@ enum Behavior {
     RoutingHintToolContinuation { allow_initial_previous: bool },
     QuotaGate { metadata: bool, business: Option<Value>, reused: bool, wait_interrupt: bool },
     WaitForInterrupt,
+    HeartbeatsAfterInterrupt,
     Success,
     DropHandshakeAfterRequest,
     Handshake(u16),
@@ -99,7 +100,7 @@ async fn endpoint(state: Arc<Upstream>, headers: HeaderMap, ws: WebSocketUpgrade
             quota_gate_events(&mut socket, *metadata, business.as_ref(), *wait_interrupt, if state.response_id == "completed" {"quota-active"} else {"quota-backup-active"}).await;
             return;
         }
-        if matches!(state.behavior, Behavior::WaitForInterrupt) {
+        if matches!(state.behavior, Behavior::WaitForInterrupt | Behavior::HeartbeatsAfterInterrupt) {
             socket.send(Message::Text(json!({"type":"response.created","response":{"id":"backup-active","output":[]}}).to_string().into())).await.unwrap();
             loop {
                 match socket.recv().await {
@@ -112,6 +113,13 @@ async fn endpoint(state: Arc<Upstream>, headers: HeaderMap, ws: WebSocketUpgrade
                     Some(Ok(Message::Ping(value))) => { socket.send(Message::Pong(value)).await.unwrap(); }
                     _ => return,
                 }
+            }
+            if matches!(state.behavior, Behavior::HeartbeatsAfterInterrupt) {
+                for _ in 0..40 {
+                    if socket.send(Message::Ping(Vec::new().into())).await.is_err() { return; }
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+                }
+                return;
             }
             socket.send(Message::Text(json!({"type":"response.completed","response":{"id":"backup-active","status":"completed","output":[]}}).to_string().into())).await.unwrap();
             while socket.recv().await.is_some() {}

@@ -51,7 +51,6 @@ function notification(optionsOrState: 'installing' | 'ready' | NotificationOptio
     ? { actionState: optionsOrState }
     : optionsOrState;
   let closeCount = 0;
-  let pressEscape: (() => void) | undefined;
   const openedUrls: string[] = [];
   const icon = () => null;
   const component = loadHookModule(new URL('./UpdateNotification.tsx', import.meta.url), {
@@ -63,14 +62,10 @@ function notification(optionsOrState: 'installing' | 'ready' | NotificationOptio
         openedUrls.push(url);
       },
     },
-    '../hooks/useEscClose': {
-      useEscClose(visible: boolean, onClose: () => void) {
-        pressEscape = visible ? onClose : undefined;
-      },
-    },
     '../utils/updaterReleaseNotes': { prependUpdaterReleaseHighlights: () => '' },
   });
   const props = {
+    visible: true,
     actionState: options.actionState,
     actionVersion: '1.5.11',
     requiresInstall: options.requiresInstall,
@@ -98,7 +93,8 @@ function notification(optionsOrState: 'installing' | 'ready' | NotificationOptio
     buttonByText(text: string) {
       return findButtonByText(component.flush(), text);
     },
-    escape() { pressEscape?.(); },
+    escape() { component.flush()?.props.children.props.onDismiss?.(); },
+    setVisible(visible: boolean) { props.visible = visible; return component.flush(); },
     closeCount: () => closeCount,
     openedUrls: () => openedUrls,
     unmount() { component.unmount(); },
@@ -203,6 +199,18 @@ test('post-install relaunch failure keeps Restart CTA and unlocks Escape if retr
 
   assert.equal(restartAttempts, 1);
   assert.equal(dialog.button('modal-close').disabled, false);
+  dialog.escape();
+  assert.equal(dialog.closeCount(), 1);
+  dialog.unmount();
+});
+
+test('a hidden update retains its action state without leaving a keyboard or scroll barrier', () => {
+  const dialog = notification('ready');
+  assert.equal(dialog.setVisible(false), null);
+  dialog.escape();
+  assert.equal(dialog.closeCount(), 0);
+  dialog.setVisible(true);
+  assert.ok(dialog.buttonByText('update_notification.restartNow'));
   dialog.escape();
   assert.equal(dialog.closeCount(), 1);
   dialog.unmount();

@@ -1,3 +1,9 @@
+import { Coins } from "lucide-react";
+import { getI18n } from "react-i18next";
+import { normalizeTimestamp } from "../../utils/dataExtract";
+import { getLocalOffsetMinutes } from "../../utils/localTimeZone";
+import { CodexCardPopover } from "./CodexCardPopover";
+import { CodexCardWindowStats } from "./CodexCardWindowStats";
 import {
   formatCodexResetTime,
   getCodexQuotaClass,
@@ -18,11 +24,68 @@ type Translate = {
   (key: string, options?: Record<string, unknown>): string;
 };
 
+const timeUnits = new Map<string, Intl.NumberFormat>();
+
+function cardReset(resetAt: UnifiedQuotaMetric["resetAt"], text: string, t: Translate): string {
+  if (typeof resetAt !== "number" || !Number.isFinite(resetAt)) return text;
+  const seconds = resetAt - Math.floor(Date.now() / 1000);
+  if (seconds <= 0) return t("common.shared.quota.resetDone");
+  if (seconds < 60) return t("common.codexUsage.resetsSoon");
+  const language = getI18n()?.resolvedLanguage || getI18n()?.language || "en";
+  const minutes = Math.floor(seconds / 60);
+  const parts: string[] = [];
+  for (const [value, unit] of [
+    [Math.floor(minutes / 1440), "day"], [Math.floor(minutes / 60) % 24, "hour"], [minutes % 60, "minute"],
+  ] as const) {
+    if (!value) continue;
+    const key = language + unit;
+    let format = timeUnits.get(key);
+    if (!format) {
+      format = new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "short" });
+      timeUnits.set(key, format);
+    }
+    parts.push(format.format(value));
+    if (parts.length === 2) break;
+  }
+  return t("codex.card.resetIn", { duration: parts.join(" ") });
+}
+
+function CardResetTime({ item, t }: { item: UnifiedQuotaMetric; t: Translate }) {
+  const resetAt = normalizeTimestamp(item.resetAt);
+  // A provider's expires_at is not a quota reset.
+  if (!resetAt || item.key === "new_api_quota") {
+    return item.resetText ? <div className="codex-quota-mini-reset" title={item.resetText}>{item.resetText}</div> : null;
+  }
+  const instant = new Date(resetAt * 1000);
+  if (!Number.isFinite(instant.getTime())) return null;
+  const offset = getLocalOffsetMinutes(instant);
+  const wallTime = new Date(instant.getTime() + offset * 60_000);
+  if (!Number.isFinite(wallTime.getTime())) return null;
+  const stamp = wallTime.toISOString().slice(0, 19).replace("T", " ");
+  const relative = cardReset(resetAt, item.resetText ?? "", t);
+  const zone = "UTC" + (offset >= 0 ? "+" : "-") +
+    String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0") + ":" +
+    String(Math.abs(offset) % 60).padStart(2, "0");
+  const heading = item.label + " · " + t("modals.quota.resetTime");
+  return (
+    <CodexCardPopover className="codex-quota-mini-reset codex-card-reset-time"
+      heading={heading} label={heading + " · " + relative + " (" + stamp + " " + zone + ")"}
+      trigger={<><span>{relative}</span><time dir="ltr" dateTime={instant.toISOString()}>({stamp})</time></>}>
+      <div className="codex-card-reset-detail" dir="ltr">
+        <time dateTime={instant.toISOString()}>{stamp}</time>
+        <span>{zone}</span>
+      </div>
+    </CodexCardPopover>
+  );
+}
+
 function CodexQuotaMiniRow({
   item,
   t,
+  card,
 }: {
   item: UnifiedQuotaMetric;
+  card: boolean;
   t: Translate;
 }) {
   const stats = item.windowStats;
@@ -33,6 +96,18 @@ function CodexQuotaMiniRow({
     item.percentage,
   );
   if (!showProgress) {
+    if (card && item.key === "monthly_credits" && item.amountText) {
+      return (
+        <div className="codex-quota-mini codex-card-credits" title={item.hintText}>
+          <div className="codex-card-credit-value">
+            <Coins size={17} />
+            <span title={t("codex.card.credits")}>{t("codex.card.credits")}</span>
+            <strong title={item.amountText}>{item.amountText}</strong>
+          </div>
+          <CardResetTime item={item} t={t} />
+        </div>
+      );
+    }
     return (
       <div className="codex-quota-mini" title={item.hintText}>
         <div className="codex-quota-mini-label" title={item.hintText || item.label}>
@@ -50,7 +125,9 @@ function CodexQuotaMiniRow({
         <span className="codex-quota-mini-label" title={item.hintText || item.label}>
           {item.label}
         </span>
-        {stats ? (
+        {stats && card ? (
+          <CodexCardWindowStats stats={stats} percent={item.percentage} label={item.label} t={t} />
+        ) : stats ? (
           <div
             className="codex-quota-mini-right"
             title={t(
@@ -108,14 +185,15 @@ function CodexQuotaMiniRow({
           {item.valueText}
         </span>
       </div>
-      {item.resetText ? (
+      {card ? <CardResetTime item={item} t={t} /> : item.resetText ? (
         <div className="codex-quota-mini-reset">{item.resetText}</div>
       ) : null}
     </div>
   );
 }
 
-function SkydiveQuotaRow({ usage, t }: {
+function SkydiveQuotaRow({ usage, t, card }: {
+  card: boolean;
   usage: NonNullable<ReturnType<typeof getCodexSkydiveUsage>>;
   t: Translate;
 }) {
@@ -148,29 +226,56 @@ function SkydiveQuotaRow({ usage, t }: {
           {remaining}%
         </span>
       </div>
-      {estimate && <div className="codex-quota-mini-reset">{estimate}</div>}
-      {reset && <div className="codex-quota-mini-reset">{reset}</div>}
+      {card && (estimate || reset) ? (
+        <div className="codex-quota-mini-reset codex-card-skydive-time" title={detail}>
+          {estimate && <span title={estimate}>{estimate}</span>}
+          {reset && <span title={reset}>{cardReset(resetAt, reset, t)}</span>}
+        </div>
+      ) : (
+        <>
+          {estimate && <div className="codex-quota-mini-reset">{estimate}</div>}
+          {reset && <div className="codex-quota-mini-reset">{reset}</div>}
+        </>
+      )}
     </div>
   );
 }
 
 export function CodexQuotaMiniRows({
   items,
+  localized = false,
+  foldAdditional = false,
+  card = false,
   account,
   t,
 }: {
   items: UnifiedQuotaMetric[];
+  localized?: boolean;
+  foldAdditional?: boolean;
+  card?: boolean;
   account?: CodexAccount;
   t: Translate;
 }) {
   const skydive = getCodexSkydiveUsage(account);
   if (!items.length && !skydive) return null;
+  const rows = [];
+  let credits = null;
+  for (const item of items) {
+    const row = <CodexQuotaMiniRow key={item.key} card={card}
+      item={localized && item.localizedLabel ? { ...item, label: item.localizedLabel } : item} t={t} />;
+    if (card && item.key === "monthly_credits") credits = row;
+    else rows.push(row);
+  }
+  if (skydive) rows.push(<SkydiveQuotaRow key="skydive" usage={skydive} card={card} t={t} />);
+  const fold = foldAdditional && rows.length > 3;
   return (
     <div className="codex-quota-mini-list">
-      {items.map((item) => (
-        <CodexQuotaMiniRow key={item.key} item={item} t={t} />
-      ))}
-      {skydive && <SkydiveQuotaRow usage={skydive} t={t} />}
+      {fold ? rows.slice(0, 2) : rows}
+      {fold && <details className="workspace-extra-quota">
+        <summary>{t('workspaceUi.moreMetrics', { count: rows.length - 2 })}</summary>
+        {rows.slice(2)}
+      </details>}
+      {credits}
     </div>
   );
 }

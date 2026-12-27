@@ -143,7 +143,7 @@ export type CodexAccountsAccessControllerContext = Pick<ReturnType<typeof useCod
   | "setTokenImportProgress"
   | "setVisibleApiKeyAccountIds"
   | "showAddModal"
-  | "skipManagedProviderApiKeyAutofillRef"
+  | "setManualApiKey"
   | "sponsorApiProviderTemplates"
   | "store"
   | "switchAccount"

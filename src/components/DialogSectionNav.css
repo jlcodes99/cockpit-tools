@@ -1,0 +1,39 @@
+.dialog-section-nav:not([hidden]) {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  min-width: 0;
+  gap: 16px;
+  padding-inline: var(--dialog-pad, 22px);
+  scroll-padding-inline: var(--dialog-pad, 22px);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-surface);
+}
+
+.dialog-section-nav > button {
+  appearance: none;
+  position: relative;
+  min-height: 38px;
+  max-width: 100%;
+  min-width: 0;
+  flex: none;
+  padding: 6px 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dialog-section-nav > button:hover:not(:disabled) { color: var(--primary); }
+.dialog-section-nav > button[aria-current] { color: var(--primary); border-bottom-color: currentColor; font-weight: 600; }
+.dialog-section-nav > button:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+.dialog-section-nav > button:disabled { cursor: not-allowed; opacity: .5; }

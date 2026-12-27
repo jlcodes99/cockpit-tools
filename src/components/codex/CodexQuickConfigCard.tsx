@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, CircleAlert, FolderOpen, Save, X } from 'lucide-react';
+import { CircleAlert, FolderOpen, Save, X } from 'lucide-react';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import {
   getCodexConfigTomlPath,
@@ -8,10 +8,12 @@ import {
   openCodexConfigToml,
   saveCodexQuickConfig,
 } from '../../services/codexService';
-import { useEscClose } from '../../hooks/useEscClose';
+import { useEscCloseTopmost } from '../../hooks/useEscClose';
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import type { CodexExperimentalModelDefinition, CodexQuickConfig } from '../../types/codex';
 import { getCodexExperimentalModelErrorMessage } from '../../utils/codexExperimentalModel';
 import { resolveStoredCompactLimitInput } from '../../utils/codexModelContext';
+import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
 import { CodexContextManagementControl } from './CodexContextManagementControl';
 import { CodexModelInstructionsSetting } from './CodexModelInstructionsSetting';
 import { CodexSubagentDefaultsSetting } from './CodexSubagentDefaultsSetting';
@@ -20,7 +22,9 @@ import { CodexExperimentalModelEditor } from './CodexExperimentalModelEditor';
 
 export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
-  useEscClose(true, onClose ?? (() => {}));
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(dialog, true);
+  useEscCloseTopmost(true, onClose ?? (() => {}), dialog);
   const [configPath, setConfigPath] = useState('~/.codex/config.toml');
   const [loadedConfig, setLoadedConfig] = useState<CodexQuickConfig | null>(null);
   const [contextOverrideEnabled, setContextOverrideEnabled] = useState(false);
@@ -33,7 +37,11 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { message: error, set: setError, scrollKey } = useModalErrorState();
+  const [validation, setValidation] = useState<{
+    field: 'contextWindow' | 'compactLimit';
+    message: string;
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const applyLoadedConfig = useCallback((config: CodexQuickConfig) => {
@@ -76,13 +84,16 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, [applyLoadedConfig, t]);
+  }, [applyLoadedConfig, setError, t]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
   const handleSave = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    setValidation(null);
     if (catalogEnabled && modelsError) {
       setError(modelsError);
       return;
@@ -92,7 +103,7 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
       ? Number.parseInt(compactLimit, 10)
       : undefined;
     if (contextOverrideEnabled && (!Number.isSafeInteger(parsedContext) || parsedContext <= 0)) {
-      setError(t('codex.experimentalModelCatalog.models.validation.contextWindow'));
+      setValidation({ field: 'contextWindow', message: t('codex.experimentalModelCatalog.models.validation.contextWindow') });
       return;
     }
     if (
@@ -100,7 +111,7 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
       parsedCompact !== undefined &&
       (!Number.isSafeInteger(parsedCompact) || parsedCompact <= 0)
     ) {
-      setError(t('codex.experimentalModelCatalog.models.validation.autoCompact'));
+      setValidation({ field: 'compactLimit', message: t('codex.experimentalModelCatalog.models.validation.autoCompact') });
       return;
     }
     if (
@@ -108,12 +119,10 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
       parsedCompact !== undefined &&
       parsedCompact >= parsedContext
     ) {
-      setError(t('codex.experimentalModelCatalog.models.validation.autoCompactRange'));
+      setValidation({ field: 'compactLimit', message: t('codex.experimentalModelCatalog.models.validation.autoCompactRange') });
       return;
     }
     setSaving(true);
-    setError(null);
-    setNotice(null);
     try {
       const saved = await saveCodexQuickConfig(
         contextOverrideEnabled ? parsedContext : undefined,
@@ -143,6 +152,7 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
     defaultModelId,
     models,
     modelsError,
+    setError,
     t,
   ]);
 
@@ -166,7 +176,7 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
       setCatalogEnabled(true);
       setError(null);
     }
-  }, [catalogEnabled, loadedConfig, t]);
+  }, [catalogEnabled, loadedConfig, setError, t]);
 
   const unavailableMessage =
     loadedConfig?.experimental_model_catalog_unavailable_reason === 'catalog_conflict'
@@ -188,21 +198,14 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
     } finally {
       setOpening(false);
     }
-  }, [opening, t]);
+  }, [opening, setError, t]);
 
   return (
     <div className="modal-overlay">
-      <div className="modal codex-quick-config-modal">
+      <div className="modal codex-quick-config-modal" ref={dialog} tabIndex={-1}
+        role="dialog" aria-modal="true" aria-labelledby="codex-quick-config-title">
         <div className="modal-header">
-          <button
-            className="btn btn-secondary icon-only"
-            onClick={onClose}
-            title={t('common.back')}
-            aria-label={t('common.back')}
-          >
-            <ChevronLeft size={14} />
-          </button>
-          <h2>{t('codex.modelProviders.quickConfig.title')}</h2>
+          <h2 id="codex-quick-config-title">{t('codex.modelProviders.quickConfig.title')}</h2>
           <button className="modal-close" onClick={onClose} aria-label={t('common.close')}>
             <X />
           </button>
@@ -210,7 +213,16 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
         <div className="modal-body">
           <div className="codex-quick-config-card__path">
             <span>{t('codex.modelProviders.quickConfig.configPath')}</span>
-            <code>{configPath}</code>
+            <code title={configPath}>{configPath}</code>
+            <button
+              className="btn btn-secondary"
+              onClick={() => void handleOpenConfig()}
+              disabled={opening || loading || saving}
+              type="button"
+            >
+              <FolderOpen size={14} />
+              {opening ? t('common.loading') : t('codex.modelProviders.quickConfig.openConfig')}
+            </button>
           </div>
 
           <CodexContextManagementControl variant="settings" />
@@ -230,7 +242,11 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
                 contextWindow={contextWindow}
                 compactLimit={compactLimit}
                 disabled={saving}
+                validation={validation}
                 onChange={(value) => {
+                  setValidation(null);
+                  setError(null);
+                  setNotice(null);
                   setContextOverrideEnabled(value.enabled);
                   setContextWindow(value.contextWindow);
                   setCompactLimit(value.compactLimit);
@@ -291,23 +307,18 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
             </div>
           )}
 
-          {(error || saving || notice) && (
-            <div className={`add-status ${error ? 'error' : notice ? 'success' : ''}`}>
-              {error ? <CircleAlert size={16} /> : <Save size={14} />}
-              <span>{error || (saving ? t('common.saving') : notice)}</span>
+          <ModalErrorMessage message={error} scrollKey={scrollKey} />
+          {!error && (saving || notice) && (
+            <div className={`add-status ${notice ? 'success' : ''}`} role="status">
+              <Save size={14} />
+              <span>{saving ? t('common.saving') : notice}</span>
             </div>
           )}
         </div>
         <div className="modal-footer">
-          <button
-            className="btn btn-secondary"
-            onClick={() => void handleOpenConfig()}
-            disabled={opening || loading || saving}
-            type="button"
-          >
-            <FolderOpen size={14} />
-            {opening ? t('common.loading') : t('codex.modelProviders.quickConfig.openConfig')}
-          </button>
+          {onClose && (
+            <button className="btn btn-secondary" type="button" onClick={onClose}>{t('common.close')}</button>
+          )}
           <button
             className="btn btn-primary"
             onClick={() => void handleSave()}

@@ -524,7 +524,7 @@ pub fn collect_process_entries() -> Vec<(u32, Option<String>)> {
     }
 }
 
-fn resolve_pid_from_entries(
+pub(crate) fn resolve_pid_from_entries(
     instance_root: Option<&Path>,
     last_pid: Option<u32>,
     default_user_data_dir: &Path,

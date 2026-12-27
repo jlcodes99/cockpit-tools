@@ -101,11 +101,125 @@
 .codex-account-dialog > .modal-tabs { flex-wrap: nowrap; overflow-x: auto; }
 .codex-account-dialog > .modal-tabs > .modal-tab { appearance: none; flex: 1 0 auto; min-width: max-content; height: 32px; padding: 0 8px; font-family: inherit; line-height: 1.4; white-space: nowrap; }
 .codex-account-dialog > .modal-tabs .modal-tab-label { white-space: nowrap; }
-
-.codex-account-dialog .codex-saved-provider-search {
-  width: 100%;
-  margin-bottom: 10px;
+[data-workspace-ui] .codex-account-dialog > .modal-tabs > .modal-tab {
+  gap: 5px;
+  padding-inline: 7px;
 }
+@media (max-width: 760px) {
+  [data-workspace-ui] .codex-account-dialog > .modal-tabs > .modal-tab > svg { display: none; }
+}
+
+/* API key setup and the model provider editor share a compact form layout. */
+.modal-content.codex-account-dialog[data-method="apikey"] {
+  width: min(740px, calc(100vw - 32px));
+  max-width: 740px;
+  --text-muted: var(--ws-quiet);
+}
+
+.codex-account-dialog .codex-credential-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  flex: none;
+}
+.codex-credential-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ws-ink);
+  font: 500 13px/1.5 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.codex-credential-notice > svg { flex: none; }
+.codex-credential-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  align-items: end;
+  gap: 14px;
+}
+.codex-credential-field {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  color: var(--text-primary);
+  font: 600 13px/1.45 var(--font-sans);
+}
+.codex-credential-form small,
+.codex-credential-saved {
+  color: var(--ws-quiet);
+  font: 450 12px/1.5 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.codex-credential-saved { flex: none; }
+.codex-credential-form .codex-credential-field :is(.form-input, .single-select-dropdown-trigger) {
+  box-sizing: border-box;
+  appearance: none;
+  min-width: 0;
+  width: 100%;
+  min-height: var(--ws-control);
+  background: var(--ws-ground);
+  color: var(--text-primary);
+  font: 450 13px/1.45 var(--font-sans);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  box-shadow: none;
+  margin: 0;
+}
+.codex-credential-form .codex-credential-field :is(input.form-input,.single-select-dropdown-trigger) { height: var(--ws-control); }
+.codex-credential-form .codex-credential-field textarea.form-input { resize: vertical; min-height: 96px; font-family: var(--font-mono); }
+.codex-credential-form .codex-credential-field :is(.form-input, .single-select-dropdown-trigger):focus-visible {
+  outline: none;
+  transform: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--ws-active);
+}
+.codex-credential-form .codex-credential-field :is(.form-input,.single-select-dropdown-trigger):disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+.codex-credential-form .codex-credential-field .form-input[aria-invalid="true"] { border-color: var(--danger); }
+.codex-credential-field p[role="alert"] {
+  margin: 0;
+  font: 500 12px/1.5 var(--font-sans);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.codex-credential-label,
+.codex-credential-fetch,
+.codex-credential-secret,
+.codex-credential-form .ak-route-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.codex-credential-fetch,
+.codex-credential-label { flex-wrap: wrap; justify-content: space-between; }
+.codex-credential-fetch small { flex: 1 1 200px; }
+.codex-credential-label .btn.btn-link {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ws-ink);
+  font: 500 12px/1.5 var(--font-sans);
+}
+.codex-credential-label .btn.btn-link:hover:not(:disabled) { text-decoration: underline; }
+.codex-credential-label .btn.btn-link:disabled { color: var(--text-disabled); }
+.codex-credential-form :is(.ak-route-field,.codex-credential-secret) > input.form-input { flex: 1; width: 0; }
+.codex-credential-secret > .btn { flex: none; padding: 0; width: var(--ws-control); height: var(--ws-control); }
+.codex-credential-endpoints.single-select-dropdown { width: auto; flex: 0 1 auto; max-width: 42%; }
+.codex-credential-form .ak-route-field > .ak-route-selector { flex-basis: 200px; }
+.codex-credential-folds:empty { display: none; }
+.codex-credential-form .codex-import-api-service-toggle { margin: 0; padding: 0; background: transparent; border: 0; }
+.codex-account-dialog .api-key-add-actions.modal-footer { justify-content: flex-end; }
+.codex-account-dialog .api-key-add-actions.modal-footer > .btn { flex: 0 1 auto; min-height: var(--ws-control); min-width: 84px; }
 
 .codex-browser-login-mode-overlay {
   z-index: 10010;

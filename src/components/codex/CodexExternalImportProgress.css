@@ -1,0 +1,203 @@
+.modal-content.codex-external-import-modal {
+  width: min(680px, calc(100vw - 40px));
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.codex-external-import-modal :is(.modal-header, .modal-footer) {
+  flex: none;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.codex-external-import-modal .modal-header h2 {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.codex-external-import-modal .modal-footer button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.codex-external-import-modal .codex-external-import-body {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 18px;
+}
+
+.codex-external-import-summary,
+.codex-external-import-status,
+.codex-external-import-errors-head,
+.codex-external-import-step {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.codex-external-import-summary {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.codex-external-import-summary span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.codex-external-import-status {
+  color: var(--text-info);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+:is(.codex-external-import-summary, .codex-external-import-status, .codex-external-import-step) > svg {
+  flex: none;
+}
+
+:is(.codex-external-import-summary, .codex-external-import-status, .codex-external-import-step).is-error {
+  color: var(--text-negative);
+}
+
+:is(.codex-external-import-summary, .codex-external-import-status, .codex-external-import-step).is-partial {
+  color: var(--text-caution);
+}
+
+:is(.codex-external-import-summary, .codex-external-import-status).is-success,
+.codex-external-import-step.is-done > svg {
+  color: var(--text-positive);
+}
+
+.codex-external-import-progress-track {
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+}
+
+.codex-external-import-progress-track > div {
+  height: 6px;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.codex-external-import-stats {
+  margin: 0;
+  padding: 12px 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-sm);
+}
+
+.codex-external-import-stats > div {
+  min-width: 0;
+  text-align: center;
+  padding: 0 10px;
+}
+
+.codex-external-import-stats > div + div {
+  border-inline-start: 1px solid var(--border);
+}
+
+.codex-external-import-stats dt {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.codex-external-import-stats dd {
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin: 3px 0 0;
+}
+
+.codex-external-import-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.codex-external-import-step.is-active {
+  color: var(--text-info);
+}
+
+.codex-external-import-errors {
+  min-width: 0;
+  border-top: 1px solid var(--border-light);
+  padding-top: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.codex-external-import-errors-head {
+  justify-content: space-between;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.codex-external-import-error {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  padding: 8px 0;
+  gap: 12px;
+  user-select: text;
+}
+
+.codex-external-import-error + .codex-external-import-error {
+  border-top: 1px solid var(--border-light);
+}
+
+.codex-external-import-error > span + span { color: var(--text-negative); }
+
+@media (max-width: 560px) {
+  .codex-external-import-error {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .codex-external-import-summary { flex-wrap: wrap; }
+}
+
+.codex-external-import-group-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--text-caution);
+  font-size: 13px;
+}
+
+.codex-external-import-group-error > span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}

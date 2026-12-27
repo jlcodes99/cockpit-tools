@@ -11,7 +11,7 @@ function elements(node: any): any[] {
   return node?.props ? [node, ...elements(node.props.children)] : [];
 }
 
-async function setup(context: { after: (fn: () => void) => void }) {
+async function setup(context: { after: (fn: () => void) => void }, initiallyMasked = false) {
   const i18n = createInstance();
   await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zh } } });
   let now = Date.now();
@@ -19,7 +19,6 @@ async function setup(context: { after: (fn: () => void) => void }) {
   const results: ReturnType<typeof deferred<number | null>>[] = [];
   const hook = loadHookModule(new URL('./AntigravityQuotaCalibration.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ i18n, t: i18n.t.bind(i18n) }) },
-    '../../utils/account': {},
     '../../services/antigravityTokenUsageService': {
       async analyzeAntigravityQuotaCapacity(req: QuotaCalibrationRequest) {
         requests.push(req);
@@ -27,13 +26,20 @@ async function setup(context: { after: (fn: () => void) => void }) {
         results.push(result);
         return {
           hasQuotaHistory: true,
+          accountBreakdowns: [{
+            accountId: 'pool-member', email: 'member@example.test', tier: 'ultra',
+            subscriptionTier: 'g1-ultra-lite-tier', isSharedCarpool: true, remoteDropRatio: 0.1,
+            h5Remaining: null, weeklyRemaining: null, last7dLocalTokens: 1000,
+            currentWeeklyTotalUsedPct: null, currentH5TotalUsedPct: null,
+            currentWeeklyLocalUsedPct: null, currentH5LocalUsedPct: null,
+          }],
           tierEstimates: [{ tier: 'pro', accountCount: 1, modelCapacities: [], cacheHitPct: await result.promise }],
         };
       },
     },
   }, { Date: class extends Date { static now() { return now; } } });
   context.after(hook.unmount);
-  hook.render(() => hook.exports.AntigravityQuotaCalibration({}));
+  hook.render(() => hook.exports.AntigravityQuotaCalibration({ initiallyMasked }));
   const markup = () => renderToStaticMarkup(hook.flush());
   return {
     requests,
@@ -97,4 +103,14 @@ test('a failed or superseded query cannot relabel the last successful estimates'
   const recovered = await page.complete(3, 30);
   assert.match(recovered, /近 30 天 · 实测缓存命中率 30\.0%/);
   assert.doesNotMatch(recovered, /offline/);
+});
+
+test('the shared-pool detail and account table start masked and preserve the exact source plan', async context => {
+  const page = await setup(context, true);
+  const html = await page.complete(0, 72);
+  assert.doesNotMatch(html, /member@example.test/);
+  assert.equal(html.match(/ULTRA 5X/g)?.length, 2);
+  assert.equal(html.match(/antigravity-account-plan-badge/g)?.length, 2);
+  page.click('显示邮箱');
+  assert.match(page.markup(), /member@example.test/);
 });

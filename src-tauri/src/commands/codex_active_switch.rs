@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 pub(super) struct Plan {
     pub selection: CodexAutoSwitchSelection,
-    pub countdown_complete: bool,
+    pub recovery_since: Option<i64>,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -48,7 +48,7 @@ pub(super) fn enabled() -> bool {
     config::get_user_config().allows_codex_active_switch()
 }
 
-pub(super) async fn snapshot() -> Option<codex_session_resume::ActiveDesktopRecovery> {
+pub(super) async fn snapshot(since: i64) -> Option<codex_session_resume::ActiveDesktopRecovery> {
     let settings = tauri::async_runtime::spawn_blocking(|| {
         codex_session_resume::get(crate::commands::codex_instance::DEFAULT_INSTANCE_ID)
     })
@@ -58,7 +58,7 @@ pub(super) async fn snapshot() -> Option<codex_session_resume::ActiveDesktopReco
     settings.validate().ok()?;
     // The countdown does not authorize a stale list. A task can finish,
     // be cancelled, or start while the replacement account is prepared.
-    let threads = codex_app_injection::capture_active_desktop_threads().await?;
+    let threads = codex_app_injection::capture_active_desktop_threads(since).await?;
     if !threads.is_empty() && threads.iter().all(|t| t.waiting) {
         return None;
     }
@@ -68,7 +68,7 @@ pub(super) async fn snapshot() -> Option<codex_session_resume::ActiveDesktopReco
     Some(codex_session_resume::ActiveDesktopRecovery {
         threads,
         settings,
-        stop: codex_session_resume::StopWindow { start: 0, end: 0 },
+        stop: codex_session_resume::StopWindow { start: 0, end: 0, quota_since: Some(since) },
     })
 }
 
@@ -96,7 +96,7 @@ fn countdown_actions_are_scoped_to_the_current_request_and_account() {
 pub(super) async fn check(
     app: &AppHandle,
     selection: &CodexAutoSwitchSelection,
-) -> Result<bool, &'static str> {
+) -> Result<Option<i64>, &'static str> {
     let active = enabled();
     if !active {
         clear();
@@ -105,14 +105,22 @@ pub(super) async fn check(
     if choice == Some(Choice::Cancel) {
         return Err("switch_cancelled");
     }
-    match default_runtime_auto_switch_block_reason().await {
-        None => return Ok(false),
-        Some("desktop_busy") if active && choice.is_none() => {}
+    let busy = match default_runtime_auto_switch_block_reason().await {
+        None if active && choice.is_none() => false,
+        None => return Ok(None),
+        Some("desktop_busy") if active && choice.is_none() => true,
         Some(reason) => return Err(reason),
+    };
+    // A quota error can finish the turn before the quota refresh wakes us.
+    // Reuse that monitor's activity window, never crossing an account switch.
+    let since = (chrono::Utc::now().timestamp()
+        - crate::modules::codex_quota_sync::ACTIVE_WINDOW.as_secs() as i64)
+        .max(selection.current_since.unwrap_or_default());
+    let threads = codex_app_injection::capture_active_desktop_threads(since).await;
+    if !busy && threads.as_ref().is_none_or(Vec::is_empty) {
+        return Ok(None);
     }
-    let threads = codex_app_injection::capture_active_desktop_threads()
-        .await
-        .ok_or("desktop_activity_unknown")?;
+    let threads = threads.ok_or("desktop_activity_unknown")?;
     if threads.iter().all(|thread| thread.waiting) {
         return Err("desktop_busy");
     }
@@ -137,7 +145,7 @@ pub(super) async fn check(
         Some(Choice::Countdown(current)) if current == id => {
             *state = None;
             if still_enabled {
-                Ok(true)
+                Ok(Some(since))
             } else {
                 Err("desktop_busy")
             }
@@ -173,7 +181,7 @@ pub(super) fn take_retry(account: &str) -> Option<Interrupted> {
 fn interrupted_batch_is_single_use_and_bound_to_the_replacement_account() {
     let batch = Interrupted {
         threads: vec![], settings: Default::default(),
-        stop: codex_session_resume::StopWindow { start: 4, end: 5 },
+        stop: codex_session_resume::StopWindow { start: 4, end: 5, quota_since: Some(2) },
     };
     remember_failure("target".into(), batch.clone());
     assert!(take_retry("another").is_none());

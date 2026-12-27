@@ -1,0 +1,33 @@
+.codex-accounts-page .btn.codex-relay-trigger {
+  align-self: flex-start;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  padding: 3px 8px;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.codex-relay-trigger svg { flex: none; }
+.codex-accounts-page .btn.codex-relay-trigger[data-state="ok"],
+.codex-relay-result[data-state="ok"] > :first-child { color: var(--success); }
+.codex-accounts-page .btn.codex-relay-trigger[data-state="failed"],
+.codex-relay-result[data-state="failed"] > :first-child { color: var(--danger); }
+.codex-relay-overlay { align-items: safe center; overflow-y: auto; }
+.modal.codex-relay-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-height: min(85vh, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+}
+.codex-relay-dialog :is(.modal-footer, .modal-header) { flex-shrink: 0; flex-wrap: wrap; }
+.codex-relay-dialog .modal-body { min-height: 0; overflow-y: auto; }
+.codex-relay-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 14px; }
+.codex-relay-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 10px 0; border-top: 1px solid var(--border); }
+.codex-relay-name, .codex-relay-result { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.codex-relay-name strong { font-size: 13px; font-weight: 600; }
+.codex-relay-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.codex-relay-note, .codex-relay-result { font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.codex-relay-result > :first-child { flex: none; }

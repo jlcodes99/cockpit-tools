@@ -538,13 +538,14 @@ fn adopt_newer_login(account: &mut CodebuddyAccount, local: CodebuddyOAuthComple
     true
 }
 
-async fn refresh_source(account: &CodebuddyAccount) -> (CodebuddyAccount, bool) {
+fn refresh_source(
+    account: &CodebuddyAccount,
+    desktop: Option<(CodebuddyOAuthCompletePayload, bool)>,
+) -> (CodebuddyAccount, bool) {
     let mut source = account.clone();
-    let due = super::provider_token_keeper::codebuddy_cn_due(account.expires_at);
-    if !due && account.status.as_deref() != Some("expired") {
-        return (source, false);
-    }
-    if let Some((local, running)) = current_desktop_login(account).await {
+    // The IDE may rotate a grant before the saved access token expires.
+    // Check the current account's complete login before the first quota request.
+    if let Some((local, running)) = desktop {
         let owned = running && source.uid.is_some() && local.uid.is_some()
             && super::provider_token_keeper::same_buddy_owner(
                 source.uid.as_deref(), source.enterprise_id.as_deref(),
@@ -557,13 +558,17 @@ async fn refresh_source(account: &CodebuddyAccount) -> (CodebuddyAccount, bool) 
             return (source, false);
         }
     }
-    (source, true)
+    let renew = super::provider_token_keeper::codebuddy_cn_due(account.expires_at)
+        || account.status.as_deref() == Some("expired");
+    (source, renew)
 }
 
 async fn current_desktop_login(
     account: &CodebuddyAccount,
 ) -> Option<(CodebuddyOAuthCompletePayload, bool)> {
     let id = account.id.clone();
+    let need_process_check = super::provider_token_keeper::codebuddy_cn_due(account.expires_at)
+        || account.status.as_deref() == Some("expired");
     let read = tokio::task::spawn_blocking(move || {
         if super::provider_current_state::get_current_account_id("codebuddy_cn")?.as_deref()
             != Some(&id)
@@ -571,7 +576,7 @@ async fn current_desktop_login(
             return Ok(None);
         }
         let local = import_payload_from_local()?;
-        let running = local.is_some() && super::process::resolve_codebuddy_cn_pid(None, None).is_some();
+        let running = need_process_check && local.is_some() && super::process::resolve_codebuddy_cn_pid(None, None).is_some();
         Ok::<_, String>(local.map(|local| (local, running)))
     });
     match tokio::time::timeout(std::time::Duration::from_secs(10), read).await {
@@ -600,7 +605,7 @@ async fn refresh_account_token_once(account_id: &str) -> Result<CodebuddyAccount
             original.id, original.email
         ));
 
-        let (mut source, renew) = refresh_source(&original).await;
+        let (mut source, renew) = refresh_source(&original, current_desktop_login(&original).await);
         let (mut payload, mut quota_refresh_error) =
             codebuddy_cn_oauth::refresh_payload_for_account(&source, renew).await?;
         // An unexpired access token can already be obsolete when the running
@@ -1532,10 +1537,10 @@ mod cn_session_tests {
         assert!(parse_client_session(r#"{"account":{"uid":"user"}}"#).is_err());
     }
 
-    #[tokio::test]
-    async fn cn_quota_check_does_not_rotate_a_healthy_session() {
+    #[test]
+    fn cn_quota_check_does_not_rotate_a_healthy_session() {
         let account = fixture();
-        let (source, renew) = refresh_source(&account).await;
+        let (source, renew) = refresh_source(&account, None);
         assert!(!renew);
         assert_eq!(source.access_token, account.access_token);
         let mut legacy = account;
@@ -1568,9 +1573,16 @@ mod cn_session_tests {
                 2 => other.expires_at = account.expires_at,
                 _ => other.refresh_token = None,
             }
+            let (source, renew) = refresh_source(&account, Some((read(&other), true)));
+            assert_eq!(source.access_token, "saved");
+            assert!(!renew);
             assert!(!adopt_newer_login(&mut account, read(&other)));
             assert_eq!(account.access_token, "saved");
         }
+        let (source, renew) = refresh_source(&account, Some((read(&newer), true)));
+        assert_eq!(source.access_token, "new");
+        assert_eq!(source.refresh_token, newer.refresh_token);
+        assert!(!renew);
         assert!(adopt_newer_login(&mut account, read(&newer)));
         assert_eq!(account.access_token, "new");
         assert_eq!(account.refresh_token, newer.refresh_token);

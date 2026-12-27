@@ -1,7 +1,7 @@
+import { DialogSurface } from '../DialogFrame';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowDownWideNarrow, ArrowUp, GripVertical, ListOrdered, X } from 'lucide-react';
 import type { UseProviderAccountsPageReturn } from '../../hooks/useProviderAccountsPage';
-import { useEscClose } from '../../hooks/useEscClose';
 import type { WorkbuddyAccount } from '../../types/codebuddy-suite';
 import { getAccountDisplayEmail } from '../../utils/codebuddy-suite/quota-model';
 import { getCodebuddySuitePlanBadge } from '../../presentation/codebuddyPlanBadge';
@@ -34,7 +34,6 @@ export function useWorkbuddySort(page: UseProviderAccountsPageReturn, source: Wo
   const revision = useRef(0);
   const pending = useRef(false);
   const custom = sortBy === 'custom';
-  useEscClose(open && !dragging, () => setOpen(false));
 
   useEffect(() => {
     const sync = () => {
@@ -122,7 +121,7 @@ export function useWorkbuddySort(page: UseProviderAccountsPageReturn, source: Wo
 
   const dialog = open && (
     <div className="modal-overlay">
-      <div className="modal workbuddy-sort-modal" role="dialog" aria-modal="true" aria-label={t('common.shared.sort.customModalTitle')}>
+      <DialogSurface onDismiss={dragging ? undefined : () => setOpen(false)} className="modal workbuddy-sort-modal" role="dialog" aria-modal="true" aria-label={t('common.shared.sort.customModalTitle')}>
         <div className="modal-header">
           <div>
             <h2>{t('common.shared.sort.customModalTitle')}</h2>
@@ -173,7 +172,7 @@ export function useWorkbuddySort(page: UseProviderAccountsPageReturn, source: Wo
           <button className="btn btn-primary" onClick={() => setOpen(false)}>{t('common.done')}</button>
           {error && <button type="button" className="btn btn-secondary" onClick={retryFailed}>{t('common.retry')}</button>}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 

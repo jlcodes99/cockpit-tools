@@ -1,8 +1,10 @@
+import type { AccountRefreshSummary } from '../utils/accountRefreshBatch';
+import { createAddDialogSession, type AddDialogAttempt } from '../utils/addDialogSession';
 import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { readMissingLaunchPathApp } from '../utils/appLaunchPath';
 import { containsWithScrollbar } from '../utils/scrollbarContainment';
 import { useDurableUiBooleanSetting } from './useDurableUiSetting';
-import type { FlowNoticeSettingKey } from '../utils/durableUiSettings';
+import { type FlowNoticeSettingKey } from '../utils/durableUiSettings';
 import { useAccountsOverviewFilterState } from './useAccountsOverviewFilterState';
 import { applyExplicitApiBaseUrlToExternalImportItems } from '../utils/externalImportRouting';
 /**
@@ -38,7 +40,6 @@ import { useModalErrorState } from '../components/ModalErrorMessage';
 import { useExportJsonModal } from './useExportJsonModal';
 import type { AccountExportStatus } from './useExportJsonModal';
 import type { AccountExportLoader } from '../services/accountExport';
-import { parseFileCorruptedError } from '../components/FileCorruptedModal';
 import {
   emitAccountsChanged,
   emitCurrentAccountChanged,
@@ -70,16 +71,9 @@ import { presentWindowsOperationError } from '../utils/windowsOperationDialog';
 // ---------------------------------------------------------------------------
 
 export type AddModalStatus = 'idle' | 'loading' | 'success' | 'error';
-export type ExternalImportProgressStatus =
-  | 'idle'
-  | 'receiving'
-  | 'fetching'
-  | 'parsing'
-  | 'importing'
-  | 'refreshing'
-  | 'success'
-  | 'partial'
-  | 'error';
+const importStages = ['receiving', 'fetching', 'parsing', 'importing', 'activating', 'refreshing'] as const;
+type ExternalImportStage = typeof importStages[number];
+export type ExternalImportProgressStatus = ExternalImportStage | 'idle' | 'success' | 'partial' | 'error';
 
 export type ExternalImportProgressFailure = {
   index: number;
@@ -88,8 +82,12 @@ export type ExternalImportProgressFailure = {
 };
 
 export type ExternalImportProgressState = {
+  runId: number;
+  providerSyncError: string | null;
+  syncError: string | null;
   visible: boolean;
   status: ExternalImportProgressStatus;
+  steps: ExternalImportStage[];
   progress: number;
   total: number;
   success: number;
@@ -127,8 +125,10 @@ export interface OAuthStartResponse {
 }
 
 /** 各平台需要提供的数据服务函数 */
-export interface ProviderDataService {
-  importFromJson: (content: string, onProgress?: (current: number, total: number) => void) => Promise<unknown[]>;
+export interface ProviderDataService<TAccount> {
+  importFromJson: (content: string, onProgress?: (current: number, total: number) => void) => Promise<TAccount[]>;
+  /** 批量保存导入账号的供应商配置，独立于后续切号和 API 服务同步。 */
+  syncImportedProviders?: (accounts: TAccount[]) => Promise<void>;
   importFromFile?: (path: string) => Promise<unknown[]>;
   importFromLocal?: () => Promise<unknown[]>;
   addWithToken?: (token: string) => Promise<unknown>;
@@ -149,8 +149,8 @@ export interface ProviderStoreActions<TAccount> {
   switchAccount?: (accountId: string) => Promise<unknown>;
   touchLastUsed?: (accountId: string) => void;
   deleteAccounts: (ids: string[]) => Promise<void>;
-  refreshToken: (id: string) => Promise<void>;
-  refreshAllTokens: () => Promise<void>;
+  refreshToken: (id: string, importedAccount?: TAccount) => Promise<void>;
+  refreshAllTokens: () => Promise<void | AccountRefreshSummary>;
   updateAccountTags: (id: string, tags: string[], options?: { deferRefresh?: boolean }) => Promise<unknown>;
 }
 
@@ -176,7 +176,7 @@ export interface ProviderPageConfig<TAccount extends ProviderAccountBase> {
   /** 是否在进入 OAuth 标签后自动开始；可用于需要先填写登录参数的平台。 */
   oauthAutoPrepare?: boolean | ((tabKey: string) => boolean);
   /** 数据服务 */
-  dataService: ProviderDataService;
+  dataService: ProviderDataService<TAccount>;
   /** 获取展示用 email/displayName */
   getDisplayEmail: (account: TAccount) => string;
   isAuthExpiredError?: (error: unknown) => boolean;
@@ -221,7 +221,6 @@ const normalizeSortDirection = (value: string | null): SortDirection =>
 const normalizeViewMode = (value: string | null): ViewMode =>
   value === 'list' ? 'list' : DEFAULT_VIEW_MODE;
 
-const FILTER_FIELD_VIEW_MODE = 'view_mode';
 const FILTER_FIELD_FILTER_TYPE = 'filter_type';
 const FILTER_FIELD_SORT_BY = 'sort_by';
 const FILTER_FIELD_SORT_DIRECTION = 'sort_direction';
@@ -433,8 +432,12 @@ const resolveExternalImportBundleItems = (
 };
 
 const buildInitialExternalImportProgress = (): ExternalImportProgressState => ({
+  runId: 0,
+  providerSyncError: null,
+  syncError: null,
   visible: false,
   status: 'idle',
+  steps: [],
   progress: 0,
   total: 0,
   success: 0,
@@ -444,8 +447,8 @@ const buildInitialExternalImportProgress = (): ExternalImportProgressState => ({
   failures: [],
 });
 
-const isExternalImportRunning = (status: ExternalImportProgressStatus): boolean =>
-  ['receiving', 'fetching', 'parsing', 'importing', 'refreshing'].includes(status);
+export const isExternalImportRunning = (status: ExternalImportProgressStatus): status is ExternalImportStage =>
+  importStages.some(step => step === status);
 
 const resolveExternalImportItemLabel = (
   item: unknown,
@@ -474,22 +477,13 @@ const resolveExternalImportItemLabel = (
   return fallback;
 };
 
-const collectImportedAccountIds = (imported: unknown): string[] => {
-  const items = Array.isArray(imported) ? imported : [imported];
-  return items
-    .map((item) => {
-      if (!item || typeof item !== 'object') return '';
-      const id = (item as { id?: unknown }).id;
-      return typeof id === 'string' ? id.trim() : '';
-    })
-    .filter(Boolean);
-};
-
 // ---------------------------------------------------------------------------
 // Hook return type
 // ---------------------------------------------------------------------------
 
 export interface UseProviderAccountsPageReturn {
+  accountListError?: string | null;
+  retryAccountList: () => Promise<void>;
   guideReady: boolean;
   guidePlatform: ReturnType<typeof normalizeProviderPagePlatformId>;
   // i18n
@@ -616,6 +610,7 @@ export interface UseProviderAccountsPageReturn {
   openAddModal: (tab: string) => void;
   closeAddModal: () => void;
   resetAddModalState: () => void;
+  beginAddAttempt: () => AddDialogAttempt;
   handleTokenImport: () => Promise<void>;
   handleImportJsonFile: (file: File) => Promise<void>;
   handleImportFromLocal: (() => Promise<void>) | null;
@@ -666,7 +661,7 @@ export interface UseProviderAccountsPageReturn {
   setCurrentAccountId: (id: string | null) => void;
 
   // Utilities
-  formatDate: (timestamp: number) => string;
+  formatDate: (timestamp: number, style?: 'month-day') => string;
   normalizeTag: (tag: string) => string;
   resolveDefaultExportPath: (fileName: string) => Promise<string>;
   saveJsonFile: (json: string, defaultFileName: string) => Promise<string | null>;
@@ -785,16 +780,11 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   );
 
   // ─── View Mode ────────────────────────────────────────────────────────
-  const [viewMode, setViewMode] = useAccountsOverviewFilterState<ViewMode>(filterPersistenceScope, FILTER_FIELD_VIEW_MODE, () => {
-    if (!readAccountsOverviewFilterPersistenceEnabled(filterPersistenceScope)) {
-      return DEFAULT_VIEW_MODE;
-    }
-    const saved = readAccountsOverviewFilterField<string | null>(
-      filterPersistenceScope,
-      FILTER_FIELD_VIEW_MODE,
-      null,
-    );
-    return normalizeViewMode(saved);
+  const viewField = 'v2_view_mode';
+  const [viewMode, setViewMode] = useAccountsOverviewFilterState<ViewMode>(filterPersistenceScope, viewField, () => {
+    const initial = DEFAULT_VIEW_MODE;
+    if (!readAccountsOverviewFilterPersistenceEnabled(filterPersistenceScope)) return initial;
+    return normalizeViewMode(readAccountsOverviewFilterField<string | null>(filterPersistenceScope, viewField, initial));
   });
 
   // ─── Search & Filter ──────────────────────────────────────────────────
@@ -1063,46 +1053,29 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     return () => window.clearTimeout(timer);
   }, [message, platformId]);
   const refreshRequestId = useRef(0);
+  const refreshingAllRef = useRef(false);
+  const refreshMessageId = useRef(0);
   const setDeleteConfirm = useCallback((value: { ids: string[]; message: string } | null) => {
     setDeleteConfirmError(null);
     rawSetDeleteConfirm(value);
   }, []);
 
-  useEffect(() => {
-    if (!storeError) return;
-
-    const corrupted = parseFileCorruptedError(storeError);
-    if (corrupted) {
-      setMessage({
-        text: t('error.fileCorrupted.description', '文件 {{fileName}} 已损坏，无法解析。', {
-          fileName: corrupted.file_name,
-        }),
-        tone: 'error',
-      });
-      return;
-    }
-
-    setMessage({
-      text: String(storeError).replace(/^Error:\s*/, ''),
-      tone: 'error',
-    });
-  }, [storeError, t]);
-
   const handleRefresh = useCallback(
     async (accountId: string) => {
       const requestId = ++refreshRequestId.current;
+      const messageId = ++refreshMessageId.current;
       setRefreshing(accountId);
       setMessage(null);
       try {
         await refreshToken(accountId);
-        if (requestId === refreshRequestId.current) {
+        if (messageId === refreshMessageId.current) {
           setMessage(isAccountAuthExpired?.(accountId)
             ? { text: t('common.shared.quota.authExpired'), tone: 'error' }
             : { text: t('common.shared.refreshSuccess'), tone: 'success' });
         }
       } catch (e) {
         console.error(e);
-        if (requestId === refreshRequestId.current) {
+        if (messageId === refreshMessageId.current) {
           setMessage({
             text: isAuthExpiredError?.(e)
               ? t('common.shared.quota.authExpired')
@@ -1118,14 +1091,32 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   );
 
   const handleRefreshAll = useCallback(async () => {
+    if (refreshingAllRef.current) return;
+    refreshingAllRef.current = true;
+    const messageId = ++refreshMessageId.current;
     setRefreshingAll(true);
+    setMessage(null);
     try {
-      await refreshAllTokens();
-    } catch (e) {
-      console.error(e);
+      const report = await refreshAllTokens();
+      if (report && messageId === refreshMessageId.current && (report.succeeded || report.failed)) {
+        const counts = t('common.shared.refreshCounts', { succeeded: report.succeeded, failed: report.failed });
+        setMessage({
+          text: report.firstError ? `${counts} · ${report.firstError}` : counts,
+          tone: report.failed > 0 ? 'error' : 'success',
+        });
+      }
+    } catch (error) {
+      if (messageId === refreshMessageId.current) {
+        setMessage({
+          text: t('common.shared.refreshFailed', { error: String(error).replace(/^Error:\s*/, '').trim() }),
+          tone: 'error',
+        });
+      }
+    } finally {
+      refreshingAllRef.current = false;
+      setRefreshingAll(false);
     }
-    setRefreshingAll(false);
-  }, [refreshAllTokens]);
+  }, [refreshAllTokens, t]);
 
   const handleDelete = useCallback(
     (accountId: string) => {
@@ -1418,7 +1409,13 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     [oauthLogPrefix],
   );
 
+  const [addDialog] = useState(() => createAddDialogSession(
+    setAddStatus, setAddMessage, (text) => setMessage({ text, tone: 'error' }),
+  ));
+  useEffect(() => addDialog.reset, [addDialog]);
+
   const resetAddModalState = useCallback(() => {
+    addDialog.reset();
     oauthAttemptSeqRef.current += 1;
     oauthMethodRef.current = 'primary';
     setOauthMethod('primary');
@@ -1441,7 +1438,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     oauthActiveRef.current = false;
     oauthCompletingRef.current = false;
     oauthLoginIdRef.current = null;
-  }, []);
+  }, [addDialog]);
 
   const openAddModal = useCallback(
     (tab: string) => {
@@ -1460,7 +1457,6 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     resetAddModalState();
   }, [cancelPendingOauthLogin, resetAddModalState]);
 
-  useEscClose(showAddModal, closeAddModal);
   // Delete / tag-delete secondary confirms: Enter = confirm (stack-safe with nested dialogs)
   const deleteConfirmBusy = deleting || Boolean(config.isDeleteConfirmBusy);
   useEscClose(Boolean(deleteConfirm) && !deleteConfirmBusy, () => setDeleteConfirm(null));
@@ -1511,15 +1507,23 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
           if (externalImportRunIdRef.current !== runId) {
             return current;
           }
+          const steps = patch.status === 'receiving' ? [] : current.steps;
+          const step = patch.status;
           return {
             ...current,
             ...patch,
+            steps: step && isExternalImportRunning(step) && steps[steps.length - 1] !== step
+              ? [...steps, step]
+              : steps,
             visible: true,
           };
         });
       };
 
       updateProgress({
+        runId,
+        providerSyncError: null,
+        syncError: null,
         status: 'receiving',
         progress: 5,
         total: 0,
@@ -1593,7 +1597,9 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
           let success = 0;
           const failures: ExternalImportProgressFailure[] = [];
-          const importedAccountIds: string[] = [];
+          // Only this run owns the saved snapshots. Never publish credentials in progress events.
+          const importedAccounts = new Map<string, TAccount>();
+          let lastImportedId = '';
           const total = items.length;
           updateProgress({
             status: 'importing',
@@ -1602,7 +1608,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
             success,
             failed: 0,
             current: 0,
-            failures,
+            failures: [],
             message: t(
               'common.shared.externalImport.statusImporting',
               {
@@ -1640,8 +1646,14 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
             try {
               const imported = await dataService.importFromJson(JSON.stringify(items[index]));
-              importedAccountIds.push(...collectImportedAccountIds(imported));
-              success += Array.isArray(imported) ? imported.length : 1;
+              const saved = Array.isArray(imported) ? imported : [imported];
+              for (const account of saved) {
+                const id = account?.id?.trim();
+                if (!id) continue;
+                importedAccounts.set(id, account);
+                lastImportedId = id;
+              }
+              success += saved.length;
             } catch (error) {
               failures.push({
                 index: current,
@@ -1651,14 +1663,18 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
             }
           }
 
+          if (importedAccounts.size && dataService.syncImportedProviders) {
+            try {
+              await dataService.syncImportedProviders([...importedAccounts.values()]);
+            } catch (error) {
+              updateProgress({ providerSyncError: String(error).replace(/^Error:\s*/, '').trim() || t('common.failed') });
+            }
+          }
           const activateImportedAccount = request.activate ? switchAccount : undefined;
-          const activatedAccountId =
-            activateImportedAccount
-              ? importedAccountIds[importedAccountIds.length - 1]
-              : '';
+          const activatedAccountId = lastImportedId;
           if (activatedAccountId && activateImportedAccount) {
             updateProgress({
-              status: 'refreshing',
+              status: 'activating',
               progress: 92,
               current: total,
               success,
@@ -1669,8 +1685,15 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
                 '正在切换到导入账号...',
               ),
             });
-            await activateImportedAccount(activatedAccountId);
-            void refreshToken(activatedAccountId).catch((error) => {
+            try {
+              await activateImportedAccount(activatedAccountId);
+            } catch (error) {
+              // Saving the accounts succeeded before activation. Reload the
+              // list without publishing a switch that did not happen.
+              void fetchAccounts().catch(cause => console.warn('[Accounts] List reload failed after activation error', cause));
+              throw error;
+            }
+            void refreshToken(activatedAccountId, importedAccounts.get(activatedAccountId)).catch((error) => {
               console.warn('[Accounts] Refresh failed after external activation', error);
             });
             if (platformId) {
@@ -1681,21 +1704,29 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
               });
             }
           }
-          updateProgress({
-            status: 'refreshing',
-            progress: 95,
-            current: total,
-            success,
-            failed: failures.length,
-            failures: [...failures],
-            message: t(
-              'common.shared.externalImport.statusRefreshing',
-              '正在刷新账号列表...',
-            ),
-          });
-          if (success > 0) syncSavedAccounts('import');
-          if (importedAccountIds.length > 0 && onExternalImportCompleted) {
-            await onExternalImportCompleted([...new Set(importedAccountIds)]);
+          if (success > 0) {
+            updateProgress({
+              status: 'refreshing',
+              progress: 95,
+              current: total,
+              success,
+              failed: failures.length,
+              failures: [...failures],
+              message: t(
+                'common.shared.externalImport.statusRefreshing',
+                '正在刷新账号列表...',
+              ),
+            });
+            syncSavedAccounts('import');
+            if (importedAccounts.size > 0 && onExternalImportCompleted) {
+              try {
+                await onExternalImportCompleted([...importedAccounts.keys()]);
+              } catch (error) {
+                // A service sync is separate from the saved accounts. Keep
+                // its error with this batch even if another import starts.
+                updateProgress({ syncError: String(error).replace(/^Error:\s*/, '').trim() || t('common.failed') });
+              }
+            }
           }
 
           const status: ExternalImportProgressStatus =
@@ -1725,6 +1756,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     },
     [
       dataService,
+      fetchAccounts,
       syncSavedAccounts,
       onExternalImportCompleted,
       platformId,
@@ -1766,30 +1798,26 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   // ─── Import ───────────────────────────────────────────────────────────
   const runImport = useCallback(
-    async (importAccounts: () => Promise<unknown[]>, fromLocal = false) => {
+    async (importAccounts: (attempt: AddDialogAttempt) => Promise<unknown[]>, fromLocal = false) => {
+      const attempt = addDialog.begin();
       setImporting(true);
       setAddStatus('loading');
       setAddMessage(t('common.shared.import.importing', '正在导入...'));
 
       try {
-        const imported = await importAccounts();
+        const imported = await importAccounts(attempt);
         syncSavedAccounts('import', fromLocal);
         guideAdded(platformId, imported);
-        setAddStatus('success');
-        setAddMessage(
+        attempt.success(
           t('common.shared.token.importSuccessMsg', {
             count: imported.length,
             defaultValue: '成功导入 {{count}} 个账号',
           }),
+          closeAddModal,
         );
-        setTimeout(() => {
-          setShowAddModal(false);
-          resetAddModalState();
-        }, 1200);
       } catch (e) {
-        setAddStatus('error');
         const errorMsg = String(e).replace(/^Error:\s*/, '');
-        setAddMessage(
+        attempt.error(
           t('common.shared.import.failedMsg', {
             error: errorMsg,
             defaultValue: '导入失败: {{error}}',
@@ -1799,16 +1827,17 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
       setImporting(false);
     },
-    [syncSavedAccounts, resetAddModalState, t],
+    [addDialog, syncSavedAccounts, platformId, closeAddModal, t],
   );
 
-  const importJson = useCallback(async (content: string) => {
+  const importJson = useCallback(async (content: string, attempt: AddDialogAttempt) => {
     if (!platformId || !['workbuddy', 'codebuddy', 'codebuddy_cn', 'minimaxcode'].includes(platformId)) {
       return dataService.importFromJson(content);
     }
     let saved = 0;
     const report = (completed: number, total: number) => {
       saved = completed;
+      if (!attempt.isCurrent()) return;
       setAddMessage(t('common.shared.externalImport.statusImporting', { current: completed + 1, total }));
     };
     try {
@@ -1821,7 +1850,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   }, [dataService.importFromJson, platformId, syncSavedAccounts, t]);
 
   const handleImportJsonFile = useCallback(
-    (file: File) => runImport(async () => importJson(await file.text())),
+    (file: File) => runImport(async (attempt) => importJson(await file.text(), attempt)),
     [importJson, runImport],
   );
 
@@ -1852,14 +1881,14 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   const handleImportFromLocal = useMemo(() => {
     const importLocal = dataService.importFromLocal;
-    return importLocal ? () => runImport(importLocal, true) : null;
+    return importLocal ? () => runImport(() => importLocal(), true) : null;
   }, [dataService.importFromLocal, runImport]);
 
   const handleTokenImport = useCallback(async () => {
+    const attempt = addDialog.begin();
     const trimmed = tokenInput.trim();
     if (!trimmed) {
-      setAddStatus('error');
-      setAddMessage(t('common.shared.token.empty', '请输入 Token 或 JSON'));
+      attempt.error(t('common.shared.token.empty', '请输入 Token 或 JSON'));
       return;
     }
 
@@ -1872,29 +1901,24 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
       // 「粘贴 JSON」页签只走 JSON 导入；Token/API Key 页签仍兼容 JSON 与纯 token
       const preferJsonOnly = addTab === 'paste';
       if (preferJsonOnly || trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        imported = await importJson(trimmed);
+        imported = await importJson(trimmed, attempt);
       } else if (dataService.addWithToken) {
         imported = [await dataService.addWithToken(trimmed)];
       } else {
-        imported = await importJson(trimmed);
+        imported = await importJson(trimmed, attempt);
       }
       syncSavedAccounts('import');
       guideAdded(platformId, imported);
-      setAddStatus('success');
-      setAddMessage(
+      attempt.success(
         t('common.shared.token.importSuccessMsg', {
           count: imported.length,
           defaultValue: '成功导入 {{count}} 个账号',
         }),
+        closeAddModal,
       );
-      setTimeout(() => {
-        setShowAddModal(false);
-        resetAddModalState();
-      }, 1200);
     } catch (e) {
-      setAddStatus('error');
       const errorMsg = String(e).replace(/^Error:\s*/, '');
-      setAddMessage(
+      attempt.error(
         t('common.shared.token.importFailedMsg', {
           error: errorMsg,
           defaultValue: '导入失败: {{error}}',
@@ -1902,7 +1926,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
       );
     }
     setImporting(false);
-  }, [addTab, dataService, importJson, syncSavedAccounts, resetAddModalState, t, tokenInput]);
+  }, [addDialog, addTab, closeAddModal, dataService, importJson, platformId, syncSavedAccounts, t, tokenInput]);
 
   useEffect(() => {
     if (
@@ -2222,43 +2246,41 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     [oauthLog],
   );
 
+  const oauthCopies = useRef({ link: 0, code: 0 });
+  const copyOauthValue = useCallback(async (item: 'link' | 'code', value: string, openError?: string) => {
+    const attempt = oauthAttemptSeqRef.current;
+    const login = oauthLoginIdRef.current;
+    const version = ++oauthCopies.current[item];
+    const active = () => attempt === oauthAttemptSeqRef.current && login === oauthLoginIdRef.current
+      && version === oauthCopies.current[item];
+    const copied = item === 'link' ? setOauthUrlCopied : setOauthUserCodeCopied;
+    copied(false);
+    setAddStatus('idle');
+    setAddMessage(null);
+    try {
+      await navigator.clipboard.writeText(value);
+      if (!active()) return;
+      copied(true);
+      if (openError) {
+        setAddStatus('error');
+        setAddMessage([openError, t('common.copied')].join(' · '));
+      }
+      window.setTimeout(() => { if (active()) copied(false); }, 1200);
+    } catch {
+      if (!active()) return;
+      setAddStatus('error');
+      setAddMessage([openError, t('common.shared.export.copyFailed')].filter(Boolean).join(' · '));
+    }
+  }, [setAddStatus, t]);
+
   const handleCopyOauthUrl = useCallback(async () => {
     if (!oauthUrl || oauthMethodRef.current === 'secondary') return;
-    setAddStatus('idle');
-    setAddMessage(null);
-    try {
-      await navigator.clipboard.writeText(oauthUrl);
-      oauthLog('已复制授权链接', {
-        loginId: oauthLoginIdRef.current,
-      });
-      setOauthUrlCopied(true);
-      window.setTimeout(() => setOauthUrlCopied(false), 1200);
-    } catch (e) {
-      console.error('复制失败:', e);
-      setAddStatus('error');
-      setAddMessage(
-        t('common.shared.export.copyFailed', '复制失败，请手动复制'),
-      );
-    }
-  }, [oauthUrl, oauthLog, setAddStatus, t]);
+    await copyOauthValue('link', oauthUrl);
+  }, [copyOauthValue, oauthUrl]);
 
   const handleCopyOauthUserCode = useCallback(async () => {
-    if (!oauthUserCode) return;
-    setAddStatus('idle');
-    setAddMessage(null);
-    try {
-      await navigator.clipboard.writeText(oauthUserCode);
-      oauthLog('已复制 user_code', { loginId: oauthLoginIdRef.current });
-      setOauthUserCodeCopied(true);
-      window.setTimeout(() => setOauthUserCodeCopied(false), 1200);
-    } catch (e) {
-      console.error('复制失败:', e);
-      setAddStatus('error');
-      setAddMessage(
-        t('common.shared.export.copyFailed', '复制失败，请手动复制'),
-      );
-    }
-  }, [oauthUserCode, oauthLog, setAddStatus, t]);
+    if (oauthUserCode) await copyOauthValue('code', oauthUserCode);
+  }, [copyOauthValue, oauthUserCode]);
 
   const handleRetryOauth = useCallback(() => {
     const previousLoginId = oauthLoginIdRef.current ?? undefined;
@@ -2344,6 +2366,12 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   const handleOpenOauthUrlWithMode = useCallback(async (incognito: boolean) => {
     if (!oauthUrl || oauthMethodRef.current === 'secondary') return;
+    const attempt = oauthAttemptSeqRef.current;
+    const login = oauthLoginIdRef.current;
+    const version = ++oauthCopies.current.link;
+    setOauthUrlCopied(false);
+    setAddStatus('idle');
+    setAddMessage(null);
     oauthLog('用户点击打开授权链接', {
       loginId: oauthLoginIdRef.current,
       incognito,
@@ -2355,14 +2383,12 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
         await openUrl(oauthUrl);
       }
     } catch (e) {
-      console.error('打开授权链接失败:', e);
-      const msg = String(e).replace(/^Error:\s*/, '');
-      setOauthCompleteError(`${t('common.shared.oauth.failed', '授权失败')}: ${msg}`);
-      await navigator.clipboard.writeText(oauthUrl).catch(() => {});
-      setOauthUrlCopied(true);
-      setTimeout(() => setOauthUrlCopied(false), 1200);
+      if (attempt !== oauthAttemptSeqRef.current || login !== oauthLoginIdRef.current ||
+        version !== oauthCopies.current.link) return;
+      const reason = String(e).replace(/^Error:\s*/, '').trim() || t('common.openLinkFailed');
+      await copyOauthValue('link', oauthUrl, reason);
     }
-  }, [oauthUrl, oauthLog, oauthService, t]);
+  }, [oauthUrl, oauthLog, oauthService, copyOauthValue, setAddStatus, t]);
 
   const oauthSupportsManualCallback = useMemo(
     () => Boolean(oauthMethod === 'primary' && oauthService?.submitCallbackUrl && oauthCallbackUrl),
@@ -2404,7 +2430,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   // ─── Flow Notice ──────────────────────────────────────────────────────
   const [isFlowNoticeCollapsed, setIsFlowNoticeCollapsed] =
-    useDurableUiBooleanSetting(flowNoticeCollapsedKey);
+    useDurableUiBooleanSetting(flowNoticeCollapsedKey, !!flowNoticeCollapsedKey && accounts.length > 0);
 
   // ─── Current Account ──────────────────────────────────────────────────
   const [localCurrentAccountId, setLocalCurrentAccountId] = useState<string | null>(null);
@@ -2436,7 +2462,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   // ─── Utilities ────────────────────────────────────────────────────────
   const formatDate = useCallback(
-    (timestamp: number) => {
+    (timestamp: number, style?: 'month-day') => {
       const normalized = normalizeTimestamp(timestamp);
       // 用系统真实时区偏移把 UTC 时间戳平移到本地墙上时间，再以 UTC 渲染，
       // 绕开 WebView 默认/ICU 时区库回退 UTC 的问题（#时区）。
@@ -2445,7 +2471,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
       // 固定 24 小时制，避免 en-US 等 locale 显示 12 小时制分不清上下午（#859）
       return (
         d.toLocaleDateString(locale, {
-          year: 'numeric',
+          year: style === 'month-day' ? undefined : 'numeric',
           month: '2-digit',
           day: '2-digit',
           timeZone: 'UTC',
@@ -2464,6 +2490,8 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   // ─── Return ───────────────────────────────────────────────────────────
   return {
+    accountListError: storeError,
+    retryAccountList: fetchAccounts,
     guideReady: guideLoaded && !store.loading && !storeError,
     guidePlatform: platformId,
     t,
@@ -2562,6 +2590,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     openAddModal,
     closeAddModal,
     resetAddModalState,
+    beginAddAttempt: addDialog.begin,
     handleTokenImport,
     handleImportJsonFile,
     handleImportFromLocal,

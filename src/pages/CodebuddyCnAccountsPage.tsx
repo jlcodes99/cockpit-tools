@@ -1,3 +1,4 @@
+import { buildCodebuddyAccountPresentation } from '../presentation/platformAccountPresentation';
 import { guideUsed } from '../components/account-guide/model';
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Crosshair, X } from 'lucide-react';
@@ -51,6 +52,7 @@ function compareQuotaItems(a: CodebuddyOfficialQuotaResource, b: CodebuddyOffici
 const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyAccount> = {
   pageClassName: 'codebuddy-accounts-page',
   quickSettingsType: 'codebuddy_cn',
+  presentForComparison: (account, t) => buildCodebuddyAccountPresentation(account, t, true),
   searchPlaceholderKey: 'codebuddyCn.search',
   searchPlaceholderDefault: '搜索 CodeBuddy CN 账号...',
   flowNotice: {
@@ -243,13 +245,13 @@ export function CodebuddyCnAccountsPage() {
     () => ({
       ...codebuddyCnPlatformConfig,
       // 与 WorkBuddy 一致：用「总剩余额度 + 分组明细」的新版概览替换平铺资源包列表
-      renderQuotaSummary: (account) => {
+      renderQuotaSummary: (account, variant) => {
         const groups = getCodebuddyQuotaCategoryGroups(
           account,
           page.t as (key: string, defaultValue?: string) => string,
         );
         return groups.some((group) => group.visible) ? (
-          <CodebuddyQuotaCreditsSummary groups={groups} />
+          <CodebuddyQuotaCreditsSummary groups={groups} table={variant === 'table'} />
         ) : null;
       },
       onBatchProbe: () => { setProbeAccountId(null); setProbeOpen(true); },
@@ -276,7 +278,6 @@ export function CodebuddyCnAccountsPage() {
         platform="codebuddy_cn"
         active={activeTab}
         onTabChange={setActiveTab}
-        tabs={['overview', 'sessions', 'instances']}
       />
       {injectNotice && (
         <div className="inject-result-notice" role="status">

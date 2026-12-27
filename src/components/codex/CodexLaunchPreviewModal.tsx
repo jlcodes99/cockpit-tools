@@ -1,3 +1,5 @@
+import { ResponsiveDisclosure } from "../ResponsiveDisclosure";
+import { CodexAccountPlanBadge } from "./CodexAccountPlanBadge";
 import { CodexConfigMaintenance } from './CodexConfigMaintenance';
 import type { CodexServiceModelScope } from "../../utils/codexModelRoutingValue";
 import { formatAcpCodexError } from "../../services/acpCodexService";
@@ -19,6 +21,7 @@ import {
   Save,
   Server,
   SlidersHorizontal,
+  Terminal,
   UserRound,
   Wrench,
   X,
@@ -1281,10 +1284,7 @@ export function CodexLaunchPreviewModal({
       buildFact("id_token", tokenAccount.tokens?.id_token, 10 * 60, false),
     ];
   }, [account, i18n.language, i18n.resolvedLanguage, manualRefreshedAccount, t]);
-  const displayFacts = [
-    ...(summary?.facts ?? fallbackFacts),
-    ...tokenExpiryFacts,
-  ];
+  const accountFacts = summary?.facts ?? fallbackFacts;
   const displayQuotaItems =
     summary?.quotaItems ?? accountPresentation?.quotaItems.slice(0, 3) ?? [];
   const displayActions: CodexLaunchPreviewAction[] = remoteLabel
@@ -1307,7 +1307,10 @@ export function CodexLaunchPreviewModal({
     accountMetaLabel ||
     accountPresentation?.planLabel ||
     (mode === "apiService" ? "API Key" : "Codex");
-  const displayContextText = platformLaunch?.name || summary?.contextText || fallbackContextText;
+  const displayContextText = [
+    platformLaunch?.name || summary?.contextText || fallbackContextText,
+    summary?.footerText,
+  ].filter(Boolean).join(" · ");
   // API 服务的「启用生图」：在预览正文里单独成行，与 DeepSeek 启动预览保持一致。
   const imageForwardAction = displayActions.find(
     (action) => action.id === "image-forward",
@@ -1318,6 +1321,8 @@ export function CodexLaunchPreviewModal({
       action.id !== "speed" &&
       action.id !== "image-forward",
   );
+  const directActions = footerToolActions.filter((item) => item.id === "cli" || item.id === "local-cli" || item.control);
+  const moreActions = footerToolActions.filter((item) => !directActions.includes(item));
   const subjectIcon =
     mode === "apiService" ? (
       <Server size={19} />
@@ -1678,12 +1683,13 @@ export function CodexLaunchPreviewModal({
       ) : (
         <button
           type="button"
-          className={`codex-launch-preview-action-button ${
+          className={`btn btn-secondary codex-launch-preview-action-button ${
             action.tone === "danger" ? "is-danger" : ""
           }`}
           onClick={() => void handleAuxiliaryAction(action)}
           disabled={busy || (action.id === "cli" && (configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false)) || action.disabled || !action.onAction}
         >
+          {(action.id === "cli" || action.id === "local-cli") && <Terminal size={15} />}
           {runningActionId === action.id
             ? t("common.loading", "加载中...")
             : action.label}
@@ -1823,9 +1829,11 @@ export function CodexLaunchPreviewModal({
                   <div className="codex-launch-preview-subject-copy">
                     <div className="codex-launch-preview-subject-title-row">
                       <strong title={accountLabel}>{accountLabel}</strong>
-                      {platformLaunch?.badge ?? (
+                      {platformLaunch?.badge ?? (account && mode !== "apiService" ? (
+                        <CodexAccountPlanBadge account={account} />
+                      ) : (
                         <span className="codex-launch-preview-plan-badge">{displayBadgeLabel}</span>
-                      )}
+                      ))}
                       {summary?.statusLabel && (
                         <span
                           className={`codex-launch-preview-status-badge ${
@@ -1836,11 +1844,7 @@ export function CodexLaunchPreviewModal({
                         </span>
                       )}
                     </div>
-                    {displayContextText && (
-                      <span title={displayContextText}>
-                        {displayContextText}
-                      </span>
-                    )}
+                    {displayContextText && <span title={displayContextText}>{displayContextText}</span>}
                   </div>
                 </div>
                 {remoteLabel ? (
@@ -1896,12 +1900,15 @@ export function CodexLaunchPreviewModal({
               </div>
 
               {platformLaunch ? platformLaunch.quota : <>
-              {!remoteLabel && <p className="codex-launch-preview-token-note">
-                {t(mode === "apiService" ? "codex.speed.apiHint" : "codex.speed.launchHint")}
-              </p>}
-              {displayFacts.length > 0 && (
-                <div className="codex-launch-preview-facts">
-                  {displayFacts.map((fact, index) => (
+              {(displayQuotaItems.length > 0 || getCodexSkydiveUsage(account)) && (
+                <div className="codex-launch-preview-quota">
+                  <CodexQuotaMiniRows items={displayQuotaItems} account={account ?? undefined} t={t} />
+                </div>
+              )}
+
+              {[accountFacts, tokenExpiryFacts].map((facts, group) => facts.length > 0 && (
+                <div className="codex-launch-preview-facts" key={group}>
+                  {facts.map((fact, index) => (
                     <div
                       key={`${fact.label}-${index}`}
                       className={[
@@ -1921,13 +1928,17 @@ export function CodexLaunchPreviewModal({
                     </div>
                   ))}
                 </div>
-              )}
+              ))}
 
               {tokenExpiryFacts.length > 0 && (
                 <p className="codex-launch-preview-token-note">
                   {t("codex.launchPreview.tokenExpiryDescription")}
                 </p>
               )}
+
+              {!remoteLabel && <p className="codex-launch-preview-token-note">
+                {t(mode === "apiService" ? "codex.speed.apiHint" : "codex.speed.launchHint")}
+              </p>}
 
               {summary?.usage &&
                 (summary.usage.requests ||
@@ -1980,12 +1991,6 @@ export function CodexLaunchPreviewModal({
                     </div>
                   </div>
                 )}
-
-              {(displayQuotaItems.length > 0 || getCodexSkydiveUsage(account)) && (
-                <div className="codex-launch-preview-quota">
-                  <CodexQuotaMiniRows items={displayQuotaItems} account={account ?? undefined} t={t} />
-                </div>
-              )}
 
               </>}
               {summary?.tags && summary.tags.length > 0 && (
@@ -2471,18 +2476,16 @@ export function CodexLaunchPreviewModal({
           </div>
 
           <div className="modal-footer codex-launch-preview-footer">
-            {!awaitingAccount && footerToolActions.length > 0 && (
-              <div className="codex-launch-preview-footer-tools">
-                {footerToolActions.map(renderFooterAction)}
-              </div>
-            )}
             <div className="codex-launch-preview-footer-main">
               <div className="codex-launch-preview-footer-start">
-                {summary?.footerText && (
-                  <span className="codex-launch-preview-action-meta">
-                    {summary.footerText}
-                  </span>
+                {!awaitingAccount && moreActions.length > 0 && (
+                  <ResponsiveDisclosure variant="settings" showLabel closeOnAction>
+                    {moreActions.map(renderFooterAction)}
+                  </ResponsiveDisclosure>
                 )}
+                {!awaitingAccount && directActions.map(renderFooterAction)}
+              </div>
+              <div className="codex-launch-preview-footer-primary">
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -2490,8 +2493,6 @@ export function CodexLaunchPreviewModal({
                 >
                   {t("common.close", "关闭")}
                 </button>
-              </div>
-              <div className="codex-launch-preview-footer-primary">
                 {!awaitingAccount && account && isStandardCodexOAuthAccount(account) && (
                   <button
                     type="button"

@@ -1,0 +1,43 @@
+.workspace-platform-strip {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  border-block-end: 1px solid var(--ws-panel-line);
+}
+.workspace-platform-track {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  gap: clamp(14px, 2.5cqi, 30px);
+  overflow: clip;
+}
+.workspace-platform-track .workspace-platform-tab[data-overflow] {
+  position: absolute;
+  inset-inline-start: 0;
+  visibility: hidden;
+}
+.workspace-platform-strip .workspace-platform-tab {
+  min-width: 0;
+  flex: 0 0 auto;
+  width: max-content;
+  max-width: 100%;
+  outline-offset: -3px;
+  gap: 9px;
+  padding: 0 1px;
+  height: 54px;
+  border-radius: 0;
+  border-block: 2px solid transparent;
+  font-size: 14px;
+}
+.workspace-platform-strip .workspace-platform-tab[aria-pressed="true"] {
+  border-block-end-color: var(--ws-signal);
+  color: var(--ws-instrument-text);
+  font-weight: 650;
+}
+.workspace-platform-strip .workspace-platform-tab:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ws-instrument-text);
+}

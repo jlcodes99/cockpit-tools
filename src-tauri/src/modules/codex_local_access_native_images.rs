@@ -57,7 +57,7 @@ async fn native_image_route_once(
     request: native_contract::ImageRouteRequest,
     cooldown: &mut Option<NativeRetryWait>,
 ) -> Result<native_contract::ImageRoute, native_contract::ServiceError> {
-    let collection = host.collection().await?;
+    let collection = host.routing_collection().await?;
     if is_antigravity_api_key_id(&caller.id) {
         return Err(native_error(403, "image_generation_disabled", "This API key does not support image generation"));
     }

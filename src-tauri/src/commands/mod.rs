@@ -43,6 +43,7 @@ pub mod grok_instance;
 pub mod group;
 pub mod import;
 pub mod instance;
+mod instance_list;
 pub mod jetbrains;
 pub mod instance_storage_cleanup;
 pub mod kiro;

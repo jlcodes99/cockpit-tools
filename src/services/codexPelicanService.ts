@@ -53,3 +53,39 @@ export const fingerprintStopProbePelican = (batchId: string, itemId?: string) =>
     batchId,
     ...(itemId ? { itemId } : {}),
   });
+
+export type MonitorStatus = 'normal' | 'pending' | 'suspect' | 'recovered' | 'failed' | 'unscored';
+
+export interface MonitorSettings {
+  accountId: string;
+  enabled: boolean;
+  intervalMinutes: number;
+  model: string;
+  effort: string;
+}
+
+export interface MonitorSchedule extends MonitorSettings {
+  nextAt: number;
+  checkedAt: number | null;
+  status: MonitorStatus | null;
+  confirmed: boolean;
+  firstWrong: number | null;
+  lastNormal: number | null;
+}
+
+export interface MonitorCheck {
+  id: number;
+  checkedAt: number;
+  status: MonitorStatus;
+  windowFrom: number | null;
+  windowTo: number | null;
+  model: string;
+  effort: string;
+  score: number | null;
+}
+
+export const monitorSchedules = () => invoke<MonitorSchedule[]>('codex_pelican_monitor_list');
+export const setMonitorSchedule = (settings: MonitorSettings) =>
+  invoke<MonitorSchedule>('codex_pelican_monitor_set', { settings });
+export const monitorHistory = (accountId: string, before?: number) =>
+  invoke<{ items: MonitorCheck[]; hasMore: boolean }>('codex_pelican_monitor_history', { accountId, before });

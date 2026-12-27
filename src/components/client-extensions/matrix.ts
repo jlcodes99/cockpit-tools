@@ -146,7 +146,9 @@ export function isActive(site?: Placement): boolean {
   return !!site && (!('enabled' in site) || (site.enabled && !unknownServer(site)));
 }
 
-export function rowsFor(snapshot: Snapshot | null): Row[] {
+export type SkillOrder = 'name' | 'installed' | 'platforms';
+
+export function rowsFor(snapshot: Snapshot | null, order: SkillOrder = 'name'): Row[] {
   if (!snapshot) return [];
   const platforms = new Map(snapshot.targets.map((t) => [t.targetId, t.platformKey]));
   return snapshot.entries
@@ -159,9 +161,11 @@ export function rowsFor(snapshot: Snapshot | null): Row[] {
         sites.set(site.targetId, site);
         differs ||= !!site.pendingUpdate;
         if (isActive(site)) {
-          activeCount++;
           const platform = platforms.get(site.targetId) ?? site.targetId;
-          if (!['agents', 'codex_system', 'plugin_cache'].includes(platform)) platformsOn.add(platform);
+          const sourceOnly = ['agents', 'codex_system', 'plugin_cache'].includes(platform);
+          // A cache or shared source stays browsable but isn't an installed client.
+          if (!sourceOnly || 'serverId' in entry) activeCount++;
+          if (!sourceOnly) platformsOn.add(platform);
         }
       }
       const id = 'serverId' in entry ? entry.serverId : entry.skillId;
@@ -177,7 +181,13 @@ export function rowsFor(snapshot: Snapshot | null): Row[] {
       const search = [title, id, entry.description, ...labels].join(' ').toLowerCase();
       return { id, title, entry, sites, activeCount, platformCount: platformsOn.size, differs, search };
     })
-    .sort((a, b) => Number(b.entry.isBuiltin) - Number(a.entry.isBuiltin) || a.id.localeCompare(b.id));
+    .sort((a, b) => {
+      const pinned = Number(b.entry.isBuiltin) - Number(a.entry.isBuiltin);
+      if (pinned) return pinned;
+      if (order === 'platforms' && a.platformCount !== b.platformCount) return b.platformCount - a.platformCount;
+      if (order !== 'name' && (a.activeCount > 0) !== (b.activeCount > 0)) return a.activeCount ? -1 : 1;
+      return a.id.localeCompare(b.id);
+    });
 }
 
 /** Scoping the columns must leave unconfigured rows available for installation. */

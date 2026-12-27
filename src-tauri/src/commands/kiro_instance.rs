@@ -54,6 +54,12 @@ pub async fn kiro_get_instance_defaults() -> Result<modules::instance::InstanceD
 
 #[tauri::command]
 pub async fn kiro_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("kiro", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::kiro_instance::load_instance_store()?;
     let default_dir = modules::kiro_instance::get_default_kiro_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();

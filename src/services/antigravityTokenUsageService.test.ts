@@ -17,9 +17,11 @@ test('normalizeAntigravityUsageRange preserves valid presets and falls back to 3
   assert.equal(normalizeAntigravityUsageRange(undefined), '30d');
 });
 
-test('antigravity-usage is navigable and preserves floating card platform target', () => {
-  assert.equal(isMainWindowNavigablePage('antigravity-usage'), true);
-  assert.equal(resolvePlatformIdFromPage('antigravity-usage'), null);
+test('Antigravity reports are navigable without changing the floating card target', () => {
+  for (const page of ['antigravity-usage', 'antigravity-forecast']) {
+    assert.equal(isMainWindowNavigablePage(page), true);
+    assert.equal(resolvePlatformIdFromPage(page), null);
+  }
 });
 
 test('local usage queries let Rust choose the time zone and do not reuse fixed-offset results', async () => {

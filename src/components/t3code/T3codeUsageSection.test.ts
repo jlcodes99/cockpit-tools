@@ -54,6 +54,8 @@ type Node = {
     items?: { id: string; title?: string }[];
     options?: { value: string; label: string }[];
     labels?: string[];
+    series?: { id: string; color: string }[];
+    'aria-pressed'?: boolean;
     tooltipLabels?: string[];
   };
 };
@@ -96,6 +98,8 @@ function usagePanel(invoke: (query: T3CodeUsageQuery) => Promise<T3CodeUsageResp
     h.flush();
   };
   return {
+    providerButton: (pressed: boolean) => find(node =>
+      node.type === 'button' && node.props?.['aria-pressed'] === pressed)?.props,
     selectTarget(id: string) { targetId = id; h.flush(); },
     selectProvider: (provider: string) => selectOption('provider', provider),
     selectedProvider: () => dropdown('provider')?.value,
@@ -342,4 +346,22 @@ test('a directory scope shows only its providers and restores the saved choice w
   panel.selectSourceScope('all');
   assert.equal(panel.selectedProvider(), 'all');
   assert.equal(panel.tokens(), '100');
+});
+
+test('filtering by a provider keeps its chart color and the row can restore all providers', async t => {
+  const response = report('first', 30);
+  response.summary!.buckets.push(...report('first', 70, 'claude').summary!.buckets);
+  const panel = usagePanel(async () => response);
+  t.after(panel.unmount);
+  await settlePromises();
+  const original = panel.chart()?.series;
+  assert.equal(original?.length, 2);
+  const second = original[1];
+  panel.selectProvider(second.id);
+  assert.equal(panel.chart()?.series?.[0]?.color, second.color);
+  const selected = panel.providerButton(true);
+  assert.ok(selected?.onClick);
+  selected.onClick();
+  assert.equal(panel.selectedProvider(), 'all');
+  assert.equal(panel.chart()?.series?.length, 2);
 });

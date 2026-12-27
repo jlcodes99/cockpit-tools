@@ -84,6 +84,17 @@ pub mod codex_account {
     ) -> Result<(), String> {
         Ok(())
     }
+    pub fn begin_reset_credit_details(
+        _: &crate::models::codex::CodexAccount,
+    ) -> Option<std::time::Instant> {
+        None
+    }
+    pub fn remember_reset_credit_details(
+        _: &crate::models::codex::CodexAccount,
+        _: &super::codex_quota::CodexResetCreditsSnapshot,
+        _: std::time::Instant,
+    ) {
+    }
 }
 pub mod codex_oauth {
     pub fn is_token_expired(token: &str) -> bool {

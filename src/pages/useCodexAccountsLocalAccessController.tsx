@@ -1,6 +1,6 @@
 import { useCodexLocalAccessPortRecovery } from "../components/codex/CodexLocalAccessPortRecovery";
 import { subscribeCodexAccountAliases } from "../utils/codexAccountAlias";
-import { summarizeAccountPoolHealth } from "../components/codex/codexLocalAccessModalModel";
+import { accountPoolDetails } from "../components/codex/codexLocalAccessModalModel";
 import { reuseCodexServiceJoin } from "../utils/codexServiceJoin";
 import { listChatGptPlanAccounts, chatGptPlanErrorKey } from "../services/chatgptPlanService";
 import { isCodexChatgptPlanAccount } from "../types/codex";
@@ -634,16 +634,11 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
       healthAccounts: localAccessHealthAccounts,
       unconfirmedAccountIds: localAccessUnconfirmedAccountIds,
     } = useCodexApiServiceAccounts(accounts, localAccessCollection, showLocalAccessModal);
-    const localAccessAccountPoolHealthSummary = useMemo(
-      () => summarizeAccountPoolHealth(localAccessHealthAccounts, localAccessCollection?.accountIds ?? [],
+    const { summary: localAccessAccountPoolHealthSummary, members: localAccessPoolMembers } = useMemo(
+      () => accountPoolDetails(localAccessHealthAccounts, localAccessCollection?.accountIds ?? [],
         localAccessState, localAccessUnconfirmedAccountIds),
       [localAccessHealthAccounts, localAccessCollection?.accountIds, localAccessState, localAccessUnconfirmedAccountIds],
     );
-    const localAccessAccountPoolHealthHasIssue =
-      localAccessAccountPoolHealthSummary.available <
-      localAccessAccountPoolHealthSummary.total - localAccessAccountPoolHealthSummary.unconfirmed ||
-      localAccessAccountPoolHealthSummary.abnormal > 0 ||
-      localAccessAccountPoolHealthSummary.cooldown > 0;
     const localAccessQuotaPoolLabels = useMemo(
       () => ({
         weekly: t("codex.localAccess.quotaPool.weeklyShort", "周"),
@@ -1927,7 +1922,7 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
     stopInstanceGateway,
     restartInstanceGateway,
     localAccessAccountIdSet,
-    localAccessAccountPoolHealthHasIssue,
+    localAccessPoolMembers,
     localAccessAccountPoolHealthSummary,
     localAccessAddressOptions,
     localAccessBusy,

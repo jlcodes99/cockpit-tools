@@ -72,6 +72,8 @@ mod run_store;
 pub(super) mod stagger;
 #[path = "codex_wakeup_task_state.rs"]
 mod task_state;
+#[path = "codex_wakeup_sessions.rs"]
+mod sessions;
 pub use task_state::{
     authorize_task_dispatch, claim_task_run, mark_task_run_failed, try_task_run_lease,
 };
@@ -218,6 +220,8 @@ pub struct CodexWakeupTask {
     #[serde(default)]
     pub use_api_service_pool: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_ids: Option<Vec<uuid::Uuid>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -340,6 +344,7 @@ pub struct CodexWakeupOverview {
 
 #[derive(Debug, Clone)]
 pub struct TaskRunContext {
+    pub(crate) session_task: Option<Arc<CodexWakeupTask>>,
     pub(crate) stagger_claim_id: Option<String>,
     pub trigger_type: String,
     pub task_id: Option<String>,
@@ -2273,6 +2278,10 @@ fn normalize_task(raw: &CodexWakeupTask) -> CodexWakeupTask {
         enabled: raw.enabled,
         account_ids,
         use_api_service_pool: raw.use_api_service_pool,
+        session_ids: raw.session_ids.as_ref().map(|ids| {
+            let mut seen = HashSet::new();
+            ids.iter().copied().filter(|id| seen.insert(*id)).collect()
+        }),
         prompt,
         model,
         model_display_name,
@@ -2429,6 +2438,11 @@ pub fn load_overview() -> Result<CodexWakeupOverview, String> {
 }
 
 pub fn save_state(next_state: &CodexWakeupState) -> Result<CodexWakeupState, String> {
+    for task in &next_state.tasks {
+        if task.session_ids.is_some() {
+            sessions::validate(task)?;
+        }
+    }
     let _lock = TASKS_LOCK.lock().map_err(|_| "获取 Codex 唤醒任务锁失败")?;
     let _file_lock = task_state::lock_task_state()?;
     let current_state = read_state_file()?;
@@ -3316,7 +3330,7 @@ pub async fn run_batch(
         &mut execution_config.model_display_name,
     );
     let existing_accounts = run_state_task(codex_account::list_indexed_account_ids).await?;
-    let cleaned_ids: Vec<String> = account_ids
+    let mut cleaned_ids: Vec<String> = account_ids
         .into_iter()
         .map(|item| item.trim().to_string())
         .filter(|item| !item.is_empty())
@@ -3331,8 +3345,18 @@ pub async fn run_batch(
         .map(|item| item.trim().to_string())
         .filter(|item| !item.is_empty())
         .unwrap_or_else(|| DEFAULT_PROMPT.to_string());
+    let mut runtime = wakeup_runtime_status();
+    let session_ids = if let Some(task) = context.session_task.as_deref() {
+        let sessions = sessions::validate(task)?;
+        if cleaned_ids != task.account_ids {
+            return Err(sessions::translate("sessionWakeup.wrongAccount"));
+        }
+        cleaned_ids.resize(sessions.len(), cleaned_ids[0].clone());
+        runtime.source = Some("desktop_session".into());
+        runtime.message = Some(sessions::translate("codex.instances.sessionResume.title"));
+        sessions
+    } else { &[] };
     let total = cleaned_ids.len();
-    let runtime = wakeup_runtime_status();
     let run_id = run_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let cancel_flag = resolve_cancel_flag(cancel_scope_id)?;
     emit_progress(
@@ -3355,7 +3379,7 @@ pub async fn run_batch(
 
     for (index, account_id) in cleaned_ids.into_iter().enumerate() {
         if is_scope_cancelled(cancel_flag.as_ref()) {
-            let record = create_cancelled_record(
+            let mut record = create_cancelled_record(
                 &run_id,
                 &context,
                 &account_id,
@@ -3363,6 +3387,9 @@ pub async fn run_batch(
                 &execution_config,
                 None,
             );
+            if let Some(thread) = session_ids.get(index) {
+                record.account_context_text = Some(sessions::thread_label(*thread));
+            }
             failure_count += 1;
             emit_progress(
                 app,
@@ -3396,15 +3423,14 @@ pub async fn run_batch(
             None,
             None,
         );
-        let record = Box::pin(run_single_account(
-            &run_id,
-            &context,
-            &account_id,
-            &prompt,
-            &execution_config,
-            cancel_flag.as_ref(),
-        ))
-        .await;
+        let record = if let Some(task) = &context.session_task {
+            Box::pin(sessions::run(task, session_ids[index], &run_id, &context, &prompt,
+                &execution_config, cancel_flag.as_ref())).await
+        } else {
+            Box::pin(run_single_account(
+                &run_id, &context, &account_id, &prompt, &execution_config, cancel_flag.as_ref(),
+            )).await
+        };
         if record.success {
             success_count += 1;
         } else if record.failed() {
@@ -3542,6 +3568,7 @@ mod wakeup_stack_tests {
             model_reasoning_effort: None,
         };
         let context = TaskRunContext {
+            session_task: None,
             stagger_claim_id: None,
             trigger_type: "scheduled".to_string(),
             task_id: Some("task-1".to_string()),

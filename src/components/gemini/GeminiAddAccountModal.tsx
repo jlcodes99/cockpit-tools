@@ -2,7 +2,6 @@ import { guideAdded } from '../../components/account-guide/model';
 import { ExternalAuthorizationAction } from '../authorization/ExternalAuthorizationAction';
 import {
   Check,
-  ChevronLeft,
   CircleAlert,
   Copy,
   KeyRound,
@@ -331,7 +330,7 @@ export function GeminiAddAccountModal({ target, mask, onClose }: Props) {
   return createPortal(
     <div className="modal-overlay account-add-modal-overlay">
       <div
-        ref={dialogRef}
+        ref={dialogRef} tabIndex={-1}
         className="modal-content ghcp-add-modal platform-account-add-modal"
         role="dialog"
         aria-modal="true"
@@ -339,16 +338,6 @@ export function GeminiAddAccountModal({ target, mask, onClose }: Props) {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="modal-header">
-          <button
-            type="button"
-            className="btn btn-secondary icon-only"
-            onClick={close}
-            disabled={winStarting}
-            title={t('common.back')}
-            aria-label={t('common.back')}
-          >
-            <ChevronLeft size={14} />
-          </button>
           <h2 id={titleId}>{t(target ? 'common.reauthorize' : 'common.shared.addAccount')}</h2>
           <button
             type="button"

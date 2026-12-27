@@ -3,6 +3,31 @@
 const INJECTION_DISPLAY_ACCOUNT_FILE_LIMIT: u64 = 4 * 1024 * 1024;
 const INJECTION_DISPLAY_KEY_FILE_LIMIT: u64 = 4096;
 
+// The shared gateway can reject a pinned request before a new quota sample
+// arrives. Read the scheduler's own expiry and scope, not a generic HTTP 429.
+pub(crate) fn injection_quota_exhausted(account: &CodexAccount, service_port: u16) -> (bool, bool) {
+    let host = gateway_runtime().try_lock().ok().and_then(|runtime| {
+        if !runtime.running || runtime.collection.as_ref()?.port != service_port {
+            return None;
+        }
+        runtime.native_health_source.as_ref()?.upgrade()
+    });
+    let (included, reserve) = host.as_ref()
+        .and_then(|host| host.cooldowns.try_lock().ok())
+        .map(|states| {
+            let now = Instant::now();
+            (
+                native_confirmed_quota_active(&states, &account.id, "", now),
+                native_confirmed_quota_active(&states, &account.id, CODEX_GPT_RESERVE_MODEL_ID, now),
+            )
+        })
+        .unwrap_or_default();
+    let now = now_ms();
+    let sampled = !native_is_chatgpt_plan_account(account)
+        && account_quota_cooldown(account, now).is_some_and(|quota| quota.active(now));
+    (included || sampled, reserve)
+}
+
 /// A pool member carries a platform prefix; only the source ID may be used to
 /// read that platform's account file. Never treat the full member ID as a path.
 pub(crate) fn injection_acp_member(id: &str) -> Option<(AcpLaunchPlatform, &str)> {

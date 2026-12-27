@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { CodexAccount } from '../types/codex';
 import type { CodexProxyProbeResult } from './codexAccountProxyService';
-import { proxyEnginePrerequisiteKey, withProxyEnginePrerequisite } from '../utils/codexProxyEnginePrerequisite';
+import { presentProxyEnginePrerequisite, proxyEnginePrerequisiteCode, proxyEnginePrerequisiteKey, withProxyEnginePrerequisite } from '../utils/codexProxyEnginePrerequisite';
 
 export interface ProxyCatalogNode { id: string; name: string; protocol: string; supported: boolean; error: string | null; insecure?: boolean; udp?: boolean | null; server?: string | null; port?: number | null; dialerProxy?: string | null }
 export interface ProxyCatalogIssue { name: string; error: string }
@@ -48,8 +48,15 @@ function timed<T>(pending: Promise<T>, command: string, args?: Record<string, un
 }
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const request = timed(invoke<T>(command, args), command, args);
+  if (command === 'codex_proxy_catalog_latency') {
+    // One temporary probe timing out says nothing about the installed engine.
+    return request.catch((error) => {
+      if (proxyEnginePrerequisiteCode(error) !== 'PROXY_ENGINE_TIMEOUT') presentProxyEnginePrerequisite(error);
+      throw error;
+    });
+  }
   // Reads, cancellation and removal remain available without an engine.
-  const guarded = ['codex_proxy_catalog_import', 'codex_proxy_catalog_refresh', 'codex_proxy_catalog_bind', 'codex_proxy_catalog_probe', 'codex_proxy_catalog_latency'];
+  const guarded = ['codex_proxy_catalog_import', 'codex_proxy_catalog_refresh', 'codex_proxy_catalog_bind', 'codex_proxy_catalog_probe'];
   return guarded.includes(command) ? withProxyEnginePrerequisite(request) : request;
 }
 let listing: Promise<ProxyCatalog> | null = null;
@@ -168,7 +175,7 @@ export function catalogErrorKey(error: unknown): string {
     CATALOG_DOWNLOAD_DNS: 'errorDns',
     CATALOG_TIMEOUT: 'timeout', CATALOG_LIMIT: 'tooLarge', CATALOG_BUSY: 'busy', CATALOG_FINISHING: 'busy',
     CATALOG_CHANGED: 'changed', CATALOG_NOT_FOUND: 'changed', CATALOG_EXISTS: 'exists',
-    CATALOG_PARTIAL_UNBIND: 'partialDelete',
+    CATALOG_PARTIAL_UNBIND: 'partialDelete', CATALOG_PROVIDER_PARTIAL: 'partialProviders',
     PROXY_ECH_DNS: 'errorEchDns', PROXY_DNS_FAILED: 'errorDns', PROXY_TLS_FAILED: 'errorTls', PROXY_HANDSHAKE_FAILED: 'errorHandshake',
     PROXY_CONNECTION_REFUSED: 'errorRefused', PROXY_CONNECT_TIMEOUT: 'errorConnectTimeout', PROXY_TARGET_FAILED: 'errorTarget',
     PROXY_INTERFACE_FAILED: 'errorInterface', PROXY_NETWORK_INVALID: 'errorInterface', PROXY_INTERFACES_FAILED: 'errorInterface',
@@ -195,8 +202,12 @@ export function catalogErrorKey(error: unknown): string {
   return `codex.proxy.catalog.${keys[code] ?? 'failed'}`;
 }
 
-export interface ProxyImportOptions { protocol: string; format: string; skipInvalid: boolean; skipDuplicates: boolean; fallbackName: string; resourceDirectory?: string; rulesName?: string }
-export interface ProxyImportRow { line: number; name: string | null; protocol: string | null; server: string | null; port: number | null; authenticated: boolean; duplicate: boolean; error: string | null }
+export interface ProxyImportOptions {
+  protocol: string; format: string; skipInvalid: boolean; skipDuplicates: boolean;
+  fallbackName: string; resourceDirectory?: string; rulesName?: string;
+  subscription?: { userAgent: string; direct: boolean; proxy: string };
+}
+export interface ProxyImportRow { line: number; name: string | null; protocol: string | null; server: string | null; port: number | null; authenticated: boolean | null; duplicate: boolean; error: string | null }
 export interface ProxyImportPreview { structured: boolean; rows: ProxyImportRow[]; valid: number; invalid: number; duplicates: number; pendingProviders?: number; nativeProfile?: boolean }
 export interface ProxyLatency { latencyMs: number; checkedAt: number }
 export function previewProxyImport(input: string, options: ProxyImportOptions): Promise<ProxyImportPreview> {

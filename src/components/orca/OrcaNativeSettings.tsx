@@ -11,6 +11,7 @@ import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
 import { ORCA_PLATFORM_SPECS } from './orcaPlatformRegistry';
 import { OrcaPlatformOrderButton } from './OrcaPlatformOrder';
+import './OrcaNativeSettings.css';
 
 const BUILTIN_DEFAULT_AGENT_OPTIONS = (() => {
   const seen = new Set<string>();

@@ -1,0 +1,245 @@
+/* Shared chrome for structured dialogs, both in-page and in portals. No size overrides. */
+[data-workspace-ui] .modal-overlay > :is(.modal,.modal-content):has(> .modal-header) {
+  --text-muted: var(--ws-quiet);
+  --dialog-pad: clamp(16px, 2.6vw, 24px);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--ws-edge);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+[data-workspace-ui] .modal-overlay > :is(.modal,.modal-content) > .modal-header {
+  padding: var(--dialog-bar-pad, 14px) var(--dialog-pad, var(--ws-gutter));
+  background: var(--bg-surface);
+  border-color: var(--ws-edge);
+  gap: 12px;
+  flex: none;
+  min-width: 0;
+}
+[data-workspace-ui] .modal-overlay > :is(.modal,.modal-content) > .modal-header :is(h2,h3) {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 650;
+  letter-spacing: normal;
+  color: var(--text-primary);
+  text-align: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-workspace-ui] .modal-overlay > :is(.modal,.modal-content) .modal-header .modal-close {
+  flex: none;
+  appearance: none;
+  font: inherit;
+  background: var(--ws-ground);
+  color: var(--ws-quiet);
+  border-radius: var(--radius-sm);
+}
+[data-workspace-ui] .modal-overlay > :is(.modal,.modal-content) .modal-close:hover:not(:disabled) { background: var(--ws-active); color: var(--ws-ink); transform: none; }
+[data-workspace-ui] .modal-overlay > :is(.modal,.modal-content) .modal-close:disabled { color: var(--text-disabled); }
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog,.settings-transfer-modal,
+  .settings-backup-migration-modal,.instance-editor-modal,.wakeup-modal,.account-group-modal,.confirm-modal,
+  .export-json-modal,.codex-api-service-pricing-modal,.codex-api-service-timeouts-modal) > .modal-body {
+  padding: 18px var(--dialog-pad, var(--ws-gutter));
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+[data-workspace-ui] .modal-overlay > :is(.modal,.modal-content) > .modal-footer {
+  padding: var(--dialog-bar-pad, 14px) var(--dialog-pad, var(--ws-gutter));
+  border-color: var(--ws-edge);
+  background: var(--ws-ground);
+  flex-shrink: 0;
+  gap: 10px;
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .modal-tabs {
+  display: flex;
+  min-width: 0;
+  align-items: stretch;
+  background: var(--ws-rail);
+  border-radius: var(--radius-md);
+  border: none;
+  padding: 4px;
+  gap: 4px;
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) > .modal-tabs {
+  margin: 14px var(--dialog-pad) 0;
+  overflow-x: auto;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .modal-tabs > .modal-tab {
+  appearance: none;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 34px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  font: 550 13px/1.4 var(--font-sans);
+  color: var(--ws-quiet);
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .modal-tabs > .modal-tab:hover:not(:disabled) {
+  background: var(--ws-paper);
+  color: var(--text-primary);
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .modal-tabs > .modal-tab.active:not(:disabled) {
+  background: var(--ws-ink);
+  color: var(--ws-on-brand);
+  font-weight: 600;
+  box-shadow: none;
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .modal-tabs > .modal-tab:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+  opacity: .75;
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .modal-tabs > .modal-tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+[data-workspace-ui] .modal-overlay :is(.platform-account-add-modal,.codex-account-dialog) :is(input,textarea)::placeholder {
+  color: var(--ws-quiet);
+  opacity: 1;
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .section-desc {
+  color: var(--ws-quiet);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) :is(.oauth-link,.add-section) { min-width: 0; }
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .oauth-link > label {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) .btn.btn-full { min-height: var(--ws-control); white-space: normal; }
+[data-workspace-ui] .codex-account-dialog .codex-temp-login-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 8px;
+  padding-block: 4px;
+}
+[data-workspace-ui] .codex-account-dialog .codex-temp-login-step {
+  background: var(--ws-ground);
+  padding: 9px 10px;
+  color: var(--ws-quiet);
+  border-radius: var(--radius-sm);
+  border: none;
+  min-width: 0;
+}
+[data-workspace-ui] .codex-account-dialog .codex-temp-login-step-index {
+  width: 21px; height: 21px;
+  background: var(--ws-paper);
+  color: var(--ws-quiet);
+  font-weight: 600;
+}
+[data-workspace-ui] .codex-account-dialog .codex-temp-login-step-label {
+  min-width: 0;
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-workspace-ui] .codex-account-dialog .codex-temp-login-step.active { color: var(--ws-ink); background: var(--ws-active); font-weight: 650; }
+[data-workspace-ui] .codex-account-dialog .codex-temp-login-step.active .codex-temp-login-step-index { color: var(--ws-on-brand); background: var(--ws-ink); }
+[data-workspace-ui] .codex-account-dialog .codex-temp-login-step.done .codex-temp-login-step-index { color: var(--text-positive); background: color-mix(in srgb,var(--success) 11%, var(--ws-paper)); }
+[data-workspace-ui] .codex-account-dialog .codex-pending-oauth-draft {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 8px;
+  border: none;
+  background: var(--ws-ground);
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+}
+[data-workspace-ui] .codex-account-dialog .codex-pending-oauth-draft :is(.btn-full,.codex-account-note-chip) {
+  min-height: var(--ws-control);
+  height: auto;
+  align-self: end;
+  padding-block: 5px;
+  width: auto;
+  max-width: 230px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+[data-workspace-ui] .codex-account-dialog .codex-pending-oauth-draft:has(.codex-account-note-field-error) { grid-template-columns: minmax(0,1fr); justify-items: start; }
+[data-workspace-ui] .codex-account-dialog .codex-pending-oauth-draft .oauth-link { width: 100%; }
+[data-workspace-ui] .codex-account-dialog .codex-pending-oauth-draft .oauth-url-box input { background: var(--ws-paper); }
+[data-workspace-ui] .codex-account-dialog .api-provider-chip-list {
+  gap: 6px;
+  max-height: min(160px, 24vh);
+  overflow-y: auto;
+  align-items: center;
+}
+[data-workspace-ui] .codex-account-dialog .api-provider-chip-list .api-provider-chip {
+  background: var(--ws-ground);
+  border: 1px solid var(--ws-edge);
+  color: var(--ws-quiet);
+  box-shadow: none;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-sm);
+}
+[data-workspace-ui] .codex-account-dialog .api-provider-chip-list .api-provider-chip.active,
+[data-workspace-ui] .codex-account-dialog .api-provider-chip-list .api-provider-chip:hover:not(:disabled) {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+  border-color: var(--ws-ink);
+  transform: none;
+}
+[data-workspace-ui] .codex-account-dialog .api-provider-chip-list .api-provider-chip:disabled { color: var(--text-disabled); }
+@media (max-width: 760px) {
+  [data-workspace-ui] .codex-account-dialog .codex-pending-oauth-draft { grid-template-columns: auto minmax(0,1fr); }
+  [data-workspace-ui] .codex-account-dialog .codex-pending-oauth-draft .oauth-link { grid-column: 1/-1; }
+  [data-workspace-ui] .codex-account-dialog .codex-temp-login-steps { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-height: 640px) {
+  [data-workspace-ui] .modal-overlay { --dialog-bar-pad: 10px; }
+  [data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) > .modal-tabs { margin-block-start: 10px; }
+  [data-workspace-ui] :is(.platform-account-add-modal,.codex-account-dialog) > .modal-body { padding-block: 14px; }
+}
+
+/* Provider pickers keep the same identity and selection treatment as the account forms. */
+[data-workspace-ui] :is(.t3code-dialog,.orca-dialog) :is(.t3code-picker-list,.orca-picker-list) {
+  min-width: 0; gap: 0; overscroll-behavior: contain;
+}
+[data-workspace-ui] :is(.t3code-dialog,.orca-dialog) :is(.t3code-picker-option,.orca-picker-option) {
+  padding: 13px 12px;
+  border: none;
+  border-bottom: 1px solid var(--ws-edge);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  min-width: 0;
+}
+[data-workspace-ui] :is(.t3code-dialog,.orca-dialog) :is(.t3code-picker-option,.orca-picker-option):hover:not(:disabled) {
+  background: var(--ws-ground);
+}
+[data-workspace-ui] :is(.t3code-dialog,.orca-dialog) :is(.t3code-picker-option,.orca-picker-option).is-selected {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+}
+[data-workspace-ui] :is(.t3code-dialog,.orca-dialog) :is(.t3code-picker-option,.orca-picker-option):focus-visible {
+  outline: 2px solid var(--primary); outline-offset: -2px;
+}
+[data-workspace-ui] :is(.t3code-dialog,.orca-dialog) :is(.t3code-picker-option,.orca-picker-option):disabled {
+  color: var(--text-disabled);
+}
+[data-workspace-ui] :is(.t3code-dialog,.orca-dialog) :is(.t3code-picker-option-quota,.orca-picker-option-quota) {
+  min-width: 0; padding-inline-start: 27px; max-width: 100%;
+}
+[data-workspace-ui] :is(.t3code-dialog,.orca-dialog) :is(.t3code-modal-search,.orca-modal-search) {
+  background: var(--ws-ground); border-color: var(--ws-edge); border-radius: var(--radius-sm);
+}

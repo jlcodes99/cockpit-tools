@@ -1,6 +1,8 @@
+import { DialogSurface } from '../components/DialogFrame';
+import { CodexExternalImportProgress } from "../components/codex/CodexExternalImportProgress";
 import { hasGuideRequest } from '../components/account-guide/model';
 import { codexServiceModelScope } from "../utils/codexModelRoutingValue";
-import { openProxyManagement } from '../utils/proxyManagementNavigation';
+import { openCodexAccountProxies } from '../utils/proxyManagementNavigation';
 import { CodexDeviceRestrictions } from "../components/codex/CodexDeviceRestrictions";
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
 import { useEffect, useMemo, useState } from "react";
@@ -10,8 +12,6 @@ import {
   Download,
   X,
   Database,
-  Copy,
-  Check,
   CircleAlert,
   Minimize2,
 } from "lucide-react";
@@ -28,6 +28,7 @@ import { getCodexQuotaWindowLabel, isCodexApiKeyAccount, type CodexAccount } fro
 import type { useCodexAccountsPageController } from "./CodexAccountsPage";
 import { CodexOAuthBindingModal } from "./CodexOAuthBindingModal";
 import { CodexAccountsOverviewPanel } from "./CodexAccountsOverviewPanel";
+import { CodexAddAccountDialog } from "./CodexAddAccountDialog";
 import { CodexTopLayoutPage } from "../components/codex/CodexTopLayoutPage";
 import { CodexQuotaHistoryPage } from "../components/codex/CodexQuotaHistoryPage";
 import {
@@ -81,12 +82,7 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
     cliLaunchModal,
     closeCliLaunchModal,
     closeExternalImportProgressModal,
-    externalImportPercent,
     externalImportProgress,
-    externalImportRunning,
-    externalImportStepIndex,
-    externalImportSteps,
-    externalImportSyncError,
     fetchAccounts,
     fetchCurrentAccount,
     fullQuotaWakeupOpenRequest,
@@ -96,7 +92,6 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
     handleCloseBatchImport,
     handleConfirmBatchImport,
     handleCopyCodexCliCommand,
-    handleCopyExternalImportErrors,
     handleExecuteCodexCli,
     handleExecuteLaunchPreview,
     handleExecuteLocalAccessLaunchPreview,
@@ -151,7 +146,7 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
   const topLayout = useMemo(() => normalizeCodexTopLayout(savedTopLayout, pageRegistry.map(page => page.id)), [savedTopLayout, pageRegistry]);
   useEffect(() => {
     if (activeTab === 'proxy') {
-      openProxyManagement({ section: 'accounts', platform: 'codex' });
+      openCodexAccountProxies();
       setActiveTab('overview');
     } else if (!pageRegistry.some(page => page.id === activeTab)) setActiveTab('overview');
   }, [activeTab, pageRegistry, setActiveTab]);
@@ -269,9 +264,20 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
         <CodexOverviewTabsHeader
           pageRegistry={pageRegistry}
           active={activeTab}
-          onTabChange={(tab) => tab === 'proxy' ? openProxyManagement({ section: 'accounts', platform: 'codex' }) : setActiveTab(tab)}
+          onTabChange={(tab) => tab === 'proxy' ? openCodexAccountProxies() : setActiveTab(tab)}
           tabs={topLayout.order}
           tabPlacement={topLayout.placement}
+        />
+      )}
+
+      {externalImportProgress.visible && (
+        <CodexExternalImportProgress
+          progress={externalImportProgress}
+          maskAccountText={maskAccountText}
+          reloadGroups={props.reloadCodexGroups}
+          key={externalImportProgress.runId}
+          onClose={closeExternalImportProgressModal}
+          onViewAccounts={handleViewExternalImportAccounts}
         />
       )}
 
@@ -303,13 +309,13 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
       {batchImportOpen &&
         createPortal(
           <div className="modal-overlay codex-batch-import-overlay">
-            <div
+            <DialogSurface onDismiss={() => void handleCloseBatchImport()} aria-labelledby="codex-batch-import-title"
               className="modal-content codex-batch-import-modal"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="modal-header">
                 <div>
-                  <h2>{t("codex.batchImport.title", "Codex 批量导入")}</h2>
+                  <h2 id="codex-batch-import-title">{t("codex.batchImport.title", "Codex 批量导入")}</h2>
                   <p className="codex-batch-import-subtitle">
                     {batchImportResult
                       ? t("codex.batchImport.resultSubtitle", "导入结果")
@@ -357,6 +363,7 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
                     </button>
                   )}
                   <button
+                    aria-label={t('common.close')}
                     className="modal-close"
                     onClick={() => void handleCloseBatchImport()}
                   >
@@ -819,169 +826,10 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
                   </>
                 )}
               </div>
-            </div>
+            </DialogSurface>
           </div>,
           document.body,
         )}
-
-      {externalImportProgress.visible && (
-        <div className="modal-overlay codex-external-import-overlay">
-          <div
-            className="modal-content codex-external-import-modal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2>
-                {t("common.shared.externalImport.titleCodex", "Codex 批量导入")}
-              </h2>
-              {!externalImportRunning && (
-                <button
-                  className="modal-close"
-                  onClick={closeExternalImportProgressModal}
-                  aria-label={t("common.close", "关闭")}
-                >
-                  <X />
-                </button>
-              )}
-            </div>
-            <div className="codex-external-import-body">
-              <div className="codex-external-import-main">
-                <div className="codex-external-import-primary">
-                  <div
-                    className={`codex-external-import-status is-${externalImportProgress.status}`}
-                  >
-                    {externalImportRunning ? (
-                      <RefreshCw size={18} className="loading-spinner" />
-                    ) : externalImportProgress.status === "success" ? (
-                      <Check size={18} />
-                    ) : (
-                      <CircleAlert size={18} />
-                    )}
-                    <span>{externalImportProgress.message}</span>
-                  </div>
-
-                  <div className="codex-external-import-progress-card">
-                    <div className="codex-external-import-progress-head">
-                      <span>{externalImportPercent}%</span>
-                      <strong>
-                        {externalImportProgress.current > 0 &&
-                        externalImportProgress.total > 0
-                          ? `${externalImportProgress.current}/${externalImportProgress.total}`
-                          : ""}
-                      </strong>
-                    </div>
-                    <div className="codex-external-import-progress-track">
-                      <div
-                        className="codex-external-import-progress-fill"
-                        style={{ width: `${externalImportPercent}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="codex-external-import-side">
-                  <div className="codex-external-import-stats">
-                    <div>
-                      <span>
-                        {t("common.shared.externalImport.total", "总数")}
-                      </span>
-                      <strong>{externalImportProgress.total}</strong>
-                    </div>
-                    <div>
-                      <span>
-                        {t("common.shared.externalImport.success", "成功")}
-                      </span>
-                      <strong>{externalImportProgress.success}</strong>
-                    </div>
-                    <div>
-                      <span>
-                        {t("common.shared.externalImport.failed", "失败")}
-                      </span>
-                      <strong>{externalImportProgress.failed}</strong>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="codex-external-import-steps">
-                {externalImportSteps.map((label, index) => {
-                  const isDone = externalImportStepIndex > index;
-                  const isActive = externalImportStepIndex === index;
-                  return (
-                    <div
-                      key={label}
-                      className={`codex-external-import-step ${isDone ? "is-done" : ""} ${isActive ? "is-active" : ""}`}
-                    >
-                      <span>{isDone ? <Check size={13} /> : index + 1}</span>
-                      <strong>{label}</strong>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {externalImportProgress.failures.length > 0 && (
-                <div className="codex-external-import-errors">
-                  <div className="codex-external-import-errors-head">
-                    <strong>
-                      {t("common.shared.externalImport.errorsTitle", "失败项")}
-                    </strong>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleCopyExternalImportErrors}
-                    >
-                      <Copy size={13} />
-                      {t("common.shared.externalImport.copyErrors", "复制错误")}
-                    </button>
-                  </div>
-                  <div className="codex-external-import-error-list">
-                    {externalImportProgress.failures.map((item) => (
-                      <div
-                        key={`${item.index}-${item.label}`}
-                        className="codex-external-import-error"
-                      >
-                        <span>
-                          {item.index}. {item.label}
-                        </span>
-                        <small>{item.error}</small>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {externalImportSyncError && (
-                <div className="codex-import-api-service-error" role="alert">
-                  <CircleAlert size={16} />
-                  <span>
-                    {t(
-                      "codex.importApiService.syncFailed",
-                      "账号已导入，但加入 API 服务失败：{{error}}",
-                    ).replace("{{error}}", externalImportSyncError)}
-                  </span>
-                </div>
-              )}
-            </div>
-            {!externalImportRunning && (
-              <div className="modal-footer codex-external-import-footer">
-                <button
-                  className="btn btn-secondary"
-                  onClick={closeExternalImportProgressModal}
-                >
-                  {t("common.close", "关闭")}
-                </button>
-                <button
-                  className="btn btn-primary"
-                  onClick={handleViewExternalImportAccounts}
-                >
-                  {t(
-                    "common.shared.externalImport.viewAccounts",
-                    "查看 Codex 账号",
-                  )}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {renderCockpitApiServicePanel()}
       {renderApiKeyUsageDetailModal()}
@@ -990,6 +838,7 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
       {activeTab === "overview" && (
         <CodexAccountsOverviewPanel
           {...props}
+          isRemoteEnvironment={isRemoteEnvironment}
           onOpenSessionUsage={() => {
             setSessionUsageRequested(true);
             setActiveTab("sessions");
@@ -1071,7 +920,7 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
           onExecute={handleExecuteLaunchPreview}
         />
       )}
-      {localAccessLaunchPreviewOpen && (
+      {!isRemoteEnvironment && localAccessLaunchPreviewOpen && (
         <CodexLaunchPreviewModal
           accountLabel={t("codex.localAccess.title", "API 服务")}
           accountMetaLabel={t("codex.apiSwitchNotice.type.apiKey", "API 密钥")}
@@ -1129,6 +978,7 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
         status={apiKeyEditorRead.status} error={apiKeyEditorReadError} onRetry={apiKeyEditorRead.retry} onClose={closeApiKeyCredentialsModal} />}
       {(activeTab === "providers" || editingApiKeyCredentialsId) && <CodexModelProviderManager
           accounts={accounts}
+          accountUsage={props.apiKeyUsageMap}
           active={activeTab === "providers"}
           initialProviders={managedProviders}
           editingAccountId={editingApiKeyCredentialsId}
@@ -1168,6 +1018,8 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
         />
       )}
 
+      {/* 中转站会回到上次的页签，启动预览也能发起重新授权。 */}
+      <CodexAddAccountDialog {...props} />
     </div>
   );
 }

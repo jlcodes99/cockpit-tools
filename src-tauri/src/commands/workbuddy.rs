@@ -594,6 +594,26 @@ async fn load_codebuddy_cn_probe_account(
 }
 
 #[tauri::command]
+pub async fn fetch_buddy_model_free_quota(
+    platform: String,
+    account_id: String,
+    model: String,
+) -> Result<Option<crate::modules::workbuddy_model_probe::ModelFreeQuota>, String> {
+    use crate::modules::workbuddy_model_probe::{fetch_model_free_quota, ProbeAccount};
+    match platform.as_str() {
+        "workbuddy" => {
+            let account = load_billing_account(account_id).await?;
+            fetch_model_free_quota(ProbeAccount::from_workbuddy(&account), &model).await
+        }
+        "codebuddy_cn" => {
+            let account = load_codebuddy_cn_probe_account(account_id).await?;
+            fetch_model_free_quota(ProbeAccount::from_codebuddy(&account), &model).await
+        }
+        _ => Err("WORKBUDDY_PROBE_INVALID_PLATFORM".into()),
+    }
+}
+
+#[tauri::command]
 pub async fn probe_codebuddy_cn_model(
     account_id: String,
     model: String,

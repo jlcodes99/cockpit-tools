@@ -10,6 +10,24 @@ pub async fn codex_local_access_get_overview() -> Result<codex_local_access::Cod
 }
 
 #[tauri::command]
+pub async fn codex_local_access_is_current() -> Result<bool, String> {
+    // A slow registry read can outlive the UI deadline. Do not stack more
+    // blocking workers behind it when another service notification arrives.
+    static READER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let permit = READER.lock().await;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::modules::codex_instance::default_uses_api_service()
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    })
+    .await
+    .map_err(|_| "CODEX_SERVICE_BINDING_TIMEOUT".to_owned())?
+}
+
+#[tauri::command]
 pub async fn codex_local_access_get_state() -> Result<CodexLocalAccessState, String> {
     codex_local_access::get_local_access_state().await
 }
@@ -342,6 +360,21 @@ pub async fn codex_local_access_update_account_quota_floor(
     floors: crate::models::codex_local_access::CodexLocalAccessQuotaFloors,
 ) -> Result<CodexLocalAccessState, String> {
     codex_local_access::update_local_access_account_quota_floor(account_id, floors).await
+}
+
+#[tauri::command]
+pub(crate) async fn get_codex_prediction_settings() -> Result<config::prediction::Settings, String> {
+    tokio::task::spawn_blocking(config::prediction::current).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn set_codex_prediction_policy(
+    target: config::prediction::Target, choice: config::prediction::Choice,
+) -> Result<config::prediction::Settings, String> {
+    tokio::task::spawn_blocking(move || {
+        let config = config::patch_user_config(|config| config.codex_pool_predictions.set(target, choice))?;
+        Ok(config::prediction::Settings::from(&config))
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

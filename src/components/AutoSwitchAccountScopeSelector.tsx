@@ -1,3 +1,4 @@
+import { DialogFrame } from './DialogFrame';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
@@ -231,17 +232,6 @@ export function AutoSwitchAccountScopeSelector({
     }
   }, [mode]);
 
-  useEffect(() => {
-    if (!dialogOpen) return;
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setDialogOpen(false);
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [dialogOpen]);
-
   const handleToggleAllVisible = () => {
     if (visibleAccountIds.length === 0) {
       return;
@@ -416,54 +406,38 @@ export function AutoSwitchAccountScopeSelector({
       {useDialog &&
         dialogOpen &&
         createPortal(
-          <div
-            className="settings-account-scope-dialog-overlay"
-          >
-            <div
-              className="settings-account-scope-dialog"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div className="settings-account-scope-dialog-header">
-                <div className="settings-account-scope-dialog-title">
-                  {t('settings.general.autoSwitchAccountScopeDialogTitle')}
+          <div className="modal-overlay settings-account-scope-dialog-overlay">
+            <DialogFrame className="modal settings-account-scope-dialog"
+              title={t('settings.general.autoSwitchAccountScopeDialogTitle')} onClose={() => setDialogOpen(false)}>
+              <div className="modal-body">
+                <div className="settings-account-scope-mode settings-account-scope-mode--dialog">
+                  <button
+                    type="button"
+                    className={`btn btn-secondary ${mode === 'all_accounts' ? 'is-active' : ''}`}
+                    onClick={() => onModeChange('all_accounts')}
+                  >
+                    {t('settings.general.autoSwitchAccountScopeAll')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-secondary ${mode === 'selected_accounts' ? 'is-active' : ''}`}
+                    onClick={() => onModeChange('selected_accounts')}
+                  >
+                    {t('settings.general.autoSwitchAccountScopeSelected')}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setDialogOpen(false)}
-                >
-                  {t('common.close')}
-                </button>
+
+                {mode === 'selected_accounts' ? (
+                  renderSelectionPanel('dialog')
+                ) : (
+                  <div className="settings-account-scope-dialog-all-accounts-hint">
+                    {t('settings.general.autoSwitchAccountScopeAllHint', {
+                      total: accounts.length,
+                    })}
+                  </div>
+                )}
               </div>
-
-              <div className="settings-account-scope-mode settings-account-scope-mode--dialog">
-                <button
-                  type="button"
-                  className={`btn btn-secondary ${mode === 'all_accounts' ? 'is-active' : ''}`}
-                  onClick={() => onModeChange('all_accounts')}
-                >
-                  {t('settings.general.autoSwitchAccountScopeAll')}
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-secondary ${mode === 'selected_accounts' ? 'is-active' : ''}`}
-                  onClick={() => onModeChange('selected_accounts')}
-                >
-                  {t('settings.general.autoSwitchAccountScopeSelected')}
-                </button>
-              </div>
-
-              {mode === 'selected_accounts' ? (
-                renderSelectionPanel('dialog')
-              ) : (
-                <div className="settings-account-scope-dialog-all-accounts-hint">
-                  {t('settings.general.autoSwitchAccountScopeAllHint', {
-                    total: accounts.length,
-                  })}
-                </div>
-              )}
-
-              <div className="settings-account-scope-dialog-footer">
+              <div className="modal-footer settings-account-scope-dialog-footer">
                 <span className="settings-account-scope-dialog-summary">
                   {accountScopeSummaryText}
                 </span>
@@ -475,7 +449,7 @@ export function AutoSwitchAccountScopeSelector({
                   {t('common.confirm')}
                 </button>
               </div>
-            </div>
+            </DialogFrame>
           </div>,
           document.body,
         )}

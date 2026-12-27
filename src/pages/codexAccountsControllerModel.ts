@@ -6,7 +6,7 @@ import type { CodexLocalAccessAddressKind, CodexLocalAccessAccountHealth, CodexL
 import { CODEX_OVERVIEW_FILTER_FIELDS, CODEX_OVERVIEW_FILTER_SCOPE } from "../utils/codexAccountOverview";
 import { CODEX_API_PROVIDER_CUSTOM_ID, findCodexApiProviderPresetById } from "../utils/codexProviderPresets";
 import { normalizeApiKeyFunOfficialUrl, resolveApiKeyFunWireApi } from "../utils/apikeyFunLinks";
-import { type CodexModelProvider, type CodexModelProviderUsageSummary } from "../services/codexModelProviderService";
+import { type CodexModelProvider } from "../services/codexModelProviderService";
 import { formatModelProviderUsageTokenCount } from "../services/modelProviderUsageService";
 import type { Sponsor } from "../types/sponsor";
 import { type MfaRecord } from "../utils/mfaVault";
@@ -373,44 +373,7 @@ export function getCockpitApiStatsRecord(
   return toCockpitApiRecord(usage?.stats);
 }
 
-export function resolveApiKeyUsageMode(
-  summary?: CodexModelProviderUsageSummary,
-): "new_api" | "sub2api" | "deepseek" | "token_plan" | "openai_official" | "cockpit" | "custom" | null {
-  if (!summary) return null;
-  if (summary.cockpit) return "cockpit";
-  if (
-    summary.mode === "new_api" ||
-    summary.mode === "sub2api" ||
-    summary.mode === "deepseek" ||
-    summary.mode === "token_plan" ||
-    summary.mode === "custom" ||
-    summary.mode === "openai_official"
-  ) {
-    return summary.mode;
-  }
-  if (
-    typeof summary.todayRequests === "number" ||
-    typeof summary.todayTotalTokens === "number"
-  ) {
-    return "sub2api";
-  }
-  const detailKeys = new Set((summary.details ?? []).map((item) => item.key));
-  if (
-    detailKeys.has("todayRequests") ||
-    detailKeys.has("todayTokens") ||
-    detailKeys.has("remaining")
-  ) {
-    return "sub2api";
-  }
-  if (
-    detailKeys.has("totalGranted") ||
-    detailKeys.has("totalAvailable") ||
-    detailKeys.has("expiresAt")
-  ) {
-    return "new_api";
-  }
-  return null;
-}
+export { resolveModelProviderUsageMode as resolveApiKeyUsageMode } from "../services/modelProviderUsageService";
 
 export interface CodexOverviewGeneralConfig {
   codex_local_access_entry_visible?: boolean;

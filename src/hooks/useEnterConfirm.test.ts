@@ -61,6 +61,32 @@ test('only controls in the active confirmation take precedence over the Enter sh
   assert.equal(shouldIgnoreEnterTarget(outerCancel), false);
 });
 
+test('account confirmations without a ref cannot turn Enter on Cancel or Close into a deletion', t => {
+  const window = new EventTarget();
+  const h = loadHookModule(new URL('./useEnterConfirm.ts', import.meta.url), {}, {
+    window, Element: TestElement, HTMLElement: TestElement,
+  });
+  t.after(h.unmount);
+  let deletions = 0;
+  h.render(() => h.exports.useEnterConfirm(true, () => { deletions++; }));
+  const dialog = new class extends TestElement {
+    override closest(selector: string): TestElement | null {
+      return selector.includes('.modal-content') ? this : super.closest(selector);
+    }
+  }('DIV');
+  const press = (target: TestElement) => {
+    const event = new Event('keydown', { cancelable: true });
+    Object.defineProperties(event, { key: { value: 'Enter' }, target: { value: target } });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(press(new TestElement('BUTTON', dialog)), false);
+  assert.equal(press(new TestElement('SVG', new TestElement('BUTTON', dialog))), false);
+  assert.equal(deletions, 0);
+  assert.equal(press(dialog), true);
+  assert.equal(deletions, 1);
+});
+
 test('a focus-scoped confirmation leaves Enter to controls in another dialog', (t) => {
   const window = new EventTarget();
   const h = loadHookModule(new URL('./useEnterConfirm.ts', import.meta.url), {}, {

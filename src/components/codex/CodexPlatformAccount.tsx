@@ -1,5 +1,6 @@
+import { CardCommands } from '../workspace/features/CardCommands';
 import { AccountCard } from '../platform/AccountAppearance';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { Clock, Play, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CodexAccount } from '../../types/codex';
@@ -100,6 +101,22 @@ type Props = {
   drag?: React.HTMLAttributes<HTMLDivElement>;
 };
 
+export function CodexSourceComparison({ account, mask, current }: Pick<Props, 'account' | 'mask'> & { current: ReactNode }) {
+  const data = usePlatformSummary(acpSource(account), account.plan_type);
+  if (!data) return null;
+  const label = mask(data.label || account.account_name || account.email);
+  return <>
+    <div className="workspace-pair-name">
+      <span className="workspace-account-name">
+        {data.icon}<strong className="workspace-truncate" dir="auto" title={label}>{label}</strong>
+        <span className="workspace-plan-surface">{data.badge}</span>
+      </span>
+      {current}
+    </div>
+    {data.quota}
+  </>;
+}
+
 export function CodexPlatformAccount({ account, view, current, selected, mask, onToggle, onLaunch, onDelete, drag }: Props) {
   const { t } = useTranslation();
   const data = usePlatformSummary(acpSource(account), account.plan_type);
@@ -114,10 +131,10 @@ export function CodexPlatformAccount({ account, view, current, selected, mask, o
   }[view];
   const name = <><span className="codex-platform-icon" title={data.name} role="img" aria-label={data.name}>{data.icon}</span>
     <span className={styles.name + ' codex-platform-name'} title={label}>{label}</span></>;
-  const actions = <div className={styles.actions}>
+  const actions = <CardCommands card={view === "grid"} label={t("instances.actions.start")} className={styles.actions}>
     <button type="button" className={styles.button + (current ? '' : ' success')} title={t('instances.actions.start')} aria-label={t('instances.actions.start')} data-guide-use={account.id} onClick={onLaunch}><Play size={14} /></button>
-    <button type="button" className={styles.button + ' danger'} title={t('codex.acpLaunch.removeTitle')} aria-label={t('codex.acpLaunch.removeTitle')} onClick={onDelete}><Trash2 size={14} /></button>
-  </div>;
+    <button data-card-more type="button" className={styles.button + ' danger'} title={t('codex.acpLaunch.removeTitle')} aria-label={t('codex.acpLaunch.removeTitle')} onClick={onDelete}><Trash2 size={14} /></button>
+  </CardCommands>;
   if (view === 'table') return <tr className={state}>
     <td>{checkbox}</td><td><div className="account-cell"><div className="account-main-line codex-platform-identity">{name}</div></div></td>
     <td>{data.badge}</td><td>{data.name}</td><td>{data.quota}</td>
@@ -130,7 +147,7 @@ export function CodexPlatformAccount({ account, view, current, selected, mask, o
   return <AccountCard className={`codex-account-card codex-platform-card ${state}`} {...drag}>
     <div className="card-top"><div className="card-select">{checkbox}</div>{name}{data.badge}</div>
     <div className="codex-platform-meta">{data.name}</div>
-    {account.tags?.length ? <div className="card-tags">{account.tags.map(tag => <span key={tag} className="tag-pill">{tag}</span>)}</div> : null}
+    {account.tags?.length ? <div className="card-tags">{account.tags.map(tag => <span key={tag} className="tag-pill" title={mask(tag)}>{mask(tag)}</span>)}</div> : null}
     {data.quota}
     <div className="card-footer">
       {data.updated && <span className="card-date codex-platform-time" title={data.updated}><Clock size={12} /><span>{data.updated}</span></span>}

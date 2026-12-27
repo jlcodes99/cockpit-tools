@@ -1,6 +1,6 @@
 use crate::models::remote_environment::{
-    RemoteAgentKind, RemoteAgentPaths, RemoteAgentState, RemoteEnvironment,
-    RemoteEnvironmentDraft, RemoteEnvironmentStore, RemoteSshAuth, RemoteSshConnection,
+    RemoteAgentKind, RemoteAgentPaths, RemoteAgentState, RemoteEnvironment, RemoteEnvironmentDraft,
+    RemoteEnvironmentStore, RemoteSshAuth, RemoteSshConnection,
 };
 use crate::modules::{account, atomic_write};
 use std::collections::BTreeSet;
@@ -51,7 +51,9 @@ pub(crate) fn validate_environment(env: &RemoteEnvironment) -> Result<(), String
             }
             if let Some(path) = config_file {
                 if contains_control_separator(path) {
-                    return Err("Remote SSH config_file contains unsupported characters".to_string());
+                    return Err(
+                        "Remote SSH config_file contains unsupported characters".to_string()
+                    );
                 }
             }
         }
@@ -141,11 +143,13 @@ fn normalize_store(store: &mut RemoteEnvironmentStore) {
 }
 
 pub(crate) fn load_at(path: &Path) -> Result<RemoteEnvironmentStore, String> {
-    if !path.exists() {
-        return Ok(RemoteEnvironmentStore::default());
-    }
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("Failed to read remote environments store: {e}"))?;
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(RemoteEnvironmentStore::default());
+        }
+        Err(error) => return Err(format!("Failed to read remote environments store: {error}")),
+    };
     let mut store: RemoteEnvironmentStore =
         atomic_write::parse_json_with_auto_restore(path, &content)
             .map_err(|e| format!("Failed to parse remote environments store: {e}"))?;
@@ -198,7 +202,14 @@ pub(crate) fn upsert_environment_at(
             .as_deref()
             .map(str::trim)
             .filter(|id| !id.is_empty())
-            .and_then(|id| store.environments.iter().position(|item| item.id == id));
+            .map(|id| {
+                store
+                    .environments
+                    .iter()
+                    .position(|item| item.id == id)
+                    .ok_or_else(|| format!("Remote environment not found: {id}"))
+            })
+            .transpose()?;
 
         let existing = existing_index.and_then(|idx| store.environments.get(idx));
         let connection = normalize_connection(draft.connection);
@@ -217,7 +228,9 @@ pub(crate) fn upsert_environment_at(
             agent_states: if target_changed {
                 Default::default()
             } else {
-                existing.map(|item| item.agent_states.clone()).unwrap_or_default()
+                existing
+                    .map(|item| item.agent_states.clone())
+                    .unwrap_or_default()
             },
             bound_accounts: existing
                 .map(|item| item.bound_accounts.clone())
@@ -296,32 +309,51 @@ pub(crate) fn set_account_binding(
 
 pub(crate) fn persist_agent_state_at(
     path: &Path,
-    env_id: &str,
+    source: &RemoteEnvironment,
     agent: RemoteAgentKind,
     state: RemoteAgentState,
+    observation: bool,
 ) -> Result<RemoteEnvironment, String> {
-    let env_id = env_id.trim();
+    let env_id = &source.id;
     let list = update_at(path, |store| {
         let env = store
             .environments
             .iter_mut()
-            .find(|item| item.id == env_id)
+            .find(|item| &item.id == env_id)
             .ok_or_else(|| format!("Remote environment not found: {env_id}"))?;
-        env.agent_states.insert(agent, state.clone());
+        // The server id survives a host or home-directory edit. Results from
+        // the former target must not bring its account back to the new one.
+        if env.connection != source.connection || env.agent_paths != source.agent_paths {
+            return Err("remote_environment_target_changed".to_string());
+        }
+        // A probe or failed operation must not undo a later successful switch.
+        if observation && env.agent_states.get(&agent) != source.agent_states.get(&agent) {
+            return Ok(());
+        }
+        env.agent_states.insert(agent, state);
         env.updated_at = now_timestamp();
         Ok(())
     })?;
     list.into_iter()
-        .find(|item| item.id == env_id)
+        .find(|item| &item.id == env_id)
         .ok_or_else(|| format!("Remote environment not found: {env_id}"))
 }
 
-pub(crate) fn persist_agent_state(
-    env_id: &str,
+pub(crate) async fn persist_agent_state(
+    source: &RemoteEnvironment,
     agent: RemoteAgentKind,
     state: RemoteAgentState,
-) -> Result<RemoteEnvironment, String> {
-    persist_agent_state_at(&store_path()?, env_id, agent, state)
+    observation: bool,
+) -> Result<RemoteAgentState, String> {
+    let source = source.clone();
+    super::run_store_task(move || {
+        let mut saved = persist_agent_state_at(&store_path()?, &source, agent, state, observation)?;
+        saved
+            .agent_states
+            .remove(&agent)
+            .ok_or_else(|| "remote_environment_target_changed".to_string())
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -358,7 +390,7 @@ mod tests {
 
         let updated = persist_agent_state_at(
             &path,
-            &env_id,
+            &list[0],
             RemoteAgentKind::Codex,
             RemoteAgentState {
                 active_account_id: Some("acc-1".into()),
@@ -366,6 +398,7 @@ mod tests {
                 installed: true,
                 ..Default::default()
             },
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -375,6 +408,16 @@ mod tests {
                 .and_then(|s| s.active_account_id.as_deref()),
             Some("acc-1")
         );
+
+        let late = persist_agent_state_at(
+            &path,
+            &list[0],
+            RemoteAgentKind::Codex,
+            RemoteAgentState::default(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(late.agent_states, updated.agent_states);
 
         // Editing name preserves state; changing connection clears cached state.
         let list = upsert_environment_at(
@@ -406,8 +449,30 @@ mod tests {
         )
         .unwrap();
         assert!(list[0].agent_states.is_empty());
+        assert_eq!(
+            persist_agent_state_at(
+                &path,
+                &updated,
+                RemoteAgentKind::Codex,
+                RemoteAgentState::default(),
+                false,
+            )
+            .unwrap_err(),
+            "remote_environment_target_changed"
+        );
+        assert!(load_at(&path).unwrap().environments[0]
+            .agent_states
+            .is_empty());
 
         let list = delete_environment_at(&path, &env_id).unwrap();
         assert!(list.is_empty());
+        let edit = RemoteEnvironmentDraft {
+            id: Some(env_id),
+            name: updated.name,
+            connection: updated.connection,
+            agent_paths: updated.agent_paths,
+        };
+        assert!(upsert_environment_at(&path, edit).is_err());
+        assert!(load_at(&path).unwrap().environments.is_empty());
     }
 }

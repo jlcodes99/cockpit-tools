@@ -1,10 +1,10 @@
+import { DialogSurface } from './DialogFrame';
 import { ReleaseMarkdown } from './ReleaseMarkdown';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { X, Download, Sparkles, RefreshCw, Check, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { useEscClose } from '../hooks/useEscClose';
 import { prependUpdaterReleaseHighlights } from '../utils/updaterReleaseNotes';
 import { debInstallCommand } from '../utils/linuxUpdateProgress';
 import type { UpdateActionState } from '../types/updater';
@@ -180,8 +180,9 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     }
     onClose();
   };
-  useEscClose(visible, handleClose);
 
+  // Keep the download state mounted, but a hidden notification cannot own focus.
+  if (!visible) return null;
   if (!updateInfo) {
     const waitingMessage = checking
       ? mergedRetryStatus || t('settings.about.checking')
@@ -189,9 +190,9 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
 
     return (
       <div className="modal-overlay update-overlay">
-        <div className="modal update-modal" onClick={(event) => event.stopPropagation()}>
+        <DialogSurface onDismiss={isRestarting || isInstalling ? undefined : handleClose} aria-labelledby="update-ready-title" className="modal update-modal" onClick={(event) => event.stopPropagation()}>
           <div className="modal-header">
-            <h2 className="update-modal-title">
+            <h2 id="update-ready-title" className="update-modal-title">
               <span className="update-icon">
                 <Sparkles size={18} />
               </span>
@@ -221,16 +222,16 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
               {t('common.cancel')}
             </button>
           </div>
-        </div>
+        </DialogSurface>
       </div>
     );
   }
 
   return (
     <div className="modal-overlay update-overlay">
-      <div className="modal update-modal" onClick={(event) => event.stopPropagation()}>
+      <DialogSurface onDismiss={isRestarting || isInstalling ? undefined : handleClose} aria-labelledby="update-available-title" className="modal update-modal" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
-          <h2 className="update-modal-title">
+          <h2 id="update-available-title" className="update-modal-title">
             <span className="update-icon">
               <Sparkles size={18} />
             </span>
@@ -414,7 +415,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             </button>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 };

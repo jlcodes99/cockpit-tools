@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import type { AntigravityUsageRangePreset, DashboardQueryRequest, HeatmapDayPoint } from '../types/antigravityTokenUsage';
 
 type Element = { type: unknown; props: Record<string, any> };
+const shareBar = loadHookModule(new URL('../components/usage/UsageShareBar.tsx', import.meta.url), {}).exports;
 
 function elements(value: unknown): Element[] {
   if (Array.isArray(value)) return value.flatMap(elements);
@@ -17,6 +19,7 @@ function bundle(effectiveDataDir: string, totalDbFiles: number, heatmap: Heatmap
     settings: { effectiveDataDir, isCustomDataDir: effectiveDataDir !== 'default' },
     summary: {
       catalog: { models: [], workspaces: [] },
+      byModel: [], byWorkspace: [], byKind: [],
       kpi: { totalConversations: 0, totalTurns: 0 },
       scan: { totalDbFiles },
       heatmap,
@@ -33,10 +36,12 @@ function dashboard(initial = bundle('previous', 30), {
   range = '30d',
   calendarTimers = false,
   startupSync,
+  pickDirectory = async () => 'selected',
 }: {
   range?: AntigravityUsageRangePreset;
   calendarTimers?: boolean;
   startupSync?: Promise<Bundle>;
+  pickDirectory?: () => Promise<string>;
 } = {}) {
   const folderChange = deferred<Bundle>();
   const requests: Array<{ query: DashboardQueryRequest; result: ReturnType<typeof deferred<Bundle>> }> = [];
@@ -51,17 +56,26 @@ function dashboard(initial = bundle('previous', 30), {
   const Dropdown = () => null;
   const Activity = () => null;
   const Heatmap = () => null;
+  const Sections = () => null;
   const Calibration = () => null;
+  const Overview = () => null;
+  const Settings = () => null;
+  const DialogError = () => null;
   const h = loadHookModule(new URL('./AntigravityTokenUsagePage.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t, i18n: { language: 'en' } }) },
-    '@tauri-apps/plugin-dialog': { open: async () => 'selected' },
+    '@tauri-apps/plugin-dialog': { open: pickDirectory },
+    '../components/workspace/features/ResultSegments': { ResultSegments: Sections },
     '../components/OverviewTabsHeader': { OverviewTabsHeader: () => null },
     '../components/SingleSelectDropdown': { SingleSelectDropdown: Dropdown },
-    '../components/antigravity/AntigravityUsageTrend': {},
+    '../components/antigravity/AntigravityUsageOverview': { AntigravityUsageOverview: Overview },
+    '../components/SettingsStorageDialog': { SettingsStorageDialog: Settings },
+    '../components/ModalErrorMessage': { ModalErrorMessage: DialogError },
+    '../hooks/useDurableUiSetting': { useDurableUiSetting: () => '1' },
     '../components/antigravity/AntigravityUsageActivity': { AntigravityUsageActivity: Activity },
     '../components/antigravity/AntigravityActivityHeatmap': { AntigravityActivityHeatmap: Heatmap, formatUsdShort: () => '$0.00' },
     '../components/antigravity/AntigravityQuotaCalibration': { AntigravityQuotaCalibration: Calibration },
-    '../components/usage/UsageShareBar': {},
+    '../components/usage/UsageShareBar': shareBar,
+    '../hooks/useModalFocusTrap': { useModalFocusTrap: () => {} },
     '../hooks/useEscClose': { useEscCloseTopmost() {} },
     '../hooks/useLocalCalendarRollover': calendar,
     '../utils/mainWindowContentVisibility': {
@@ -92,13 +106,22 @@ function dashboard(initial = bundle('previous', 30), {
         return startupSync ?? initial;
       },
     },
-  }, { window, document, Date });
+  }, { window, document, Date, Error });
   Object.assign(calendar, loadHookModule(
     new URL('../hooks/useLocalCalendarRollover.ts', import.meta.url),
     { react: h.hooks }, { window, document, Date },
   ).exports);
   h.render(() => h.exports.AntigravityTokenUsagePage({}));
   const render = () => elements(h.flush());
+  const sections = () => render().find(node => node.type === Sections)!.props;
+  const settings = () => render().find(node => node.type === Settings)?.props;
+  const openSettings = () => {
+    if (!settings()) render().find(node => node.props['aria-label'] === 'workspaceUi.usageSources')!.props.onClick();
+    return render();
+  };
+  const toggleFilters = () => render().find(node => node.props['aria-controls'] && node.props['aria-expanded'] != null)!.props.onClick();
+  const filters = () => render().find(node => node.props.className === 'ag-usage-filters')!.props;
+
   return {
     requests, changes, folderChange, close: h.unmount, flush: h.flush, window,
     scanCount: () => scans,
@@ -109,35 +132,40 @@ function dashboard(initial = bundle('previous', 30), {
       h.flush();
     },
     latestRequest: () => requests[requests.length - 1],
-    directory: () => render().find((node) => node.type === 'code')?.props.children,
-    dbFiles: () => render().find((node) => typeof node.props.children === 'string'
+    settings, openSettings, toggleFilters, filters, render,
+    directory: () => openSettings().find((node) => node.type === 'code')?.props.children,
+    dbFiles: () => openSettings().find((node) => typeof node.props.children === 'string'
       && node.props.children.endsWith(' DB files'))?.props.children,
-    error: () => render().find((node) => node.props.className === 'ag-token-usage__error')?.props.children,
+    error: () => render().find(node => node.props.className === 'ag-token-usage__error')?.props.children
+      || render().find(node => node.type === DialogError)?.props.message || undefined,
+    overview: () => render().find(node => node.type === Overview)?.props,
+    activity: () => render().find(node => node.type === Activity)?.props,
     heatmap: () => render().find((node) => node.type === Heatmap)?.props,
     calibration: () => render().find((node) => node.type === Calibration),
+    sections,
+    hasHeading: (key: string) => render().some(node => node.type === 'h4'
+      && [node.props.children].flat().includes('antigravityTokenUsage.tables.' + key)),
     switchTab(tab: 'usage' | 'calibration') {
-      const key = `antigravityTokenUsage.tabs.${tab}`;
-      const button = render().find((node) => node.type === 'button'
-        && node.props.role === 'tab'
-        && node.props.children === key);
-      assert.ok(button);
-      button.props.onClick();
+      sections().onChange(tab === 'usage' ? 'summary' : 'calibration');
       h.flush();
     },
     click(action: 'choose' | 'reset') {
-      const button = render().find((node) => node.type === 'button'
+      const button = openSettings().find((node) => node.type === 'button'
         && node.props.children === `antigravityTokenUsage.dataDir.${action}`);
       assert.ok(button);
       assert.equal(button.props.disabled, false);
       button.props.onClick();
     },
     goToUsagePage(page: number) {
+      sections().onChange('activity');
       const activity = render().find((node) => node.type === Activity);
       assert.ok(activity);
       activity.props.onPage(page);
       h.flush();
     },
     change(filter: 'range' | 'granularity' | 'model' | 'workspace' | 'source', value: string) {
+      settings()?.onClose();
+      if (filter !== 'range' && filter !== 'granularity' && filters().hidden) toggleFilters();
       const label = filter === 'source' ? 'activity.source'
         : filter === 'model' || filter === 'workspace' ? `filters.${filter}Label`
         : `${filter}.label`;
@@ -251,6 +279,62 @@ function folderWithUsage(dir: string, modelId: string) {
   if (dir === 'default') Object.assign(data.summary.scan, { instanceDataDirs: ['desktop-2'] });
   return data;
 }
+
+test('model shares, legend and table use the same global theme colors including grouped models', async t => {
+  const data = folderWithUsage('default', 'demo');
+  Object.assign(data.summary, {
+    byModel: [40, 25, 15, 10, 7, 3, 0].map((totalTokens, index) => ({
+      modelId: String(index), modelDisplayName: 'M' + index, sharePercent: totalTokens,
+      turnCount: 1, conversationCount: 1, exact: { inputTokens: totalTokens, cacheReadTokens: 0,
+        cacheWriteTokens: 0, thinkingTokens: 0, outputTokens: 0, totalTokens },
+    })),
+  });
+  const view = dashboard(data);
+  t.after(view.close);
+  await settlePromises();
+  view.sections().onChange('models');
+  const nodes = view.render();
+  const chart = nodes.find(node => node.type === shareBar.UsageShareBar)!;
+  assert.deepEqual(Array.from(chart.props.segments, (s: { value: number }) => s.value), [40, 25, 15, 10, 10]);
+  const bar = elements(shareBar.UsageShareBar(chart.props));
+  const colors = (items: Element[], name: string) => items.filter(node => node.props.className === name)
+    .map(node => node.props.style.backgroundColor as string);
+  const segments = colors(bar, 'usage-editorial-share__seg');
+  assert.equal(new Set(segments).size, 5);
+  assert.deepEqual(colors(bar, 'usage-editorial-share__swatch'), segments);
+  assert.deepEqual(colors(nodes, 'ag-share-bar__fill'), [...segments, segments[4], segments[4]]);
+  const base = readFileSync(new URL('../styles/base.css', import.meta.url), 'utf8');
+  for (const color of segments) {
+    const variable = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
+    assert.ok(variable && base.includes(variable + ':'), `Missing base theme color: ${color}`);
+  }
+});
+
+test('The usage view switches projections of one usage response without rescanning or changing the selected date', async (t) => {
+  const data = folderWithUsage('default', 'demo');
+  const view = dashboard(data);
+  t.after(view.close);
+  await settlePromises();
+  const date = '2026-02-07';
+  view.heatmap()?.onSelectDate(date);
+  view.flush();
+  assert.equal(view.latestRequest().query.from, date);
+  view.latestRequest().result.resolve(data);
+  await settlePromises();
+  const reads = view.requests.length;
+  assert.equal(view.sections()?.value, 'summary');
+  assert.equal(view.hasHeading('byModel'), false);
+  for (const [section, heading] of [['models', 'byModel'], ['workspaces', 'byWorkspace'], ['sessions', 'conversations']]) {
+    view.sections()?.onChange(section);
+    assert.equal(view.sections()?.value, section);
+    for (const key of ['byModel', 'byWorkspace', 'conversations']) assert.equal(view.hasHeading(key), key === heading);
+  }
+  view.sections()?.onChange('summary');
+  assert.equal(view.heatmap()?.selectedDate, date);
+  assert.equal(view.requests.length, reads);
+  assert.equal(view.scanCount(), 0);
+
+});
 
 test('a new folder drops missing model and instance filters but keeps a shared workspace', async (t) => {
   const view = dashboard(folderWithUsage('default', 'old-model'));
@@ -431,4 +515,72 @@ test('restoring the usage window after midnight refreshes the heatmap without mo
   await settlePromises();
   assert.equal(view.heatmap()?.selectedDate, historical.date);
   assert.equal(view.dbFiles(), '31 DB files');
+});
+
+test('the overview, minute detail and source settings share a report without triggering another scan', async t => {
+  const data = folderWithUsage('previous', 'model');
+  const view = dashboard(data);
+  t.after(view.close);
+  await settlePromises();
+  assert.equal(view.overview()?.summary, data.summary);
+  assert.equal(view.activity(), undefined);
+  assert.equal(view.settings(), undefined);
+  assert.equal(view.filters().hidden, true);
+  view.openSettings();
+  const settings = view.settings();
+  assert.ok(settings);
+  assert.equal(view.directory(), 'previous');
+  settings.onClose();
+  assert.equal(view.settings(), undefined);
+  view.sections().onChange('activity');
+  assert.ok(view.activity());
+  assert.equal(view.overview(), undefined);
+  view.sections().onChange('summary');
+  assert.equal(view.overview()?.summary, data.summary);
+  assert.equal(view.requests.length, 1);
+  assert.equal(view.scanCount(), 0);
+});
+
+test('closing filters keeps the selected model visible and clearing it preserves the date', async t => {
+  const data = folderWithUsage('previous', 'model');
+  const view = dashboard(data);
+  t.after(view.close);
+  await settlePromises();
+  view.change('model', 'model');
+  assert.equal(view.filters().hidden, false);
+  const count = view.requests.length;
+  view.toggleFilters();
+  assert.equal(view.filters().hidden, true);
+  assert.equal(view.requests.length, count);
+  const remove = view.render().find(node => node.props.title?.endsWith(' · model (1)'));
+  assert.ok(remove);
+  remove.props.onClick();
+  view.flush();
+  assert.equal(view.latestRequest().query.model, '');
+  assert.equal(view.latestRequest().query.preset, '30d');
+});
+
+test('a native picker failure stays in Data settings, retry clears it without losing the current directory', async t => {
+  let attempts = 0;
+  const view = dashboard(undefined, {
+    pickDirectory: async () => {
+      if (++attempts === 1) throw new Error('picker failed');
+      return 'selected';
+    },
+  });
+  t.after(view.close);
+  await settlePromises();
+  view.click('choose');
+  await settlePromises();
+  assert.equal(view.error(), 'picker failed');
+  assert.ok(view.settings());
+  assert.equal(view.changes.length, 0);
+  assert.equal(view.directory(), 'previous');
+  view.click('choose');
+  await settlePromises();
+  assert.equal(view.error(), undefined);
+  assert.equal(view.changes.length, 1);
+  view.folderChange.resolve(bundle('selected', 1));
+  await settlePromises();
+  assert.equal(view.directory(), 'selected');
 });

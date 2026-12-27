@@ -24,6 +24,7 @@ impl Drop for RoutePermit {
 
 struct NetworkHost {
     inner: FixtureHost,
+    denied_prediction_account: Mutex<Option<String>>,
     oauth: bool,
     wire_api: WireApi,
     deepseek: bool,
@@ -33,6 +34,15 @@ struct NetworkHost {
 }
 
 impl Host for NetworkHost {
+    fn composer_prediction_allowed<'a>(
+        &'a self, source: Option<&'a str>, target: &'a Route,
+    ) -> BoxFuture<'a, Result<bool, ServiceError>> {
+        Box::pin(async move {
+            Ok(self.denied_prediction_account.lock().unwrap().as_deref()
+                .is_none_or(|id| source != Some(id) && target.account_id != id))
+        })
+    }
+
     fn authorize<'a>(&'a self, token: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
         self.inner.authorize(token)
     }
@@ -251,6 +261,7 @@ struct Fixture {
     handle: Handle,
     host: Arc<NetworkHost>,
     seen: Arc<Mutex<Vec<usize>>>,
+    captured: Arc<Mutex<Vec<Option<Value>>>>,
     deepseek_requests: Arc<Mutex<Vec<(usize, Option<Value>)>>>,
     upstream: JoinHandle<()>,
     _temp: tempfile::TempDir,
@@ -281,10 +292,31 @@ impl Fixture {
         deepseek: bool,
         reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
     ) -> Self {
+        Self::start_with_route_capture(policy, oauth, wire_api, deepseek, false, reply).await
+    }
+
+    async fn start_capturing(
+        policy: ExecutionPolicy,
+        oauth: bool,
+        reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
+    ) -> Self {
+        Self::start_with_route_capture(policy, oauth, WireApi::Responses, false, true, reply).await
+    }
+
+    async fn start_with_route_capture(
+        policy: ExecutionPolicy,
+        oauth: bool,
+        wire_api: WireApi,
+        deepseek: bool,
+        capture_body: bool,
+        reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let received = seen.clone();
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let captured_received = captured.clone();
         let deepseek_requests = Arc::new(Mutex::new(Vec::new()));
         let deepseek_received = deepseek_requests.clone();
         let reply = Arc::new(reply);
@@ -296,16 +328,20 @@ impl Fixture {
                         let (mut socket, peer) = accepted.unwrap();
                         assert!(peer.ip().is_loopback());
                         let received = received.clone();
+                        let captured_received = captured_received.clone();
                         let deepseek_received = deepseek_received.clone();
                         let reply = reply.clone();
                         connections.spawn(async move {
-                            let Ok((account, bytes, body)) = read_request(&mut socket, deepseek).await else { return; };
+                            let Ok((account, bytes, body)) = read_request(&mut socket, capture_body || deepseek).await else { return; };
                             let sequence = {
                                 let mut requests = received.lock().unwrap();
                                 let sequence = requests.len();
                                 requests.push(account);
                                 sequence
                             };
+                            if capture_body {
+                                captured_received.lock().unwrap().push(body.clone());
+                            }
                             let response = if deepseek {
                                 let oversized = body.is_none();
                                 deepseek_received.lock().unwrap().push((bytes, body));
@@ -330,6 +366,7 @@ impl Fixture {
             Duration::from_secs(3)
         };
         let host = Arc::new(NetworkHost {
+            denied_prediction_account: Mutex::new(None),
             inner: FixtureHost {
                 base,
                 policy,
@@ -369,6 +406,7 @@ impl Fixture {
             handle,
             host,
             seen,
+            captured,
             deepseek_requests,
             upstream,
             _temp: temp,
@@ -1093,6 +1131,159 @@ async fn switch_notice_http_only_decorates_compatible_clients_after_actual_switc
                 notices[0]["item"]
             );
         }
+        fixture.finish().await;
+    }
+}
+
+fn compaction_metadata(kind: &str) -> String {
+    json!({"request_kind":kind,"thread_id":"compaction-thread"}).to_string()
+}
+
+#[tokio::test]
+async fn composer_predictions_skip_denied_origin_and_target_without_upstream_or_retry() {
+    let fixture = Fixture::start(policy(), false, |_, _| success()).await;
+    let source = uuid::Uuid::new_v4().to_string();
+    let request = |trigger: &str| json!({
+        "model":"model","input":[{"role":"user","content":"sample"}],"stream":false,
+        "client_metadata":{"x-codex-turn-metadata":json!({
+            "session_id":source, "thread_id":uuid::Uuid::new_v4().to_string(),
+            "turn_trigger":trigger, "prediction_source_thread_id":source
+        }).to_string()}
+    });
+    let db = rusqlite::Connection::open(fixture._temp.path().join("identity.sqlite")).unwrap();
+    db.execute("INSERT INTO native_affinity_v1(caller,kind,original,account,owner) VALUES('caller','thread',?1,'1','owner-1')", [&source]).unwrap();
+    for denied in ["1", "0"] {
+        *fixture.host.denied_prediction_account.lock().unwrap() = Some(denied.into());
+        let (status, text) = fixture.request_with_body(request("composer_predictions"), WATCHDOG).await;
+        assert_eq!(status, 400, "{text}");
+        assert!(text.contains("composer_prediction_disabled"), "{text}");
+        fixture.wait_idle().await;
+        assert!(fixture.seen.lock().unwrap().is_empty());
+    }
+    *fixture.host.denied_prediction_account.lock().unwrap() = Some("1".into());
+    let mut without_child = request("composer_predictions");
+    without_child["client_metadata"]["x-codex-turn-metadata"] = json!(json!({
+        "turnTrigger":"composer_predictions", "prediction_source_thread_id":source
+    }).to_string());
+    assert_eq!(fixture.request_with_body(without_child, WATCHDOG).await.0, 400);
+    assert!(fixture.seen.lock().unwrap().is_empty());
+    let mut other = request("other_sample");
+    other["client_metadata"]["x-codex-turn-metadata"] = json!(json!({
+        "thread_source":"composer_predictions", "turn_trigger":"other_sample",
+        "prediction_source_thread_id":source
+    }).to_string());
+    *fixture.host.denied_prediction_account.lock().unwrap() = Some("0".into());
+    assert_eq!(fixture.request_with_body(other, WATCHDOG).await.0, 200);
+    assert_eq!(fixture.request_with_body(request("other_sample"), WATCHDOG).await.0, 200);
+    *fixture.host.denied_prediction_account.lock().unwrap() = None;
+    assert_eq!(fixture.request_with_body(request("composer_predictions"), WATCHDOG).await.0, 200);
+    assert_eq!(fixture.seen.lock().unwrap().len(), 3);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn local_compaction_restores_tools_from_the_same_session() {
+    let fixture = Fixture::start_capturing(policy(), false, |_, _| success()).await;
+    let tools = json!([{"type":"function","name":"search","parameters":{"type":"object"}}]);
+    let normal = json!({
+        "model":"model",
+        "input":[{"role":"user","content":"turn"}],
+        "prompt_cache_key":"compaction-cache",
+        "client_metadata":{"x-codex-turn-metadata":compaction_metadata("turn")},
+        "tools":tools,
+        "parallel_tool_calls":true,
+        "stream":false
+    });
+    let compact = json!({
+        "model":"model",
+        "input":[{"role":"user","content":"summary"}],
+        "prompt_cache_key":"compaction-cache",
+        "client_metadata":{"x-codex-turn-metadata":compaction_metadata("compaction")},
+        "tools":[],
+        "stream":false
+    });
+
+    assert_eq!(fixture.request_with_body(normal, WATCHDOG).await.0, 200);
+    let mut different_thread = compact.clone();
+    different_thread["client_metadata"]["x-codex-turn-metadata"] = json!(json!({
+        "request_kind":"compaction", "thread_id":"another-thread"
+    }).to_string());
+    assert_eq!(fixture.request_with_body(different_thread, WATCHDOG).await.0, 200);
+    assert_eq!(fixture.request_with_body(compact, WATCHDOG).await.0, 200);
+    fixture.wait_idle().await;
+    let captured = fixture.captured.lock().unwrap().clone();
+    assert_eq!(captured[1].as_ref().unwrap()["tools"], json!([]));
+    let body = captured[2].as_ref().unwrap();
+    assert_eq!(body["tools"], tools);
+    assert_eq!(body["parallel_tool_calls"], true);
+    assert_eq!(body["tool_choice"], "none");
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn local_compaction_retries_without_tools_after_a_pre_execution_400() {
+    let fixture = Fixture::start_capturing(policy(), false, |sequence, _| {
+        if sequence == 1 {
+            rejection(400, "unsupported_tool_choice")
+        } else {
+            success()
+        }
+    })
+    .await;
+    let normal = json!({
+        "model":"model",
+        "input":[{"role":"user","content":"turn"}],
+        "prompt_cache_key":"fallback-cache",
+        "client_metadata":{"x-codex-turn-metadata":compaction_metadata("turn")},
+        "tools":[{"type":"function","name":"search"}],
+        "parallel_tool_calls":false,
+        "stream":false
+    });
+    let compact = json!({
+        "model":"model",
+        "input":[{"role":"user","content":"summary"}],
+        "prompt_cache_key":"fallback-cache",
+        "client_metadata":{"x-codex-turn-metadata":compaction_metadata("compaction")},
+        "tools":[],
+        "stream":false
+    });
+
+    assert_eq!(fixture.request_with_body(normal, WATCHDOG).await.0, 200);
+    assert_eq!(fixture.request_with_body(compact, WATCHDOG).await.0, 200);
+    fixture.wait_idle().await;
+    let captured = fixture.captured.lock().unwrap().clone();
+    assert_eq!(captured.len(), 3);
+    assert_eq!(captured[1].as_ref().unwrap()["tools"].as_array().unwrap().len(), 1);
+    assert!(captured[1].as_ref().unwrap()["tool_choice"].is_string());
+    assert_eq!(captured[2].as_ref().unwrap()["tools"], json!([]));
+    assert!(captured[2].as_ref().unwrap().get("tool_choice").is_none());
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn local_compaction_never_replays_unrelated_400_or_executed_rejections() {
+    for executed in [false, true] {
+        let fixture = Fixture::start_capturing(policy(), false, move |sequence, _| match sequence {
+            1 if executed => Reply::Json {
+                status: 400,
+                body: json!({"error":{"code":"unsupported_tool_choice"},"executed":true}),
+                delay: Duration::ZERO,
+            },
+            1 => rejection(400, "invalid_input"),
+            _ => success(),
+        }).await;
+        let turn = |kind, tools| json!({
+            "model":"model","input":[{"role":"user","content":"sample"}],"stream":false,
+            "client_metadata":{"x-codex-turn-metadata":compaction_metadata(kind)}, "tools":tools
+        });
+        let normal = turn("turn", json!([{"type":"function","name":"search"}]));
+        assert_eq!(fixture.request_with_body(normal, WATCHDOG).await.0, 200);
+        let reply = fixture.request_with_body(turn("compaction", json!([])), WATCHDOG).await;
+        assert_eq!(reply.0, 400, "executed={executed}: {reply:?}");
+        fixture.wait_idle().await;
+        let captured = fixture.captured.lock().unwrap().clone();
+        assert_eq!(captured.len(), 2);
+        assert_eq!(captured[1].as_ref().unwrap()["tool_choice"], "none");
         fixture.finish().await;
     }
 }

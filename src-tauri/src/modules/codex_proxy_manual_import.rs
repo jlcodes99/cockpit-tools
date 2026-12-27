@@ -3,9 +3,18 @@ use super::codex_proxy_subscription_parser::{self as parser, ParsedCatalog, Pars
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+/// Persist only in the encrypted source. Refresh must request the same format.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SubscriptionRequest {
+    pub user_agent: String,
+    pub direct: bool,
+    pub proxy: String,
+}
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ImportOptions {
+    pub subscription: SubscriptionRequest,
     pub resource_directory: String,
     pub rules_name: String,
     pub protocol: String,
@@ -17,6 +26,7 @@ pub struct ImportOptions {
 impl Default for ImportOptions {
     fn default() -> Self {
         Self {
+            subscription: Default::default(),
             resource_directory: String::new(),
             rules_name: "PROFILE".into(),
             fallback_name: "Proxy list".into(),
@@ -35,7 +45,8 @@ pub struct PreviewRow {
     pub protocol: Option<String>,
     pub server: Option<String>,
     pub port: Option<u64>,
-    pub authenticated: bool,
+    /// A share link that still needs the native converter has unknown auth.
+    pub authenticated: Option<bool>,
     pub duplicate: bool,
     pub error: Option<String>,
 }
@@ -55,9 +66,14 @@ pub struct Prepared {
     pub preview: ImportPreview,
 }
 pub fn fingerprint(node: &ParsedNode) -> Option<String> {
-    node.outbound
-        .as_ref()
-        .map(|v| format!("{:x}", Sha256::digest(v.to_string().as_bytes())))
+    let outbound = node.outbound.as_ref()?;
+    if let Some(id) = outbound["shareId"].as_str() {
+        return Some(id.to_owned());
+    }
+    Some(format!(
+        "{:x}",
+        Sha256::digest(outbound.to_string().as_bytes())
+    ))
 }
 fn encode(value: &str) -> String {
     url::form_urlencoded::byte_serialize(value.as_bytes())
@@ -158,6 +174,9 @@ fn display_name(node: &ParsedNode, index: usize) -> String {
     let Some(out) = node.outbound.as_ref() else {
         return format!("Proxy {}", index + 1);
     };
+    if parser::native::links::pending(node) {
+        return format!("{} #{}", node.protocol.to_uppercase(), index + 1);
+    }
     let out = out.get("proxy").unwrap_or(out);
     let host = out["server"].as_str().unwrap_or("");
     let host = if host.contains(':') {
@@ -186,16 +205,16 @@ pub fn prepare(
     options: &ImportOptions,
     existing: &HashSet<String>,
 ) -> Result<Prepared, String> {
-    if input.len() > 2 * 1024 * 1024 {
+    if input.len() > parser::MAX_BYTES {
         return Err("CATALOG_LIMIT".into());
     }
-    let trimmed = input.trim();
+    let trimmed = input.trim_start_matches('\u{feff}').trim();
     // Structured formats preserve group references and existing parser behavior.
     if trimmed
         .lines()
         .any(|line| line.starts_with("proxies:") || line.starts_with("proxy-groups:") || line.starts_with("proxy-providers:"))
         || trimmed.starts_with('{')
-        || (!trimmed.contains(':') && !trimmed.contains('@') && !trimmed.contains('\n'))
+        || (!trimmed.contains(':') && !trimmed.contains('@'))
     {
         if let Ok(mut catalog) = parser::parse(trimmed) {
             let mut seen = existing.clone();
@@ -241,7 +260,7 @@ pub fn prepare(
     let mut seen = existing.clone();
     let mut names = HashSet::new();
     let (mut valid, mut invalid, mut duplicates) = (0, 0, 0);
-    for (index, line) in input.lines().enumerate() {
+    for (index, line) in input.trim_start_matches('\u{feff}').lines().enumerate() {
         if line.trim().is_empty() || line.trim().starts_with('#') {
             continue;
         }
@@ -289,7 +308,7 @@ pub fn prepare(
                     protocol: None,
                     server: None,
                     port: None,
-                    authenticated: false,
+                    authenticated: None,
                     duplicate: false,
                     error: Some(if error == "IMPORT_AMBIGUOUS" {
                         error
@@ -329,9 +348,11 @@ fn preview_row(line: usize, node: &ParsedNode, duplicate: bool) -> PreviewRow {
         port: out
             .and_then(|o| o.get("server_port").or_else(|| o.get("port")))
             .and_then(serde_json::Value::as_u64),
-        authenticated: out.is_some_and(|o| {
-            o.get("username").is_some() || o.get("password").is_some() || o.get("uuid").is_some()
-        }),
+        authenticated: out
+            .filter(|_| !parser::native::links::pending(node))
+            .map(|o| {
+                o.get("username").is_some() || o.get("password").is_some() || o.get("uuid").is_some()
+            }),
         duplicate,
         error: node.error.clone(),
     }

@@ -90,7 +90,7 @@ for (const platform of ['Codebuddy', 'Qoder']) {
         isEveryIdSelected: () => false, buildPaginatedGroups: () => [], buildPaginationPageSizeStorageKey: t,
       },
       '../hooks/usePlatformRuntimeSupport': { usePlatformRuntimeSupport: () => false },
-      '../hooks/useDurableUiSetting': { useDurableUiBooleanSetting: () => [true, noop] },
+      '../hooks/useDurableUiSetting': { useDurableUiSetting: () => null, useDurableUiBooleanSetting: () => [true, noop] },
       '../hooks/useEscClose': { useEscClose: noop },
       '../hooks/useEnterConfirm': { useEnterConfirm: noop },
       '../hooks/useExportJsonModal': { useExportJsonModal: () => ({}) },
@@ -111,6 +111,7 @@ async function probeTargets(props: Record<string, unknown>) {
   const ids: string[] = [];
   const modal = loadHookModule(new URL('../components/workbuddy/WorkbuddyModelProbeModal.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t }) },
+    '../../hooks/useModalFocusTrap': { useModalFocusTrap: noop },
     '../../hooks/useEscClose': { useEscCloseTopmost: noop },
     '../../types/workbuddy': { getWorkbuddyAccountDisplayEmail: (item: { email: string }) => item.email },
     '../../presentation/codebuddyPlanBadge': codebuddyPlanBadge,

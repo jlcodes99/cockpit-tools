@@ -238,8 +238,12 @@
         Promise.resolve(this.getHostId()).catch(() => null),
         new Promise(resolve => { timer = setTimeout(() => resolve(null), 3000); }),
       ]).finally(() => clearTimeout(timer));
-      return original(params, {...options, beforeFirstTurn:async context => {
-        await options.beforeFirstTurn?.(context);
+      // Desktop skips the whole callback for Git projects with warm metadata.
+      // Preserve that optimization for native setup only, never for the pin.
+      return original(params, {...options, skipBeforeFirstTurnWithProjectGitInfo:false, beforeFirstTurn:async context => {
+        if (!(options.skipBeforeFirstTurnWithProjectGitInfo && context.workspaceKind !== 'projectless' && context.gitInfo != null)) {
+          await options.beforeFirstTurn?.(context);
+        }
         const id = await host;
         if (!id) throw Error(label('choiceFailed'));
         if (id === 'local') await bindFirstTurn(root, draft, context.conversationId);
@@ -672,6 +676,25 @@
   }
   function saving(s) { return Boolean(s.pending?.choice?.target && loading(s)); }
   const choiceDriver = kind => ['antigravity','workbuddy'].includes(kind) ? kind : 'codex';
+  function footerChoice(root) {
+    const current = binding(root);
+    if (!current || root.usageState?.__remoteService || root.usageState?.__acp) return null;
+    if (!root.threadId) return root.draftChoice?.binding === current ? root.draftChoice : null;
+    const chat = root.usageState[root.threadId];
+    const snapshot = chat?.threadId === root.threadId && chat.accountChoice?.binding === current
+      ? chat.accountChoice : null;
+    const s = root.dialogState;
+    if (s?.threadId !== root.threadId || s.binding !== current) return snapshot;
+    // The save reply may arrive before the next metrics poll. An older
+    // snapshot must not undo a successful pin or a return to automatic mode.
+    if (root.quotaDetailsOpen && s.pending?.choice) accept(root);
+    if (!snapshot || s.accountChoice?.revision > snapshot.revision) return s.accountChoice || snapshot;
+    return snapshot;
+  }
+  function choiceExhausted(item, model) {
+    if (item?.driver !== 'codex') return false;
+    return /^gpt[\s-]*reserve$/i.test(String(model || '').trim()) ? item.reserveExhausted : item.exhausted;
+  }
   function openPicker(root, page = 0) {
     const s = state(root);
     if (!s.accountChoice || !s.binding || saving(s) || root.hostAvailable === false) return;
@@ -707,17 +730,24 @@
     const value = selected ? identityLabel(selected) : '<span class="choice-name">' + esc(label('choiceAuto')) + '</span>';
     const inactive = selected?.unavailable || selected?.paused
       || (selected?.driver && selected.driver !== choiceDriver(input.badgeKind));
+    const current = footerChoice(root);
+    const quota = current?.revision === s.accountChoice.revision ? current.selected : selected;
+    const exhausted = !inactive && choiceExhausted(quota, input.selectedModel);
+    const warning = inactive ? 'choiceUnavailable' : exhausted ? 'choiceExhaustedHint' : '';
+    const restore = warning && s.threadId ? '<button type="button" class="retry" data-cockpit-dialog-action="restore-auto"'
+      + (saving(s) || s.choiceError || root.hostAvailable === false ? ' disabled' : '') + '>' + esc(label('choiceRestore')) + '</button>' : '';
     return '<div class="session-accounts">' + identity
       + '<div class="choice-next"><span>' + esc(label(s.threadId ? 'choiceNext' : 'account')) + '</span>'
       + '<button class="choice-trigger" type="button" data-cockpit-dialog-action="choose" aria-haspopup="dialog" aria-expanded="'
       + Boolean(s.picker) + '" aria-label="' + esc(label(s.threadId ? 'choiceNext' : 'account') + ' · ' + (selected?.name || label(selected ? 'choiceUnknown' : 'choiceAuto')))
       + '"' + (saving(s) || root.hostAvailable === false ? ' disabled' : '') + '>'
       + value + '<i class="pool-chevron" aria-hidden="true"></i></button></div></div>'
-      + (inactive ? '<p class="choice-inactive">' + esc(label('choiceUnavailable')) + '</p>' : '');
+      + (warning ? '<div class="choice-inactive"><span>' + esc(label(warning)) + '</span>' + restore + '</div>' : '');
   }
   function choiceQuota(item, input) {
     if (item.paused) return esc(label('choicePaused'));
     if (item.unavailable) return esc(label('choiceUnknown'));
+    if (choiceExhausted(item, input.selectedModel)) return '<span data-cockpit-quota-tone="critical">' + esc(label('choiceExhausted')) + '</span>';
     if (item.stale) return esc(label('providerQuotaStale'));
     const fields = [];
     if (item.driver === 'codex') {
@@ -949,6 +979,10 @@
           if (s.picker) { dismissPicker(root); return; }
           openPicker(root);
         }
+        else if (action === 'restore-auto' && s.threadId && s.accountChoice?.selected && !s.choiceError
+            && root.hostAvailable !== false && root.threadId === s.threadId && binding(root) === s.binding) {
+          issue(root,null,false,'accounts',{driver:choiceDriver(s.poolKind),page:0,target:'auto',revision:s.accountChoice.revision});
+        }
         else if (action === 'account-page' && s.picker && !loading(s)) openPicker(root, Number(value));
         else if (action === 'select' && s.picker && !loading(s) && !s.choiceError && root.hostAvailable !== false) {
           if (value !== 'auto' && !s.picker.items.some(item => item.reference === value && !item.paused && !item.unavailable)) return;
@@ -1033,5 +1067,5 @@
       };
     });
   }
-  return {render, place, relayFields, query, clearDraft, reset, cancel, refresh, dismissPicker, rowSpeed, quotaTone, badge, accountBadge, platformKind, poolFields};
+  return {render, place, relayFields, query, clearDraft, reset, cancel, refresh, dismissPicker, rowSpeed, quotaTone, badge, accountBadge, platformKind, poolFields, footerChoice, choiceExhausted};
 })()

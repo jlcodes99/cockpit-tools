@@ -31,18 +31,16 @@ interface RemoteConfigStoreState {
   fetchState: (force?: boolean) => Promise<RemoteConfigState>;
 }
 
-export const useRemoteConfigStore = create<RemoteConfigStoreState>((set, get) => ({
-  state: EMPTY_STATE,
-  hiddenPlatformIds: [],
-  loading: false,
-  initialized: false,
-  lastError: null,
+export const useRemoteConfigStore = create<RemoteConfigStoreState>((set, get) => {
+  let latestRead = 0;
+  let active: { force: boolean; result: Promise<RemoteConfigState> } | null = null;
 
-  fetchState: async (force = false) => {
+  const refresh = async (request: number, force: boolean) => {
     set({ loading: true });
     try {
       if (!get().initialized) {
         const cached = await invoke<RelayRoutes>('remote_config_cached_routes').catch(() => null);
+        if (request !== latestRead) return get().state;
         if (cached && applyRelayRoutes(cached)) {
           set(current => ({ state: { ...current.state, relayRoutes: cached } }));
           window.dispatchEvent(new CustomEvent('sponsor-routes-updated'));
@@ -51,6 +49,7 @@ export const useRemoteConfigStore = create<RemoteConfigStoreState>((set, get) =>
       const nextState = force
         ? await forceRefreshRemoteConfigState()
         : await getRemoteConfigState();
+      if (request !== latestRead) return get().state;
       const changed = nextState.relayRoutes && applyRelayRoutes(nextState.relayRoutes);
       if (changed) void useSponsorStore.getState().fetchState();
       if (changed || nextState.relayMigrated) window.dispatchEvent(new CustomEvent('sponsor-routes-updated'));
@@ -63,6 +62,7 @@ export const useRemoteConfigStore = create<RemoteConfigStoreState>((set, get) =>
       });
       return nextState;
     } catch (error) {
+      if (request !== latestRead) return get().state;
       console.error('加载远端配置失败:', error);
       set((current) => ({
         loading: false,
@@ -70,7 +70,25 @@ export const useRemoteConfigStore = create<RemoteConfigStoreState>((set, get) =>
         lastError: String(error),
         hiddenPlatformIds: current.state.hiddenPlatformIds,
       }));
-      return EMPTY_STATE;
+      return get().state;
+    } finally {
+      if (request === latestRead) active = null;
     }
-  },
-}));
+  };
+
+  return {
+    state: EMPTY_STATE,
+    hiddenPlatformIds: [],
+    loading: false,
+    initialized: false,
+    lastError: null,
+    fetchState: (force = false) => {
+      // Startup and update checks share a read. A cache-only read must
+      // never displace an explicit refresh or duplicate its network work.
+      if (active && (active.force || !force)) return active.result;
+      const result = refresh(++latestRead, force);
+      active = { force, result };
+      return result;
+    },
+  };
+});

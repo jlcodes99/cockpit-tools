@@ -71,10 +71,11 @@ function desktop(send: (method: string, params: any) => any, legacy = false, hid
   };
   return {
     activity: () => runInContext(script('activity'), ctx)(rpc),
-    capture: () => runInContext(script('activity'), ctx)(rpc, true),
-    recover: (mode: string, threadId: string, expectedTurn: string, stop = { start: 100, end: 110 }) =>
+    capture: (since?: number) => runInContext(script('activity'), ctx)(rpc, true, since),
+    recover: (mode: string, threadId: string, expectedTurn: string,
+      stop: { start: number; end: number; quotaSince?: number } = { start: 100, end: 110 }, quotaFailed = false) =>
       runInContext(script('resume'), ctx)(mode, {
-        prompt: 'resume', expectedTurn, stop,
+        prompt: 'resume', expectedTurn, stop, quotaFailed, clientUserMessageId,
       }, threadId, rpc),
     delays, routes, coalescible,
     advanceClock: (ms: number) => { clockOffset += ms; },
@@ -88,6 +89,12 @@ function desktop(send: (method: string, params: any) => any, legacy = false, hid
     resume: (mode: string, expectedTurn = 'one') =>
       runInContext(script('resume'), ctx)(mode, { prompt: 'go', expectedTurn }, id, rpc),
     setAuthorization: (fn: () => Promise<boolean>) => { authorize = fn; },
+    wakeup: (mode: string, apiKey = false, options = {}) =>
+      runInContext(script('resume'), ctx)(mode, {
+        wakeup: apiKey ? { apiKey } : { expectedUserId: 'same-user', expectedAccountId: 'workspace-a' },
+        ...(mode === 'send' ? { expectedTurn: 'one' } : {}),
+        model: 'test-model', effort: 'medium', prompt: 'continue', clientUserMessageId, ...options,
+      }, mode === 'list' ? null : id, rpc, authorize),
     quota: (mode: string, observed?: { turn: string, account: string }, permit: unknown = authorize) =>
       runInContext(script('resume'), ctx)(mode, {
         quota: { enabledAt: 100, observed, expectedUserId: 'same-user', expectedAccountId: 'workspace-a' },
@@ -527,6 +534,71 @@ test('active switch captures all pages, leaves the foreground alone and resumes 
   }
 });
 
+test('an automatic switch can recover a quota stop before capture, during countdown or during shutdown', async () => {
+  const stop = { start: 100, end: 110, quotaSince: 80 };
+  for (const at of [88, 98, 105]) {
+    let latest: Record<string, unknown> = { id: 'old', status: 'inProgress' };
+    let starts = 0;
+    const app = desktop((method, params) => {
+      if (method === 'thread/loaded/list') return { data: [id] };
+      if (method === 'thread/list') {
+        assert.equal(params.currentAccountOnly, true);
+        return { data: [{ id, updatedAt: at }] };
+      }
+      if (method === 'thread/read') return thread(latest.status === 'failed' ? 'idle' : 'active');
+      if (method === 'thread/turns/list') return { data: [latest] };
+      if (method === 'thread/queue/list') return { data: [] };
+      if (method === 'turn/start') {
+        starts++;
+        assert.equal(params.clientUserMessageId, clientUserMessageId);
+        latest = { id: 'new', status: 'inProgress' };
+        return { turn: latest };
+      }
+      throw Error(method);
+    });
+    const fail = () => { latest = { id: 'old', status: 'failed', completedAt: at, error: { codexErrorInfo: 'usageLimitExceeded' } }; };
+    if (at < 90) fail();
+    assert.equal((await app.capture(stop.quotaSince))[0]?.turn, 'old');
+    if (at < 100) fail();
+    assert.equal((await app.capture(stop.quotaSince))[0]?.turn, 'old');
+    fail();
+    assert.equal((await app.capture()).length, 0, 'manual stop ignores idle failures');
+    assert.equal((await app.recover('prepare', id, 'old')).status, 'skipped');
+    const ready = await app.recover('prepare', id, 'old', stop);
+    assert.equal(ready.status, 'ready');
+    assert.equal(ready.quotaFailed, true);
+    assert.equal((await app.recover('send', id, 'old', stop, true)).status, 'started');
+    assert.equal((await app.recover('send', id, 'old', stop, true)).status, 'native');
+    assert.equal(starts, 1);
+  }
+});
+
+test('quota-switch recovery excludes unrelated failures, old turns, queued input and foreign threads', async () => {
+  const stop = { start: 100, end: 110, quotaSince: 80 };
+  for (const change of ['old', 'future', 'other', 'cancelled', 'foreign', 'approval', 'queue', 'newer', 'archived']) {
+    const latest = { id: change === 'newer' ? 'new' : 'old', status: change === 'cancelled' ? 'cancelled' : 'failed',
+      completedAt: change === 'old' ? 79 : change === 'future' ? 111 : 95,
+      error: { codexErrorInfo: change === 'other' ? 'serverOverloaded' : 'usageLimitExceeded' } };
+    const app = desktop(method => {
+      if (method === 'thread/loaded/list') return { data: [id] };
+      if (method === 'thread/list') return { data: change === 'foreign' ? [] : [{ id, updatedAt: 95 }] };
+      if (method === 'thread/read') return { thread: {
+        ...thread('idle', change === 'approval' ? ['waitingOnApproval'] : []).thread, archived: change === 'archived',
+      } };
+      if (method === 'thread/turns/list') return { data: [latest] };
+      if (method === 'thread/queue/list') return { data: [{ id: 'pending' }] };
+      throw Error(method);
+    });
+    if (['old','other','cancelled','foreign','approval','archived'].includes(change)) {
+      assert.equal((await app.capture(stop.quotaSince)).length, 0, change);
+    }
+    if (change !== 'foreign') {
+      await app.recover('send', id, 'old', stop, true);
+      assert.ok(!app.calls.includes('turn/start'), change);
+    }
+  }
+});
+
 test('incomplete active snapshots never authorize a partial switch', async () => {
   for (const bad of ['missing', 'stale', 'cycle', 'flags']) {
     const app = desktop(method => {
@@ -681,5 +753,76 @@ test('delayed resume confirmation only reads a new turn started after the stop',
     assert.equal(result.status, expected ? 'observed' : 'uncertain');
     assert.deepEqual(app.calls, ['thread/turns/list']);
     assert.deepEqual(app.routes, []);
+  }
+});
+
+test('scheduled session picker reads one page from the active login and returns only selectable session metadata', async () => {
+  const app = desktop((method, params) => {
+    if (method === 'account/read') return login();
+    assert.equal(method, 'thread/list');
+    assert.equal(params.currentAccountOnly, true);
+    assert.equal(params.archived, false);
+    assert.equal(params.limit, 50);
+    assert.equal(params.cursor, 'page2');
+    assert.equal(params.searchTerm, 'task');
+    return { data: [{ id, name: 'task', preview: 'private text' }, { id, archived: true }, { id, parentThreadId: id },
+      { id, source: { subAgent: {} } }, { id: 'invalid' }], nextCursor: 'page3' };
+  }, false, true);
+  const page = await app.wakeup('list', false, { cursor: 'page2', search: 'task' });
+  assert.deepEqual(JSON.parse(JSON.stringify(page)), { status: 'listed', threads: [{ id, title: 'task' }], nextCursor: 'page3' });
+  assert.equal((await app.wakeup('list', true)).status, 'wrongAccount');
+  assert.equal(app.calls.includes('turn/start'), false);
+});
+
+test('scheduled wakeup resumes the selected thread in the background once with its model and prompt for OAuth and API Key', async () => {
+  for (const api of [false, true]) {
+    let unloaded = true;
+    let sent: any;
+    const app = desktop((method, params) => {
+      if (method === 'account/read') return api ? { account: { type: 'apiKey' } } : login();
+      if (method === 'thread/read') return thread(unloaded ? 'notLoaded' : 'idle');
+      if (method === 'thread/resume') { unloaded = false; return thread('idle'); }
+      if (method === 'thread/turns/list') return { data: [{ id: sent ? 'two' : 'one', status: 'completed' }] };
+      if (method === 'thread/queue/list') return { data: [] };
+      if (method === 'turn/start') { sent = params; return { turn: { id: 'two' } }; }
+      if (method === 'thread/items/list') return receipt();
+      throw Error(method);
+    }, false, true);
+    assert.equal((await app.wakeup('prepare', api)).status, 'ready');
+    assert.equal((await app.wakeup('send', api)).status, 'started');
+    assert.equal(sent.threadId, id);
+    assert.equal(sent.model, 'test-model');
+    assert.equal(sent.effort, 'medium');
+    assert.equal(sent.input[0].text, 'continue');
+    assert.equal(sent.clientUserMessageId, clientUserMessageId);
+    assert.equal(app.calls.filter(m => m === 'turn/start').length, 1);
+    assert.equal(app.calls.includes('account/rateLimits/read'), false);
+    assert.deepEqual(app.routes, []);
+    assert.deepEqual(app.coalescible, []);
+  }
+});
+
+test('scheduled continuation cannot displace activity, cross logins or resend a lost acknowledgement', async () => {
+  for (const reason of ['approval', 'active', 'queued', 'changed', 'wrongLogin', 'switched', 'cancelled', 'archived', 'uncertain']) {
+    let workspace = reason === 'wrongLogin' ? 'workspace-b' : 'workspace-a';
+    let latest = 'one';
+    const app = desktop((method) => {
+      if (method === 'account/read') return login(workspace);
+      if (method === 'thread/read') return { thread: { ...thread(reason === 'active' ? 'active' : 'idle',
+        reason === 'approval' ? ['waitingOnUserInput'] : []).thread, archived: reason === 'archived' } };
+      if (method === 'thread/turns/list') return { data: [{ id: latest, status: 'completed' }] };
+      if (method === 'thread/queue/list') return { data: reason === 'queued' ? [{}] : [] };
+      if (method === 'turn/start') return {};
+      throw Error(method);
+    }, false, true);
+    app.setAuthorization(async () => {
+      if (reason === 'switched') workspace = 'workspace-b';
+      if (reason === 'changed') latest = 'another-turn';
+      return reason !== 'cancelled';
+    });
+    const result = await app.wakeup('send');
+    if (reason === 'uncertain') assert.equal(result.status, 'uncertain');
+    else assert.notEqual(result.status, 'started');
+    assert.equal(app.calls.filter(method => method === 'turn/start').length, Number(reason === 'uncertain'), reason);
   }
 });

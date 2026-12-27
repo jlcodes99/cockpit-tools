@@ -50,6 +50,7 @@ function loadAddAccountHook() {
         hook.hooks.useState(fallback),
     },
     './useDurableUiSetting': {
+      useDurableUiSetting: () => null,
       useDurableUiBooleanSetting: () => hook.hooks.useState(false),
     },
     './useDropdownPanelPlacement': { useDropdownPanelPlacement: () => ({}) },

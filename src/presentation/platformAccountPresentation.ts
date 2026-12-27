@@ -71,6 +71,7 @@ import {
   isClaudeSessionInvalid,
 } from "../types/claude";
 import {
+  isClaudeQuotaDisplayRemainingEnabled,
   resolveClaudeDisplayPercentage,
   resolveClaudeDisplayQuotaClass,
 } from "../utils/claudeQuotaDisplayPreference";
@@ -160,9 +161,12 @@ type Translate = {
 export interface UnifiedQuotaMetric {
   key: string;
   label: string;
+  localizedLabel?: string;
+  resetLabel?: string;
   percentage: number;
   quotaClass: string;
   valueText: string;
+  amountText?: string;
   resetText?: string;
   progressPercent?: number;
   showProgress?: boolean;
@@ -177,6 +181,7 @@ export interface UnifiedQuotaMetric {
 
 export interface UnifiedAccountPresentation {
   id: string;
+  planPlatform?: 'antigravity' | 'workbuddy';
   displayName: string;
   planLabel: string;
   planTitle?: string;
@@ -631,6 +636,24 @@ export function getAntigravityQuotaDisplayItems(
     }
   }
 
+  if (gemini5h) {
+    result.push({
+      key: 'gemini:5h',
+      label: 'Gemini (5h)',
+      percentage: gemini5h.percentage,
+      resetTime: gemini5h.reset_time,
+      stale,
+    });
+  }
+  if (geminiWeekly) {
+    result.push({
+      key: 'gemini:weekly',
+      label: 'Gemini (Weekly)',
+      percentage: geminiWeekly.percentage,
+      resetTime: geminiWeekly.reset_time,
+      stale,
+    });
+  }
   const claudeWeeklyResetAt = Date.parse(claudeWeekly?.reset_time ?? '');
   const claude5hBlocked = !isFree && !stale && claudeWeekly?.summary_exhausted === true
     && (Number.isNaN(claudeWeeklyResetAt) || claudeWeeklyResetAt > nowMs);
@@ -650,24 +673,6 @@ export function getAntigravityQuotaDisplayItems(
       label: 'Claude (Weekly)',
       percentage: claudeWeekly.percentage,
       resetTime: claudeWeekly.reset_time,
-      stale,
-    });
-  }
-  if (gemini5h) {
-    result.push({
-      key: 'gemini:5h',
-      label: 'Gemini (5h)',
-      percentage: gemini5h.percentage,
-      resetTime: gemini5h.reset_time,
-      stale,
-    });
-  }
-  if (geminiWeekly) {
-    result.push({
-      key: 'gemini:weekly',
-      label: 'Gemini (Weekly)',
-      percentage: geminiWeekly.percentage,
-      resetTime: geminiWeekly.reset_time,
       stale,
     });
   }
@@ -947,6 +952,9 @@ export function buildCodexAccountPresentation(
           return {
             key: window.id,
             label: window.label,
+            resetLabel: windowTitle,
+            localizedLabel: window.label === '5h' ? t('workspaceUi.left5h')
+              : window.label === 'Weekly' ? t('workspaceUi.leftWeek') : windowTitle,
             percentage: window.percentage,
             quotaClass: getCodexQuotaClass(window.percentage),
             valueText: `${window.percentage}%`,
@@ -999,6 +1007,7 @@ export function buildCodexAccountPresentation(
       label: t("codex.quota.monthlyCredits", "Credits"),
       percentage,
       quotaClass: "neutral",
+      amountText,
       valueText: t("codex.quota.monthlyCreditsInline", {
         value: amountText,
         defaultValue: "Credits：{{value}}",
@@ -1035,6 +1044,8 @@ export function buildCodexAccountPresentation(
           return {
             key: window.id,
             label: `${limitLabel} ${window.label}`,
+            localizedLabel: `${limitLabel} · ${windowTitle}`,
+            resetLabel: `${limitLabel} · ${windowTitle}`,
             percentage: window.percentage,
             quotaClass: getCodexQuotaClass(window.percentage),
             valueText: `${window.percentage}%`,
@@ -1089,6 +1100,7 @@ export function buildClaudeAccountPresentation(
 ): UnifiedAccountPresentation {
   const quotaItems: UnifiedQuotaMetric[] = [];
   if (account.quota) {
+    const remaining = isClaudeQuotaDisplayRemainingEnabled();
     const fiveHourDisplay = resolveClaudeDisplayPercentage(
       account.quota.five_hour_percentage,
     );
@@ -1098,6 +1110,8 @@ export function buildClaudeAccountPresentation(
     quotaItems.push({
       key: "five_hour",
       label: t("claude.quota.fiveHour", "Current session"),
+      resetLabel: t('accounts.quotaSummary.fiveHourLimit'),
+      localizedLabel: t(remaining ? 'workspaceUi.left5h' : 'workspaceUi.used5h'),
       percentage: fiveHourDisplay,
       quotaClass: resolveClaudeDisplayQuotaClass(
         account.quota.five_hour_percentage,
@@ -1109,6 +1123,8 @@ export function buildClaudeAccountPresentation(
     quotaItems.push({
       key: "seven_day",
       label: t("claude.quota.sevenDay", "Current week (all models)"),
+      resetLabel: t('accounts.quotaSummary.weeklyLimit'),
+      localizedLabel: t(remaining ? 'workspaceUi.leftWeek' : 'workspaceUi.usedWeek'),
       percentage: sevenDayDisplay,
       quotaClass: resolveClaudeDisplayQuotaClass(
         account.quota.seven_day_percentage,
@@ -1352,24 +1368,16 @@ export function buildWindsurfAccountPresentation(
       percentage: promptMetrics.usedPercent,
       progressPercent: promptMetrics.usedPercent,
       quotaClass: getWindsurfQuotaClass(promptMetrics.usedPercent),
-      valueText:
-        promptMetrics.total > 0
-          ? t("windsurf.credits.promptLeft", {
-              remaining: formatQuotaNumber(promptMetrics.left),
-              total: formatQuotaNumber(promptMetrics.total),
-              defaultValue: "{{remaining}}/{{total}} prompt credits left",
-            })
-          : promptMetrics.left > 0
-            ? t("windsurf.credits.promptLeftNoTotal", {
-                remaining: formatQuotaNumber(promptMetrics.left),
-                defaultValue: "{{remaining}} prompt credits left",
-              })
-            : t("windsurf.credits.promptLeftUnknown", "Prompt credits left -"),
+      valueText: credits.promptCreditsLeft == null
+        ? t("common.none")
+        : credits.promptCreditsTotal != null
+          ? `${formatQuotaNumber(credits.promptCreditsLeft)} / ${formatQuotaNumber(credits.promptCreditsTotal)}`
+          : formatQuotaNumber(credits.promptCreditsLeft),
       resetText: cycleText,
-      used: promptMetrics.used,
-      total: promptMetrics.total,
-      left: promptMetrics.left,
-      showProgress: true,
+      used: credits.promptCreditsUsed ?? undefined,
+      total: credits.promptCreditsTotal ?? undefined,
+      left: credits.promptCreditsLeft ?? undefined,
+      showProgress: promptMetrics.total > 0 && credits.promptCreditsLeft != null,
     });
     quotaItems.push({
       key: "addon",
@@ -1380,15 +1388,14 @@ export function buildWindsurfAccountPresentation(
       percentage: addOnMetrics.usedPercent,
       progressPercent: addOnMetrics.usedPercent,
       quotaClass: getWindsurfQuotaClass(addOnMetrics.usedPercent),
-      valueText: t("windsurf.credits.addOnAvailable", {
-        count: formatQuotaNumber(addOnMetrics.left),
-        defaultValue: "{{count}} add-on credits available",
-      }),
+      valueText: credits.addOnCredits == null
+        ? t("common.none")
+        : formatQuotaNumber(credits.addOnCredits),
       resetText: cycleText,
-      used: addOnMetrics.used,
-      total: addOnMetrics.total,
-      left: addOnMetrics.left,
-      showProgress: true,
+      used: credits.addOnCreditsUsed ?? undefined,
+      total: credits.addOnCreditsTotal ?? undefined,
+      left: credits.addOnCredits ?? undefined,
+      showProgress: addOnMetrics.total > 0 && credits.addOnCredits != null,
     });
   }
 
@@ -2206,7 +2213,7 @@ export function buildZedAccountPresentation(
   if (editMetrics) {
     quotaItems.push({
       key: "edit_predictions",
-      label: "Edit Predictions",
+      label: t("zed.page.editPredictions"),
       percentage: editUsedPercent ?? 0,
       progressPercent: editUsedPercent ?? 0,
       quotaClass: getRemainingQuotaClass(editRemainingPercent),
@@ -2237,7 +2244,8 @@ export function buildZedAccountPresentation(
     displayName: getZedAccountDisplayEmail(account),
     ...planFields(getPlatformPlanBadge("zed", account, t)),
     quotaItems,
-    sublineText: account.subscription_status?.trim() || undefined,
+    sublineText: account.subscription_status?.trim().toLowerCase() === "active"
+      ? t("accounts.status.normal") : account.subscription_status?.trim() || undefined,
   };
 }
 

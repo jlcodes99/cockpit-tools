@@ -1,8 +1,9 @@
+import { DialogSurface } from '../DialogFrame';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Server, X } from 'lucide-react';
-import { useEscClose } from '../../hooks/useEscClose';
 import { CodexSshServersPanel } from './CodexSshServersPanel';
+import './CodexSshSyncModal.css';
 
 interface CodexSshSyncModalProps {
   open: boolean;
@@ -16,13 +17,12 @@ interface CodexSshSyncModalProps {
  */
 export function CodexSshSyncModal({ open, onClose }: CodexSshSyncModalProps) {
   const { t } = useTranslation();
-  useEscClose(open, onClose);
 
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="modal-overlay codex-ssh-sync-modal-overlay">
-      <div
+    <div className="modal-overlay codex-ssh-sync-modal-overlay codex-ssh-settings">
+      <DialogSurface onDismiss={onClose}
         className="modal-content codex-ssh-sync-modal"
         role="dialog"
         aria-modal="true"
@@ -56,7 +56,7 @@ export function CodexSshSyncModal({ open, onClose }: CodexSshSyncModalProps) {
           </button>
         </div>
 
-        <div className="codex-ssh-sync-modal__body">
+        <div className="modal-body codex-ssh-sync-modal__body">
           <CodexSshServersPanel embedded />
         </div>
 
@@ -67,11 +67,11 @@ export function CodexSshSyncModal({ open, onClose }: CodexSshSyncModalProps) {
               '保存后开关会点亮；关闭开关可随时停用自动同步。',
             )}
           </span>
-          <button type="button" className="btn btn-primary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
             {t('common.done', '完成')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body,
   );

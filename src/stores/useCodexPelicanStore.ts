@@ -11,7 +11,7 @@ import {
 import * as service from '../services/codexPelicanService';
 import { mergePelicanSnapshot } from '../components/codex/pelican/pelicanState';
 
-type View = 'setup' | 'results' | 'history';
+type View = 'setup' | 'results' | 'history' | 'monitor';
 interface PelicanState {
   visible: boolean;
   pendingAccountPreviewId: string | null;

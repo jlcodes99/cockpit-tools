@@ -4,7 +4,10 @@ import {
   calculateGroupQuota,
   calculateOverallQuota,
 } from '../services/groupService';
-import { getAntigravityGroupResetTimestamp } from '../presentation/platformAccountPresentation';
+import {
+  getAntigravityGroupResetTimestamp,
+  getAntigravityQuotaDisplayItems,
+} from '../presentation/platformAccountPresentation';
 import { resolveEffectiveAntigravityQuota } from './antigravityQuotaReset';
 import { compareCurrentAccountFirst } from './currentAccountSort';
 
@@ -69,14 +72,11 @@ const compareByLastSwitchedAt = (
   return toDirectionValue(bTime - aTime, direction);
 };
 
-const compareByGroupReset = (
-  a: Account,
-  b: Account,
+const compareResetTimes = (
+  aReset: number | null,
+  bReset: number | null,
   direction: AntigravitySortDirection,
-  group: DisplayGroup,
 ) => {
-  const aReset = getAntigravityGroupResetTimestamp(a, group);
-  const bReset = getAntigravityGroupResetTimestamp(b, group);
   if (aReset === null && bReset === null) return 0;
   if (aReset === null) return 1;
   if (bReset === null) return -1;
@@ -118,6 +118,19 @@ export const createAntigravityAccountComparator = ({
     ? buildGroupSettings(displayGroups)
     : undefined;
   const now = Date.now();
+  const resets = new Map<Account, number | null>();
+  const nextWeeklyReset = (account: Account) => {
+    const cached = resets.get(account);
+    if (cached !== undefined) return cached;
+    let next: number | null = null;
+    for (const item of getAntigravityQuotaDisplayItems(account, displayGroups, { nowMs: now })) {
+      if (!item.key.endsWith(':weekly')) continue;
+      const time = Date.parse(item.resetTime);
+      if (time > now && (next === null || time < next)) next = time;
+    }
+    resets.set(account, next);
+    return next;
+  };
   const scores = new Map<Account, { group: number; overall: number }>();
   const score = (account: Account) => {
     const cached = scores.get(account);
@@ -155,8 +168,15 @@ export const createAntigravityAccountComparator = ({
       return compareByCreatedAt(a, b, sortDirection);
     }
 
+    if (normalizedSortBy === 'weekly_reset') {
+      return compareResetTimes(nextWeeklyReset(a), nextWeeklyReset(b), sortDirection);
+    }
     if (resetGroup) {
-      return compareByGroupReset(a, b, sortDirection, resetGroup);
+      return compareResetTimes(
+        getAntigravityGroupResetTimestamp(a, resetGroup),
+        getAntigravityGroupResetTimestamp(b, resetGroup),
+        sortDirection,
+      );
     }
 
     const aScore = score(a);

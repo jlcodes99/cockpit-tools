@@ -5,6 +5,7 @@ struct InjectionUsagePoller {
     active: Vec<String>,
     snapshots: HashMap<String, usage::InjectionUsageSnapshot>,
     recent_accounts: HashMap<String, recent_account::RecentUsedAccount>,
+    account_choices: HashMap<String, Value>,
     output_speeds: HashMap<String, output_speed::ThreadOutputSpeed>,
     selections: HashMap<String, output_speed::OutputSpeedSelection>,
     speed_bindings: HashMap<String, String>,
@@ -29,6 +30,7 @@ impl InjectionUsagePoller {
             active: Vec::new(),
             snapshots: HashMap::new(),
             recent_accounts: HashMap::new(),
+            account_choices: HashMap::new(),
             output_speeds: HashMap::new(),
             selections: HashMap::new(),
             speed_bindings: HashMap::new(),
@@ -116,6 +118,9 @@ impl InjectionUsagePoller {
                         "recentAccount".into(),
                         serde_json::to_value(self.recent_accounts.get(id)).ok()?,
                     );
+                    if let Some(choice) = self.account_choices.get(id) {
+                        value["accountChoice"] = choice.clone();
+                    }
                     value.as_object_mut()?.insert(
                         "outputSpeed".into(),
                         serde_json::to_value(self.output_speeds.get(id)).ok()?,
@@ -137,6 +142,12 @@ impl InjectionUsagePoller {
         if read.selection != expected {
             // A completed worker for an earlier selection cannot repopulate it.
             return None;
+        }
+        if let Some(choice) = read.account_choice {
+            self.ensure_cache_slot(id);
+            self.account_choices.insert(id.to_string(), choice);
+        } else {
+            self.account_choices.remove(id);
         }
         match read.result {
             Ok(Some(speed))
@@ -176,6 +187,7 @@ impl InjectionUsagePoller {
             .snapshots
             .keys()
             .chain(self.recent_accounts.keys())
+            .chain(self.account_choices.keys())
             .chain(self.output_speeds.keys())
             .cloned()
             .collect();
@@ -183,6 +195,7 @@ impl InjectionUsagePoller {
             if let Some(old) = keys.iter().find(|key| !self.active.contains(key)) {
                 self.snapshots.remove(old);
                 self.recent_accounts.remove(old);
+                self.account_choices.remove(old);
                 self.output_speeds.remove(old);
                 self.speed_bindings.remove(old);
                 self.speed_verified_at.remove(old);
@@ -224,6 +237,7 @@ impl InjectionUsagePoller {
         }
         self.retry_after
             .retain(|id, until| self.active.contains(id) && *until > Instant::now());
+        self.account_choices.retain(|id, _| self.active.contains(id));
         self.selections.retain(|id, _| {
             self.active.contains(id)
                 || self.pending.contains(id)

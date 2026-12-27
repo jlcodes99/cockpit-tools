@@ -52,6 +52,8 @@ mod diagnostics;
 
 #[path = "codex_app_injection_resume.rs"]
 mod resume;
+#[path = "codex_app_injection_wakeup.rs"]
+pub(crate) mod wakeup;
 #[path = "codex_quota_resume.rs"]
 pub(crate) mod quota_resume;
 pub(crate) use resume::{
@@ -65,7 +67,7 @@ mod activity;
 pub(crate) use activity::{
     capture_active_desktop_threads, capture_before_desktop_stop, capture_before_profile_switch,
     capture_default_desktop_thread,
-    capture_desktop_thread_for_guardian_repair, default_desktop_activity,
+    capture_desktop_thread_for_guardian_repair, default_desktop_activity, desktop_composers_clear,
     record_after_desktop_stop, reload_extensions, reopen_desktop_thread_after_switch,
     DesktopActivity, DesktopStop,
 };
@@ -1476,7 +1478,7 @@ fn deepseek_model_injection_script(
     transport::RendererUpdate {
         kind: DEEPSEEK_MODEL_SCRIPT_KIND,
         definition: include_str!("codex_app_injection_model_picker.js"),
-        configuration_key: "",
+        configuration_key: "model-inputs-v2",
         configuration: REASONING
             .get_or_init(|| json!(crate::modules::codex_protocol::DEEPSEEK_REASONING_EFFORTS)),
         payload: std::sync::Arc::new(
@@ -2382,13 +2384,22 @@ async fn monitor_cdp_target_snapshot(
     let Ok(Ok((mut socket, _))) = socket else {
         return None;
     };
+    // Arm IME tracking before the first quota-triggered switch. No composer
+    // content is included in the authentication snapshot.
+    let expression = if instance_id == crate::commands::codex_instance::DEFAULT_INSTANCE_ID
+        && config::get_user_config().codex_auto_switch_enabled
+    {
+        format!("({})(true);\n{AUTH_DIAGNOSTIC_SCRIPT}", activity::DRAFT_SCRIPT)
+    } else {
+        AUTH_DIAGNOSTIC_SCRIPT.to_owned()
+    };
     let _ = socket
         .send(Message::Text(
             json!({
                 "id": 1,
                 "method": "Runtime.evaluate",
                 "params": {
-                    "expression": AUTH_DIAGNOSTIC_SCRIPT,
+                    "expression": expression,
                     "returnByValue": true,
                     "awaitPromise": false
                 }
@@ -2489,6 +2500,7 @@ async fn run_auth_diagnostic_loop(
     let mut previous_app_server: Option<AppServerDiagnosticObservation> = None;
     let mut app_server_poller = diagnostics::AppServerPoller::default();
     let mut last_network_diagnostic_at: Option<Instant> = None;
+    let mut checked_login = false;
     let mut network_diagnostic = JoinSet::new();
     let oauth_read_gate = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
     loop {
@@ -2602,6 +2614,9 @@ async fn run_auth_diagnostic_loop(
             .unwrap_or(true);
         while network_diagnostic.try_join_next().is_some() {}
         if network_diagnostic_due && !targets.is_empty() && network_diagnostic.is_empty() {
+            let check_login = !checked_login && selected_snapshot.as_ref()
+                .is_some_and(|snapshot| snapshot.ready_state == "complete");
+            checked_login |= check_login;
             last_network_diagnostic_at = Some(Instant::now());
             logger::log_codex_auth_diagnostic(&format!(
                 "[Codex Auth Network] capture_scheduled: instance_id={}, profile={}, target_count={}, interval_secs={}",
@@ -2617,6 +2632,7 @@ async fn run_auth_diagnostic_loop(
                 bind_account_id.clone(),
                 targets.clone(),
                 oauth_read_gate.clone(),
+                check_login,
             ));
         }
 

@@ -242,6 +242,13 @@ body.theme-light .group-modal-item-meta {
   white-space: nowrap;
 }
 
+.account-group-modal .group-delete-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--text-negative);
+}
+
 .group-modal-item .group-actions {
   display: flex;
   gap: 4px;

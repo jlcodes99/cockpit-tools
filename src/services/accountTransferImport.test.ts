@@ -5,6 +5,7 @@ import { ACCOUNT_TRANSFER_SCHEMA, ACCOUNT_TRANSFER_VERSION } from './accountTran
 import { DATA_TRANSFER_SCHEMA, DATA_TRANSFER_VERSION, importDataTransferJson } from './dataTransferService';
 import { importFromJson } from './accountService';
 import { importClaudeFromJson } from './claudeService';
+import { invalidateCodexModelProviderCache, listCodexModelProviders } from './codexModelProviderService';
 
 const antigravity = [{ email: 'first@example.invalid', refresh_token: 'fixture' }, { email: 'expired@example.invalid' }];
 const claude = [{ id: 'claude_apikey_fixture', auth_mode: 'api_key' }, { id: 'claude_apikey_invalid' }];
@@ -14,6 +15,41 @@ const bundle = {
   platforms: { antigravity, claude_manager: { account_count: 2, exported_data: claude } },
 };
 const settings = { includeAccounts: true, includeConfig: false };
+
+test('restoring Codex accounts without a configuration bundle saves API keys locally, with no credential in the report', async t => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  invalidateCodexModelProviderCache();
+  t.after(() => {
+    clearMocks();
+    invalidateCodexModelProviderCache();
+    Reflect.deleteProperty(globalThis, 'window');
+  });
+  let disk = '[]';
+  const calls: string[] = [];
+  const account = {
+    id: 'imported', auth_mode: 'apikey', api_provider_id: 'cmp_restored', api_provider_name: 'My Relay',
+    api_base_url: 'https://relay.example.test/v1', openai_api_key: 'fixture-secret',
+  };
+  mockIPC((command, args) => {
+    calls.push(command);
+    if (command === 'import_codex_from_json') return [account];
+    if (command === 'load_codex_model_providers') return disk;
+    if (command === 'save_codex_model_providers') { disk = (args as { data: string }).data; return; }
+    throw new Error('unexpected command: ' + command);
+  });
+  for (const input of [[account], { ...bundle, platforms: { codex: [account] } }]) {
+    const result = await importDataTransferJson(JSON.stringify(input), settings);
+    assert.equal(result.imported_account_count, 1);
+    assert.equal(result.account_result?.platform_failed_count, 0);
+    assert.ok(!JSON.stringify(result).includes(account.openai_api_key));
+    invalidateCodexModelProviderCache();
+  }
+  const providers = await listCodexModelProviders();
+  assert.deepEqual(providers.map(item => [item.id, item.apiKeys.map(key => key.apiKey)]),
+    [['cmp_restored', ['fixture-secret']]]);
+  assert.equal(calls.filter(command => command === 'save_codex_model_providers').length, 1);
+  assert.ok(!calls.includes('codex_query_model_provider_usage'));
+});
 
 test('account and data backups keep saved counts and show failures without interrupting other platforms', async (t) => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });

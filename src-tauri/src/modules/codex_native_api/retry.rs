@@ -236,7 +236,7 @@ async fn send_inner(
             body["model"] = Value::String(prepared.route.model.clone());
             body
         } else {
-            let mut body = prepared.body.clone();
+            let mut body = tracker.field_compat.attempt_body(prepared);
             body = attempt_execution
                 .run(super::anthropic_compact::expand_wire(state, body))
                 .await?;
@@ -847,6 +847,7 @@ async fn send_inner(
         tracker.upstream_response_headers(response.headers());
         tracker.quota_headers(response.headers());
         let status = response.status();
+        tracker.upstream_header_status = Some(status.as_u16());
         if protocol == WireApi::Responses && status == StatusCode::BAD_REQUEST {
             tracker.responses_history_rejection(prepared, &body, compact);
         }
@@ -908,6 +909,13 @@ async fn send_inner(
         let mut capacity_excluded = false;
         let mut exhausted = None;
         if !status.is_success() {
+            let audio_phase = if response.extensions().get::<super::bootstrap::StreamRejection>().is_some() {
+                "sse_bootstrap"
+            } else if tracker.upstream_header_status.is_some_and(|code| (200..300).contains(&code)) {
+                "http_body"
+            } else {
+                "http_error"
+            };
             let inspected = inspect_status_error(
                 state,
                 response,
@@ -939,6 +947,9 @@ async fn send_inner(
                 tracker.attempt_error(&error);
                 tracker.capture_request_fault(true);
                 return Err(error);
+            }
+            if let Some(event) = inspected.10.as_ref() {
+                super::diagnostics::trace_audio_error(tracker, audio_phase, event, wait, None);
             }
             exhausted = inspected.10.as_ref().and_then(super::quota_exhaustion::code);
             explicit_capacity = inspected.10.as_ref().is_some_and(super::overload::event);

@@ -20,6 +20,7 @@ function renderHistory(t: TestContext, now = localMidnight(7) - 2_000, service?:
   const calendar = {};
   let refreshes = 0;
   const page = loadHookModule(new URL("./CodexQuotaHistoryPage.tsx", import.meta.url), {
+    "../../hooks/useDurableUiSetting": { useDurableUiSetting: () => "2" },
     "@tauri-apps/api/core": {
       invoke: async (command: string, range: { accountId: string; from: number; to: number }) => {
         if (command === "codex_quota_history_settings") return { defaultAccountId: null };

@@ -1,3 +1,4 @@
+import { DialogSurface } from './DialogFrame';
 /**
  * 分组管理弹窗组件
  * 固定分组 + 其他分组（显示黑名单外全部模型）
@@ -10,7 +11,6 @@ import {
   getGroupSettings,
   saveGroupSettings,
 } from '../services/groupService';
-import { useEscClose } from '../hooks/useEscClose';
 import {
   getModelDisplayName,
   getDefaultGroups,
@@ -40,7 +40,6 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
   availableModels = [],
 }) => {
   const { t } = useTranslation();
-  useEscClose(isOpen, onClose);
   const [groups, setGroups] = useState<GroupData[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -195,13 +194,13 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
 
   return (
     <div className="modal-overlay">
-      <div className="modal group-settings-modal" onClick={e => e.stopPropagation()}>
+      <DialogSurface onDismiss={onClose} aria-labelledby="group-settings-title" className="modal group-settings-modal" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>
+          <h2 id="group-settings-title">
             <Package size={20} />
             {t('group_settings.title', '分组管理')}
           </h2>
-          <button className="modal-close" onClick={onClose}>
+          <button aria-label={t('common.close')} className="modal-close" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
@@ -261,7 +260,7 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
             {saving ? t('common.saving', '保存中...') : t('group_settings.save', '保存分组')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 };

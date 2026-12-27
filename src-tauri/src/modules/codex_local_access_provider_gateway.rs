@@ -971,6 +971,7 @@ pub(crate) fn decorate_catalog_context_windows(
     slots: &[ProviderGatewayModelSlot],
     explicit: &HashMap<String, i64>,
     default_window: Option<i64>,
+    account: Option<&CodexAccount>,
 ) -> Result<String, String> {
     let mut catalog: Value =
         serde_json::from_str(catalog_json).map_err(|e| format!("解析模型目录失败: {}", e))?;
@@ -991,6 +992,10 @@ pub(crate) fn decorate_catalog_context_windows(
         let slot = slots
             .iter()
             .find(|slot| slot.client_model.eq_ignore_ascii_case(&slug));
+        if let Some(account) = account {
+            let upstream = slot.map_or(slug.as_str(), |slot| slot.upstream_model.as_str());
+            apply_catalog_audio_input(model, codex_account::provider_audio_input(account, upstream));
+        }
         let window = if let Some(slot) = slot {
             lookup_explicit_catalog_context_window(slot, explicit).or_else(|| {
                 if should_keep_official_catalog_window(slot) {
@@ -1041,6 +1046,7 @@ pub(crate) fn decorate_account_catalog_context_windows(
         slots,
         &account.api_model_context_windows,
         default_window,
+        Some(account),
     )
 }
 
@@ -1580,8 +1586,13 @@ fn apply_provider_gateway_template_settings(
     collection.max_retry_credentials = template.max_retry_credentials;
     collection.max_retry_interval_ms = template.max_retry_interval_ms;
     collection.max_account_concurrency = template.max_account_concurrency;
-    collection.account_concurrency_limits = template.account_concurrency_limits.clone();
-    prune_account_concurrency_limits(collection);
+    // Dormant shared-pool preferences do not configure independent profiles.
+    let shared_members: HashSet<_> = template.account_ids.iter().collect();
+    collection.account_concurrency_limits = collection.account_ids.iter()
+        .filter(|id| shared_members.contains(*id))
+        .filter_map(|id| template.account_concurrency_limits.get(id).map(|limit| (id.clone(), *limit)))
+        .collect();
+    normalize_account_concurrency_limits(collection);
     collection.account_concurrency_default_migrated = template.account_concurrency_default_migrated;
     collection.account_concurrency_wait_ms = template.account_concurrency_wait_ms;
     collection.timeouts = template.timeouts.clone();
@@ -2532,7 +2543,7 @@ fn render_provider_gateway_model_catalog(
     };
     let default_window = read_file_model_context_window(&profile_config_path(profile_dir));
     let Some(account) = account else {
-        return decorate_catalog_context_windows(&raw, slots, &HashMap::new(), default_window);
+        return decorate_catalog_context_windows(&raw, slots, &HashMap::new(), default_window, None);
     };
     let catalog = decorate_account_catalog_context_windows(&raw, slots, account, default_window)?;
     if !account.is_api_key_auth() || native_is_chatgpt_plan_account(account)
@@ -3595,7 +3606,7 @@ mod provider_catalog_reasoning_tests {
             let slots = [slot(client, upstream)];
             let raw = build_provider_model_catalog_json(&slots).unwrap();
             let text =
-                decorate_catalog_context_windows(&raw, &slots, &HashMap::new(), None).unwrap();
+                decorate_catalog_context_windows(&raw, &slots, &HashMap::new(), None, None).unwrap();
             let catalog: Value = serde_json::from_str(&text).unwrap();
             let row = &catalog["models"][0];
             assert_eq!(row["slug"], client);
@@ -3625,7 +3636,7 @@ mod provider_catalog_reasoning_tests {
             ),
         ] {
             let text =
-                decorate_catalog_context_windows(&raw, &slots, &explicit, Some(160_000)).unwrap();
+                decorate_catalog_context_windows(&raw, &slots, &explicit, Some(160_000), None).unwrap();
             let catalog: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(catalog["models"][0]["context_window"], expected);
             assert_eq!(
@@ -3634,7 +3645,7 @@ mod provider_catalog_reasoning_tests {
             );
         }
         let old =
-            decorate_catalog_context_windows(&raw, &slots, &HashMap::new(), Some(128_000)).unwrap();
+            decorate_catalog_context_windows(&raw, &slots, &HashMap::new(), Some(128_000), None).unwrap();
         let cache = profile.path().join(CODEX_MODEL_CACHE_FILE);
         std::fs::write(&cache, &old).unwrap();
         std::fs::write(&path, old).unwrap();

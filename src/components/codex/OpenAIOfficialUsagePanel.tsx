@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
-import { RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { Info, RefreshCw } from 'lucide-react';
 import type { ModelProviderUsageSummary } from '../../services/modelProviderUsageService';
 import type { CodexModelProvider } from '../../services/codexModelProviderService';
 import { codexDailyUsageMetrics } from './CodexDailyUsagePanel';
@@ -14,7 +15,7 @@ interface Props {
   summary?: ModelProviderUsageSummary;
   loading?: boolean;
   error?: string;
-  variant?: 'card' | 'table';
+  variant?: 'card' | 'table' | 'provider';
   detailed?: boolean;
   onRefresh?: () => void;
   t: TFunction;
@@ -22,6 +23,7 @@ interface Props {
 
 /** Organization statistics use an independent credential and never represent remaining credit. */
 export function OpenAIOfficialUsagePanel({ provider, apiKey, sourceBinding, summary, loading, error, variant = 'card', detailed = false, onRefresh, t }: Props) {
+  const [showHint, setShowHint] = useState(false);
   const config = resolveOpenAIUsageConfig(provider, apiKey);
   const current = Boolean(config && sourceBinding === config.binding);
   const currentError = current ? error : undefined;
@@ -36,25 +38,36 @@ export function OpenAIOfficialUsagePanel({ provider, apiKey, sourceBinding, summ
     value: knownCost(usage?.totalCost)
       ? formatOpenAIUsageMoney(usage.totalCost) : t('codex.openaiUsage.costUnavailable'),
   });
+  const inProvider = variant === 'provider';
+  const missingCost = usage && (!knownCost(usage.todayCost) || (detailed && !knownCost(usage.totalCost)));
   return <div className={`codex-api-key-usage-panel openai-official-usage ${variant}${detailed ? ' detailed' : ''}${usage ? '' : ' empty'}`}>
-    <span className="openai-official-usage-label">{t('codex.openaiUsage.organization')}</span>
+    {!inProvider && <span className="openai-official-usage-label">{t('codex.openaiUsage.organization')}</span>}
     {!config && <p className="openai-official-usage-note">{t('codex.openaiUsage.notConfigured')}</p>}
     {usage && <>
       <div className="codex-api-key-usage-grid codex-daily-usage-grid">
-        {metrics.map(item => <div key={item.key}><span>{item.label}</span><strong>{item.value}</strong></div>)}
+        {metrics.map(item => <div key={item.key}>
+          <span title={item.label}>{item.label}</span>
+          {inProvider && item.key === 'todayCost' && missingCost ? (
+            <button type="button" className="workspace-plain-btn codex-provider-cost-help"
+              title={t('codex.openaiUsage.costUnavailableHint')} aria-expanded={showHint}
+              onClick={() => setShowHint(open => !open)}>
+              <strong title={item.value}>{item.value}</strong><Info size={13} />
+            </button>
+          ) : <strong title={item.value}>{item.value}</strong>}
+        </div>)}
       </div>
-      {(!knownCost(usage.todayCost) || (detailed && !knownCost(usage.totalCost))) &&
+      {missingCost && (!inProvider || showHint) &&
         <p className="openai-official-usage-note">{t('codex.openaiUsage.costUnavailableHint')}</p>}
       {detailed && <p className="openai-official-usage-note">{t('codex.openaiUsage.scope')}</p>}
     </>}
     {config && loading && <p className="openai-official-usage-note" role="status">{t('codex.openaiUsage.loading')}</p>}
     {currentError && <p className="openai-official-usage-note" role="status">{t(openAIUsageErrorKey(currentError))}</p>}
     {config && !usage && !loading && !currentError && <p className="openai-official-usage-note">{t('codex.openaiUsage.pending')}</p>}
-    <div className="openai-usage-actions">
+    {!inProvider && <div className="openai-usage-actions">
       <OpenAIUsageSettingsButton provider={provider} apiKey={apiKey} t={t} />
       {config && onRefresh && <button type="button" className="btn btn-secondary" disabled={loading} onClick={onRefresh}>
         <RefreshCw size={13} />{t(currentError ? 'common.retry' : 'common.refresh')}
       </button>}
-    </div>
+    </div>}
   </div>;
 }

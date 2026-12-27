@@ -5,7 +5,7 @@ import { formatSessionUsageTokensShort } from "../../utils/codexSessionUsageForm
 import { buildMonotoneSvgPath } from "../usage/usageMonotoneMath";
 import "./CodexUsageTrend.css";
 
-type UsageTrendMetric = "totalTokens" | "requestCount" | "estimatedCostUsd";
+export type UsageTrendMetric = "totalTokens" | "requestCount" | "estimatedCostUsd";
 
 type UsageTrendLabel = {
   text: string;
@@ -67,6 +67,7 @@ export function CodexUsageTrend({
   points: suppliedPoints,
   title,
   emptyLabel,
+  selectedMetric,
   metrics = ["totalTokens", "requestCount", "estimatedCostUsd"],
   labels,
   hourly: hourlyOverride,
@@ -77,6 +78,7 @@ export function CodexUsageTrend({
   title?: string;
   emptyLabel?: string;
   metrics?: UsageTrendMetric[];
+  selectedMetric?: UsageTrendMetric;
   labels?: Partial<Record<UsageTrendMetric, string>>;
   hourly?: boolean;
   timeZone?: string;
@@ -84,7 +86,8 @@ export function CodexUsageTrend({
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language || "zh-CN";
   const chartId = useId().replace(/:/g, "");
-  const [metric, setMetric] = useState<UsageTrendMetric>("totalTokens");
+  const [localMetric, setMetric] = useState<UsageTrendMetric>("totalTokens");
+  const metric = selectedMetric ?? localMetric;
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const chartWrapRef = useRef<HTMLDivElement>(null);
@@ -170,11 +173,15 @@ export function CodexUsageTrend({
     return stop;
   }).join(", ");
   const axisStep = Math.max(1, Math.ceil(points.length / 7));
-  const axisIndexes = new Set(
-    points
-      .filter((point) => point.index % axisStep === 0 || point.index === points.length - 1)
-      .map((point) => point.index),
-  );
+  // Space the labelled ticks across the measured plot. A short last interval must not
+  // cause the last two dates or cumulative amounts to overlap.
+  const labelCount = Math.min(points.length, Math.max(2, Math.floor(plotWidth / 104) + 1));
+  const axisIndexes = selectedMetric
+    ? new Set(Array.from({ length: labelCount }, (_, index) =>
+        Math.round(index * (points.length - 1) / Math.max(1, labelCount - 1))))
+    : new Set(points
+        .filter((point) => point.index % axisStep === 0 || point.index === points.length - 1)
+        .map((point) => point.index));
   const valueLabels = useMemo<Map<number, UsageTrendLabel>>(() => {
     const occupiedRanges: Array<{ start: number; end: number }> = [];
     const labels = new Map<number, UsageTrendLabel>();
@@ -251,7 +258,7 @@ export function CodexUsageTrend({
           <strong className="codex-usage-trend__total">
             {formatMetricValue(totalValue, metric, lang)}
           </strong>
-          <div className="codex-usage-trend__metrics" role="group" aria-label={t("codex.apiService.usage.title", "用量统计")}>
+          {!selectedMetric && <div className="codex-usage-trend__metrics" role="group" aria-label={t("codex.apiService.usage.title", "用量统计")}>
           {([
             ["totalTokens", labels?.totalTokens ?? t("codex.localAccess.stats.tokens", "总 Token 数")],
             ["requestCount", labels?.requestCount ?? t("codex.localAccess.stats.requests", "总请求数")],
@@ -270,7 +277,7 @@ export function CodexUsageTrend({
               {label}
             </button>
           ))}
-          </div>
+          </div>}
         </div>
       </div>
       {points.length === 0 ? (

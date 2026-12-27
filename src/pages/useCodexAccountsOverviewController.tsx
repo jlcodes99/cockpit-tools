@@ -3,7 +3,7 @@ import { formatOpenAIUsageMoney, currentOpenAIUsageState, isOpenAIOfficialUsageA
 import { chatGptPlanSourceMemberIds, codexOverviewMutableAccountIds } from "../utils/chatgptPlanOverview";
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
 import { useEffect, useMemo, useCallback, useRef, type MouseEvent as ReactMouseEvent } from "react";
-import { RefreshCw, RotateCw } from "lucide-react";
+import { RefreshCw, RotateCw, Ticket } from "lucide-react";
 import { CodexResetCreditExpiry } from '../components/CodexResetCreditExpiry';
 import * as codexService from "../services/codexService";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
@@ -16,7 +16,6 @@ import { useCodexAccountWindowStats } from "../hooks/useCodexAccountWindowStats"
 import { type CodexLaunchPreviewAction, type CodexLaunchPreviewSummary } from "../components/codex/CodexLaunchPreviewModal";
 import { CodexImageModelSelect } from "../components/CodexImageModelConfig";
 import { useCodexImageForwardConfig } from "../components/CodexImageForwardConfig";
-import { useEscClose } from "../hooks/useEscClose";
 import { useEnterConfirm } from "../hooks/useEnterConfirm";
 import type { CodexAccount } from "../types/codex";
 import { CODEX_LOCAL_ACCESS_STATUS_KEYS, resolveCodexLocalAccessRuntimeStatus } from "../utils/codexLocalAccessStatus";
@@ -126,8 +125,6 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
   | "setDeleteConfirm"
   | "setDraggedCustomSortAccountId"
   | "setFullQuotaWakeupOpenRequest"
-  | "setGroupDeleteConfirm"
-  | "setGroupDeleteError"
   | "setIsAllFilteredSelected"
   | "setMessage"
   | "setRefreshingGroupId"
@@ -242,8 +239,6 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
     setDeleteConfirm,
     setDraggedCustomSortAccountId,
     setFullQuotaWakeupOpenRequest,
-    setGroupDeleteConfirm,
-    setGroupDeleteError,
     setIsAllFilteredSelected,
     setMessage,
     setRefreshingGroupId,
@@ -1440,15 +1435,8 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
       t,
     ]);
   
-    useEscClose(Boolean(deleteConfirm) && !batchDeleteBusy, () => {
-      setDeleteConfirm(null);
-    });
     useEnterConfirm(Boolean(deleteConfirm) && !batchDeleteBusy, () => {
       void confirmCodexDelete();
-    });
-    useEscClose(Boolean(groupDeleteConfirm) && !deletingGroup, () => {
-      setGroupDeleteConfirm(null);
-      setGroupDeleteError(null);
     });
     useEnterConfirm(Boolean(groupDeleteConfirm) && !deletingGroup, () => {
       void confirmDeleteGroup();
@@ -1701,7 +1689,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
       [showAdditionalQuota, showCodeReviewQuota],
     );
   
-    const renderResetCreditControls = (account: CodexAccount, mode: 'controls' | 'expiry' = 'controls') => {
+    const renderResetCreditControls = (account: CodexAccount, mode: 'controls' | 'expiry' | 'card' = 'controls') => {
       if (isCodexApiKeyAccount(account) || isCodexAgentIdentityAccount(account))
         return null;
   
@@ -1731,6 +1719,17 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
           ? buildResetCreditsTitle(account, displayCount)
           : t("codex.quota.resetCreditDetailsTitle", "重置次数明细");
   
+      if (mode === 'card') {
+        const label = t("codex.quota.resetCredits", { count: displayCount });
+        return (
+          <button type="button" className="codex-card-shortcut codex-card-reset"
+            onClick={() => openResetCreditConfirmModal(account)} disabled={isDisabled}
+            title={label + " · " + titleText} aria-label={label} data-empty={displayCount === 0}>
+            {isResetting ? <RefreshCw size={15} className="loading-spinner" /> : <Ticket size={15} />}
+            <span>{t("codex.quota.reset")}</span><bdi>{displayCount}</bdi>
+          </button>
+        );
+      }
       return (
         <div className="codex-reset-credit-row inline">
           <button

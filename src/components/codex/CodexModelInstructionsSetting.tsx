@@ -36,13 +36,13 @@ export function CodexModelInstructionsSetting() {
   }
 
   return (
-    <section className="codex-quick-config-section">
+    <section className="codex-quick-config-section codex-quick-config-instructions">
       <div className="codex-quick-config-section__heading">
         <h3>{t('codex.modelInstructions.title')}</h3>
         <p>{t('codex.modelInstructions.description')}</p>
         {setting?.deferred && <p>{t('codex.modelInstructions.deferred')}</p>}
       </div>
-      {setting?.path && <div className="codex-quick-config-card__path"><code>{setting.path}</code></div>}
+      {setting?.path && <div className="codex-quick-config-card__path"><code title={setting.path}>{setting.path}</code></div>}
       <div className="codex-model-instructions-actions">
         <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void changeFile(false)}>
           {t('codex.modelInstructions.selectFile')}

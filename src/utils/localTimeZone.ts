@@ -23,7 +23,12 @@ export function initLocalTimeZone(): Promise<void> {
 }
 
 // 同步读取本地时区偏移（分钟）。供格式化时把 UTC 时间戳平移到本地墙上时间。
-export function getLocalOffsetMinutes(): number {
+export function getLocalOffsetMinutes(at?: Date): number {
+  // WebView 与宿主时区一致时，按目标日期计算偏移，跨夏令时的重置时间才会准确。
+  // WebView 退回 UTC 时仍以宿主为准。未指定日期的原有调用保持不变。
+  if (at && (cachedOffsetMinutes == null || cachedOffsetMinutes === -new Date().getTimezoneOffset())) {
+    return -at.getTimezoneOffset()
+  }
   if (cachedOffsetMinutes != null) return cachedOffsetMinutes
   // 回退：webview 自带偏移（本地=UTC 时为 0）。
   return -new Date().getTimezoneOffset()

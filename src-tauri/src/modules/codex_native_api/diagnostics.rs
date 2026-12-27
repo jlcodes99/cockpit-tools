@@ -24,6 +24,48 @@ pub(super) use error::{
     failure_phase, sanitize_error_text, transport_failure, upstream_error_metadata,
 };
 
+// Only fixed protocol codes and typed hints may enter the audio diagnostics.
+// The actual HTTP response can be a successful stream with a later error.
+fn audio_error(value: &Value) -> Option<(&'static str, Option<bool>)> {
+    let error = error_object(value);
+    let code = match error["code"].as_str()? {
+        "audio_processing_unavailable" => "audio_processing_unavailable",
+        "audio_too_large" => "audio_too_large",
+        _ => return None,
+    };
+    let retryable = error["retryable"].as_bool().or_else(|| value["retryable"].as_bool());
+    Some((code, retryable))
+}
+
+pub(super) fn trace_audio_error(
+    tracker: &super::lifecycle::RequestTracker,
+    phase: &'static str,
+    value: &Value,
+    previous_wait: Option<std::time::Duration>,
+    fence_active: Option<bool>,
+) {
+    let Some((code, retryable)) = audio_error(value) else { return };
+    let wait = previous_wait.max(super::events::retry_after_event(value));
+    tracing::info!(target: "codex_api", request_id=tracker.diagnostic_request_id(),
+        phase, code, http_status=tracker.upstream_header_status,
+        event_status=super::upstream_errors::explicit_error_status(value),
+        reported_retryable=retryable, retry_after_ms=wait.map(|value| value.as_millis() as u64),
+        retry_after_ms_hint=super::overload::diagnostics::event_hint_ms(value),
+        pre_execution=super::bootstrap::pre_execution(value), fence_active,
+        "[NativeAPI][audio_error]");
+}
+
+#[test]
+fn audio_diagnostics_keep_only_recognized_codes_and_explicit_retry_hints() {
+    use serde_json::json;
+    assert_eq!(audio_error(&json!({"type":"response.failed","response":{"error":{
+        "code":"audio_processing_unavailable","retryable":true,"message":"private"
+    }}})), Some(("audio_processing_unavailable", Some(true))));
+    assert_eq!(audio_error(&json!({"error":{"code":"audio_too_large","retryable":"unverified"}})),
+        Some(("audio_too_large", None)));
+    assert_eq!(audio_error(&json!({"error":{"code":"private","message":"audio_too_large"}})), None);
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticContext {

@@ -46,6 +46,8 @@ export interface RemoteAgentState {
   last_probed_at?: number | null;
   last_switched_at?: number | null;
   last_error?: string | null;
+  /** In-memory warning for a completed operation, never written to the SSH profile. */
+  status_save_error?: string | null;
 }
 
 export interface RemoteEnvironment {
@@ -57,6 +59,11 @@ export interface RemoteEnvironment {
   bound_accounts: Partial<Record<RemoteAgentKind, string[]>>;
   created_at: number;
   updated_at: number;
+}
+
+/** A saved entry keeps its id when the SSH destination or client directories change. */
+export function remoteTargetKey(env: RemoteEnvironment): string {
+  return JSON.stringify([env.id, env.connection, env.agent_paths]);
 }
 
 export interface RemoteEnvironmentDraft {
@@ -96,6 +103,7 @@ export interface RemoteAgentSwitchResult {
   agent: RemoteAgentKind;
   account_id: string;
   account_label: string;
+  status_save_error?: string | null;
   state: RemoteAgentState;
   message: string;
 }
@@ -105,6 +113,7 @@ export interface RemoteAgentImportResult {
   agent: RemoteAgentKind;
   account_id: string;
   account_label: string;
+  status_save_error?: string | null;
   state: RemoteAgentState;
 }
 

@@ -524,7 +524,8 @@ pub fn save_account(account: &CodexAccount) -> Result<(), String> {
                 "acp_launch_settings", "acp_models", "egress_proxy_client_defaults",
                 "opencode_go_model_catalog_version", "workbuddy_model_catalog_scope", "api_image_generation_account_ids",
                 "api_image_generation_account_models", "api_instance_access_mode", "api_model_catalog",
-                "api_model_context_windows", "api_model_mappings", "api_model_vision_support",
+                "api_model_audio_support", "api_model_context_windows", "api_model_mappings",
+                "api_model_vision_support", "api_responses_tools",
                 "api_service_source_account_id", "api_startup_model", "api_supports_vision",
                 "api_sync_model_catalog_to_codex", "api_vision_routing_model", "api_wire_api",
                 "app_speed", "auth_file_plan_type", "authorization_status", "bound_oauth_account_id",
@@ -770,6 +771,11 @@ fn upsert_account_with_hints(
 fn resolve_reauth_target_account_id(
     target_account_id: Option<&str>,
     email: &str,
+    user_id: Option<&str>,
+    workspace: Option<&str>,
+    organization: Option<&str>,
+    generated_id: &str,
+    index: &CodexAccountIndex,
 ) -> Result<Option<String>, String> {
     let Some(target_id) = normalize_optional_ref(target_account_id) else {
         return Ok(None);
@@ -787,6 +793,15 @@ fn resolve_reauth_target_account_id(
     }
     if target.is_agent_identity_auth() || target.id.starts_with("codex_grok_") {
         return Ok(None);
+    }
+    let merging = generated_id != target_id && generated_id != target.id
+        && index.accounts.iter().any(|row| row.id == generated_id);
+    reauth_identity::verify(&target, user_id, workspace, organization, merging)?;
+    if merging {
+        let duplicate = load_account(generated_id)
+            .filter(|a| !a.is_api_key_auth() && !a.is_agent_identity_auth() && !a.id.starts_with("codex_grok_"))
+            .ok_or(reauth_identity::MISMATCH)?;
+        reauth_identity::verify(&duplicate, user_id, workspace, organization, true)?;
     }
     Ok(Some(if target.id.trim().is_empty() {
         target_id
@@ -817,7 +832,10 @@ fn upsert_account_with_hints_and_reauth_target(
     let mut index = load_account_index();
     let generated_id =
         build_account_storage_id(&email, account_id.as_deref(), organization_id.as_deref());
-    let reauth_target = resolve_reauth_target_account_id(reauth_target_account_id, &email)?;
+    let reauth_target = resolve_reauth_target_account_id(
+        reauth_target_account_id, &email, user_id.as_deref(), account_id.as_deref(),
+        organization_id.as_deref(), &generated_id, &index,
+    )?;
     let has_reauth_target = reauth_target.is_some();
 
     // 明确的重新授权来自某个旧账号卡片，必须优先覆盖该旧账号。

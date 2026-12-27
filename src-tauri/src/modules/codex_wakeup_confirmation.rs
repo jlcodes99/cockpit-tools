@@ -15,6 +15,8 @@ pub struct ConfirmationRequest {
     pub request_id: String,
     pub task_name: String,
     pub account_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_count: Option<usize>,
     pub model: Option<String>,
     pub prompt: Option<String>,
     pub expires_at: i64,
@@ -23,6 +25,7 @@ pub struct ConfirmationRequest {
 pub(super) struct ConfirmationDetails {
     pub task_name: String,
     pub account_count: usize,
+    pub session_count: Option<usize>,
     pub model: Option<String>,
     pub prompt: Option<String>,
     pub timeout: Duration,
@@ -145,6 +148,7 @@ pub async fn dispatch<T>(
         ConfirmationDetails {
             task_name: task.name.clone(),
             account_count: task.account_ids.len(),
+            session_count: task.session_ids.as_ref().map(Vec::len),
             model: task.model_display_name.clone().or(task.model.clone()),
             prompt: task.prompt.clone(),
             timeout: Duration::from_secs(
@@ -168,6 +172,7 @@ pub(super) async fn dispatch_with_confirmation<T>(
         request_id: uuid::Uuid::new_v4().to_string(),
         task_name: details.task_name,
         account_count: details.account_count,
+        session_count: details.session_count,
         model: details.model,
         prompt: details.prompt,
         expires_at: chrono::Utc::now().timestamp() + timeout.as_secs() as i64,

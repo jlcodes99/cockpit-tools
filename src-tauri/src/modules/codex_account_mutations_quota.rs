@@ -572,6 +572,7 @@ pub fn update_api_key_credentials(
     api_model_context_windows: Option<HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
     api_responses_tools: Option<String>,
+    api_model_audio_support: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<CodexAccount, String> {
     // Serialize overlapping old/new IDs without holding the global account lock
     // through profile or gateway reference migration. Different accounts remain parallel.
@@ -627,6 +628,7 @@ pub fn update_api_key_credentials(
         api_model_context_windows,
         api_auth_scheme.clone(),
         api_responses_tools.clone(),
+        api_model_audio_support.clone(),
     );
     if let Some(account_name) = normalize_optional_value(account_name) {
         account.account_name = Some(account_name);
@@ -675,6 +677,7 @@ pub fn sync_api_key_provider_accounts(
     api_model_context_windows: Option<std::collections::HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
     api_responses_tools: Option<String>,
+    api_model_audio_support: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<usize, String> {
     let provider_config = resolve_api_provider_config(
         api_base_url.as_deref(),
@@ -713,6 +716,7 @@ pub fn sync_api_key_provider_accounts(
             api_model_context_windows.clone(),
             api_auth_scheme.clone(),
             api_responses_tools.clone(),
+            api_model_audio_support.clone(),
         );
         save_account(&account)?;
         updated_accounts.push(account);
@@ -1111,6 +1115,7 @@ fn pick_quota_alert_recommendation(
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CodexAutoSwitchSelection {
     pub current_id: String,
+    pub current_since: Option<i64>,
     pub target_id: String,
 }
 
@@ -1153,7 +1158,10 @@ pub(crate) fn pick_auto_switch_target_if_needed() -> Result<Option<CodexAutoSwit
         }
         let current_id = match resolve_current_account_id(&accounts) {
             Some(id) => id,
-            None => return Ok(None),
+            None => {
+                logger::log_info("[AutoSwitch][Codex] 当前账号未能与账号列表匹配，跳过自动切号");
+                return Ok(None);
+            }
         };
         if !monitored_account_ids.contains(&current_id) {
             logger::log_info(&format!(
@@ -1172,6 +1180,7 @@ pub(crate) fn pick_auto_switch_target_if_needed() -> Result<Option<CodexAutoSwit
         let (primary_threshold, secondary_threshold) = switch_order::limits(current, global);
         let current_metrics = extract_quota_metrics(current);
         if current_metrics.is_empty() {
+            logger::log_info("[AutoSwitch][Codex] 当前账号缺少有效的配额窗口，跳过自动切号");
             return Ok(None);
         }
 
@@ -1182,23 +1191,22 @@ pub(crate) fn pick_auto_switch_target_if_needed() -> Result<Option<CodexAutoSwit
             return Ok(None);
         }
 
-        let candidates: Vec<CodexSwitchCandidate> = accounts
-            .iter()
-            .filter(|account| monitored_account_ids.contains(&account.id))
-            .filter(|account| account.id != current_id)
-            .filter_map(|account| switch_order::eligible(account, global))
-            .collect();
+        let (candidates, excluded) = switch_order::candidates(
+            &accounts, &current_id, &monitored_account_ids, global,
+        );
 
         if candidates.is_empty() {
             logger::log_warn(&format!(
-                "[AutoSwitch][Codex] 当前账号命中阈值 (short_cycle<={}%, weekly<={}%)，但没有可切换候选账号",
-                primary_threshold, secondary_threshold
+                "[AutoSwitch][Codex] 当前账号命中阈值 (short_cycle<={}%, weekly<={}%)，没有可切换账号，范围外 {} 个，缺少额度 {} 个，未超过阈值 {} 个（其中独立阈值 {} 个）",
+                primary_threshold, secondary_threshold, excluded.outside_scope, excluded.missing_quota,
+                excluded.at_or_below_threshold, excluded.using_individual_thresholds
             ));
             return Ok(None);
         }
 
         Ok(switch_order::pick(candidates, &cfg.codex_auto_switch_order).map(|target| CodexAutoSwitchSelection {
             current_id,
+            current_since: current.last_switched_at,
             target_id: target.id,
         }))
     })();

@@ -101,11 +101,6 @@ fn validate_request(body: &Value, effort: &str) -> Result<(), ServiceError> {
             "OpenAI service tiers do not select a WorkBuddy entitlement",
         ));
     }
-    if body.get("max_output_tokens").is_some_and(|v| !v.is_null()) {
-        return Err(unsupported(
-            "Native-delegate cannot honor max_output_tokens on the installed CLI",
-        ));
-    }
     protocol::validate_output_format(body)?;
     if let Some(requested) = body.pointer("/reasoning/effort").filter(|v| !v.is_null() && !effort.is_empty()) {
         if requested.as_str() != Some(effort) {
@@ -147,11 +142,22 @@ pub(super) async fn dispatch(
     compact: bool,
     local: Option<LocalProfile>,
     member_required: bool,
+    prediction: Option<super::identity::thread_choice::Prediction>,
 ) -> Result<Response, ServiceError> {
+    // Only the successfully converted Responses body can enter ACP.
+    if let Some(error) = input.raw_chat.take().and_then(|raw| raw.conversion_error) {
+        input.tracker.fail(&error).await;
+        return Err(error);
+    }
+    // Compatibility clients (notably Messages) require an output budget, but
+    // the native CLIs do not provide an equivalent generation limit.
+    if let Some(object) = input.body.as_object_mut() {
+        object.remove("max_output_tokens");
+    }
     let streaming = !compact && input.body["stream"] == true && !protocol::structured_output(&input.body);
     let model = input.body["model"].as_str().unwrap_or_default().to_owned();
     let dispatch = move |progress: Option<super::acp_stream::Progress>| async move {
-        let result = dispatch_with_retry(&state, &mut input, selection, compact, progress.as_ref(), local.as_ref(), member_required).await;
+        let result = dispatch_with_retry(&state, &mut input, selection, compact, progress.as_ref(), local.as_ref(), member_required, prediction.as_ref()).await;
         let result = result.map_err(|mut error| {
             if error.code == "workbuddy_continuation_conflict" {
                 let platform = if super::antigravity_acp::is_model(&input.body) { "Antigravity" } else { "WorkBuddy" };
@@ -180,6 +186,7 @@ async fn dispatch_with_retry(
     progress: Option<&super::acp_stream::Progress>,
     local: Option<&LocalProfile>,
     member_required: bool,
+    prediction: Option<&super::identity::thread_choice::Prediction>,
 ) -> Result<Response, ServiceError> {
     if input.body["input"].as_array().is_some_and(|items| items.iter().any(|i| i["type"] == "additional_tools")) {
         super::client_tool_discovery::promote(&mut input.body)?;
@@ -258,6 +265,9 @@ async fn dispatch_with_retry(
             Err(lookup) if matches!(lookup.code, "workbuddy_acp_model_unavailable" | "antigravity_acp_model_unavailable") => return Err(error),
             Err(lookup) => return Err(lookup),
         };
+        if let Some(prediction) = prediction {
+            prediction.check(state, &selection.route).await?;
+        }
     }
 }
 
@@ -304,9 +314,6 @@ async fn dispatch_inner(
         }
     }
     validate_request(&input.body, &selection.effort)?;
-    if input.raw_chat.is_some() {
-        return Err(unsupported("Use HTTP Responses with the dedicated native-delegate profile; chat compatibility conversion is not supported"));
-    }
     let requested_model = input
         .body
         .get("model")
@@ -318,7 +325,8 @@ async fn dispatch_inner(
     input.tracker.request_metadata(&input.body);
     let (thread, turn_id) = super::identity::acp_ids(&input.headers, &input.body)?;
     let previous = continuation(state, input, local).await?;
-    if previous.is_none() && (has_native_reference(&input.body) || has_assistant_history(&input.body)) {
+    let native_reference = has_native_reference(&input.body);
+    if previous.is_none() && (native_reference || has_assistant_history(&input.body)) {
         let items = protocol::input_items(&input.body)?;
         // Native authorization is already resolved. If the response index has
         // been cleared, a new question needs no access to the lost response.
@@ -327,7 +335,9 @@ async fn dispatch_inner(
             if local.is_none() || thread.is_none() {
                 input.body.as_object_mut().unwrap().remove("previous_response_id");
             }
-        } else if thread.is_none() || protocol::recovery_turn(&items).is_none() {
+        } else if ((compact || native_reference) && thread.is_none())
+            || protocol::recovery_turn(&items).is_none()
+        {
             return Err(ServiceError::new(409, "workbuddy_delegate_session_lost",
                 "The original ACP session is unavailable and the request lacks recoverable history"));
         }

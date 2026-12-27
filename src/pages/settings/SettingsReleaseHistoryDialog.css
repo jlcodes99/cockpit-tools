@@ -1,0 +1,86 @@
+.modal.settings-release-history-modal {
+  width: min(800px, calc(100vw - 36px));
+  max-width: 100%;
+  max-height: min(86vh, 740px);
+  overflow: hidden;
+}
+.settings-release-history-modal > :is(.modal-header, .modal-footer) {
+  flex: none;
+}
+.settings-release-history-modal > .modal-body.settings-release-history-body {
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.settings-release-history-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 28px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.settings-release-history-error { color: var(--text-negative); flex-wrap: wrap; }
+.settings-release-history-error span { flex: 1 1 200px; min-width: 0; }
+.settings-release-history-state svg { flex: none; }
+.settings-release-history-layout {
+  display: grid;
+  grid-template-columns: clamp(116px, 19vw, 160px) minmax(0, 1fr);
+  height: min(580px, calc(86vh - 150px));
+  min-height: 126px;
+}
+.settings-release-history-tabs,
+.settings-release-history-item {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.settings-release-history-tabs {
+  padding: 12px;
+  border-inline-end: 1px solid var(--ws-edge);
+  background: var(--ws-ground);
+}
+.settings-release-history-tabs .settings-release-history-tab {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 12px;
+  margin-block-end: 3px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  font: 560 14px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.settings-release-history-tab time {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ws-quiet);
+}
+.settings-release-history-tabs .settings-release-history-tab[aria-selected="true"] {
+  color: var(--ws-ink);
+  background: var(--ws-active);
+  font-weight: 660;
+}
+.settings-release-history-item { padding: 22px 28px 24px; }
+.settings-release-history-item > h3 {
+  font: 660 20px/1.35 var(--font-sans);
+  text-align: start;
+  margin: 0 0 14px;
+}
+.settings-release-history-modal .settings-release-history-download-btn {
+  color: var(--ws-ink);
+  margin-inline-end: auto;
+  font-size: 13px;
+  padding-inline: 6px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .settings-release-history-tabs { padding: 8px; }
+  .settings-release-history-tabs .settings-release-history-tab { padding-inline: 6px; }
+  .settings-release-history-item { padding: 14px; }
+}

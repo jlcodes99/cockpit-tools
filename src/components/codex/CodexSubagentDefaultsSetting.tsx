@@ -53,7 +53,7 @@ export function CodexSubagentDefaultsSetting({ modelIds }: { modelIds: string[] 
   }
 
   return (
-    <section className="codex-quick-config-section">
+    <section className="codex-quick-config-section codex-quick-config-subagents">
       <div className="codex-quick-config-section__heading">
         <h3>{t('codex.subagentDefaults.title')}</h3>
         <p>{t('codex.subagentDefaults.description')}</p>
@@ -78,7 +78,7 @@ export function CodexSubagentDefaultsSetting({ modelIds }: { modelIds: string[] 
           </datalist>
         </label>
       </div>
-      <div>
+      <div className="codex-quick-config-subagents__action">
         <button className="btn btn-secondary" type="button" disabled={!canSave} onClick={() => void save()}>
           {t('common.save')}
         </button>

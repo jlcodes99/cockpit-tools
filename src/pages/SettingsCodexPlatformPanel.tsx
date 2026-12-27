@@ -11,7 +11,7 @@ import { CodexSshSyncSettingsControl } from '../components/codex/CodexSshSyncSet
 import { CodexSessionSettings } from '../components/codex/CodexSessionSettings';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import './settings/Settings.css';
-import { RefreshCw } from 'lucide-react';
+import { LockKeyhole, RefreshCw } from 'lucide-react';
 import type { SettingsPageViewProps } from "./SettingsPageView";
 import { useRemoteConfigStore } from '../stores/useRemoteConfigStore';
 import { PlatformSettingsSection } from "./settings/PlatformSettingsSection";
@@ -108,9 +108,8 @@ export function SettingsCodexPlatformPanel(
     (state) => state.state.codexOAuthAppVersion,
   );
   return <PlatformSettingsSection platformId={'codex'} order={platformSettingsOrder.codex} active={active} keepMounted={keepMounted}>
-                <div className="group-title">{t('settings.general.codexSettingsTitle', 'Codex 设置')}</div>
-                <div className="settings-group">
-                  <GeneralPlatformProxySettings platform="codex" />
+            <div className="settings-group codex-platform-settings">
+              <GeneralPlatformProxySettings platform="codex" />
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">
@@ -125,11 +124,15 @@ export function SettingsCodexPlatformPanel(
                 </div>
                 <div className="row-control">
                   <Switch
+                    aria-label={t('settings.general.codexLocalAccessEntryVisible')}
                     checked={codexLocalAccessEntryVisible}
                     onChange={(e) => setCodexLocalAccessEntryVisible(e.target.checked)}
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="settings-group codex-platform-settings">
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.codexAutoRefresh')}</div>
@@ -234,6 +237,7 @@ export function SettingsCodexPlatformPanel(
                     </div>
                     <div className="row-control">
                       <Switch
+                        aria-label={t('settings.general.codexSyncWsl')}
                         checked={codexSyncWsl}
                         onChange={(e) => setCodexSyncWsl(e.target.checked)}
                       />
@@ -259,7 +263,9 @@ export function SettingsCodexPlatformPanel(
                   )}
                 </>
               )}
+            </div>
 
+            <div className="settings-group codex-platform-settings">
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.codexAppUiInjection')}</div>
@@ -267,6 +273,7 @@ export function SettingsCodexPlatformPanel(
                 </div>
                 <div className="row-control">
                   <Switch
+                    aria-label={t('settings.general.codexAppUiInjection')}
                     checked={codexAppUiInjectionEnabled}
                     onChange={(event) => setCodexAppUiInjectionEnabled(event.target.checked)}
                   />
@@ -278,7 +285,10 @@ export function SettingsCodexPlatformPanel(
               <CodexSshSyncSettingsControl variant="settings" />
 
               <CodexContextManagementControl variant="settings" />
+              <CodexConfigMaintenance generalSettings />
+            </div>
 
+            <div className="settings-group codex-platform-settings">
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.codexAppPath', 'Codex 启动路径')}</div>
@@ -352,6 +362,7 @@ export function SettingsCodexPlatformPanel(
                 </div>
                 <div className="row-control">
                   <Switch
+                    aria-label={t('settings.general.codexLaunchOnSwitch')}
                     checked={codexLaunchOnSwitch}
                     onChange={(e) => setCodexLaunchOnSwitch(e.target.checked)}
                   />
@@ -378,6 +389,7 @@ export function SettingsCodexPlatformPanel(
                 </div>
                 <div className="row-control">
                   <Switch
+                    aria-label={t('settings.general.codexAutoRestoreTakeoverOnLaunch')}
                     checked={codexAutoRestoreTakeoverOnLaunch}
                     onChange={(e) => setCodexAutoRestoreTakeoverOnLaunch(e.target.checked)}
                   />
@@ -402,6 +414,7 @@ export function SettingsCodexPlatformPanel(
                 </div>
                 <div className="row-control">
                   <Switch
+                    aria-label={t('settings.general.codexRestartSpecifiedAppOnSwitch')}
                     checked={codexRestartSpecifiedAppOnSwitch}
                     onChange={(e) =>
                       setCodexRestartSpecifiedAppOnSwitch(e.target.checked)
@@ -446,6 +459,9 @@ export function SettingsCodexPlatformPanel(
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="settings-group codex-platform-settings">
               {codexAutoSwitchEnabled && (
                 <div className="settings-row">
                   <div className="row-label">
@@ -486,7 +502,9 @@ export function SettingsCodexPlatformPanel(
                   />
                 </div>
               </div>
+            </div>
 
+            <div className="settings-group codex-platform-settings">
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.opencodeAuthOverwrite')}</div>
@@ -494,6 +512,7 @@ export function SettingsCodexPlatformPanel(
                 </div>
                 <div className="row-control">
                   <Switch
+                    aria-label={t('settings.general.opencodeAuthOverwrite')}
                     checked={opencodeAuthOverwriteOnSwitch}
                     onChange={(e) => {
                       const enabled = e.target.checked;
@@ -502,40 +521,6 @@ export function SettingsCodexPlatformPanel(
                         setOpencodeSyncOnSwitch(false);
                       }
                     }}
-                  />
-                </div>
-              </div>
-
-              <CodexConfigMaintenance generalSettings />
-              <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title">{t('settings.general.openclawAuthOverwrite')}</div>
-                  <div className="row-desc">{t('settings.general.openclawAuthOverwriteDesc')}</div>
-                </div>
-                <div className="row-control">
-                  <Switch
-                    checked={openclawAuthOverwriteOnSwitch}
-                    onChange={(e) => setOpenclawAuthOverwriteOnSwitch(e.target.checked)}
-                  />
-                </div>
-              </div>
-
-              <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title">
-                    {t('settings.general.hermesAuthOverwrite', '切换 Codex 时同步 Hermes')}
-                  </div>
-                  <div className="row-desc">
-                    {t(
-                      'settings.general.hermesAuthOverwriteDesc',
-                      '仅 OAuth 账号：切号后写入 ~/.hermes/auth.json 的 openai-codex 凭据（默认关闭）'
-                    )}
-                  </div>
-                </div>
-                <div className="row-control">
-                  <Switch
-                    checked={hermesAuthOverwriteOnSwitch}
-                    onChange={(e) => setHermesAuthOverwriteOnSwitch(e.target.checked)}
                   />
                 </div>
               </div>
@@ -550,7 +535,9 @@ export function SettingsCodexPlatformPanel(
                   </div>
                 </div>
                 <div className="row-control">
+                  {!opencodeAuthOverwriteOnSwitch && <LockKeyhole size={15} aria-hidden="true" />}
                   <Switch
+                    aria-label={t('settings.general.opencodeRestart')}
                     checked={opencodeSyncOnSwitch}
                     onChange={(e) => setOpencodeSyncOnSwitch(e.target.checked)}
                     disabled={!opencodeAuthOverwriteOnSwitch}
@@ -597,11 +584,49 @@ export function SettingsCodexPlatformPanel(
 
               <div className="settings-row">
                 <div className="row-label">
+                  <div className="row-title">{t('settings.general.openclawAuthOverwrite')}</div>
+                  <div className="row-desc">{t('settings.general.openclawAuthOverwriteDesc')}</div>
+                </div>
+                <div className="row-control">
+                  <Switch
+                    aria-label={t('settings.general.openclawAuthOverwrite')}
+                    checked={openclawAuthOverwriteOnSwitch}
+                    onChange={(e) => setOpenclawAuthOverwriteOnSwitch(e.target.checked)}
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="row-label">
+                  <div className="row-title">
+                    {t('settings.general.hermesAuthOverwrite', '切换 Codex 时同步 Hermes')}
+                  </div>
+                  <div className="row-desc">
+                    {t(
+                      'settings.general.hermesAuthOverwriteDesc',
+                      '仅 OAuth 账号：切号后写入 ~/.hermes/auth.json 的 openai-codex 凭据（默认关闭）'
+                    )}
+                  </div>
+                </div>
+                <div className="row-control">
+                  <Switch
+                    aria-label={t('settings.general.hermesAuthOverwrite')}
+                    checked={hermesAuthOverwriteOnSwitch}
+                    onChange={(e) => setHermesAuthOverwriteOnSwitch(e.target.checked)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-group codex-platform-settings">
+              <div className="settings-row">
+                <div className="row-label">
                   <div className="row-title">{t('quickSettings.quotaAlert.enable', '超额预警')}</div>
                   <div className="row-desc">{t('quickSettings.quotaAlert.hint', '当当前账号任意模型配额低于阈值时，发送原生通知并在页面提示快捷切号。')}</div>
                 </div>
                 <div className="row-control">
                   <Switch
+                    aria-label={t('quickSettings.quotaAlert.enable')}
                     checked={codexQuotaAlertEnabled}
                     onChange={(e) => setCodexQuotaAlertEnabled(e.target.checked)}
                   />
@@ -673,6 +698,7 @@ export function SettingsCodexPlatformPanel(
                 </div>
                 <div className="row-control">
                   <Switch
+                    aria-label={t('settings.general.codexHideRelayQuota')}
                     checked={!codexHideRelayQuota}
                     onChange={(e) => setCodexHideRelayQuota(!e.target.checked)}
                   />

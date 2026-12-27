@@ -108,7 +108,8 @@ fn run(output: PathBuf) -> Result<(), String> {
             "scope":"Exact embedded frontend in minimal isolated WebView; business API is not exercised",
             "frontendReady":false,"frontendStages":[],"pageLoads":[],
             "productionHandlersRegistered":false,"productionPluginsRegistered":false,
-            "webviewDataDirectory":output.join("webview"),"snapshots":[]
+            "webviewDataDirectory":if cfg!(target_os = "macos") { None } else { Some(output.join("webview")) },
+            "nonPersistentWebview":cfg!(target_os = "macos"),"snapshots":[]
         }),
         denied: BTreeSet::new(),
         finished: false,
@@ -183,11 +184,18 @@ fn run(output: PathBuf) -> Result<(), String> {
             true
         })
         .setup(move |app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Cockpit Tools — isolated frontend verification")
                 .inner_size(1280.0, 800.0)
-                .visible(false)
-                .data_directory(output.join("webview"))
+                .visible(false);
+            // WKWebView ignores data_directory. It would reuse the user's website
+            // data, and its hidden window may suspend the snapshot timer.
+            #[cfg(target_os = "macos")]
+            let window = window.incognito(true)
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+            #[cfg(not(target_os = "macos"))]
+            let window = window.data_directory(output.join("webview"));
+            window
                 .initialization_script(SCRIPT)
                 .on_navigation(|url| url.scheme() == "tauri" || ((url.scheme() == "http" || url.scheme() == "https") && url.host_str() == Some("tauri.localhost")))
                 .on_page_load(move |_window, payload| {
@@ -234,6 +242,13 @@ fn run(output: PathBuf) -> Result<(), String> {
 
 const SCRIPT: &str = r#"(() => {
   const resourceErrors=[], fatalErrors=[], expectedRejections=[];
+  const initialStorageEntries=localStorage.length;
+  // WebKit omits tauri:// scripts from Resource Timing. Capture the browser's
+  // actual load event and match it to the entry element in the final document.
+  const loadedScripts=new Set();
+  document.addEventListener('load',e=>{
+    if(e.isTrusted && e.target instanceof HTMLScriptElement) loadedScripts.add(e.target.src);
+  },true);
   const short=x=>String(x ?? '').slice(0,600);
   const expected=x=>short(x).includes('FRONTEND_SMOKE_');
   window.addEventListener('error', e=>{
@@ -255,10 +270,13 @@ const SCRIPT: &str = r#"(() => {
     if(++ticks>40){clearInterval(timer);return;}
     const root=document.getElementById('root'), app=document.querySelector('.app-container'), main=document.querySelector('.main-wrapper');
     const resources=performance.getEntriesByType('resource');
+    const entry=[...document.scripts].find(s=>/\/assets\/index-/.test(s.src));
+    const indexLoadEvent=!!entry && loadedScripts.has(entry.src);
+    const indexResourceTiming=!!entry && resources.some(r=>r.name===entry.src && r.responseEnd>0);
     const snapshot={href:location.href,readyState:document.readyState,rootChildren:root?.childElementCount||0,
-      appVisible:visible(app),mainVisible:visible(main),rootText:short(root?.innerText),
-      hasIndexScript:[...document.scripts].some(s=>/\/assets\/index-/.test(s.src)),
-      indexScriptLoaded:resources.some(r=>/\/assets\/index-/.test(r.name)&&r.responseEnd>0),
+      appVisible:visible(app),mainVisible:visible(main),initialStorageEntries,
+      hasIndexScript:!!entry,indexLoadEvent,indexResourceTiming,
+      indexScriptLoaded:indexResourceTiming||indexLoadEvent,
       scriptSources:[...document.scripts].map(s=>s.src).filter(Boolean),styleSheets:document.styleSheets.length,
       resourceErrors:[...resourceErrors],fatalErrors:[...fatalErrors],expectedRejections:[...expectedRejections],
       viewport:{width:innerWidth,height:innerHeight},resources:resources.map(r=>({name:r.name,initiatorType:r.initiatorType,duration:r.duration,responseEnd:r.responseEnd,decodedBodySize:r.decodedBodySize})).slice(0,100)};

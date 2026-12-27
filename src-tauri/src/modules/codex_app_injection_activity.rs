@@ -8,6 +8,7 @@ use futures_util::future::join_all;
 
 pub(super) const SESSION_RPC: &str = include_str!("codex_app_enhancements/session_rpc.js");
 const ACTIVITY_SCRIPT: &str = include_str!("codex_app_enhancements/session_activity.js");
+pub(super) const DRAFT_SCRIPT: &str = include_str!("codex_app_enhancements/session_draft.js");
 const ACTIVITY_RPC_TIMEOUT: Duration = Duration::from_secs(6);
 const NAVIGATION_SCRIPT: &str = include_str!("codex_app_enhancements/session_navigation.js");
 const NAVIGATION_TIMEOUT: Duration = Duration::from_secs(15);
@@ -47,6 +48,7 @@ pub(super) async fn default_app_ports() -> Option<Vec<Option<u16>>> {
 pub(crate) enum DesktopActivity {
     Idle,
     Busy,
+    Draft,
     Unknown(&'static str),
 }
 
@@ -87,15 +89,15 @@ fn active_threads_require_consistent_turns_across_desktop_processes() {
     assert!(merge_active_threads([vec![thread(None, true)]]).unwrap()[0].waiting);
 }
 
-pub(crate) async fn capture_active_desktop_threads() -> Option<Vec<ActiveDesktopThread>> {
-    capture_active_threads(default_app_ports().await?).await
+pub(crate) async fn capture_active_desktop_threads(quota_since: i64) -> Option<Vec<ActiveDesktopThread>> {
+    capture_active_threads(default_app_ports().await?, Some(quota_since)).await
 }
 
 /// Windows within a process share one app-server. Every process in the
 /// profile must yield a complete snapshot before we can stop it automatically.
-async fn capture_active_threads(ports: Vec<Option<u16>>) -> Option<Vec<ActiveDesktopThread>> {
+async fn capture_active_threads(ports: Vec<Option<u16>>, quota_since: Option<i64>) -> Option<Vec<ActiveDesktopThread>> {
     let client = local_desktop_client()?;
-    let script = format!("({ACTIVITY_SCRIPT})({SESSION_RPC}, true)");
+    let script = format!("({ACTIVITY_SCRIPT})({SESSION_RPC}, true, {})", json!(quota_since));
     let snapshots = timeout(ACTIVITY_RPC_TIMEOUT, async {
         let mut snapshots = Vec::new();
         for port in ports {
@@ -125,6 +127,16 @@ async fn capture_active_threads(ports: Vec<Option<u16>>) -> Option<Vec<ActiveDes
 }
 
 pub(crate) async fn default_desktop_activity() -> DesktopActivity {
+    inspect_default_desktop(false).await
+}
+
+/// Recheck all windows immediately before an automatic stop, even if an active
+/// turn was explicitly allowed to continue through a countdown.
+pub(crate) async fn desktop_composers_clear() -> bool {
+    matches!(timeout(ACTIVITY_RPC_TIMEOUT, inspect_default_desktop(true)).await, Ok(DesktopActivity::Idle))
+}
+
+async fn inspect_default_desktop(drafts_only: bool) -> DesktopActivity {
     use DesktopActivity::{Busy, Idle, Unknown};
 
     let Some(ports) = default_app_ports().await else {
@@ -142,13 +154,15 @@ pub(crate) async fn default_desktop_activity() -> DesktopActivity {
         let client = &client;
         async move {
             match port {
-                Some(port) => instance_activity(client, port).await,
+                Some(port) => instance_activity(client, port, drafts_only).await,
                 None => Unknown("desktop_port_missing"),
             }
         }
     }))
     .await;
-    if observations.contains(&Busy) {
+    if observations.contains(&DesktopActivity::Draft) {
+        DesktopActivity::Draft
+    } else if observations.contains(&Busy) {
         Busy
     } else {
         observations.into_iter().find(|state| matches!(state, Unknown(_))).unwrap_or(Idle)
@@ -203,17 +217,19 @@ pub(crate) async fn reload_extensions(
     }
 }
 
-async fn instance_activity(client: &Client, port: u16) -> DesktopActivity {
-    use DesktopActivity::{Busy, Idle, Unknown};
+async fn instance_activity(client: &Client, port: u16, drafts_only: bool) -> DesktopActivity {
+    use DesktopActivity::Unknown;
 
     let targets = query_targets(client, port).await;
     let observations = join_all(
         targets
             .iter()
             .filter(|target| is_codex_app_target(target))
-            .filter_map(|target| target.websocket_url.as_deref())
-            .map(|url| async {
-                timeout(ACTIVITY_RPC_TIMEOUT, target_activity(url))
+            .map(|target| async move {
+                let Some(url) = target.websocket_url.as_deref() else {
+                    return Unknown("desktop_window_missing");
+                };
+                timeout(ACTIVITY_RPC_TIMEOUT, target_activity(url, drafts_only))
                     .await
                     .ok()
                     .flatten()
@@ -221,8 +237,17 @@ async fn instance_activity(client: &Client, port: u16) -> DesktopActivity {
             }),
     )
     .await;
-    // The targets belong to one desktop process and ask the same local app-server.
-    if observations.contains(&Busy) {
+    merge_window_activity(observations, drafts_only)
+}
+
+fn merge_window_activity(observations: Vec<DesktopActivity>, drafts_only: bool) -> DesktopActivity {
+    use DesktopActivity::{Busy, Draft, Idle, Unknown};
+    // Thread activity is shared. Drafts are local to each window.
+    if observations.contains(&Draft) {
+        Draft
+    } else if drafts_only && observations.iter().any(|state| *state != Idle) {
+        Unknown("desktop_draft_unknown")
+    } else if observations.contains(&Busy) {
         Busy
     } else if observations.contains(&Idle) {
         Idle
@@ -231,18 +256,34 @@ async fn instance_activity(client: &Client, port: u16) -> DesktopActivity {
     }
 }
 
-async fn target_activity(url: &str) -> Option<DesktopActivity> {
-    let expression = format!("({ACTIVITY_SCRIPT})({SESSION_RPC})");
+async fn target_activity(url: &str, drafts_only: bool) -> Option<DesktopActivity> {
+    let expression = if drafts_only {
+        format!("({DRAFT_SCRIPT})()")
+    } else {
+        format!("(() => {{ const draft = ({DRAFT_SCRIPT})(); return draft === 'clear' ? ({ACTIVITY_SCRIPT})({SESSION_RPC}) : draft; }})()")
+    };
     match evaluate_owned_target(url, &expression)
         .await?
         .as_str()?
     {
-        "idle" => Some(DesktopActivity::Idle),
+        "idle" | "clear" => Some(DesktopActivity::Idle),
+        "draft" => Some(DesktopActivity::Draft),
         "busy" => Some(DesktopActivity::Busy),
         "disconnected" => Some(DesktopActivity::Unknown("desktop_rpc_unavailable")),
         "unknown" => Some(DesktopActivity::Unknown("desktop_activity_unknown")),
         _ => None,
     }
+}
+
+#[test]
+fn a_window_with_a_draft_overrides_activity_and_unknown_drafts_defer_the_stop() {
+    use DesktopActivity::*;
+    assert_eq!(merge_window_activity(vec![Idle, Busy, Draft], false), Draft);
+    assert_eq!(merge_window_activity(vec![Idle, Draft], true), Draft);
+    assert_ne!(merge_window_activity(vec![Idle, Unknown("timeout")], true), Idle);
+    assert_ne!(merge_window_activity(Vec::new(), true), Idle);
+    assert_eq!(merge_window_activity(vec![Idle, Idle], true), Idle);
+    assert_eq!(merge_window_activity(vec![Busy, Idle], false), Busy);
 }
 
 pub(super) async fn evaluate_owned_target(url: &str, expression: &str) -> Option<Value> {
@@ -357,7 +398,7 @@ async fn capture_for_stop(instance: &str, include_previous: bool) -> Option<Desk
         return None;
     }
     if settings.uses_all_running() {
-        let snapshot = capture_active_threads(ports)
+        let snapshot = capture_active_threads(ports, None)
             .await
             .map(|threads| ActiveDesktopRecovery {
                 threads,
@@ -365,6 +406,7 @@ async fn capture_for_stop(instance: &str, include_previous: bool) -> Option<Desk
                 stop: StopWindow {
                     start: chrono::Utc::now().timestamp(),
                     end: 0,
+                    quota_since: None,
                 },
             });
         return Some(DesktopStop::AllRunning(snapshot));

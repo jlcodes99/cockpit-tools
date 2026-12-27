@@ -17,7 +17,12 @@ interface Snapshot {
 const bool = (value: string) => value === '0' || value === '1';
 export const FLOATING_CARD_PLATFORM_STORAGE_KEY = 'agtools.floating_card.platform';
 export const ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY = 'agtools.antigravity.launch_client.v1';
-export const ACCOUNT_STYLE_KEY = 'agtools.account_style.modern.v1';
+// Keep the existing storage names so installed workspaces keep their layout.
+export const WORKSPACE_CODEX_TOP_KEY = 'agtools.workspace.v2.codex.top_layout';
+export const WORKSPACE_GUIDE_KEY = 'agtools.workspace.v2.guide_seen';
+export const WORKSPACE_PINS_KEY = 'agtools.workspace.v2.pins';
+export const WORKSPACE_COLLAPSE_KEY = 'agtools.workspace.v2.collapsed';
+export const CODEX_API_ENTRY_GUIDE_KEY = 'agtools.codex.local_access_entry_guide_seen';
 export const ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY = 'agtools.antigravity.common_settings_visible.v1';
 export const CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY = 'agtools.codebuddy_cn.launch_mode.v1';
 export const T3CODE_PLATFORM_ORDER_STORAGE_KEY = 'agtools.t3code.platform_order.v1';
@@ -57,6 +62,17 @@ type SettingSpec = {
   event?: string;
   detail?: (value: string | null) => unknown;
   portable?: false;
+};
+
+const workspacePins: SettingSpec = {
+  valid: value => {
+    try {
+      const ids: unknown = JSON.parse(value);
+      return Array.isArray(ids) && ids.every(id => typeof id === 'string');
+    } catch {
+      return false;
+    }
+  },
 };
 
 const settings = {
@@ -169,7 +185,11 @@ const settings = {
     valid: (value: string) => value === 'antigravity' || value === 'antigravity_ide' || value === 'cli',
     portable: false,
   },
-  [ACCOUNT_STYLE_KEY]: { valid: bool },
+  [WORKSPACE_COLLAPSE_KEY]: { valid: bool },
+  [CODEX_API_ENTRY_GUIDE_KEY]: { valid: bool, portable: false },
+  [WORKSPACE_CODEX_TOP_KEY]: { valid: topLayout, event: 'codex:top-layout-updated' },
+  [WORKSPACE_GUIDE_KEY]: { valid: bool, portable: false },
+  [WORKSPACE_PINS_KEY]: workspacePins,
   [ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY]: { valid: bool },
   [CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY]: {
     valid: (value: string) => value === 'desktop' || value === 'cli',
@@ -196,20 +216,12 @@ const settings = {
   },
   'agtools.side_nav.layout.v1': {
     valid: (value: string) => value === 'classic' || value === 'original',
-    event: 'agtools:side-nav-preferences-changed',
   },
   'agtools.side_nav.classic_collapsed.v1': {
-    valid: bool, event: 'agtools:side-nav-preferences-changed',
+    valid: bool,
   },
   'agtools.side_nav.classic_platform_sections.v1': {
     valid: (value: string) => value === 'null' || readClassicPlatformSections(value) !== null,
-    event: 'agtools:side-nav-preferences-changed',
-  },
-  'agtools.side_nav.hide_classic_switch_prompt.v1': {
-    valid: bool, event: 'agtools:side-nav-preferences-changed', portable: false,
-  },
-  'agtools.side_nav.classic_first_sync_done.v1': {
-    valid: bool, event: 'agtools:side-nav-preferences-changed', portable: false,
   },
   'agtools.platform_layout.custom_icons.v1': {
     valid: jsonArrayOrNull, event: 'agtools:platform-layout-icons-changed', portable: false,
@@ -263,7 +275,7 @@ const AUTHORIZATION_BROWSER_SPEC: SettingSpec = {
   valid: value => value === 'null' || jsonObject(value),
   portable: false,
 };
-const FILTER_FIELD_PATTERN = /^agtools\.[a-z0-9_]+\.accounts_overview_filters\.(view_mode|sort_by|sort_direction|filter_type|filter_types|tag_filter|tags|group_by_tag|group_filter|search_query)$/;
+const FILTER_FIELD_PATTERN = /^agtools\.[a-z0-9_]+\.accounts_overview_filters\.(view_mode|workspace_view_mode|v2_view_mode|sort_by|sort_direction|filter_type|filter_types|tag_filter|tags|group_by_tag|group_filter|search_query)$/;
 export const OVERVIEW_FILTER_VALUES_CHANGED_EVENT = 'agtools:accounts-overview-filter-values-changed';
 const FILTER_FIELD_SPEC: SettingSpec = {
   valid: value => {
@@ -280,8 +292,6 @@ const FILTER_FIELD_SPEC: SettingSpec = {
 const SIDE_NAV_LEGACY_FIELDS: Record<string, string> = {
   'agtools.side_nav.layout.v1': 'mode',
   'agtools.side_nav.classic_collapsed.v1': 'classicCollapsed',
-  'agtools.side_nav.hide_classic_switch_prompt.v1': 'hideClassicSwitchPrompt',
-  'agtools.side_nav.classic_first_sync_done.v1': 'classicFirstSyncDone',
 };
 const LEGACY_ANTIGRAVITY_SORT_FIELDS = {
   'agtools.antigravity.accounts_overview_filters.sort_by': 'accountsSortBy',
@@ -431,7 +441,48 @@ function notify(key: SettingKey): void {
   window.dispatchEvent(new CustomEvent(setting.event, { detail }));
 }
 
+// Project only missing presentation choices from the old UI. The native snapshot
+// remains authoritative. Inherited values keep revision 0 until the first edit.
+function inheritWorkspaceSettings(source: Record<string, string>): Record<string, string> {
+  const values = { ...source };
+  const fromTopBar = source['agtools.workspace.enabled.v1'] === '1';
+  const inherit = (target: string, candidate?: string) => {
+    if (values[target] === undefined && candidate !== undefined && settingFor(target)?.valid(candidate)) {
+      values[target] = candidate;
+    }
+  };
+  if (fromTopBar) {
+    inherit(WORKSPACE_PINS_KEY, source['agtools.workspace.pins.v1']);
+    inherit(WORKSPACE_CODEX_TOP_KEY, source['agtools.workspace.codex.top_layout.v1']);
+  }
+  inherit(WORKSPACE_COLLAPSE_KEY, source['agtools.side_nav.classic_collapsed.v1']);
+  inherit(WORKSPACE_CODEX_TOP_KEY, source['agtools.codex.top_layout.v1']);
+  for (const [key, value] of Object.entries(source)) {
+    const match = /^agtools\.([a-z0-9_]+)\.accounts_page_size$/.exec(key);
+    if (match && !/^(workspace_|v2_)/.test(match[1])) {
+      const target = 'agtools.v2_' + match[1] + '.accounts_page_size';
+      if (fromTopBar) inherit(target, source['agtools.workspace_' + match[1] + '.accounts_page_size']);
+      inherit(target, value);
+    } else if (fromTopBar && match?.[1].startsWith('workspace_')) {
+      inherit(key.replace('agtools.workspace_', 'agtools.v2_'), value);
+    }
+    const view = /^agtools\.([a-z0-9_]+)\.accounts_overview_filters\.(?:workspace_)?view_mode$/.exec(key);
+    if (view) {
+      const base = 'agtools.' + view[1] + '.accounts_overview_filters.';
+      if (fromTopBar) inherit(base + 'v2_view_mode', source[base + 'workspace_view_mode']);
+      inherit(base + 'v2_view_mode', source[base + 'view_mode']);
+    }
+  }
+  for (const [platform, key] of [['codex', 'agtools.codex.accounts.overview_layout_mode'], ['claude', 'agtools.claude.accounts_view_mode']]) {
+    if (source[key] && settingFor(key)?.valid(source[key])) {
+      inherit('agtools.' + platform + '.accounts_overview_filters.v2_view_mode', JSON.stringify(source[key]));
+    }
+  }
+  return values;
+}
+
 export function applyDurableUiSnapshot(incoming: Snapshot, fromHydration = false): void {
+  if (fromHydration) incoming = { ...incoming, values: inheritWorkspaceSettings(incoming.values) };
   const keys = knownKeys(hydrated ? [] : legacyKeys(), Object.keys(snapshot?.values ?? {}), Object.keys(incoming.values));
   const before = new Map(keys.map(key => [key, readDurableUiSetting(key)]));
   const next: Snapshot = { values: { ...snapshot?.values }, revisions: { ...snapshot?.revisions } };
@@ -576,6 +627,10 @@ export async function exportDurableUiSettings(): Promise<Record<string, string>>
 
 export async function importDurableUiSettings(values: Record<string, unknown>): Promise<void> {
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('invalid_ui_preference');
+  const strings = Object.fromEntries(Object.entries(values).filter(
+    (item): item is [string, string] => typeof item[1] === 'string',
+  ));
+  values = { ...inheritWorkspaceSettings(strings), ...values };
   const keys = knownKeys(Object.keys(values));
   for (const key of keys) {
     const value = values[key];

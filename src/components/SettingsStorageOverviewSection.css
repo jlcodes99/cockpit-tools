@@ -352,3 +352,76 @@
     margin-inline: 12px;
   }
 }
+
+.settings-storage-estimate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.settings-storage-estimate strong {
+  font: 660 24px/1.25 var(--font-sans);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+.settings-storage-distribution { flex: 1 0 100%; padding-block: 6px; min-width: 0; }
+.settings-storage-distribution [data-kind="worktrees"] { --segment: var(--primary); }
+.settings-storage-distribution [data-kind="sessions"] { --segment: var(--accent); }
+.settings-storage-distribution [data-kind="runtimes"] { --segment: color-mix(in srgb, var(--text-purple) 61%, var(--bg-surface)); }
+.settings-storage-distribution [data-kind="caches"] { --segment: var(--warning); }
+.settings-storage-distribution [data-kind="other"] { --segment: var(--text-muted); }
+.settings-storage-bar {
+  display: flex;
+  gap: 2px;
+  height: 11px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+.settings-storage-bar > span { background-color: var(--segment); }
+.settings-storage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.settings-storage-legend > div,
+.settings-storage-legend dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-storage-legend dt::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--segment);
+}
+.settings-storage-legend dd {
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 520;
+  color: var(--text-primary);
+}
+.settings-storage-error {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-negative);
+  overflow-wrap: anywhere;
+}

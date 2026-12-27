@@ -1,5 +1,10 @@
+import { AccountRemovalDialog } from '../components/platform/AccountRemovalDialog';
+import { DialogFrame } from '../components/DialogFrame';
+import { CardCommands } from '../components/workspace/features/CardCommands';
+import { AccountListError } from '../components/AccountListError';
+import { OAuthCopyButton } from '../components/authorization/OAuthCopyButton';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
-import { AccountCard } from '../components/platform/AccountAppearance';
+import { AccountCard, AccountCardMeta, AccountTags } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
@@ -16,7 +21,6 @@ import {
   Globe,
   KeyRound,
   Database,
-  Copy,
   Check,
   ArrowDown,
   ArrowUp,
@@ -40,9 +44,9 @@ import { useGitHubCopilotAccountStore } from '../stores/useGitHubCopilotAccountS
 import * as githubCopilotService from '../services/githubCopilotService';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
-import { ModalErrorMessage } from '../components/ModalErrorMessage';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
 import { PaginationControls } from '../components/PaginationControls';
+import { SelectionCompare } from '../components/workspace/features/SelectionCompare';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
 import { usePlatformAccountGroups } from '../hooks/usePlatformAccountGroups';
 import { buildGitHubCopilotAccountPresentation } from '../presentation/platformAccountPresentation';
@@ -415,8 +419,6 @@ export function GitHubCopilotAccountsPage() {
       const isSelected = selected.has(account.id);
       const isCurrent = currentAccountId === account.id;
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-      const visibleTags = accountTags.slice(0, 2);
-      const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
       const inlineUsage = presentation.quotaItems.find((item) => item.key === 'inline');
       const chatUsage = presentation.quotaItems.find((item) => item.key === 'chat');
       const premiumUsage = presentation.quotaItems.find((item) => item.key === 'premium');
@@ -432,6 +434,7 @@ export function GitHubCopilotAccountsPage() {
             <div className="card-select">
               <input
                 type="checkbox"
+                aria-label={maskedDisplayEmail}
                 checked={isSelected}
                 onChange={() => toggleSelect(account.id)}
               />
@@ -452,20 +455,10 @@ export function GitHubCopilotAccountsPage() {
             )}
             <span className={`tier-badge ${presentation.planClass}`}>{presentation.planLabel}</span>
           </div>
-          <div className="provider-account-proxy-row">
+          <AccountCardMeta tags={accountTags} mask={maskAccountText}>
             <ProviderAccountProxyButton platform={'github-copilot'} accountId={account.id} />
-          </div>
+          </AccountCardMeta>
 
-          {accountTags.length > 0 && (
-            <div className="card-tags">
-              {visibleTags.map((tag, idx) => (
-                <span key={`${account.id}-${tag}-${idx}`} className="tag-pill">
-                  {tag}
-                </span>
-              ))}
-              {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-            </div>
-          )}
 
           <div className="ghcp-quota-section">
             {hasQuotaData ? (
@@ -535,7 +528,7 @@ export function GitHubCopilotAccountsPage() {
 
           <div className="card-footer">
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
-            <div className="card-actions">
+            <CardCommands className="card-actions">
               <button
                 className="card-action-btn success"
                 data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
@@ -548,7 +541,7 @@ export function GitHubCopilotAccountsPage() {
                   <Play size={14} />
                 )}
               </button>
-              <button
+              <button data-card-more
                 className="card-action-btn"
                 onClick={() => openTagModal(account.id)}
                 title={t('accounts.editTags', '编辑标签')}
@@ -566,21 +559,21 @@ export function GitHubCopilotAccountsPage() {
                   className={refreshing === account.id ? 'loading-spinner' : ''}
                 />
               </button>
-              <button
+              <button data-card-more
                 className="card-action-btn export-btn"
                 onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
                 title={t('common.shared.export.title', '导出')}
               >
                 <Upload size={14} />
               </button>
-              <button
+              <button data-card-more
                 className="card-action-btn danger"
                 onClick={() => handleDelete(account.id)}
                 title={t('common.delete', '删除')}
               >
                 <Trash2 size={14} />
               </button>
-            </div>
+            </CardCommands>
           </div>
         </AccountCard>
       );
@@ -601,6 +594,7 @@ export function GitHubCopilotAccountsPage() {
           <td>
             <input
               type="checkbox"
+              aria-label={maskedDisplayEmail}
               checked={selected.has(account.id)}
               onChange={() => toggleSelect(account.id)}
             />
@@ -621,6 +615,7 @@ export function GitHubCopilotAccountsPage() {
                   </span>
                 </div>
               )}
+              <AccountTags tags={account.tags ?? []} mask={maskAccountText} />
             </div>
           </td>
           <td>
@@ -793,9 +788,9 @@ export function GitHubCopilotAccountsPage() {
         <>
 
       {message && (
-        <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`}>
+        <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`} role={message.tone === 'error' ? 'alert' : 'status'}>
           {message.text}
-          <button onClick={() => setMessage(null)}>
+          <button aria-label={t('common.close')} onClick={() => setMessage(null)}>
             <X size={14} />
           </button>
         </div>
@@ -1013,6 +1008,8 @@ export function GitHubCopilotAccountsPage() {
 
       {(accounts.length > 0 || grouping.groups.length > 0) && (
         <AccountSelectionToolbar
+          comparison={<SelectionCompare rows={accounts} checked={selected} currentId={currentAccountId}
+            platform="github-copilot" mask={maskAccountText} present={resolvePresentation} />}
           selectedCount={selected.size}
           allSelected={isAllPaginatedSelected}
           hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
@@ -1035,12 +1032,13 @@ export function GitHubCopilotAccountsPage() {
         />
       )}
 
+      <AccountListError error={page.accountListError} retry={page.retryAccountList} />
       {loading && accounts.length === 0 ? (
         <div className="loading-container">
           <RefreshCw size={24} className="loading-spinner" />
           <p>{t('common.loading', '加载中...')}</p>
         </div>
-      ) : accounts.length === 0 ? (
+      ) : page.accountListError && accounts.length === 0 ? null : accounts.length === 0 ? (
         <div className="empty-state">
           <Globe size={48} />
           <h3>{t('common.shared.empty.title', '暂无账号')}</h3>
@@ -1092,6 +1090,7 @@ export function GitHubCopilotAccountsPage() {
                 <th style={{ width: 40 }}>
                   <input
                     type="checkbox"
+                    aria-label={t('common.selectPage')}
                     checked={isAllPaginatedSelected}
                     onChange={() => toggleSelectAll(paginatedIds)}
                   />
@@ -1129,6 +1128,7 @@ export function GitHubCopilotAccountsPage() {
                 <th style={{ width: 40 }}>
                   <input
                     type="checkbox"
+                    aria-label={t('common.selectPage')}
                     checked={isAllPaginatedSelected}
                     onChange={() => toggleSelectAll(paginatedIds)}
                   />
@@ -1165,13 +1165,11 @@ export function GitHubCopilotAccountsPage() {
 
       {showAddModal && (
         <div className="modal-overlay">
-          <div className="modal-content ghcp-add-modal platform-account-add-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('githubCopilot.addModal.title', '添加 GitHub Copilot 账号')}</h2>
-              <button className="modal-close" onClick={closeAddModal} aria-label={t('common.close', '关闭')}>
-                <X />
-              </button>
-            </div>
+          <DialogFrame
+            className="modal-content ghcp-add-modal platform-account-add-modal"
+            title={t('githubCopilot.addModal.title', '添加 GitHub Copilot 账号')}
+            onClose={closeAddModal}
+          >
 
             <div data-guide-methods className="modal-tabs">
               <button
@@ -1216,17 +1214,13 @@ export function GitHubCopilotAccountsPage() {
                   ) : oauthUrl ? (
                     <div className="oauth-url-section">
                       <div className="oauth-url-box">
-                        <input type="text" value={oauthUrl} readOnly />
-                        <button onClick={handleCopyOauthUrl}>
-                          {oauthUrlCopied ? <Check size={16} /> : <Copy size={16} />}
-                        </button>
+                        <input type="text" aria-label={t('accounts.oauth.linkLabel')} value={oauthUrl} readOnly />
+                        <OAuthCopyButton item="link" copied={oauthUrlCopied} onCopy={handleCopyOauthUrl} />
                       </div>
                       {!oauthUrl.includes('user_code=') && oauthUserCode && (
                         <div className="oauth-url-box">
-                          <input type="text" value={oauthUserCode} readOnly />
-                          <button onClick={handleCopyOauthUserCode}>
-                            {oauthUserCodeCopied ? <Check size={16} /> : <Copy size={16} />}
-                          </button>
+                          <input type="text" aria-label={t('common.shared.oauth.deviceCode')} value={oauthUserCode} readOnly />
+                          <OAuthCopyButton item="code" copied={oauthUserCodeCopied} onCopy={handleCopyOauthUserCode} />
                         </div>
                       )}
                       {oauthMeta && (
@@ -1354,7 +1348,7 @@ export function GitHubCopilotAccountsPage() {
                 </div>
               )}
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
 
@@ -1378,63 +1372,16 @@ export function GitHubCopilotAccountsPage() {
       />
 
       {deleteConfirm && (
-        <div className="modal-overlay">
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('common.confirm')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => !deleting && setDeleteConfirm(null)}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
-            <div className="modal-body">
-              <ModalErrorMessage message={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey} />
-              <p>{deleteConfirm.message}</p>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setDeleteConfirm(null)} disabled={deleting}>
-                {t('common.cancel')}
-              </button>
-              <button className="btn btn-danger" onClick={confirmDelete} disabled={deleting}>
-                {t('common.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <AccountRemovalDialog busy={deleting} message={deleteConfirm.message}
+          error={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey}
+          onCancel={() => setDeleteConfirm(null)} onDelete={confirmDelete} />
       )}
 
       {tagDeleteConfirm && (
-        <div className="modal-overlay">
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('common.confirm')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => !deletingTag && setTagDeleteConfirm(null)}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
-            <div className="modal-body">
-              <ModalErrorMessage message={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey} />
-              <p>
-                {t('accounts.confirmDeleteTag', 'Delete tag "{{tag}}"? This tag will be removed from {{count}} accounts.', { tag: tagDeleteConfirm.tag, count: tagDeleteConfirm.count })}
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setTagDeleteConfirm(null)} disabled={deletingTag}>
-                {t('common.cancel')}
-              </button>
-              <button className="btn btn-danger" onClick={confirmDeleteTag} disabled={deletingTag}>
-                {deletingTag ? t('common.processing', '处理中...') : t('common.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <AccountRemovalDialog tag busy={deletingTag}
+          message={t('accounts.confirmDeleteTag', { tag: maskAccountText(tagDeleteConfirm.tag), count: tagDeleteConfirm.count })}
+          error={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey}
+          onCancel={() => setTagDeleteConfirm(null)} onDelete={confirmDeleteTag} />
       )}
 
       <TagEditModal

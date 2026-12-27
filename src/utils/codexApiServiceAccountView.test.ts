@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { consumeAccountRecoveryResult, summarizeAccountPoolHealth } from '../components/codex/codexLocalAccessModalModel';
+import { accountPoolDetails, consumeAccountRecoveryResult, summarizeAccountPoolHealth } from '../components/codex/codexLocalAccessModalModel';
 import type { Account } from '../types/account';
 import type { CodexLocalAccessAccountHealth, CodexLocalAccessCollection } from '../types/codexLocalAccess';
 import { PACKAGE_CODE } from '../types/workbuddy';
@@ -155,4 +155,28 @@ test('recovery reports only failed IDs from the submitted batch and clears handl
   assert.deepEqual(consumeAccountRecoveryResult(waiting, result), []);
   assert.deepEqual(consumeAccountRecoveryResult(waiting, { accountIds: ['c'], errors: {} }), []);
   assert.equal(waiting.size, 0);
+});
+
+
+test('API bar filters and counts refer to the same identities, including shared transports and pending sources', () => {
+  const view = buildCodexApiServiceAccountView([], collection, { ...sources, workbuddyChecked: false });
+  const [ag, wb, pending] = memberIds;
+  const copy = { ...view.healthAccounts[0], id: 'official-alias' };
+  const result = accountPoolDetails([...view.healthAccounts, copy], [...memberIds, copy.id], {
+    accountHealth: [health(ag, true), health(copy.id), health(wb)],
+    accountPoolHealth: [],
+    collection: { pausedAccountIds: [wb] },
+    serviceMembers: [
+      { sourceAccountId: ag, accountId: copy.id, mode: 'official', paused: false },
+      { sourceAccountId: ag, accountId: ag, mode: 'codex', paused: false },
+    ],
+  }, view.unconfirmedAccountIds);
+  assert.deepEqual(result.members.map(item => [item.sourceId, item.state]), [
+    [ag, 'available'], [wb, 'paused'], [pending, 'unconfirmed'],
+  ]);
+  assert.equal(result.summary.total, 3);
+  assert.equal(result.summary.available, 1);
+  assert.equal(result.summary.cooldown, 0);
+  assert.equal(result.summary.unconfirmed, 1);
+  assert.equal(result.summary.abnormal, 0);
 });

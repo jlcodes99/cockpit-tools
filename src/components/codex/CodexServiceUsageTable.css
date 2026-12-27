@@ -1,0 +1,52 @@
+.codex-report-scroll { min-width: 0; overflow-x: auto; container: codex-report / inline-size; }
+.codex-report-table {
+  border-collapse: separate; border-spacing: 0; width: 100%; min-width: 710px;
+  table-layout: fixed; text-align: start; font-size: 13px; color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.codex-report-table :is(th,td) { padding: 12px 10px; text-align: end; font-weight: 500; vertical-align: middle; overflow-wrap: anywhere; }
+.codex-report-table :is(th,td):first-child { text-align: start; width: 27%; }
+.codex-report-table thead th { color: var(--ws-quiet); font-size: 12px; background: var(--ws-rail); padding-block: 6px; }
+.codex-report-table thead th:first-child { border-start-start-radius: var(--radius-sm); padding-inline-start: 30px; }
+.codex-report-table thead th:last-child { border-start-end-radius: var(--radius-sm); }
+.codex-report-table .workspace-plain-btn {
+  display: inline-flex; align-items: center; gap: 5px; font: 550 12px/1.4 var(--font-sans);
+  padding: 3px 0; min-height: 26px; max-width: 100%; white-space: normal; color: inherit;
+}
+.codex-report-table .workspace-plain-btn:hover:not(:disabled) { color: var(--ws-ink); background: var(--ws-active); }
+.codex-report-table .workspace-plain-btn:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.codex-report-table .workspace-plain-btn svg { flex: none; }
+.codex-report-table thead button { justify-content: end; text-align: end; }
+.codex-report-table thead button span { min-width: 0; overflow-wrap: anywhere; }
+.codex-report-table thead [aria-sort] { color: var(--ws-ink); }
+.codex-report-table .codex-report-identity { width: 100%; justify-content: start; text-align: start; font-size: 13px; }
+.codex-report-table .codex-report-identity strong { font-weight: 620; font-size: 13px; }
+.codex-report-identity[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.codex-report-identity .codex-api-service-identity { flex: 1; min-width: 0; }
+.codex-report-identity .codex-api-service-identity .tier-badge { max-width: 58%; }
+.codex-report-row:not(:first-child) > * { border-block-start: 1px solid var(--ws-edge); }
+.codex-report-row:hover, .codex-report-row[data-expanded="true"], .codex-report-details { background: var(--ws-ground); }
+.codex-report-row [data-failure="true"], .codex-report-subtitle [data-tone="error"] { color: var(--text-negative); font-weight: 600; }
+.codex-report-subtitle { display: flex; align-items: center; gap: 10px; margin-inline-start: 20px; min-width: 0; font: 450 12px/1.45 var(--font-sans); color: var(--ws-quiet); }
+.codex-report-subtitle > :first-child { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.codex-report-subtitle [data-tone="available"] { color: var(--text-positive); }
+.codex-report-subtitle [data-tone="cooldown"] { color: var(--text-caution); }
+.codex-report-table .codex-report-actions { width: 15%; padding-block: 6px; }
+.codex-report-table .codex-report-actions button { color: var(--ws-ink); display: flex; margin-inline-start: auto; text-align: end; }
+.codex-report-table .codex-report-actions button + button { color: var(--ws-quiet); }
+.codex-report-table .codex-report-details td { padding: 0 16px 14px 30px; }
+.codex-report-details td > div {
+  display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--ws-quiet); font-size: 12px; line-height: 1.6;
+  padding-block-start: 10px; border-block-start: 1px solid var(--ws-edge); overflow-wrap: anywhere;
+}
+.codex-report-details strong { color: var(--text-primary); font-weight: 550; }
+@container codex-report (max-width: 910px) {
+  .codex-report-table :is(th,td) { padding-inline: 6px; }
+  .codex-report-table .codex-report-characters { display: none; }
+  .codex-report-table .codex-report-actions { width: 17%; }
+  .codex-report-table :is(th,td):first-child { width: 29%; }
+}
+@container codex-report (max-width: 709px) {
+  .codex-report-table .codex-report-actions { position: sticky; inset-inline-end: 0; background: var(--bg-surface); border-inline-start: 1px solid var(--ws-edge); }
+  .codex-report-table thead .codex-report-actions { background: var(--ws-rail); }
+}

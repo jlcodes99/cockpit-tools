@@ -1,3 +1,4 @@
+import { DialogSurface } from './DialogFrame';
 import { useCodexCountryProgress } from './useCodexCountryProgress';
 import { countryProgressLines } from '../utils/codexCountryProgress';
 import { codexCountryErrorKey, codexCountryErrorValues } from '../utils/codexProxyCountry';
@@ -317,7 +318,7 @@ export function CodexSwitchProgressModal() {
     };
     return (
       <div className="modal-overlay codex-switch-progress-overlay">
-        <div className="modal codex-switch-progress-modal" role="alertdialog" aria-modal="true"
+        <DialogSurface className="modal codex-switch-progress-modal" role="alertdialog" aria-modal="true"
           aria-labelledby="codex-active-switch-title">
           <div className="codex-switch-progress-header">
             <h2 id="codex-active-switch-title">
@@ -335,7 +336,7 @@ export function CodexSwitchProgressModal() {
               {t("codex.activeSwitch.wait")}
             </button>
           </div>
-        </div>
+        </DialogSurface>
       </div>
     );
   }
@@ -610,7 +611,7 @@ export function CodexSwitchProgressModal() {
 
   return (
     <div className="modal-overlay codex-switch-progress-overlay">
-      <div
+      <DialogSurface
         className="modal codex-switch-progress-modal"
         role="dialog"
         aria-modal="true"
@@ -827,7 +828,7 @@ export function CodexSwitchProgressModal() {
                 )}
           </div>
         )}
-      </div>
+      </DialogSurface>
     </div>
   );
 }

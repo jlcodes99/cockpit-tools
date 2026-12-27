@@ -1,6 +1,11 @@
+import { AccountRemovalDialog } from '../components/platform/AccountRemovalDialog';
+import { DialogFrame } from '../components/DialogFrame';
+import { qoderQuotaDisplay } from '../presentation/qoderQuota';
+import { CardCommands } from '../components/workspace/features/CardCommands';
+import { AccountListError } from '../components/AccountListError';
 import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
-import { AccountCard } from '../components/platform/AccountAppearance';
+import { AccountCard, AccountCardMeta, AccountTags } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
@@ -37,14 +42,15 @@ import {
   Check,
 } from 'lucide-react';
 import { AccountLastUsed } from '../components/AccountLastUsed';
-import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
-import { ModalErrorMessage, useModalErrorState } from '../components/ModalErrorMessage';
+import { useModalErrorState } from '../components/ModalErrorMessage';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
 import { PaginationControls } from '../components/PaginationControls';
+import { SelectionCompare } from '../components/workspace/features/SelectionCompare';
+import { buildQoderAccountPresentation } from '../presentation/platformAccountPresentation';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
 import { usePlatformAccountGroups } from '../hooks/usePlatformAccountGroups';
 import { QoderCheckinModal } from '../components/QoderCheckinModal';
@@ -53,7 +59,6 @@ import { QuickSettingsPopover } from '../components/QuickSettingsPopover';
 import { MultiSelectFilterDropdown, type MultiSelectFilterOption } from '../components/MultiSelectFilterDropdown';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import { SingleSelectFilterDropdown } from '../components/SingleSelectFilterDropdown';
-import { useEscClose } from '../hooks/useEscClose';
 import { useEnterConfirm } from '../hooks/useEnterConfirm';
 import {
   PlatformOverviewTab,
@@ -79,11 +84,9 @@ import {
   QoderAccount,
   getQoderAccountDisplayEmail,
   getQoderPlanBadge,
-  getQoderSubscriptionInfo,
   getQoderUsage,
   hasQoderQuotaData,
   isEnterpriseManagedQoderUsage,
-  shouldShowQoderSubscriptionReset,
 } from '../types/qoder';
 import {
   isPrivacyModeEnabledByDefault,
@@ -92,7 +95,6 @@ import {
 } from '../utils/privacy';
 import { useExportJsonModal } from '../hooks/useExportJsonModal';
 import { useDropdownPanelPlacement } from '../hooks/useDropdownPanelPlacement';
-import { parseFileCorruptedError } from '../components/FileCorruptedModal';
 import { compareCurrentAccountFirst } from '../utils/currentAccountSort';
 import {
   consumeQueuedExternalProviderImportForPlatform,
@@ -119,7 +121,6 @@ import { getLocalOffsetMinutes } from '../utils/localTimeZone';
 
 const QODER_FLOW_NOTICE_COLLAPSED_KEY = 'agtools.qoder.flow_notice_collapsed';
 const QODER_FILTER_PERSISTENCE_SCOPE = normalizeAccountsOverviewScope('qoder');
-const QODER_FILTER_FIELD_VIEW_MODE = 'view_mode';
 const QODER_FILTER_FIELD_SORT_BY = 'sort_by';
 const QODER_FILTER_FIELD_SORT_DIRECTION = 'sort_direction';
 const QODER_FILTER_FIELD_FILTER_TYPES = 'filter_types';
@@ -130,21 +131,6 @@ const UNTAGGED_KEY = '__untagged__';
 type ViewMode = 'grid' | 'list';
 type SortBy = 'created_at' | 'plan' | 'quota';
 type SortDirection = 'asc' | 'desc';
-
-type QoderQuotaDisplayItem = {
-  key: 'included' | 'creditPackage' | 'sharedCreditPackage';
-  label: string;
-  normalizedPercent: number;
-  quotaClass: 'high' | 'medium' | 'critical';
-  percentageText: string | null;
-  valueText: string;
-  showProgress: boolean;
-};
-
-type QoderQuotaDisplay = {
-  items: QoderQuotaDisplayItem[];
-  resetText: string | null;
-};
 
 function normalizeQoderViewMode(value: unknown): ViewMode {
   return value === 'list' ? 'list' : 'grid';
@@ -164,14 +150,6 @@ function normalizeTag(tag: string): string {
   return tag.trim().toLowerCase();
 }
 
-function formatNumber(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return '--';
-  const hasDecimal = Math.abs(value - Math.trunc(value)) > 0.001;
-  return new Intl.NumberFormat('en-US', {
-    maximumFractionDigits: hasDecimal ? 2 : 0,
-  }).format(value);
-}
-
 function formatDateTime(value: number): string {
   // 用系统真实时区偏移把 UTC 时间戳平移到本地墙上时间，再以 UTC 渲染，
   // 绕开 WebView 默认/ICU 时区库回退 UTC 的问题（#时区）。
@@ -185,25 +163,6 @@ function formatDateTime(value: number): string {
     minute: '2-digit',
     timeZone: 'UTC',
   });
-}
-
-function formatDisplayDate(value: number): string {
-  return new Date(value).toLocaleDateString(i18n.language, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-function formatQuotaValue(value: number | null | undefined): string {
-  return formatNumber(value ?? 0);
-}
-
-function computeQuotaClass(percent: number | null): 'high' | 'medium' | 'critical' {
-  if (percent == null) return 'high';
-  if (percent >= 90) return 'critical';
-  if (percent >= 70) return 'medium';
-  return 'high';
 }
 
 function logQoderOauthUi(stage: string, payload?: Record<string, unknown>) {
@@ -260,17 +219,13 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
     readAccountsOverviewFilterPersistenceEnabled(persistenceScope);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<PlatformOverviewTab>('overview');
-  const [viewMode, setViewMode] = useAccountsOverviewFilterState<ViewMode>(persistenceScope, QODER_FILTER_FIELD_VIEW_MODE, () =>
-    initialFilterPersistenceEnabled
-      ? normalizeQoderViewMode(
-          readAccountsOverviewFilterField<unknown>(
-            persistenceScope,
-            QODER_FILTER_FIELD_VIEW_MODE,
-            'grid',
-          ),
-        )
-      : 'grid',
-  );
+  const viewField = 'v2_view_mode';
+  const [viewMode, setViewMode] = useAccountsOverviewFilterState<ViewMode>(persistenceScope, viewField, () => {
+    const initial = 'grid';
+    return initialFilterPersistenceEnabled
+      ? normalizeQoderViewMode(readAccountsOverviewFilterField(persistenceScope, viewField, initial))
+      : initial;
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTypes, setFilterTypes] = useAccountsOverviewFilterState<string[]>(persistenceScope, QODER_FILTER_FIELD_FILTER_TYPES, () =>
     initialFilterPersistenceEnabled
@@ -307,7 +262,6 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
   const [showAddModal, setShowAddModal] = useState(false);
   const [addTab, setAddTab] = useState<'oauth' | 'token' | 'import'>('import');
 
-  useEscClose(showAddModal, () => setShowAddModal(false));
   const [addStatus, setAddStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [addMessage, setAddMessage] = useState<string | null>(null);
   const [importNeedsOpen, setImportNeedsOpen] = useState(false);
@@ -328,6 +282,8 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [injecting, setInjecting] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteIds, setDeleteIds] = useState<string[]>([]);
+  const deleteError = useModalErrorState();
   const [showTagModal, setShowTagModal] = useState<string | null>(null);
   const [showCheckinModal, setShowCheckinModal] = useState(false);
   const [showTagFilter, setShowTagFilter] = useState(false);
@@ -359,30 +315,10 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
       : false,
   );
   const [isFlowNoticeCollapsed, setIsFlowNoticeCollapsed] =
-    useDurableUiBooleanSetting(QODER_FLOW_NOTICE_COLLAPSED_KEY);
+    useDurableUiBooleanSetting(QODER_FLOW_NOTICE_COLLAPSED_KEY, store.accounts.length > 0);
   const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(() =>
     isPrivacyModeEnabledByDefault(),
   );
-
-  useEffect(() => {
-    if (!store.error) return;
-
-    const corrupted = parseFileCorruptedError(store.error);
-    if (corrupted) {
-      setMessage({
-        text: t('error.fileCorrupted.description', '文件 {{fileName}} 已损坏，无法解析。', {
-          fileName: corrupted.file_name,
-        }),
-        tone: 'error',
-      });
-      return;
-    }
-
-    setMessage({
-      text: String(store.error).replace(/^Error:\s*/, ''),
-      tone: 'error',
-    });
-  }, [store.error, t]);
 
   const toggleFilterTypeValue = useCallback((value: string) => {
     setFilterTypes((prev) => {
@@ -826,38 +762,28 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
     }
   }
 
-  const handleDeleteAccounts = useCallback(
-    async (ids: string[]) => {
-      if (ids.length === 0 || deleting) return;
-      const confirmed = await confirmDialog(
-        ids.length === 1
-          ? t('accounts.deleteConfirm.single', '确认删除该账号？')
-          : t('accounts.deleteConfirm.multi', '确认删除选中的 {{count}} 个账号？', { count: ids.length }),
-        {
-          title: t('common.appName', 'Cockpit Tools'),
-          kind: 'warning',
-          okLabel: t('common.confirm', '确认'),
-          cancelLabel: t('common.cancel', '取消'),
-        },
-      );
-      if (!confirmed) return;
+  const handleDeleteAccounts = useCallback((ids: string[]) => {
+    if (!ids.length || deleting) return;
+    deleteError.clear();
+    setDeleteIds(ids);
+  }, [deleteError.clear, deleting]);
 
-      setDeleting(true);
-      try {
-        await store.deleteAccounts(ids);
-        setSelected(new Set());
-        setMessage({ text: t('accounts.deleteSuccess', '删除成功') });
-      } catch (error) {
-        setMessage({
-          tone: 'error',
-          text: t('accounts.deleteFailed', '删除失败：{{error}}', { error: String(error) }),
-        });
-      } finally {
-        setDeleting(false);
-      }
-    },
-    [deleting, store, t],
-  );
+  const confirmDeleteAccounts = async () => {
+    if (!deleteIds.length || deleting) return;
+    setDeleting(true);
+    deleteError.clear();
+    try {
+      await store.deleteAccounts(deleteIds);
+      setDeleteIds([]);
+      setSelected(new Set());
+      setMessage({ text: t('accounts.deleteSuccess') });
+    } catch (error) {
+      deleteError.report(t('accounts.deleteFailed', { error: String(error) }));
+    } finally {
+      setDeleting(false);
+    }
+  };
+  useEnterConfirm(deleteIds.length > 0 && !deleting, confirmDeleteAccounts);
 
   const handleSaveTags = useCallback(
     async (accountId: string, tags: string[]) => {
@@ -929,10 +855,6 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
     }
   }, [accounts, deletingTag, store, t, tagDeleteConfirm]);
 
-  useEscClose(Boolean(tagDeleteConfirm) && !deletingTag, () => {
-    setTagDeleteConfirm(null);
-    setTagDeleteConfirmError(null);
-  });
   useEnterConfirm(Boolean(tagDeleteConfirm) && !deletingTag, () => {
     void confirmDeleteTag();
   });
@@ -1388,76 +1310,6 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
     [formatRelativeDuration, t],
   );
 
-  const resolveQuotaDisplay = useCallback(
-    (account: QoderAccount): QoderQuotaDisplay => {
-      const subscription = getQoderSubscriptionInfo(account);
-      const resetAt = shouldShowQoderSubscriptionReset(subscription) ? subscription.expiresAt : null;
-      const buildQuotaItem = (
-        key: 'included' | 'creditPackage',
-        label: string,
-        used: number | null | undefined,
-        total: number | null | undefined,
-        percentage: number | null | undefined,
-      ): QoderQuotaDisplayItem => {
-        const normalizedUsed = used ?? 0;
-        const normalizedTotal = total ?? 0;
-        const resolvedPercent =
-          percentage ?? (normalizedTotal > 0 ? (normalizedUsed / normalizedTotal) * 100 : 0);
-        const normalizedPercent = Math.max(0, Math.min(100, Math.round(resolvedPercent)));
-
-        return {
-          key,
-          label,
-          normalizedPercent,
-          quotaClass: computeQuotaClass(resolvedPercent),
-          percentageText: `${normalizedPercent}%`,
-          valueText: t('qoder.usageOverview.usedOfTotal', {
-            used: formatQuotaValue(normalizedUsed),
-            total: formatQuotaValue(normalizedTotal),
-            defaultValue: '{{used}} / {{total}}',
-          }),
-          showProgress: true,
-        };
-      };
-
-      return {
-        items: [
-          buildQuotaItem(
-            'included',
-            t('qoder.usageOverview.includedCredits', '套餐内 Credits'),
-            subscription.userQuota.used,
-            subscription.userQuota.total,
-            subscription.userQuota.percentage,
-          ),
-          buildQuotaItem(
-            'creditPackage',
-            t('common.shared.columns.creditPackage', 'Credit Package'),
-            subscription.addOnQuota.used,
-            subscription.addOnQuota.total,
-            subscription.addOnQuota.percentage,
-          ),
-          {
-            key: 'sharedCreditPackage',
-            label: t('common.shared.columns.sharedCreditPackage', 'Shared Credit Package'),
-            normalizedPercent: 0,
-            quotaClass: 'high',
-            percentageText: null,
-            valueText: formatQuotaValue(subscription.sharedCreditPackageUsed),
-            showProgress: false,
-          },
-        ],
-        resetText:
-          resetAt != null
-            ? t('trae.quota.resetAt', {
-                date: formatDisplayDate(resetAt),
-                defaultValue: 'Subscription reset: {{date}}',
-              })
-            : null,
-      };
-    },
-    [t],
-  );
-
   const emptyQuotaText = useCallback((account: QoderAccount) =>
     isEnterpriseManagedQoderUsage(account)
       ? t('qoder.usageOverview.enterpriseManaged')
@@ -1466,15 +1318,14 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
 
   const renderQuotaSection = useCallback(
     (account: QoderAccount) => {
-      if (!hasQoderQuotaData(account)) {
+      const quota = hasQoderQuotaData(account) ? qoderQuotaDisplay(account, t, i18n.language) : null;
+      if (!quota?.items.length) {
         return (
           <div className="ghcp-quota-section qoder-usage-section">
             <div className="quota-empty">{emptyQuotaText(account)}</div>
           </div>
         );
       }
-
-      const quota = resolveQuotaDisplay(account);
 
       return (
         <div className="ghcp-quota-section qoder-usage-section">
@@ -1485,8 +1336,11 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
             >
               <div className="quota-header">
                 <span className="qoder-usage-label-wrap">
-                  <span className="quota-label qoder-usage-label">{item.label}</span>
+                  <span className="quota-label qoder-usage-label" title={item.label}>{item.label}</span>
                 </span>
+                {item.percentageText ? (
+                  <span className={`quota-pct ${item.quotaClass}`}>{item.percentageText}</span>
+                ) : <span className="quota-value">{item.valueText}</span>}
               </div>
               {item.showProgress && (
                 <div className="quota-bar-track">
@@ -1496,19 +1350,14 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                   />
                 </div>
               )}
-              <div className={`windsurf-credit-meta-row ${item.showProgress ? '' : 'qoder-usage-meta-row-stat'}`}>
-                {item.percentageText ? (
-                  <span className="windsurf-credit-left qoder-usage-meta-primary">{item.percentageText}</span>
-                ) : null}
-                <span className="windsurf-credit-used qoder-usage-meta-secondary">{item.valueText}</span>
-              </div>
+              {item.percentageText && item.valueText && <div className="quota-reset">{item.valueText}</div>}
             </div>
           ))}
           {quota.resetText && <div className="quota-reset qoder-usage-reset-note">{quota.resetText}</div>}
         </div>
       );
     },
-    [emptyQuotaText, resolveQuotaDisplay],
+    [emptyQuotaText, t],
   );
 
   const renderGridCards = useCallback(
@@ -1518,8 +1367,6 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
         const isCurrent = currentAccountId === account.id;
         const isSelected = selected.has(account.id);
         const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-        const visibleTags = accountTags.slice(0, 2);
-        const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
         const { label: plan, className: planClass } = getQoderPlanPresentation(account);
         const updatedText = resolveUpdatedText(account);
         const createdAtText = formatDateTime(account.created_at);
@@ -1538,6 +1385,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               <div className="card-select">
                 <input
                   type="checkbox"
+                  aria-label={maskedEmail}
                   checked={isSelected}
                   onChange={() => toggleSelect(account.id)}
                 />
@@ -1554,11 +1402,11 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               <span className={`tier-badge ${planClass} raw-value`} title={plan}>{plan}</span>
               {isCurrent && <span className="current-tag">{t('accounts.status.current', '当前')}</span>}
             </div>
-            {platformId === 'qoder' && (
-              <div className="provider-account-proxy-row">
+            <AccountCardMeta tags={accountTags} mask={maskAccountText}>
+              {platformId === 'qoder' && (
                 <ProviderAccountProxyButton platform={platformId} accountId={account.id} />
-              </div>
-            )}
+              )}
+            </AccountCardMeta>
 
             <div className="account-sub-line qoder-account-subline">
               <span className="kiro-table-subline" title={createdAtText}>
@@ -1566,22 +1414,12 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               </span>
             </div>
 
-            {accountTags.length > 0 && (
-              <div className="card-tags">
-                {visibleTags.map((tag, index) => (
-                  <span key={`${account.id}-${tag}-${index}`} className="tag-pill">
-                    {tag}
-                  </span>
-                ))}
-                {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-              </div>
-            )}
 
             {renderQuotaSection(account)}
 
             <div className="card-footer">
               <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.usage_updated_at} createdAt={account.created_at} formatDate={formatDateTime} />
-              <div className="card-actions">
+              <CardCommands className="card-actions">
                 <button
                   className="card-action-btn success"
                   data-guide-use={account.id} onClick={() => void handleSwitch(account.id)}
@@ -1590,7 +1428,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 >
                   {isInjecting ? <RotateCw size={14} className="loading-spinner" /> : <Play size={14} />}
                 </button>
-                <button
+                <button data-card-more
                   className="card-action-btn"
                   onClick={() => setShowTagModal(account.id)}
                   title={t('accounts.tagButton', '编辑标签')}
@@ -1606,7 +1444,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 >
                   <RefreshCw size={14} className={isRefreshing ? 'loading-spinner' : ''} />
                 </button>
-                <button
+                <button data-card-more
                   className="card-action-btn export-btn"
                   onClick={() => void handleExportByIds([account.id], getQoderAccountDisplayEmail(account))}
                   title={t('accounts.actions.export', '导出')}
@@ -1614,7 +1452,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 >
                   <Upload size={14} />
                 </button>
-                <button
+                <button data-card-more
                   className="card-action-btn danger"
                   onClick={() => void handleDeleteAccounts([account.id])}
                   title={t('accounts.actions.delete', '删除')}
@@ -1622,7 +1460,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 >
                   <Trash2 size={14} />
                 </button>
-              </div>
+              </CardCommands>
             </div>
           </AccountCard>
         );
@@ -1651,7 +1489,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
     (items: QoderAccount[], groupKey?: string) =>
       items.map((account) => {
         const { label: plan, className: planClass } = getQoderPlanPresentation(account);
-        const quota = hasQoderQuotaData(account) ? resolveQuotaDisplay(account) : null;
+        const quota = hasQoderQuotaData(account) ? qoderQuotaDisplay(account, t, i18n.language) : null;
         const isCurrent = currentAccountId === account.id;
         const isSelected = selected.has(account.id);
         const isRefreshing = refreshing === account.id;
@@ -1659,14 +1497,14 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
         const quotaError = account.quota_query_last_error?.trim();
         const quotaErrorTitle = quotaError ? formatQoderError(quotaError, region) : undefined;
         const needsReauthorization = quotaError === 'QODER_REAUTH_REQUIRED';
+        const userId = account.user_id ? maskAccountText(account.user_id) : '';
         const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-        const visibleTags = accountTags.slice(0, 3);
-        const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
         return (
           <tr key={groupKey ? `${groupKey}-${account.id}` : account.id} className={isCurrent ? 'current' : undefined}>
             <td>
               <input
                 type="checkbox"
+                aria-label={maskAccountText(getQoderAccountDisplayEmail(account))}
                 checked={isSelected}
                 onChange={() => toggleSelect(account.id)}
               />
@@ -1685,25 +1523,20 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                     </span>
                   </div>
                 )}
-                {accountTags.length > 0 && (
-                  <div className="account-tags-inline">
-                    {visibleTags.map((tag, index) => (
-                      <span key={`${account.id}-${tag}-${index}`} className="tag-pill">
-                        {tag}
-                      </span>
-                    ))}
-                    {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-                  </div>
+                {userId && (
+                  <span className="workspace-truncate qoder-table-id" title={userId}>
+                    {t('common.shared.columns.userId')} · {userId}
+                  </span>
                 )}
+                <AccountTags tags={accountTags} mask={maskAccountText} />
               </div>
             </td>
-            <td>{maskAccountText(account.user_id || '--')}</td>
             <td>
               <span className={`tier-badge raw-value ${planClass}`} title={plan}>{plan}</span>
             </td>
             <td>
               <div className="qoder-table-quota">
-                {!quota && <div className="quota-empty">{emptyQuotaText(account)}</div>}
+                {!quota?.items.length && <div className="quota-empty">{emptyQuotaText(account)}</div>}
                 {quota?.items.map((item) => (
                   <div
                     key={item.key}
@@ -1711,7 +1544,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                   >
                     <div className="qoder-usage-summary-row">
                       <span className="qoder-usage-label-wrap">
-                        <span className="quota-name qoder-usage-label">{item.label}</span>
+                        <span className="quota-name qoder-usage-label" title={item.label}>{item.label}</span>
                       </span>
                       {item.percentageText && (
                         <span className={`quota-value qoder-table-quota-pct ${item.quotaClass}`}>
@@ -1734,7 +1567,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               </div>
             </td>
             <td>
-              <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.usage_updated_at} createdAt={account.created_at} formatDate={formatDateTime} />
+              <AccountLastUsed table accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.usage_updated_at} createdAt={account.created_at} formatDate={formatDateTime} />
             </td>
             <td className="sticky-action-cell table-action-cell">
               <div className="action-buttons">
@@ -1798,7 +1631,6 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
       maskAccountText,
       refreshing,
       emptyQuotaText,
-      resolveQuotaDisplay,
       selected,
       t,
       toggleSelect,
@@ -1837,13 +1669,12 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
             <thead>
               <tr>
                 <th>
-                  <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
+                  <input type="checkbox" aria-label={t('common.selectPage')} checked={allSelected} onChange={toggleSelectAll} />
                 </th>
                 <th>{t('common.shared.columns.account')}</th>
-                <th>{t('common.shared.columns.userId', '用户 ID')}</th>
                 <th>{t('common.shared.columns.plan', '套餐')}</th>
                 <th>{t('instances.labels.quota', '配额')}</th>
-                <th>{t('common.shared.columns.createdAt')}</th>
+                <th>{t('common.shared.columns.activityTime')}</th>
                 <th className="sticky-action-header table-action-header">{t('common.shared.columns.actions')}</th>
               </tr>
             </thead>
@@ -1868,13 +1699,12 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 <thead>
                   <tr>
                     <th>
-                      <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
+                      <input type="checkbox" aria-label={t('common.selectPage')} checked={allSelected} onChange={toggleSelectAll} />
                     </th>
                     <th>{t('common.shared.columns.account')}</th>
-                    <th>{t('common.shared.columns.userId', '用户 ID')}</th>
                     <th>{t('common.shared.columns.plan', '套餐')}</th>
                     <th>{t('instances.labels.quota', '配额')}</th>
-                    <th>{t('common.shared.columns.createdAt')}</th>
+                    <th>{t('common.shared.columns.activityTime')}</th>
                     <th className="sticky-action-header table-action-header">{t('common.shared.columns.actions')}</th>
                   </tr>
                 </thead>
@@ -1933,7 +1763,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
           </div>
 
           {message && (
-            <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`}>
+            <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`} role={message.tone === 'error' ? 'alert' : 'status'}>
               {message.text}
               <button onClick={() => setMessage(null)} aria-label={t('common.close', '关闭')}>
                 <X size={14} />
@@ -2151,6 +1981,8 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
 
           {(accounts.length > 0 || grouping.groups.length > 0) && (
             <AccountSelectionToolbar
+              comparison={<SelectionCompare rows={accounts} checked={selected} currentId={currentAccountId}
+                platform={platformId} mask={maskAccountText} present={account => buildQoderAccountPresentation(account, t)} />}
               selectedCount={selected.size}
               allSelected={allSelected}
               hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
@@ -2174,12 +2006,13 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
             />
           )}
 
+          <AccountListError error={store.error} retry={store.fetchAccounts} />
           {loading && accounts.length === 0 ? (
             <div className="loading-container">
               <RefreshCw size={24} className="loading-spinner" />
               <p>{t('common.loading', '加载中...')}</p>
             </div>
-          ) : accounts.length === 0 ? (
+          ) : store.error && accounts.length === 0 ? null : accounts.length === 0 ? (
             <div className="empty-state">
               <h3>{t('accounts.empty.title', '暂无账号')}</h3>
               <p>{t('qoder.empty.desc', '点击“添加账号”，可使用授权登录、本机导入或 JSON 导入。')}</p>
@@ -2221,13 +2054,11 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
 
       {showAddModal && (
         <div className="modal-overlay">
-          <div className="modal-content codex-add-modal platform-account-add-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('qoder.addModal.title')} · {qoderRegionLabel(region, t)}</h2>
-              <button className="modal-close" onClick={() => setShowAddModal(false)} aria-label={t('common.close', '关闭')}>
-                <X />
-              </button>
-            </div>
+          <DialogFrame
+            className="modal-content codex-add-modal platform-account-add-modal"
+            title={<>{t('qoder.addModal.title')} · {qoderRegionLabel(region, t)}</>}
+            onClose={() => setShowAddModal(false)}
+          >
             <div data-guide-methods className="modal-tabs">
               <button
                 className={`modal-tab ${addTab === 'oauth' ? 'active' : ''}`}
@@ -2272,7 +2103,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                   {oauthUrl ? (
                     <div className="oauth-url-section">
                       <div className="oauth-url-box">
-                        <input type="text" value={oauthUrl} readOnly />
+                        <input type="text" value={oauthUrl} aria-label={t('accounts.oauth.linkLabel')} readOnly />
                         <button
                           onClick={() => void handleCopyOauthUrl()}
                           title={t('qoder.oauth.copyLoginUrl', '复制登录链接')}
@@ -2398,49 +2229,21 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 </div>
               )}
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
 
+      {deleteIds.length > 0 && (
+        <AccountRemovalDialog busy={deleting} error={deleteError.message} scrollKey={deleteError.scrollKey}
+          message={deleteIds.length === 1 ? t('accounts.deleteConfirm.single') : t('accounts.deleteConfirm.multi', { count: deleteIds.length })}
+          onCancel={() => setDeleteIds([])} onDelete={confirmDeleteAccounts} />
+      )}
+
       {tagDeleteConfirm && (
-        <div className="modal-overlay">
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('common.confirm')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => {
-                  if (deletingTag) return;
-                  setTagDeleteConfirm(null);
-                  setTagDeleteConfirmError(null);
-                }}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
-            <div className="modal-body">
-              <ModalErrorMessage message={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey} />
-              <p>
-                {t('accounts.confirmDeleteTag', 'Delete tag "{{tag}}"? This tag will be removed from {{count}} accounts.', {
-                  tag: tagDeleteConfirm.tag,
-                  count: tagDeleteConfirm.count,
-                })}
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => {
-                setTagDeleteConfirm(null);
-                setTagDeleteConfirmError(null);
-              }} disabled={deletingTag}>
-                {t('common.cancel')}
-              </button>
-              <button className="btn btn-danger" onClick={confirmDeleteTag} disabled={deletingTag}>
-                {deletingTag ? t('common.processing', '处理中...') : t('common.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <AccountRemovalDialog tag busy={deletingTag}
+          message={t('accounts.confirmDeleteTag', { tag: maskAccountText(tagDeleteConfirm.tag), count: tagDeleteConfirm.count })}
+          error={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey}
+          onCancel={() => { setTagDeleteConfirm(null); setTagDeleteConfirmError(null); }} onDelete={confirmDeleteTag} />
       )}
 
       {showTagModal && (

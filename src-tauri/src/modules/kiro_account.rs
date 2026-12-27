@@ -746,52 +746,110 @@ pub async fn refresh_account_token(account_id: &str) -> Result<KiroAccount, Stri
     }).await
 }
 
-pub async fn refresh_all_tokens() -> Result<Vec<(String, Result<KiroAccount, String>)>, String> {
-    use futures::future::join_all;
-    use std::sync::Arc;
-    use tokio::sync::Semaphore;
+#[derive(Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KiroRefreshSummary {
+    pub succeeded: i32,
+    pub failed: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_error: Option<String>,
+}
 
-    const MAX_CONCURRENT: usize = 5;
-    let accounts = list_accounts();
-    let total = accounts.len();
-    let active_accounts: Vec<KiroAccount> = accounts
-        .into_iter()
-        .filter(|account| !is_banned_account(account))
-        .collect();
-    let skipped_banned = total.saturating_sub(active_accounts.len());
-    if skipped_banned > 0 {
-        logger::log_info(&format!(
-            "[Kiro Refresh] 跳过封禁账号: skipped={}, total={}",
-            skipped_banned, total
-        ));
-    }
-
-    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT));
-    let tasks: Vec<_> = active_accounts
-        .into_iter()
-        .map(|account| {
-            let id = account.id;
-            let semaphore = semaphore.clone();
-            async move {
-                let _permit = semaphore
-                    .acquire_owned()
-                    .await
-                    .map_err(|e| format!("获取 Kiro 刷新并发许可失败: {}", e))?;
-                let result = refresh_account_token(&id).await;
-                Ok::<(String, Result<KiroAccount, String>), String>((id, result))
-            }
-        })
-        .collect();
-
-    let mut results = Vec::with_capacity(tasks.len());
-    for task in join_all(tasks).await {
-        match task {
-            Ok(item) => results.push(item),
-            Err(err) => return Err(err),
+impl KiroRefreshSummary {
+    fn record(&mut self, result: Result<KiroAccount, String>) {
+        let error = match result {
+            Err(error) => Some(error),
+            Ok(account) => account
+                .quota_query_last_error
+                .filter(|error| !error.trim().is_empty()),
+        };
+        if let Some(error) = error {
+            self.failed += 1;
+            self.first_error.get_or_insert(error);
+        } else {
+            self.succeeded += 1;
         }
     }
+}
 
-    Ok(results)
+async fn refresh_batch_entry(id: String) -> Result<Option<KiroAccount>, String> {
+    // The index has no ban status. Check it before resolving a proxy. The
+    // refresh itself must still read fresh credentials under its own guard.
+    let candidate = tauri::async_runtime::spawn_blocking(move || {
+        let account = load_account(&id).ok_or("KIRO_ACCOUNT_UNREADABLE")?;
+        Ok::<_, String>((!is_banned_account(&account)).then_some(id))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    match candidate {
+        Some(id) => refresh_account_token(&id).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+pub async fn refresh_all_tokens() -> Result<KiroRefreshSummary, String> {
+    use futures::{stream, StreamExt};
+
+    const MAX_CONCURRENT: usize = 5;
+    let ids = tauri::async_runtime::spawn_blocking(|| {
+        schedule_identity_maintenance();
+        let index = load_account_index_checked()?;
+        Ok::<_, String>(
+            index
+                .accounts
+                .into_iter()
+                .map(|account| account.id)
+                .collect::<Vec<_>>(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let mut results = stream::iter(ids)
+        .map(refresh_batch_entry)
+        .buffer_unordered(MAX_CONCURRENT);
+    let mut summary = KiroRefreshSummary::default();
+    let mut skipped_banned = 0;
+    while let Some(result) = results.next().await {
+        if let Some(result) = result.transpose() {
+            summary.record(result);
+        } else {
+            skipped_banned += 1;
+        }
+    }
+    if skipped_banned > 0 {
+        logger::log_info(&format!(
+            "[Kiro Refresh] 跳过封禁账号: skipped={skipped_banned}"
+        ));
+    }
+    Ok(summary)
+}
+
+#[cfg(test)]
+mod batch_refresh_tests {
+    use super::*;
+
+    #[test]
+    fn valid_login_with_failed_quota_is_not_a_success() {
+        let account = |error: Option<&str>| -> KiroAccount {
+            serde_json::from_value(serde_json::json!({
+                "id": "fixture", "email": "demo@example.invalid", "access_token": "",
+                "created_at": 0, "last_used": 0, "quota_query_last_error": error
+            }))
+            .unwrap()
+        };
+        let mut report = KiroRefreshSummary::default();
+        report.record(Ok(account(None)));
+        report.record(Ok(account(Some("KIRO_USAGE_HTTP:503"))));
+        report.record(Err("failed login".to_string()));
+        report.record(Ok(account(Some(" "))));
+        assert_eq!(
+            serde_json::to_value(report).unwrap(),
+            serde_json::json!({
+                "succeeded": 2, "failed": 2, "firstError": "KIRO_USAGE_HTTP:503"
+            })
+        );
+    }
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {

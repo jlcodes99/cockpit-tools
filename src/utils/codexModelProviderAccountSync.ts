@@ -12,7 +12,10 @@ import {
   resolveCodexApiProviderPresetId,
 } from "./codexProviderPresets";
 import { resolveCodexProviderCapabilityProfile } from "./codexProviderGateway";
-import { resolveCodexModelProviderForApiKey } from "./codexModelProviderKeyConfig";
+import {
+  modelCapabilitiesFromAccount, modelInputStates, resolveCodexModelProviderForApiKey,
+  type CodexProviderModelCapabilities,
+} from "./codexModelProviderKeyConfig";
 import { resolveCodexModelProviderAccountName } from "./codexModelProviderAccountName";
 import { resolveProviderModelVisionState } from "./codexModelProviderVision";
 
@@ -29,6 +32,7 @@ export interface CodexModelProviderAccountSnapshot {
   apiSupportsWebsockets: boolean;
   apiSupportsVision: boolean;
   apiModelVisionSupport: Record<string, boolean>;
+  apiModelAudioSupport: Record<string, boolean>;
   apiVisionRoutingModel?: string;
   accountName: string;
 }
@@ -57,9 +61,7 @@ export function resolveCodexModelProviderForAccount(
     responsesTools: account.api_responses_tools ?? provider.responsesTools,
     modelContextWindows: account.api_model_context_windows,
     supportsVision: account.api_supports_vision === true,
-    modelCapabilities: Object.fromEntries(
-      Object.entries(account.api_model_vision_support ?? {}).map(([model, supportsVision]) => [model, { supportsVision }]),
-    ),
+    modelCapabilities: modelCapabilitiesFromAccount(account),
     visionRoutingModel: account.api_vision_routing_model ?? undefined,
   }, apiKey);
 }
@@ -78,7 +80,7 @@ export function mergeCodexModelProviderCredentialInput(
     modelCatalog?: string[];
     modelContextWindows?: Record<string, number>;
     supportsVision?: boolean;
-    modelCapabilities?: Record<string, { supportsVision?: boolean }>;
+    modelCapabilities?: CodexProviderModelCapabilities;
     visionRoutingModel?: string | null;
     website?: string | null;
     apiKeyUrl?: string | null;
@@ -142,16 +144,11 @@ export function buildCodexModelProviderAccountSnapshot(
   const presetId = isOpenAIOfficialUsageUrl(provider.baseUrl) ? "openai_official" : resolveCodexApiProviderPresetId(provider.baseUrl);
   const isOpenAI = presetId === "openai_official";
   const wireApi = provider.wireApi ?? "responses";
-  const visionStates = Object.fromEntries(
-    Object.entries(provider.modelCapabilities ?? {}).map(([model, capability]) => [
-      model.trim().toLowerCase(),
-      capability.supportsVision === true,
-    ]),
-  );
+  const visionStates = modelInputStates(provider.modelCapabilities, "supportsVision");
   const modelVisionSupport = new Map<string, [string, boolean]>();
   for (const [model, capability] of Object.entries(provider.modelCapabilities ?? {})) {
     const key = model.trim().toLowerCase();
-    if (key) modelVisionSupport.set(key, [model, capability.supportsVision === true]);
+    if (key && typeof capability.supportsVision === "boolean") modelVisionSupport.set(key, [model, capability.supportsVision]);
   }
   if (presetId !== DEEPSEEK_API_PROVIDER_ID) {
     for (const model of provider.modelCatalog ?? []) {
@@ -182,6 +179,8 @@ export function buildCodexModelProviderAccountSnapshot(
       !isOpenAI && wireApi === "responses" && provider.supportsWebsockets === true,
     apiSupportsVision: provider.supportsVision === true,
     apiModelVisionSupport: Object.fromEntries(modelVisionSupport.values()),
+    apiModelAudioSupport: !isOpenAI && presetId !== DEEPSEEK_API_PROVIDER_ID && wireApi === "responses"
+      ? modelInputStates(provider.modelCapabilities, "supportsAudio") : {},
     apiVisionRoutingModel: provider.visionRoutingModel,
     accountName: resolveCodexModelProviderAccountName(provider.name, apiKeyName),
   };
@@ -214,6 +213,8 @@ export function buildLinkedCodexAccountSnapshot(
       ? account.api_responses_tools ?? "auto" : "auto",
     apiSupportsVision: account.api_supports_vision === true,
     apiModelVisionSupport: account.api_model_vision_support ?? {},
+    apiModelAudioSupport: snapshot.apiProviderMode === "custom" && snapshot.apiWireApi === "responses"
+      ? account.api_model_audio_support ?? {} : {},
     apiVisionRoutingModel: account.api_vision_routing_model ?? undefined,
   };
 }

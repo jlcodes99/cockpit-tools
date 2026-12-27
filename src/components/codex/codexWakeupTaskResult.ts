@@ -41,6 +41,9 @@ export function getCodexWakeupTaskResult(
 
   const count = task.last_success_count ?? 0;
   const failed = task.last_failure_count ?? 0;
+  if (task.session_ids && (count || failed)) {
+    return { summary: t('sessionWakeup.result', { success: count, failed }), accountError: reason };
+  }
   if (failed > 0) {
     const summary = count > 0
       ? t('codex.wakeup.lastStatusMixedSummary', { success: count, failed })

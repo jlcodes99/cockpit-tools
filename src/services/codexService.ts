@@ -709,6 +709,7 @@ export async function addCodexAccountWithApiKey(
   apiModelContextWindows?: Record<string, number>,
   apiAuthScheme?: "x-api-key" | "bearer",
   apiResponsesTools?: CodexAccount["api_responses_tools"],
+  apiModelAudioSupport?: Record<string, boolean>,
 ): Promise<CodexAccount> {
   return await invoke('add_codex_account_with_api_key', {
     apiKey,
@@ -721,6 +722,7 @@ export async function addCodexAccountWithApiKey(
     apiWireApi: apiWireApi ?? null,
     apiAuthScheme: apiAuthScheme ?? null,
     apiResponsesTools: apiResponsesTools ?? null,
+    apiModelAudioSupport: apiModelAudioSupport ?? null,
     apiSupportsWebsockets: apiSupportsWebsockets ?? false,
     apiSupportsVision: apiSupportsVision ?? false,
     apiModelVisionSupport: apiModelVisionSupport ?? {},
@@ -785,6 +787,7 @@ export async function updateCodexApiKeyCredentials(
   apiModelContextWindows?: Record<string, number>,
   apiAuthScheme?: "x-api-key" | "bearer",
   apiResponsesTools?: CodexAccount["api_responses_tools"],
+  apiModelAudioSupport?: Record<string, boolean>,
 ): Promise<CodexAccount> {
   return await invoke('update_codex_api_key_credentials', {
     accountId,
@@ -798,6 +801,7 @@ export async function updateCodexApiKeyCredentials(
     apiWireApi: apiWireApi ?? null,
     apiAuthScheme: apiAuthScheme ?? null,
     apiResponsesTools: apiResponsesTools ?? null,
+    apiModelAudioSupport: apiModelAudioSupport ?? null,
     apiSupportsWebsockets: apiSupportsWebsockets ?? false,
     apiSupportsVision: apiSupportsVision ?? false,
     apiModelVisionSupport: apiModelVisionSupport ?? {},
@@ -821,6 +825,7 @@ export async function syncCodexApiKeyProviderAccounts(input: {
   apiSupportsWebsockets: boolean;
   apiSupportsVision: boolean;
   apiModelVisionSupport: Record<string, boolean>;
+  apiModelAudioSupport?: Record<string, boolean>;
   apiVisionRoutingModel?: string;
 }): Promise<number> {
   return await invoke('sync_codex_api_key_provider_accounts', {
@@ -837,6 +842,7 @@ export async function syncCodexApiKeyProviderAccounts(input: {
     apiSupportsWebsockets: input.apiSupportsWebsockets,
     apiSupportsVision: input.apiSupportsVision,
     apiModelVisionSupport: input.apiModelVisionSupport,
+    apiModelAudioSupport: input.apiModelAudioSupport ?? null,
     apiVisionRoutingModel: input.apiVisionRoutingModel ?? null,
   });
 }

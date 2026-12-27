@@ -82,6 +82,7 @@ pub(super) struct RequestTracker {
     pub(super) quota_exhausted_accounts: std::collections::HashSet<String>,
     quota_exhausted_attempt: Option<usize>,
     pub field_compat: super::request_compat::Budget,
+    pub(super) upstream_header_status: Option<u16>,
     pub(super) opencode_go_session: Option<axum::http::HeaderValue>,
     request_size: Option<super::diagnostics::RequestSize>,
     pending_overload_retry: Option<super::diagnostics::OverloadRetry>,
@@ -236,6 +237,7 @@ impl RequestTracker {
             quota_exhausted_accounts: Default::default(),
             quota_exhausted_attempt: None,
             field_compat: Default::default(),
+            upstream_header_status: None,
             opencode_go_session: None,
             request_size: None,
             pending_overload_retry: None,
@@ -291,6 +293,7 @@ impl RequestTracker {
         self.quota_exhausted_accounts.clear();
         self.quota_exhausted_attempt = None;
         self.field_compat = Default::default();
+        self.upstream_header_status = None;
         self.opencode_go_session = None;
         self.request_size = None;
         self.pending_overload_retry = None;

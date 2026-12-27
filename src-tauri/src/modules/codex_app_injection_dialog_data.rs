@@ -18,6 +18,7 @@ use crate::modules::codex_local_access::{injection_acp_member, AcpLaunchPlatform
 
 #[path = "codex_app_injection_dialog_choice.rs"]
 mod choice;
+pub(super) use choice::footer_choice;
 #[path = "codex_app_injection_dialog_summary.rs"]
 mod summaries;
 
@@ -169,6 +170,12 @@ pub(super) fn read_dialog_data(profile: &Path, query: &DialogQuery) -> Result<Va
 }
 
 #[cfg(test)]
+pub(in crate::modules) fn fixture_footer_choice(profile: &Path, thread: &str) -> Value {
+    super::output_speed::read_output_speed_with_selection(profile, thread, &Default::default())
+        .account_choice.unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
 pub(in crate::modules) fn fixture_dialog(profile: &Path, mut value: Value) -> Value {
     if value.get("binding").is_none() {
         value["binding"] = json!(super::output_speed::binding_snapshot(profile).unwrap());
@@ -218,34 +225,42 @@ pub(super) fn matches_local_service(
     conn: &Connection,
     scope: &RequestScope,
 ) -> Result<bool, String> {
+    Ok(matched_service_config(profile, conn, scope)?.is_some())
+}
+
+pub(super) fn matched_service_config(
+    profile: &Path,
+    conn: &Connection,
+    scope: &RequestScope,
+) -> Result<Option<Value>, String> {
     let Some(path) = conn.path().and_then(|path| Path::new(path).parent()) else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some(config) = read_small_file(&path.join("codex_local_access.json"))? else {
-        return Ok(false);
+        return Ok(None);
     };
     let config: Value = serde_json::from_str(&config).map_err(|e| e.to_string())?;
     if let Some(keys) = config["apiKeys"].as_array().filter(|keys| !keys.is_empty()) {
         if !keys.iter().any(|key| {
             key["id"].as_str() == Some(&scope.key_id) && key["enabled"].as_bool() != Some(false)
         }) {
-            return Ok(false);
+            return Ok(None);
         }
     }
     let Some(port) = config["port"]
         .as_u64()
         .filter(|port| (1..=65535).contains(port))
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some((base_url, _, _)) = super::recent_account::profile_gateway(profile)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let url = reqwest::Url::parse(&base_url).ok();
-    Ok(url
+    Ok((url
         .and_then(|url| url.port_or_known_default())
         .map(u64::from)
-        == Some(port))
+        == Some(port)).then_some(config))
 }
 
 fn with_budget<T>(

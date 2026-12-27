@@ -130,6 +130,15 @@ mod main_window_tests {
     use super::MainWindowTrayState;
 
     #[test]
+    fn floating_card_initial_sizes_do_not_constrain_measured_content() {
+        use super::floating_card_logical_size;
+        for (minimal, height) in [(false, 242.0), (true, 86.0), (false, 416.0)] {
+            assert_eq!(floating_card_logical_size(minimal, height).height, height);
+        }
+        assert_eq!(floating_card_logical_size(false, 630.0).height, 520.0);
+    }
+
+    #[test]
     fn renderer_exit_does_not_loop_or_reopen_a_closing_window() {
         use std::time::{Duration, Instant};
 
@@ -306,8 +315,9 @@ fn clone_floating_card_window_config(
     config.visible = false;
     if crate::modules::config::get_user_config().floating_card_minimal {
         config.height = FLOATING_CARD_MINIMAL_HEIGHT;
-        config.min_height = Some(FLOATING_CARD_MINIMAL_HEIGHT);
     }
+    // The initial window height is only a placeholder until the WebView measures its content.
+    config.min_height = Some(1.0);
     Ok(config)
 }
 
@@ -466,7 +476,7 @@ fn floating_card_position_in_work_area(
     ))
 }
 
-fn floating_card_min_height(minimal: bool) -> f64 {
+fn floating_card_initial_height(minimal: bool) -> f64 {
     if minimal {
         FLOATING_CARD_MINIMAL_HEIGHT
     } else {
@@ -475,11 +485,10 @@ fn floating_card_min_height(minimal: bool) -> f64 {
 }
 
 fn floating_card_logical_size(minimal: bool, requested_height: f64) -> LogicalSize<f64> {
-    let min_height = floating_card_min_height(minimal);
-    let height = if requested_height.is_finite() {
-        requested_height.clamp(min_height, FLOATING_CARD_MAX_HEIGHT)
+    let height = if requested_height.is_finite() && requested_height > 0.0 {
+        requested_height.clamp(1.0, FLOATING_CARD_MAX_HEIGHT)
     } else {
-        min_height
+        floating_card_initial_height(minimal)
     };
     LogicalSize::new(FLOATING_CARD_WIDTH, height)
 }
@@ -493,12 +502,6 @@ pub fn resize_floating_card_window<R: Runtime>(
         return Err("invalid_floating_card_window".to_string());
     }
     let minimal = config::get_user_config().floating_card_minimal;
-    window
-        .set_min_size(Some(LogicalSize::new(
-            FLOATING_CARD_WIDTH,
-            floating_card_min_height(minimal),
-        )))
-        .map_err(|err| err.to_string())?;
     window
         .set_size(floating_card_logical_size(minimal, height))
         .map_err(|err| err.to_string())
@@ -550,7 +553,7 @@ fn apply_floating_card_position<R: Runtime>(
     #[cfg(target_os = "windows")]
     let size = {
         let height = if created {
-            floating_card_min_height(minimal)
+            floating_card_initial_height(minimal)
         } else {
             window
                 .inner_size()

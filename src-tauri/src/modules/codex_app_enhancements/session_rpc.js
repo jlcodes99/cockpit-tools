@@ -54,7 +54,11 @@
         latest = turns.at(-1);
       }
       if (!turns.length) return { turn: null };
-      return typeof latest?.id === "string" && latest.id ? { turn: latest.id, latest } : null;
+      if (typeof latest?.id !== "string" || !latest.id) return null;
+      const info = latest.error?.codexErrorInfo;
+      const quotaFailed = latest.status === "failed" && (info === "usageLimitExceeded" ||
+        info?.usageLimitExceeded != null || latest.error?.code === "usage_limit_exceeded");
+      return { turn: latest.id, latest, quotaFailed };
     }
     return run(request, native, latestTurn);
   }

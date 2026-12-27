@@ -299,10 +299,6 @@ export function GeminiDesktopSettingsPanel({
           </div>
         </div>
       )}
-
-      <div className="settings-row settings-row--no-border gemini-desktop-settings-note-row">
-        <GeminiSessionBoundaries />
-      </div>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { useDialogFieldValidation } from '../hooks/useDialogFieldValidation';
 import { CodexConfigMaintenance } from './codex/CodexConfigMaintenance';
 import { CodexWslCommand } from "./codex/CodexWslCommand";
 import type { CodexServiceModelScope } from "../utils/codexModelRoutingValue";
@@ -6,6 +7,8 @@ import { ResponsiveDisclosure } from './ResponsiveDisclosure';
 import { isLaunchPathApp, readInvalidWorkbuddyPath, readMissingLaunchPathApp } from '../utils/appLaunchPath';
 import { containsWithScrollbar } from '../utils/scrollbarContainment';
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
+import { ResultSegments, type ResultSegment } from './workspace/features/ResultSegments';
+import { instanceStatus, instanceStatusIndex, type InstanceStatus } from './workspace/features/instanceStatus';
 import { previewDurableUiSetting } from '../utils/durableUiSettings';
 import { isCodexLaunchCancelled } from '../utils/codexLaunchCancellation';
 import { formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
@@ -31,7 +34,6 @@ import {
   FolderOpen,
   Square,
   ChevronDown,
-  ChevronLeft,
   X,
   Search,
   ArrowDownWideNarrow,
@@ -73,7 +75,8 @@ import {
 } from "./FileCorruptedModal";
 import { ModalErrorMessage, useModalErrorState } from "./ModalErrorMessage";
 import { scrollElementIntoView } from "../utils/reducedMotion";
-import { useEscClose } from "../hooks/useEscClose";
+import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { useEnterConfirm } from "../hooks/useEnterConfirm";
 import { CodexExperimentalModelEditor } from "./codex/CodexExperimentalModelEditor";
 import {
@@ -751,6 +754,7 @@ export function InstancesManager<TAccount extends AccountLike>({
 
   const [startingInstanceIds, setStartingInstanceIds] = useState<string[]>([]);
   const [stoppingInstanceIds, setStoppingInstanceIds] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<InstanceStatus | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const sortKeys = resolveInstanceSortStorageKeys(appType);
   const sortField: InstanceSortField = useDurableUiSetting(sortKeys.sortField) === "lastLaunchedAt"
@@ -1016,15 +1020,19 @@ export function InstancesManager<TAccount extends AccountLike>({
     };
   }, [fetchAccounts, openInlineMenuId, refreshInstances, showModal]);
 
+  const readError = error ?? instanceStore.defaultsError;
   useEffect(() => {
-    if (!error) return;
-    const corrupted = parseFileCorruptedError(error);
+    if (!readError) return;
+    const corrupted = parseFileCorruptedError(readError);
     if (corrupted) {
       setFileCorruptedError(corrupted);
     } else {
-      setMessage({ text: String(error), tone: "error" });
+      setMessage({ text: readError, tone: "error" });
+      return () => setMessage((current) =>
+        current?.tone === "error" && current.text === readError ? null : current,
+      );
     }
-  }, [error]);
+  }, [readError]);
 
   useEffect(() => {
     if (stoppingInstanceIds.length === 0) return;
@@ -1061,7 +1069,7 @@ export function InstancesManager<TAccount extends AccountLike>({
     return defaultInstance?.id || "__default__";
   }, [instances]);
 
-  const filteredInstances = useMemo(() => {
+  const matchingInstances = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return sortedInstances;
     return sortedInstances.filter((instance) => {
@@ -1093,6 +1101,16 @@ export function InstancesManager<TAccount extends AccountLike>({
     t,
   ]);
 
+  const statusIndex = instanceStatusIndex(matchingInstances, usesTerminalLaunch, startingInstanceIdSet, restartingAll);
+  const filteredInstances = !statusIndex || statusFilter === 'all' ? matchingInstances
+    : matchingInstances.filter(item => statusIndex.statuses.get(item.id) === statusFilter);
+  const statusLabels = {
+    running: t("instances.status.running"),
+    ready: t("instances.status.ready"),
+    starting: t("instances.status.starting"),
+    restarting: t("instances.status.restarting"),
+    stopped: t("instances.status.stopped"),
+  };
   const defaultRoot = defaults?.rootDir ?? "";
 
   const buildDefaultPath = (name: string) => {
@@ -1300,9 +1318,16 @@ export function InstancesManager<TAccount extends AccountLike>({
     clearDeleteConfirm();
   }, [actionLoading, clearDeleteConfirm, deleteConfirmInstance]);
 
-  useEscClose(showModal, closeModal);
-  useEscClose(!!deleteConfirmInstance, dismissDeleteConfirm);
-  useEscClose(!!runningNoticeInstance, () => setRunningNoticeInstance(null));
+  const formFields = useMemo(() => [formName, formPath, formInitMode, formBindAccountId, formCopySourceInstanceId],
+    [formName, formPath, formInitMode, formBindAccountId, formCopySourceInstanceId]);
+  const validation = useDialogFieldValidation<'name' | 'path' | 'copySource' | 'binding'>(formFields, showModal);
+  const runningDialog = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(validation.dialog, showModal);
+  useModalFocusTrap(deleteConfirmDialogRef, Boolean(deleteConfirmInstance));
+  useModalFocusTrap(runningDialog, Boolean(runningNoticeInstance));
+  useEscCloseTopmost(showModal, closeModal, validation.dialog);
+  useEscCloseTopmost(!!deleteConfirmInstance, dismissDeleteConfirm, deleteConfirmDialogRef);
+  useEscCloseTopmost(!!runningNoticeInstance, () => setRunningNoticeInstance(null), runningDialog);
 
   const handleNameChange = (value: string) => {
     setFormName(value);
@@ -1346,6 +1371,7 @@ export function InstancesManager<TAccount extends AccountLike>({
   };
 
   const handleSubmit = async () => {
+    validation.clear();
     setFormError(null);
     setMessage(null);
     const isEditingDefault = Boolean(editing?.isDefault);
@@ -1354,13 +1380,11 @@ export function InstancesManager<TAccount extends AccountLike>({
 
     if (!isEditingDefault) {
       if (!formName.trim()) {
-        setFormError(t("instances.form.nameRequired", "请输入实例名称"));
-        setFormErrorTick((prev) => prev + 1);
+        validation.report('name', t("instances.form.nameRequired", "请输入实例名称"));
         return;
       }
       if (!formPath.trim()) {
-        setFormError(t("instances.form.pathRequired", "请选择实例目录"));
-        setFormErrorTick((prev) => prev + 1);
+        validation.report('path', t("instances.form.pathRequired", "请选择实例目录"));
         return;
       }
     }
@@ -1377,10 +1401,7 @@ export function InstancesManager<TAccount extends AccountLike>({
       !isExistingDir &&
       !formCopySourceInstanceId
     ) {
-      setFormError(
-        t("instances.form.copySourceRequired", "请选择复制来源实例"),
-      );
-      setFormErrorTick((prev) => prev + 1);
+      validation.report('copySource', t("instances.form.copySourceRequired", "请选择复制来源实例"));
       return;
     }
 
@@ -1391,8 +1412,7 @@ export function InstancesManager<TAccount extends AccountLike>({
       !isExistingDir &&
       !formBindAccountId
     ) {
-      setFormError(t("instances.form.bindRequired", "请选择要绑定的账号"));
-      setFormErrorTick((prev) => prev + 1);
+      validation.report('binding', t("instances.form.bindRequired", "请选择要绑定的账号"));
       return;
     }
 
@@ -2012,7 +2032,7 @@ export function InstancesManager<TAccount extends AccountLike>({
     try {
       if (isCodexApp) await preflightCodexProxyInstance(target.id);
       await stopInstance(target.id);
-      const latest = await refreshInstances();
+      const latest = await refreshInstances({ throwOnError: true });
       const refreshedTarget = latest.find((item) => item.id === target.id) || {
         ...target,
         running: false,
@@ -2052,7 +2072,11 @@ export function InstancesManager<TAccount extends AccountLike>({
     if (!confirmed) return;
     setBulkActionLoading(true);
     try {
-      const latest = await refreshInstances();
+      const latest = await refreshInstances({ throwOnError: true });
+      if (latest.length === 0) {
+        setMessage(null);
+        return;
+      }
       const stoppedIds = latest
         .filter((item) => !item.running)
         .map((item) => item.id);
@@ -2065,10 +2089,12 @@ export function InstancesManager<TAccount extends AccountLike>({
       replaceStartingInstances(stoppedIds);
 
       let startedCount = 0;
+      let skipped = false;
       for (const id of stoppedIds) {
-        const current = await refreshInstances();
+        const current = await refreshInstances({ throwOnError: true });
         const target = current.find((item) => item.id === id);
         if (!target || target.running) {
+          if (!target) skipped = true;
           unmarkInstanceStarting(id);
           continue;
         }
@@ -2083,13 +2109,19 @@ export function InstancesManager<TAccount extends AccountLike>({
           startedCount += 1;
           continue;
         }
-        if (outcome === "already-running" || outcome === "cancelled") {
+        if (outcome === "already-running") continue;
+        if (outcome === "cancelled") {
+          skipped = true;
           continue;
         }
         return;
       }
 
-      if (startedCount > 0) {
+      if (skipped) {
+        setMessage({ text: t("instances.messages.startSummary", {
+          started: startedCount, total: stoppedIds.length,
+        }) });
+      } else if (startedCount > 0) {
         setMessage({
           text: t("instances.messages.startedAll", "已启动所有未运行实例"),
         });
@@ -2587,6 +2619,7 @@ export function InstancesManager<TAccount extends AccountLike>({
             <Search size={16} className="search-icon" />
             <input
               type="text"
+              aria-label={t("instances.search")}
               placeholder={t("instances.search", "搜索实例")}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
@@ -2685,7 +2718,9 @@ export function InstancesManager<TAccount extends AccountLike>({
         <div
           className={`action-message${message.tone ? ` ${message.tone}` : ""}`}
         >
-          <span className="action-message-text">{message.text}</span>
+          <span className="action-message-text" role={message.tone === "error" ? "alert" : "status"} title={message.text}>
+            {message.text}
+          </span>
           <button
             className="action-message-close"
             onClick={() => setMessage(null)}
@@ -2696,8 +2731,25 @@ export function InstancesManager<TAccount extends AccountLike>({
         </div>
       )}
 
+      {statusIndex && instances.length > 0 && (
+        <ResultSegments<InstanceStatus | "all">
+          name={t("common.status")} value={statusFilter} onChange={setStatusFilter}
+          items={[
+            { value: 'all', count: matchingInstances.length, label: t('accounts.filters.all') },
+            ...(Object.keys(statusLabels) as InstanceStatus[]).filter(key => statusIndex.counts[key] || statusFilter === key)
+              .map((value): ResultSegment<InstanceStatus> => ({ value, count: statusIndex.counts[value], label: statusLabels[value] })),
+          ]}
+        />
+      )}
       {loading && instances.length === 0 ? (
         <div className="loading-state">{t("common.loading", "加载中...")}</div>
+      ) : instances.length === 0 && error ? (
+        <div className="empty-state">
+          <button className="btn btn-secondary" onClick={handleRefresh} disabled={refreshing || bulkActionLoading || restartingAll}>
+            <RefreshCw size={16} className={refreshing ? "icon-spin" : ""} />
+            {t("common.retry")}
+          </button>
+        </div>
       ) : sortedInstances.length === 0 ? (
         <div className="empty-state">
           <h3>{t("instances.empty.title", "还没有实例")}</h3>
@@ -2712,17 +2764,23 @@ export function InstancesManager<TAccount extends AccountLike>({
             {t("instances.actions.create", "新建实例")}
           </button>
         </div>
+      ) : filteredInstances.length === 0 ? (
+        <div className="empty-state">
+          <h3>{t("instances.noMatches")}</h3>
+          <button className="btn btn-secondary" onClick={() => { setSearchQuery(""); setStatusFilter("all"); }}>
+            {t("common.clear")}
+          </button>
+        </div>
       ) : (
         <div
           className={`instances-list${
             isCodexApp ? " instances-list-codex" : ""
           }`}
         >
-          {isCodexApp && <div className="codex-instances-scroll-hint">{t('common.scrollHorizontally')}</div>}
           <div className="instances-list-header">
             <div></div>
             <div>{t("instances.columns.instance", "实例")}</div>
-            <div></div>
+            <div>{t('common.status')}</div>
             <div>{t("instances.columns.email", "账号")}</div>
             {isCodexApp && <div>{t("instances.columns.speed", "速度")}</div>}
             <div>PID</div>
@@ -2741,24 +2799,9 @@ export function InstancesManager<TAccount extends AccountLike>({
               isInstanceStopping;
             const isTerminalLaunchInstance = usesTerminalLaunch(instance);
             const launchMode = resolveInstanceLaunchMode(instance);
-            const statusClass = restartingAll
-              ? "restarting"
-              : isInstanceStarting
-                ? "starting"
-                : instance.running
-                  ? "running"
-                  : isTerminalLaunchInstance && instance.lastLaunchedAt
-                    ? "ready"
-                    : "stopped";
-            const statusLabel = restartingAll
-              ? t("instances.status.restarting", "重启中")
-              : isInstanceStarting
-                ? t("instances.status.starting", "启动中")
-                : instance.running
-                  ? t("instances.status.running", "运行中")
-                  : isTerminalLaunchInstance && instance.lastLaunchedAt
-                    ? t("instances.status.ready", "已准备")
-                    : t("instances.status.stopped", "未运行");
+            const statusClass = statusIndex?.statuses.get(instance.id)
+              ?? instanceStatus(instance, isTerminalLaunchInstance, isInstanceStarting, restartingAll);
+            const statusLabel = statusLabels[statusClass];
             const canShowFloatingCard =
               Boolean(instance.bindAccountId) &&
               !accountMissing &&
@@ -2789,9 +2832,10 @@ export function InstancesManager<TAccount extends AccountLike>({
                 <Eye size={16} />
               </button>
             );
+            const locateFirst = instance.running && !isTerminalLaunchInstance;
             const startAction = (
               <button
-                className="icon-button"
+                className={!locateFirst ? "icon-button workspace-instance-primary" : "icon-button"}
                 title={t("instances.actions.start", "启动")}
                 onClick={() => handleStart(instance)}
                 disabled={
@@ -2799,11 +2843,20 @@ export function InstancesManager<TAccount extends AccountLike>({
                 }
               >
                 <Play size={16} />
+                {!locateFirst && <span className="workspace-truncate">{t("instances.actions.start")}</span>}
+              </button>
+            );
+            const locateAction = (
+              <button className="icon-button workspace-instance-primary"
+                title={t("instances.actions.openWindow")}
+                onClick={() => handleLocateInstance(instance)}
+                disabled={isInstanceBusy || restartingAll || bulkActionLoading}>
+                <ExternalLink size={15} /><span className="workspace-truncate">{t("instances.actions.openWindow")}</span>
               </button>
             );
             const windowActions = (
               <>
-                {!isTerminalLaunchInstance && (
+                {!isTerminalLaunchInstance && !locateFirst && (
                   <button
                     className="icon-button"
                     title={t("instances.actions.openWindow", "定位窗口")}
@@ -3001,25 +3054,14 @@ export function InstancesManager<TAccount extends AccountLike>({
                       <Link2 size={16} />
                     </button>
                   )}
-                  {isCodexApp ? (
-                    <>
-                      {startAction}
-                      {editAction}
-                      <ResponsiveDisclosure variant="row">
-                        {windowActions}
-                        {floatingAction}
-                        {deleteAction}
-                      </ResponsiveDisclosure>
-                    </>
-                  ) : (
-                    <>
-                      {floatingAction}
-                      {startAction}
-                      {windowActions}
-                      {editAction}
-                      {deleteAction}
-                    </>
-                  )}
+                  {locateFirst ? locateAction : startAction}
+                  {editAction}
+                  <ResponsiveDisclosure variant="row">
+                    {locateFirst && startAction}
+                    {windowActions}
+                    {floatingAction}
+                    {deleteAction}
+                  </ResponsiveDisclosure>
                 </div>
               </div>
             );
@@ -3029,9 +3071,9 @@ export function InstancesManager<TAccount extends AccountLike>({
 
       {deleteConfirmInstance && (
         <div className="modal-overlay">
-          <div ref={deleteConfirmDialogRef} className="modal" onClick={(event) => event.stopPropagation()}>
+          <div ref={deleteConfirmDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="instance-delete-title" className="modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
-              <h2>{t("instances.delete.title", "删除实例")}</h2>
+              <h2 id="instance-delete-title">{t("instances.delete.title", "删除实例")}</h2>
               <button
                 className="modal-close"
                 onClick={dismissDeleteConfirm}
@@ -3081,9 +3123,9 @@ export function InstancesManager<TAccount extends AccountLike>({
 
       {runningNoticeInstance && (
         <div className="modal-overlay">
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
+          <div ref={runningDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="instance-running-title" className="modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
-              <h2>{t("instances.runningDialog.title", "实例已在运行")}</h2>
+              <h2 id="instance-running-title">{t("instances.runningDialog.title", "实例已在运行")}</h2>
               <button
                 className="modal-close"
                 onClick={() => setRunningNoticeInstance(null)}
@@ -3128,19 +3170,11 @@ export function InstancesManager<TAccount extends AccountLike>({
       {showModal && (
         <div className="modal-overlay">
           <div
-            className="modal modal-lg instance-editor-modal"
+            ref={validation.dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="instance-editor-title" className="modal modal-lg instance-editor-modal"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={closeModal}
-                title={t("common.back", "返回")}
-                aria-label={t("common.back", "返回")}
-              >
-                <ChevronLeft size={14} />
-              </button>
-              <h2>
+              <h2 id="instance-editor-title">
                 {editing
                   ? t("instances.modal.editTitle", "编辑实例")
                   : t("instances.modal.createTitle", "新建实例")}
@@ -3154,10 +3188,12 @@ export function InstancesManager<TAccount extends AccountLike>({
               </button>
             </div>
             <div className="modal-body">
-              <div className="form-group">
-                <label>{t("instances.form.name", "实例名称")}</label>
+              <div className="form-group" data-dialog-field="name" tabIndex={-1}>
+                <label htmlFor="instance-name-input">{t("instances.form.name", "实例名称")}</label>
+                  {validation.message('name')}
                 <input
-                  className="form-input"
+                  id="instance-name-input" aria-invalid={validation.invalid('name') || undefined}
+                    aria-describedby={validation.description('name')} className="form-input"
                   value={formName}
                   onChange={(e) => handleNameChange(e.target.value)}
                   placeholder={t(
@@ -3228,11 +3264,13 @@ export function InstancesManager<TAccount extends AccountLike>({
               )}
 
               {!hidePathFieldInEditModal && (
-                <div className="form-group">
-                  <label>{t("instances.form.path", "实例目录")}</label>
+                <div className="form-group" data-dialog-field="path" tabIndex={-1}>
+                  <label htmlFor="instance-path-input">{t("instances.form.path", "实例目录")}</label>
+                  {validation.message('path')}
                   <div className="instance-path-row">
                     <input
-                      className="form-input"
+                      id="instance-path-input" aria-invalid={validation.invalid('path') || undefined}
+                    aria-describedby={validation.description('path')} className="form-input"
                       value={formPath}
                       onChange={(e) => setFormPath(e.target.value)}
                       placeholder={t(
@@ -3348,10 +3386,11 @@ export function InstancesManager<TAccount extends AccountLike>({
               {!editing &&
                 supportsInstanceInitialization &&
                 formInitMode === "copy" && (
-                  <div className="form-group">
+                  <div className="form-group" data-dialog-field="copySource" tabIndex={-1}>
                     <label>
                       {t("instances.form.copySource", "复制来源实例")}
                     </label>
+                  {validation.message('copySource')}
                     <SingleSelectDropdown
                       value={formCopySourceInstanceId}
                       onChange={setFormCopySourceInstanceId}
@@ -3405,13 +3444,14 @@ export function InstancesManager<TAccount extends AccountLike>({
                 )}
 
               {!editing ? (
-                <div className="form-group">
+                <div className="form-group" data-dialog-field="binding" tabIndex={-1}>
                   <label>
                     {t("instances.form.bindInject", "绑定账号")}
                     {formInitMode === "existingDir"
                       ? `（${t("instances.form.optional", "可选")}）`
                       : ""}
                   </label>
+                  {validation.message('binding')}
                   {renderFormAccountSelect({
                       value: formBindAccountId || null,
                       onChange: handleFormAccountChange,
@@ -3607,7 +3647,7 @@ export function InstancesManager<TAccount extends AccountLike>({
                 </div>
               )}
               {formError && (
-                <div className="form-error" ref={formErrorRef}>
+                <div className="form-error" ref={formErrorRef} role="alert">
                   {formError}
                 </div>
               )}

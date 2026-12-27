@@ -692,6 +692,7 @@ html[data-theme="dark"] .apikey-fun-page {
 }
 
 .apikey-fun-key-name-row .name-text {
+  min-width: 0;
   font-size: 13px;
   font-weight: 700;
   color: var(--ak-ink);
@@ -700,24 +701,42 @@ html[data-theme="dark"] .apikey-fun-page {
   white-space: nowrap;
 }
 
-.apikey-fun-key-name-row .edit-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border-radius: 6px;
-  color: #94a3b8;
-  opacity: 0;
-  transition: all 0.2s;
+.apikey-fun-key-item-actions .apikey-fun-key-rename {
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  border-radius: var(--ak-radius-sm);
 }
 
-.apikey-fun-key-item:hover .edit-icon-btn {
-  opacity: 1;
-}
-
-.apikey-fun-key-name-row .edit-icon-btn:hover {
+.apikey-fun-key-item-actions .apikey-fun-key-rename:hover:not(:disabled) {
   color: var(--ak-primary);
-  background: rgba(37, 99, 235, 0.08);
+  background: var(--bg-hover);
+}
+
+.apikey-fun-key-item-actions .apikey-fun-key-rename:disabled {
+  opacity: .5;
+}
+
+.apikey-fun-key-item button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.apikey-fun-copy-source {
+  position: fixed;
+  inset-inline-start: -100vw;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.apikey-fun-page .apikey-fun-copy-error {
+  display: block;
+  font-size: 12px;
+  color: var(--danger);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .apikey-fun-key-select small {
@@ -1028,17 +1047,6 @@ html[data-theme="dark"] .apikey-fun-key-item.active {
   box-shadow:
     0 12px 28px rgba(37, 99, 235, 0.16),
     inset 0 0 0 1px rgba(96, 165, 250, 0.08);
-}
-
-[data-theme="dark"] .apikey-fun-key-name-row .edit-icon-btn,
-html[data-theme="dark"] .apikey-fun-key-name-row .edit-icon-btn {
-  color: #64748b;
-}
-
-[data-theme="dark"] .apikey-fun-key-name-row .edit-icon-btn:hover,
-html[data-theme="dark"] .apikey-fun-key-name-row .edit-icon-btn:hover {
-  color: #bfdbfe;
-  background: rgba(59, 130, 246, 0.14);
 }
 
 [data-theme="dark"] .apikey-fun-rename-input,

@@ -88,11 +88,8 @@ async function settingsFixture(scope?: {
           moreMenuEntries: [{ targetPlatformId: 'codex', platformIds: ['codex'] }],
         }),
       },
-      '../stores/useSideNavLayoutStore': {
-        useSideNavLayoutStore: (select: (state: { mode: string; setMode: () => void }) => unknown) =>
-          select({ mode: 'classic', setMode: () => {} }),
-      },
       '../utils/claudeQuotaDisplayPreference': { setClaudeQuotaDisplayRemainingEnabled() {} },
+      '../components/AccountRefreshSettings': {},
       './SettingsPageView': {},
       './settings/PlatformSettingsSection': {},
       './settings/SettingsPresetDropdowns': {},

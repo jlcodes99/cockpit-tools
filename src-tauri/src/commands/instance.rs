@@ -51,6 +51,12 @@ pub async fn get_instance_defaults() -> Result<modules::instance::InstanceDefaul
 
 #[tauri::command]
 pub async fn list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("antigravity", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::instance::load_instance_store()?;
     let default_settings = store.default_settings.clone();
     let process_entries = modules::process::collect_antigravity_process_entries();

@@ -15,6 +15,7 @@ import {
   formatSessionUsageCount,
   formatSessionUsageTokensShort,
 } from '../../utils/codexSessionUsageFormat';
+import { SingleSelectDropdown } from '../SingleSelectDropdown';
 import { buildMonotoneSvgPath } from '../usage/usageMonotoneMath';
 import '../codex/CodexUsageTrend.css';
 import './AntigravityUsageTrend.css';
@@ -80,17 +81,20 @@ function bucketLabel(bucket: TimeBucketPoint, unknownTime: string): string {
 
 export function AntigravityUsageTrend({
   series,
+  metric,
+  onMetricChange,
   title,
   emptyLabel,
 }: {
   series: TimeBucketPoint[];
+  metric: AntigravityTrendMetric;
+  onMetricChange: (metric: AntigravityTrendMetric) => void;
   title?: string;
   emptyLabel?: string;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language || 'en';
   const chartId = useId().replace(/:/g, '');
-  const [metric, setMetric] = useState<AntigravityTrendMetric>('totalTokens');
   const [pointerIndex, setPointerIndex] = useState<number | null>(null);
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const chartWrapRef = useRef<HTMLDivElement>(null);
@@ -204,6 +208,7 @@ export function AntigravityUsageTrend({
     <section
       className="codex-usage-trend ag-usage-trend"
       aria-labelledby={chartId}
+      data-metric={metric}
     >
       <div className="codex-usage-trend__header">
         <div className="ag-usage-trend__heading">
@@ -212,27 +217,19 @@ export function AntigravityUsageTrend({
             {formatMetricValue(total, metric, lang)}
           </strong>
         </div>
-        <div
-          className="codex-usage-trend__metrics"
-          role="group"
-          aria-label={chartTitle}
-        >
-          {metricTabs.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className={`btn btn-secondary btn-sm${metric === value ? ' is-active' : ''}`}
-              aria-pressed={metric === value}
-              onClick={() => {
-                setMetric(value);
-                setPointerIndex(null);
-                setFocusIndex(null);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SingleSelectDropdown
+          className="ag-usage-trend__metric"
+          ariaLabel={chartTitle}
+          value={metric}
+          variant="compact"
+          menuWidth={220}
+          options={metricTabs.map(([value, label]) => ({ value, label }))}
+          onChange={value => {
+            onMetricChange(value as AntigravityTrendMetric);
+            setPointerIndex(null);
+            setFocusIndex(null);
+          }}
+        />
       </div>
 
       {points.length === 0 ? (
@@ -269,12 +266,12 @@ export function AntigravityUsageTrend({
               >
                 <stop
                   offset="0%"
-                  stopColor="var(--primary)"
+                  stopColor="var(--ag-series, var(--primary))"
                   stopOpacity="0.11"
                 />
                 <stop
                   offset="100%"
-                  stopColor="var(--primary)"
+                  stopColor="var(--ag-series, var(--primary))"
                   stopOpacity="0"
                 />
               </linearGradient>

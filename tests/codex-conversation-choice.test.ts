@@ -187,6 +187,31 @@ test('recent account remains factual and future choice changes only after the ma
   assert.match(f.overview(), /Recent\s+PRO.*自动选择/);
 });
 
+test('exhausted pinned quota offers an explicit return to automatic mode without stale poll rollback', () => {
+  const f = fixture();
+  f.input.badgeKind = 'codex';
+  f.input.selectedModel = 'gpt-6.3-astra';
+  f.advance(6000);
+  const selected = {driver:'codex', reference:first, name:'Pinned', plan:'team', exhausted:true, fiveHour:3, weekly:85};
+  const accountChoice = {revision:3,selected};
+  Object.assign(f.root.usageState,{[f.root.threadId]:{threadId:f.root.threadId,
+    accountChoice:{...accountChoice,binding:f.root.usageState.__binding.binding}}});
+  f.reply({accountChoice});
+  assert.match(f.overview(), /指定账号的额度已用尽.*恢复自动选择/);
+  assert.equal(f.requests.filter(request => request.choice?.target).length, 0);
+  const button = f.button('restore-auto');
+  button.onclick!();
+  button.onclick!();
+  assert.equal(f.requests.filter(request => request.choice?.target).length, 1);
+  assert.deepEqual(f.requests.at(-1)?.choice, {driver:'codex',page:0,target:'auto',revision:3});
+  assert.equal(f.dialog.footerChoice(f.root).selected.name, 'Pinned');
+  f.reply({accountChoice:{revision:4, selected:null}});
+  assert.doesNotMatch(f.overview(),/指定账号的额度已用尽/);
+  assert.equal(f.dialog.footerChoice(f.root).selected, null);
+  f.root.threadId = crypto.randomUUID();
+  assert.equal(f.dialog.footerChoice(f.root), null);
+});
+
 test('a timed-out save is not replayed and switching conversations rejects late responses', () => {
   const f = fixture();
   f.click('choose');
@@ -252,7 +277,7 @@ test('pagination and dismissal keep the list out of the overview height at 366 b
   assert.doesNotMatch(f.html(), /choice-trigger/);
 });
 
-async function draftFixture() {
+async function draftFixture(skipWithGit = false, workspaceKind = 'local') {
   const f = fixture();
   const threadId = f.root.threadId;
   const events: string[] = [];
@@ -262,7 +287,10 @@ async function draftFixture() {
       if (key in target) return target[key];
       if (key === 'getHostId') return () => 'local';
       if (key === 'startConversation') return async (_params: object, options: any) => {
-        await options.beforeFirstTurn({conversationId:threadId});
+        const context = {conversationId:threadId, workspaceKind, gitInfo:{branch:'main'}};
+        if (!(options.skipBeforeFirstTurnWithProjectGitInfo && workspaceKind !== 'projectless' && context.gitInfo)) {
+          await options.beforeFirstTurn(context);
+        }
         events.push('sent');
       };
     },
@@ -279,7 +307,7 @@ async function draftFixture() {
   assert.match(f.overview(),/New &lt;account&gt;/);
   assert.equal(f.requests.some(q => q.choice?.target),false);
   const send = () => manager.startConversation({useUserMessageAdmission:false},
-    {beforeFirstTurn:()=>events.push('native')});
+    {skipBeforeFirstTurnWithProjectGitInfo:skipWithGit, beforeFirstTurn:()=>events.push('native')});
   return {...f, events, send, threadId};
 }
 
@@ -299,6 +327,23 @@ test('home selection waits for the actual thread and binding acknowledgement bef
   await f.send();
   assert.deepEqual(f.events,['native','sent','native','sent']);
   assert.equal(f.requests.filter(q => q.choice?.target).length,1);
+});
+
+test('Git project fast path skips only native setup, never the draft account binding', async () => {
+  for (const workspace of ['local', 'projectless']) {
+    const f = await draftFixture(true, workspace);
+    const sent = f.send();
+    await new Promise(resolve => setImmediate(resolve));
+    const prior = workspace === 'local' ? [] : ['native'];
+    assert.deepEqual(f.events, prior);
+    const q = f.requests.at(-1)!;
+    assert.equal(q.choice.target, 'draft:' + first);
+    assert.equal(q.threadId, f.threadId);
+    f.root.usageState.__dialog = {[q.requestToken]:{...q,available:true,accountChoice:{revision:1,selected:member}}};
+    f.dialog.query(f.root);
+    await sent;
+    assert.deepEqual(f.events, [...prior, 'sent']);
+  }
 });
 
 test('failed draft binding prevents an accidental automatic first turn', async () => {

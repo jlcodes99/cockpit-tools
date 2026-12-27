@@ -4,9 +4,8 @@ import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/re
 
 for (const platform of ['antigravity', 'codex'] as const) {
   test(`${platform} keeps the newest layout on stale updates and supports retry after a failed write`, async (t) => {
-    const key = platform === 'codex' ? 'agtools.codex.accounts.overview_layout_mode'
-      : 'agtools.antigravity.accounts_overview_filters.view_mode';
-    const encode = (mode: string) => platform === 'codex' ? mode : JSON.stringify(mode);
+    const key = `agtools.${platform}.accounts_overview_filters.v2_view_mode`;
+    const encode = (mode: string) => JSON.stringify(mode);
     let stored = encode('compact');
     let message: { text: string } | null = null;
     const pending: ReturnType<typeof deferred<void>>[] = [];

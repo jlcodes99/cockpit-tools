@@ -1,0 +1,135 @@
+/* Keep native sizing, opacity and window drag regions on the compact monitor. */
+[data-workspace-ui] .floating-card-window {
+  --ws-float-alpha: calc(100% * var(--floating-card-background-opacity, 1));
+  --ws-float-fill: color-mix(in srgb, var(--ws-ground) var(--ws-float-alpha), transparent);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-workspace-ui] .floating-card-window .floating-card-shell {
+  background: color-mix(in srgb, var(--bg-surface) var(--ws-float-alpha), transparent);
+  border-radius: var(--radius-md);
+  border-color: var(--ws-edge);
+  box-shadow: none;
+}
+
+[data-workspace-ui] .floating-card-window .floating-card-shell::before { display: none; }
+[data-workspace-ui] .floating-card-shell :is(.floating-card-header, .floating-card-footer) {
+  background: var(--ws-float-fill);
+  border-color: var(--ws-edge);
+  flex: none;
+}
+
+[data-workspace-ui] .floating-card-shell :is(.floating-card-platform-icon, .floating-card-header-title,
+  .floating-card-account-name, .floating-card-inline-value, .floating-card-pager-text, .floating-card-close-confirm-title) {
+  color: var(--text-primary);
+  font-weight: 650;
+  letter-spacing: normal;
+}
+
+[data-workspace-ui] .floating-card-shell :is(.floating-card-account, .floating-card-empty-state, .floating-card-quota-panel) {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  padding: 4px;
+  flex: 1 0 auto;
+}
+[data-workspace-ui] .floating-card-shell .floating-card-quota-panel { padding-inline: 0; }
+[data-workspace-ui] .floating-card-shell .floating-card-quota-row + .floating-card-quota-row { border-color: var(--ws-edge); }
+
+[data-workspace-ui] .floating-card-shell :is(.floating-card-section-label, .floating-card-empty-text,
+  .floating-card-quota-label, .floating-card-quota-reset, .floating-card-close-confirm-message,
+  .floating-card-close-confirm-checkbox, .single-select-dropdown-arrow) {
+  color: var(--ws-quiet);
+  font-size: 10px;
+  letter-spacing: normal;
+  font-weight: 500;
+}
+
+[data-workspace-ui] .floating-card-shell :is(.floating-card-state-pill, .floating-card-meta-pill) {
+  color: var(--ws-ink);
+  background: color-mix(in srgb, var(--ws-active) var(--ws-float-alpha), transparent);
+  border: 0;
+  border-radius: var(--radius-sm);
+  letter-spacing: normal;
+}
+
+[data-workspace-ui] .floating-card-shell :is(.floating-card-quota-label, .floating-card-quota-value,
+  .floating-card-inline-value, .floating-card-state-pill, .tier-badge) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+[data-workspace-ui] .floating-card-shell .floating-card-state-pill { display: block; }
+[data-workspace-ui] .floating-card-shell .floating-card-quota-value { max-width: 60%; font-size: 11px; font-weight: 650; }
+[data-workspace-ui] .floating-card-shell .tier-badge { max-width: 48%; flex: none; }
+[data-workspace-ui] .floating-card-shell :is(.floating-card-quota-value--high, .floating-card-inline-value--high) { color: var(--text-positive); }
+[data-workspace-ui] .floating-card-shell :is(.floating-card-quota-value--medium, .floating-card-inline-value--medium,
+  .floating-card-quota-value--low, .floating-card-inline-value--low) { color: var(--text-caution); }
+[data-workspace-ui] .floating-card-shell :is(.floating-card-quota-value--critical, .floating-card-inline-value--critical) { color: var(--text-negative); }
+[data-workspace-ui] .floating-card-shell .floating-card-progress-track { background: var(--ws-edge); border-radius: var(--radius-full); }
+[data-workspace-ui] .floating-card-shell .floating-card-progress-bar--high { background: var(--success); }
+[data-workspace-ui] .floating-card-shell .floating-card-progress-bar--medium { background: var(--warning); }
+[data-workspace-ui] .floating-card-shell .floating-card-progress-bar--low { background: var(--warning-strong); }
+[data-workspace-ui] .floating-card-shell .floating-card-progress-bar--critical { background: var(--danger); }
+
+[data-workspace-ui] .floating-card-shell :is(.floating-card-icon-button, .floating-card-nav-button,
+  .floating-card-button, .floating-card-platform-lock, .floating-card-platform-dropdown .single-select-dropdown-trigger) {
+  appearance: none;
+  font-family: var(--font-sans);
+  color: var(--ws-quiet);
+  border-color: var(--ws-edge);
+  background: var(--ws-float-fill);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  letter-spacing: normal;
+  font-weight: 600;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+[data-workspace-ui] .floating-card-shell .floating-card-button.floating-card-button--primary {
+  background: var(--ws-ink);
+  color: var(--bg-surface);
+}
+[data-workspace-ui] .floating-card-shell :is(.floating-card-icon-button, .floating-card-nav-button,
+  .floating-card-button, .floating-card-platform-dropdown .single-select-dropdown-trigger):hover:not(:disabled) {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+  border-color: var(--primary);
+}
+[data-workspace-ui] .floating-card-shell :is(.floating-card-icon-button, .floating-card-nav-button,
+  .floating-card-button, .floating-card-platform-dropdown .single-select-dropdown-trigger):disabled {
+  color: var(--text-disabled);
+  background: var(--ws-float-fill);
+  cursor: not-allowed;
+}
+[data-workspace-ui] .floating-card-shell .floating-card-close-confirm-backdrop { background: var(--border-strong); }
+[data-workspace-ui] .floating-card-shell .floating-card-close-confirm {
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-sm);
+  border-color: var(--ws-edge);
+}
+[data-workspace-ui] .floating-card-shell .floating-card-close-confirm-checkbox input { accent-color: var(--primary); }
+[data-workspace-ui] .floating-card-shell .floating-card-error {
+  color: var(--text-negative);
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-surface));
+  border-color: var(--ws-edge);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+[data-workspace-ui] .floating-card-shell .floating-card-header { padding-inline: 8px; padding-block: 6px; }
+[data-workspace-ui] .floating-card-window:not(.floating-card-window--minimal) .floating-card-full-body { padding: 6px 8px; }
+[data-workspace-ui] .floating-card-shell .floating-card-account-name { font-size: 13px; color: var(--ws-ink); }
+[data-workspace-ui] .floating-card-shell .floating-card-quota-row { gap: 5px; }
+[data-workspace-ui] .floating-card-shell .floating-card-quota-row + .floating-card-quota-row { padding-top: 8px; margin-top: 3px; }
+[data-workspace-ui] .floating-card-shell .floating-card-quota-label { font-size: 11px; color: var(--text-primary); }
+[data-workspace-ui] .floating-card-shell .floating-card-quota-value { font-size: 13px; }
+[data-workspace-ui] .floating-card-shell .floating-card-progress-track { height: 5px; }
+[data-workspace-ui] .floating-card-shell .floating-card-minimal-quotas { gap: 7px; }
+[data-workspace-ui] .floating-card-shell .floating-card-minimal-quotas .floating-card-quota-top { align-items: center; }
+[data-workspace-ui] .floating-card-shell .floating-card-footer { padding: 6px 8px; }

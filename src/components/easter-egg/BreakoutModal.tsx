@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ALL_PLATFORM_IDS, PlatformId } from '../../types/platform';
 import { renderPlatformIcon } from '../../utils/platformMeta';
 import { readPlatformLayout } from '../../utils/uiPreferences';
-import { useEscClose } from '../../hooks/useEscClose';
+import { DialogSurface } from '../DialogFrame';
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
 import { hydrateDurableUiSettings, readDurableUiSetting, saveDurableUiSetting } from '../../utils/durableUiSettings';
 import './BreakoutModal.css';
@@ -1589,7 +1589,6 @@ function getHistoryRank(records: GameHistoryRecord[], targetId: string): number 
 
 export function BreakoutModal({ open, onMinimize, onTerminate }: BreakoutModalProps) {
   const { t } = useTranslation();
-  useEscClose(open, onTerminate);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const keysRef = useRef({ left: false, right: false });
   const isStartedRef = useRef(false);
@@ -2331,7 +2330,8 @@ export function BreakoutModal({ open, onMinimize, onTerminate }: BreakoutModalPr
 
   return (
     <div className="modal-overlay breakout-overlay">
-      <div className="breakout-modal" onClick={(event) => event.stopPropagation()}>
+      <DialogSurface className="breakout-modal" onDismiss={handleRequestClose}
+        aria-label={t(isStarted ? 'breakout.resumeGameNav' : 'breakout.startGame')} onClick={(event) => event.stopPropagation()}>
         <div
           className="breakout-stage"
           style={{ width: `${stageSize.width}px`, height: `${stageSize.height}px` }}
@@ -2488,7 +2488,8 @@ export function BreakoutModal({ open, onMinimize, onTerminate }: BreakoutModalPr
 
           {showCloseConfirm && (
             <div className="breakout-close-confirm">
-              <div className="breakout-close-confirm-card">
+              <DialogSurface className="breakout-close-confirm-card" onDismiss={() => setShowCloseConfirm(false)}
+                aria-label={t('breakout.closeConfirmTitle')}>
                 <div className="breakout-close-confirm-title">
                   {t('breakout.closeConfirmTitle', '结束本局？')}
                 </div>
@@ -2518,7 +2519,7 @@ export function BreakoutModal({ open, onMinimize, onTerminate }: BreakoutModalPr
                     {t('breakout.closeEnd', '结束并关闭')}
                   </button>
                 </div>
-              </div>
+              </DialogSurface>
             </div>
           )}
 
@@ -2666,7 +2667,7 @@ export function BreakoutModal({ open, onMinimize, onTerminate }: BreakoutModalPr
             </div>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

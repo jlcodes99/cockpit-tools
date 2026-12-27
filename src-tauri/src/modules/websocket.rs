@@ -112,6 +112,8 @@ pub enum WsMessage {
         refresh_token: String,
         access_token: Option<String>,
         expires_at: Option<i64>,
+        #[serde(flatten, skip_serializing)]
+        grant: crate::modules::import::SyncedGrant,
     },
 
     /// 请求删除账号（扩展端删除后同步）
@@ -935,10 +937,11 @@ async fn handle_client_message(
             auth_token,
             email,
             refresh_token,
+            grant,
             ..
         } => {
             let result = match require_ws_auth(auth_token.as_deref(), "add_account") {
-                Ok(()) => handle_add_account(&email, refresh_token).await,
+                Ok(()) => handle_add_account(&email, refresh_token, grant).await,
                 Err(error) => Err(error),
             };
             let response = match result {
@@ -1139,9 +1142,9 @@ fn get_current_account_info() -> Result<Option<AccountInfo>, String> {
 }
 
 /// 处理添加账号请求
-async fn handle_add_account(email: &str, refresh_token: String) -> Result<String, String> {
+async fn handle_add_account(email: &str, refresh_token: String, grant: crate::modules::import::SyncedGrant) -> Result<String, String> {
     let (token, verified_email) =
-        crate::modules::import::unified_import_token(refresh_token, Some(email)).await?;
+        crate::modules::import::import_synced_token(refresh_token, Some(email), grant.0).await?;
     tokio::task::spawn_blocking(move || {
         crate::modules::account::upsert_account(verified_email, None, token)
     })

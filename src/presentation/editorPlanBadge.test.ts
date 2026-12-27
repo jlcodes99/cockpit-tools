@@ -75,3 +75,23 @@ test('Trae and Solo keep the region-specific subscription returned by the select
     assert.deepEqual(badge(buildTraeAccountPresentation(source, t)), expected);
   }
 });
+
+test('Windsurf credit rows show compact amounts and distinguish zero from unavailable credits', () => {
+  const row = (status: Record<string, number>, key: string) =>
+    buildWindsurfAccountPresentation({ ...editor, windsurf_plan_status: status }, t)
+      .quotaItems.find(item => item.key === key);
+  const prompt = row({ availablePromptCredits: 20, usedPromptCredits: 5 }, 'prompt');
+  assert.equal(prompt?.valueText, '15 / 20');
+  assert.equal(prompt?.progressPercent, 25);
+  assert.equal(row({ availablePromptCredits: 20, usedPromptCredits: 20 }, 'prompt')?.valueText, '0 / 20');
+  assert.equal(row({ availableFlexCredits: 0 }, 'addon')?.valueText, '0');
+  assert.equal(row({ availableFlexCredits: 10, usedFlexCredits: 3 }, 'addon')?.valueText, '7');
+  assert.equal(row({}, 'credits_left')?.valueText, 'windsurf.credits.leftUnknown');
+  assert.equal(row({ availableFlexCredits: 0 }, 'credits_left')?.valueText, 'windsurf.credits.left');
+  for (const key of ['prompt', 'addon']) {
+    const unknown = row({}, key);
+    assert.equal(unknown?.valueText, 'common.none');
+    assert.equal(unknown?.left, undefined);
+    assert.equal(unknown?.showProgress, false);
+  }
+});

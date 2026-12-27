@@ -24,7 +24,6 @@ export function SettingsT3codePlatformPanel(
 
   return (
     <PlatformSettingsSection platformId="t3code" order={platformSettingsOrder.t3code} active={active} keepMounted={keepMounted}>
-      <div className="group-title">{t('settings.general.t3codeTitle', 'T3 Code 设置')}</div>
       <div className="settings-group">
         <T3codeNativeSettingsPanel />
 
@@ -39,6 +38,7 @@ export function SettingsT3codePlatformPanel(
           </div>
           <div className="row-control">
             <Switch
+              aria-label={t('settings.general.t3codeAppUiInjection')}
               checked={t3codeAppUiInjectionEnabled}
               onChange={(e) => setT3codeAppUiInjectionEnabled(e.target.checked)}
             />

@@ -1,10 +1,10 @@
+import { DialogSurface } from './DialogFrame';
 import { ReleaseMarkdown } from './ReleaseMarkdown';
 import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { VersionJumpInfo } from '../types/updater';
 import { X, Sparkles, PartyPopper } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useEscClose } from '../hooks/useEscClose';
 import { prependUpdaterReleaseHighlights } from '../utils/updaterReleaseNotes';
 import './UpdateNotification.css';
 
@@ -34,7 +34,6 @@ export const VersionJumpNotification: React.FC<VersionJumpNotificationProps> = (
     return () => { active = false; };
   }, [info.current_version]);
 
-  useEscClose(true, onClose);
 
   useEffect(() => {
     const perfWindow = window as Window & {
@@ -66,9 +65,9 @@ export const VersionJumpNotification: React.FC<VersionJumpNotificationProps> = (
 
   return (
     <div className="modal-overlay update-overlay">
-      <div className="modal update-modal" onClick={(e) => e.stopPropagation()}>
+      <DialogSurface onDismiss={onClose} aria-labelledby="version-jump-title" className="modal update-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2 className="update-modal-title">
+          <h2 id="version-jump-title" className="update-modal-title">
             <span className="update-icon version-jump-icon">
               <PartyPopper size={18} />
             </span>
@@ -104,7 +103,7 @@ export const VersionJumpNotification: React.FC<VersionJumpNotificationProps> = (
             {t('update_notification.gotIt', 'Got it!')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 };

@@ -694,6 +694,9 @@ impl ToolCatalog {
         } else {
             item["arguments"] =
                 json!(serde_json::to_string(&input).map_err(|_| invalid("Invalid function input"))?);
+            // ACP supplies validated JSON, not encrypted tool arguments. Without
+            // this marker Codex wraps the task in an opaque agent_message part.
+            super::agent_communication::declare_plaintext_message(&mut item);
         }
         Ok(item)
     }
@@ -1400,7 +1403,7 @@ fn automation_heartbeat(item: &Value) -> Option<&str> {
 // tool run by this thread. Keep the original envelope as plain user text.
 fn thread_delegation(item: &Value) -> Option<&str> {
     if item["type"] != "function_call_output"
-        || item["namespace"] != "codex_app"
+        || !matches!(item["namespace"].as_str(), Some("codex_app" | "codex_tui"))
         || !matches!(item["name"].as_str(), Some("create_thread" | "send_message_to_thread"))
         || item.get("call_id").is_some()
     {
@@ -1420,7 +1423,7 @@ fn heartbeat_rules(item: &Value) -> bool {
 
 // Codex may send declarations anywhere in the input. They are promoted
 // separately from the unmodified request and never represent a turn or receipt.
-fn additional_tools(item: &Value) -> bool {
+pub(super) fn additional_tools(item: &Value) -> bool {
     item["type"] == "additional_tools" && item["tools"].is_array() && item.get("call_id").is_none()
 }
 
@@ -1904,8 +1907,10 @@ mod client_input_tests {
     fn codex_delegation_preserves_user_history_and_real_tool_receipts() {
         let text = "<codex_delegation>\n<source_thread_id>thread</source_thread_id>\n<input>hello</input>\n</codex_delegation>";
         for model in ["antigravity/gemini-4-neon", "workbuddy/fixture-model"] {
-            for name in ["create_thread", "send_message_to_thread"] {
-                let mut event = json!({"type":"function_call_output","namespace":"codex_app",
+            for (namespace, name) in ["codex_app", "codex_tui"].into_iter().flat_map(|ns| {
+                ["create_thread", "send_message_to_thread"].map(|name| (ns, name))
+            }) {
+                let mut event = json!({"type":"function_call_output","namespace":namespace,
                     "name":name,"output":text});
                 let items = input_items(&json!({"model":model,"input":[event]})).unwrap();
                 assert!(user_delta(&items));
@@ -1919,7 +1924,7 @@ mod client_input_tests {
                 assert_eq!(user_prompt(turn).unwrap(), "follow up");
 
                 event["call_id"] = json!("call_1");
-                let call = json!({"type":"function_call","namespace":"codex_app","name":name,
+                let call = json!({"type":"function_call","namespace":namespace,"name":name,
                     "call_id":"call_1","arguments":"{}"});
                 let items = input_items(&json!({"model":model,"input":[call,event]})).unwrap();
                 assert_eq!(items, vec![call, event]);

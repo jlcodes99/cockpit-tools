@@ -25,6 +25,7 @@ function renderOverview(rememberFilters = true) {
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
     '../components/antigravity/AntigravityCompactQuotas': {},
+    '../components/antigravity/CompactGroupColorPicker': {},
     '../components/AntigravityLaunchDialog': {},
     '../components/codex/CodexPlatformLaunch': {},
     '../components/antigravity/AntigravityAccountProxyButton': {},

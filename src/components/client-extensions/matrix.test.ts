@@ -182,6 +182,39 @@ test('enabling in a batch never replaces a configured target or needs an unrelat
   assert.equal(overwrite.mcp[0].enableOnly, false);
 });
 
+test('skill order keeps the built-in pinned, counts platforms once per client and keeps filters usable', () => {
+  const entry = (skillId: string, ids: string[]) => ({
+    skillId, name: skillId, description: '', isBuiltin: skillId === 'cockpit-local', inLibrary: true,
+    canonicalSourceTargetId: COCKPIT_LIBRARY_SOURCE, hasVariantConflict: skillId === 'z',
+    placements: ids.map(targetId => ({
+      targetId, isSharedLink: false, disabled: false, fileCount: 1, skillPath: 'x', contentHash: 'a', matchesCanonical: true,
+    })),
+  });
+  const data: SkillsSnapshot = {
+    targets, warnings: [], entries: [
+      entry('z', ['work', 'Claude']), entry('b', ['default', 'work', 'test']),
+      entry('a', []), entry('cockpit-local', []),
+    ],
+  };
+  const ids = (rows: Row[]) => rows.map(row => row.id);
+  assert.deepEqual(ids(rowsFor(data)), ['cockpit-local', 'a', 'b', 'z']);
+  assert.deepEqual(ids(rowsFor(data, 'installed')), ['cockpit-local', 'b', 'z', 'a']);
+  const byCount = rowsFor(data, 'platforms');
+  assert.deepEqual(ids(byCount), ['cockpit-local', 'z', 'b', 'a']);
+  assert.deepEqual(ids(filterRows(byCount, '', true, [targets[1]])), ['z']);
+  const sources = [target('cache', 'plugin_cache'), target('shared', 'agents'), target('system', 'codex_system')];
+  const inventory = {
+    ...data,
+    targets: [...targets, ...sources],
+    entries: [...data.entries, entry('archive', sources.map(t => t.targetId))],
+  };
+  const ranked = rowsFor(inventory, 'installed');
+  assert.deepEqual(ids(ranked), ['cockpit-local', 'b', 'z', 'a', 'archive']);
+  assert.deepEqual(ids(ranked.filter(r => r.activeCount > 0)), ['b', 'z']);
+  assert.equal(ranked.find(r => r.id === 'b')?.platformCount, 1);
+  assert.deepEqual(ids(filterRows(ranked, 'archive', false, [sources[0]])), ['archive']);
+});
+
 test('shared skills group once for installation and show all affected names', () => {
   const pair = targets
     .slice(0, 2)

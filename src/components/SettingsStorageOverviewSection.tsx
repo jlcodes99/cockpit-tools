@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ChevronRight, Folder, HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -86,26 +86,55 @@ export function SettingsStorageOverviewSection({ active }: { active: boolean }) 
   const formatSize = (bytes: number, incomplete = false) =>
     `${incomplete ? '≥ ' : ''}${formatStorageSize(bytes, language)}`;
   const estimate = overview ? formatSize(overview.estimatedBytes, overview.incomplete) : '—';
+  // Host and instance locations are disjoint. Runtime packages are a detail
+  // of those locations, so they must not be added to this total again.
+  const distribution = useMemo(() => overview ? storageKinds.map(kind => ({
+    kind,
+    bytes: overview.locations.reduce((sum, location) => sum + location.sizes[kind], 0),
+  })).filter(item => item.bytes > 0) : [], [overview]);
   const close = () => setDialog(null);
   const scanStatus = busy ? t('settings.instanceCleanup.scanning') : !overview && !message ? t('common.noData') : null;
 
   return (
     <section className="storage-overview-section">
-      <h2 className="group-title">{t('settings.storageOverview.title')}</h2>
+      <h3 className="group-title" data-workspace-field="settings.storageOverview.title">
+        <HardDrive size={17} aria-hidden />{t('settings.storageOverview.title')}
+      </h3>
       <div className="settings-group">
-        <div className="settings-row storage-management-entry">
-          <span className="row-title">{t('settings.storageOverview.estimated')}</span>
+        <div className="settings-row storage-management-entry settings-storage-usage">
+          <div className="settings-storage-estimate">
+            <strong role="status">{busy && !overview ? t('settings.instanceCleanup.scanning') : estimate}</strong>
+            <span>{t('settings.storageOverview.estimated')}</span>
+          </div>
           <div className="storage-management-entry-actions">
-            <strong className="storage-management-size" role="status">
-              {busy && !overview ? t('settings.instanceCleanup.scanning') : estimate}
-            </strong>
             <button type="button" className="btn btn-secondary" aria-haspopup="dialog" onClick={() => setDialog('overview')}>
               {t('common.detail')}
             </button>
           </div>
+          {overview && distribution.length > 0 && (
+            <div className="settings-storage-distribution">
+              <div className="settings-storage-bar" aria-hidden="true">
+                {distribution.map(({ kind, bytes }) =>
+                  <span key={kind} data-kind={kind} style={{ flexGrow: bytes / overview.estimatedBytes }} />)}
+              </div>
+              <dl className="settings-storage-legend">
+                {distribution.map(({ kind, bytes }) => (
+                  <div key={kind} data-kind={kind}>
+                    <dt>{t(`settings.storageOverview.${kind}`)}</dt>
+                    <dd>{formatSize(bytes, overview.incomplete)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+          {overview?.incomplete && <p className="row-desc">{t('settings.storageOverview.partial')}</p>}
+          {message && !dialog && <p className="settings-storage-error" role="alert">
+            {message === 'STORAGE_SCAN_STALLED' ? t('settings.storageOverview.stalled') : message}
+            <button type="button" className="btn btn-secondary" onClick={() => void refresh()}>{t('common.retry')}</button>
+          </p>}
         </div>
         <div className="settings-row storage-management-entry">
-          <span className="row-title">{t('settings.instanceCleanup.title')}</span>
+          <span className="row-title" data-workspace-field="settings.instanceCleanup.title">{t('settings.instanceCleanup.title')}</span>
           <div className="storage-management-entry-actions">
             <button type="button" className="btn btn-secondary" aria-haspopup="dialog" onClick={() => setDialog('cleanup')}>
               {t('common.open')}

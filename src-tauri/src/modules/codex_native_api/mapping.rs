@@ -21,6 +21,7 @@ pub(super) use continuation::recover as recover_previous;
 
 #[derive(Clone)]
 pub(super) struct Prepared {
+    pub compaction_tools: Option<super::compaction_tools_cache::Injection>,
     pub reasoning_ceiling_proof: Option<crate::models::codex_local_access::CodexReasoningLevel>,
     pub execution: super::execution::Execution,
     pub route: Route,
@@ -862,6 +863,9 @@ async fn finalize(
     })?;
     let mut context = selection.context;
     let selected = selection.route;
+    if let Some(prediction) = &context.prediction {
+        prediction.check(state, &selected).await?;
+    }
     let mapping_enabled = context.restrict_session_mapping(selected.uses_codex_session_mapping());
     let request = selection.request;
     let mut body = selection.body;
@@ -926,10 +930,17 @@ async fn finalize(
     let identity = state.identity.clone();
     let account_id = selected.continuity_id().to_owned();
     let owner_id = selected.owner_id.clone();
-    let (mut body, headers, binding) = super::blocking::run_prepared(state, move || {
+    let tool_scope = if !compact && !context.generated_session && image_route_request.is_none() {
+        super::compaction_tools_cache::eligible_scope(caller, &selected, &request, &body)
+    } else { None };
+    let summary = tool_scope.is_some() && super::identity::is_summary_request(&source_headers, &source_body)?;
+    let tools_cache = state.compaction_tools.clone();
+    let max_bytes = state.options.max_body_bytes;
+    let (mut body, headers, binding, compaction_tools) = super::blocking::run_prepared(state, move || {
         let binding =
             identity.rewrite(&context, &account_id, &owner_id, &mut headers, &mut body)?;
-        Ok::<_, ServiceError>((body, headers, binding))
+        let tools = tool_scope.and_then(|key| tools_cache.prepare(key, summary, &body, max_bytes));
+        Ok::<_, ServiceError>((body, headers, binding, tools))
     })
     .await?;
     let mut headers = headers;
@@ -952,6 +963,7 @@ async fn finalize(
         apply_route_service_tier(&mut body, &source_headers, selected.default_service_tier.as_ref());
     }
     Ok(Prepared {
+        compaction_tools,
         reasoning_ceiling_proof: None,
         execution,
         route: selected,

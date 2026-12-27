@@ -415,11 +415,37 @@ fn write_account_profile(
         .map_err(|_| QuotaError::Io)
 }
 
-fn verify_profile(path: &Path, email: &str) -> Result<(), QuotaError> {
+fn read_profile_log(path: &Path) -> io::Result<Vec<u8>> {
     let mut log = Vec::new();
-    File::open(path.join("cli.log"))
-        .and_then(|file| file.take(OUTPUT_LIMIT).read_to_end(&mut log))
-        .map_err(|_| QuotaError::IdentityMismatch)?;
+    match File::open(path.join("cli.log")) {
+        Ok(file) => {
+            file.take(OUTPUT_LIMIT).read_to_end(&mut log)?;
+            if !log.trim_ascii().is_empty() {
+                return Ok(log);
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    // agy 1.6.4 leaves cli.log empty in the temporary profile. Only the
+    // newest timestamped log can attest to the current account.
+    let mut newest = None;
+    for entry in fs::read_dir(path.join("log"))? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|s| s.starts_with("cli-") && s.ends_with(".log")) {
+            newest = newest.max(Some(entry.path()));
+        }
+    }
+    log.clear();
+    File::open(newest.ok_or(io::ErrorKind::NotFound)?)?
+        .take(OUTPUT_LIMIT)
+        .read_to_end(&mut log)?;
+    Ok(log)
+}
+
+fn verify_profile(path: &Path, email: &str) -> Result<(), QuotaError> {
+    let log = read_profile_log(path).map_err(|_| QuotaError::IdentityMismatch)?;
     let identity =
         parse_identity(&String::from_utf8_lossy(&log)).ok_or(QuotaError::IdentityMismatch)?;
     if identity.uses_file_storage && identity.email.eq_ignore_ascii_case(email.trim()) {
@@ -1111,6 +1137,52 @@ echo 1.5.29
         assert!(verify_profile(profile.path(), "QUOTA@example.invalid").is_ok());
         assert_eq!(
             verify_profile(profile.path(), "other@example.invalid"),
+            Err(QuotaError::IdentityMismatch)
+        );
+    }
+
+    #[test]
+    fn falls_back_to_newest_rotated_cli_log_when_cli_log_is_empty_or_missing() {
+        let profile = tempfile::tempdir().unwrap();
+        let log_dir = profile.path().join("log");
+        fs::create_dir_all(&log_dir).unwrap();
+        // Empty cli.log matches agy 1.6.4 behavior.
+        fs::write(profile.path().join("cli.log"), "").unwrap();
+
+        let old_log = "composite_token_storage.go:267] Using file-based token storage\nserver_oauth.go:390] applyAuthResult: email=other@example.invalid, authMethod=consumer\n";
+        let new_log = "composite_token_storage.go:267] Using file-based token storage\nserver_oauth.go:390] applyAuthResult: email=quota@example.invalid, authMethod=consumer\n";
+        fs::write(log_dir.join("cli-20261225_190000.log"), old_log).unwrap();
+        fs::write(log_dir.join("cli-20261225_195050.log"), new_log).unwrap();
+        assert!(verify_profile(profile.path(), "QUOTA@example.invalid").is_ok());
+        assert_eq!(
+            verify_profile(profile.path(), "other@example.invalid"),
+            Err(QuotaError::IdentityMismatch)
+        );
+
+        // Missing cli.log also reads the newest rotated log.
+        fs::remove_file(profile.path().join("cli.log")).unwrap();
+        assert!(verify_profile(profile.path(), "quota@example.invalid").is_ok());
+
+        // Non-empty cli.log must not fall back to rotated logs.
+        fs::write(
+            profile.path().join("cli.log"),
+            "server_oauth.go:390] applyAuthResult: email=other@example.invalid\n",
+        )
+        .unwrap();
+        assert_eq!(
+            verify_profile(profile.path(), "quota@example.invalid"),
+            Err(QuotaError::IdentityMismatch)
+        );
+
+        // Rotated log missing file-storage marker fails closed.
+        fs::remove_file(profile.path().join("cli.log")).unwrap();
+        fs::write(
+            log_dir.join("cli-20261225_195959.log"),
+            "server_oauth.go:390] applyAuthResult: email=quota@example.invalid\n",
+        )
+        .unwrap();
+        assert_eq!(
+            verify_profile(profile.path(), "quota@example.invalid"),
             Err(QuotaError::IdentityMismatch)
         );
     }

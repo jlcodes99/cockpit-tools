@@ -1,3 +1,4 @@
+import { DialogSurface } from '../DialogFrame';
 import { containsWithScrollbar } from '../../utils/scrollbarContainment';
 import {
   ChevronDown,
@@ -153,7 +154,7 @@ function CustomContextDialog({
   const { t } = useTranslation();
   return createPortal(
     <div className="codex-experimental-model-custom-context-overlay">
-      <div
+      <DialogSurface onDismiss={onClose}
         className="codex-experimental-model-custom-context-modal"
         role="dialog"
         aria-modal="true"
@@ -272,7 +273,7 @@ function CustomContextDialog({
             {t("common.confirm", "确认")}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body,
   );
@@ -770,22 +771,6 @@ export function CodexExperimentalModelEditor({
     onValidationChange?.(validationError);
   }, [onValidationChange, validationError]);
 
-  useEffect(() => {
-    if (!managerOpen && !customContextDraft) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (customContextDraft) {
-        setCustomContextDraft(null);
-        return;
-      }
-      setManagerOpen(false);
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [customContextDraft, managerOpen]);
-
   const updateModel = (
     index: number,
     field: keyof CodexExperimentalModelDefinition,
@@ -984,9 +969,7 @@ export function CodexExperimentalModelEditor({
   const editorContent = (
     <div className="codex-experimental-model-editor">
       <div className="codex-experimental-model-editor__header">
-        <span>
-          {t("codex.experimentalModelCatalog.models.title", "模型列表")}
-        </span>
+        {mode === "inline" && <span>{t("codex.experimentalModelCatalog.models.title")}</span>}
         <div className="codex-experimental-model-editor__header-actions">
           {transferButton}
           {resetAvailable && (
@@ -1441,6 +1424,7 @@ export function CodexExperimentalModelEditor({
                   && <small role="alert" className="codex-experimental-model-editor__error">{t("codex.experimentalModels.defaultReasoningInvalid")}</small>}
               </div>
               <div className="codex-experimental-model-editor__effort">
+                <span className="codex-experimental-model-editor__field-label">{t("codex.experimentalModels.ultraReasoning")}</span>
                 <SingleSelectDropdown
                   value={model.ultra_reasoning_effort ?? ""}
                   className="codex-experimental-model-effort-select"
@@ -1623,137 +1607,101 @@ export function CodexExperimentalModelEditor({
   );
 
   if (mode === "summary") {
+    const modelLabel = t("codex.experimentalModelCatalog.models.model");
+    const detailLabels = [
+      t("codex.experimentalModelCatalog.models.reasoning"),
+      t("codex.experimentalModels.defaultReasoning"),
+      t("codex.experimentalModels.ultraReasoning"),
+      t("codex.experimentalModelCatalog.models.contextConfig"),
+    ];
+    const defaultLabel = t("codex.experimentalModelCatalog.models.default");
+    const follow = t("codex.experimentalModels.defaultReasoningFollow");
     return (
       <>
         <div className="codex-experimental-model-summary">
           <div className="codex-experimental-model-summary__header">
-            <span>
-              {t("codex.experimentalModelCatalog.models.title", "模型列表")}
-            </span>
+            <span>{t("codex.experimentalModelCatalog.models.title")} · {models.length}</span>
             <div className="codex-experimental-model-editor__header-actions">
-            {transferButton}
-            <button
-              type="button"
-              className="codex-experimental-model-summary__manage"
-              onClick={() => setManagerOpen(true)}
-              disabled={disabled}
-            >
-              {t("codex.experimentalModelCatalog.models.manage", "管理")}
-            </button>
+              {transferButton}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm codex-experimental-model-summary__manage"
+                onClick={() => setManagerOpen(true)}
+                disabled={disabled}
+              >
+                {t("codex.experimentalModelCatalog.models.manage")}
+              </button>
             </div>
           </div>
           {embeddedCatalogNotice}
-          <div
-            className={`codex-experimental-model-summary__table-head${
-              showModelSource ? " has-source" : ""
-            }`}
-            aria-hidden="true"
-          >
-            <span className="codex-experimental-model-editor__drag-head" />
-            <span>
-              {t("codex.experimentalModelCatalog.models.modelId", "模型 ID")}
-            </span>
-            <span>
-              {t("codex.experimentalModelCatalog.models.displayName", "展示名")}
-            </span>
-            {showModelSource && (
-              <span>{t("codex.experimentalModelCatalog.models.source")}</span>
-            )}
-            <span>
-              {t("codex.experimentalModelCatalog.models.reasoning", "推理强度")}
-            </span>
-            <span title={t("codex.experimentalModels.defaultReasoning")}>{t("codex.experimentalModels.defaultReasoning")}</span>
-            <span title={t("codex.experimentalModels.ultraReasoning")}>{t("codex.experimentalModels.ultraReasoning")}</span>
-            <span>
-              {t(
-                "codex.experimentalModelCatalog.models.contextConfig",
-                "上下文与压缩",
-              )}
-            </span>
-            <span>
-              {t("codex.experimentalModelCatalog.models.default", "默认")}
-            </span>
-          </div>
-          <div
-            className={`codex-experimental-model-summary__list${
-              draggingModelId ? " is-sorting" : ""
-            }`}
-          >
-            {models.map((model, index) => {
-              const source = resolveModelSource?.(model.model_id);
-              return (
-              <div
-                className={`codex-experimental-model-summary__row${
-                  showModelSource ? " has-source" : ""
-                }${
-                  draggingModelId === model.model_id ? " is-dragging" : ""
-                }`}
-                key={rowKey(model)}
-                onMouseEnter={() => handleReorderDragMove(index)}
-              >
-                <button
-                  type="button"
-                  className="codex-experimental-model-editor__drag-handle"
-                  disabled={disabled}
-                  onMouseDown={(event) =>
-                    handleReorderDragStart(event, model.model_id)
-                  }
-                  title={t(
-                    "platformLayout.dragHandleLabel",
-                    "拖动排序",
-                  )}
-                  aria-label={t(
-                    "platformLayout.dragHandleLabel",
-                    "拖动排序",
-                  )}
-                >
-                  <GripVertical size={12} strokeWidth={1.75} />
-                </button>
-                <code>{model.model_id}</code>
-                <span className="codex-experimental-model-summary__name">
-                  {model.display_name || model.model_id}
-                </span>
-                {source && (
-                  <ModelSourceBadge className="codex-experimental-model-summary__source" source={source} />
-                )}
-                <span className="codex-experimental-model-summary__reasoning">
-                  {model.reasoning_efforts?.length
-                    ? sortCodexReasoningEfforts(model.reasoning_efforts).map(reasoningLabel).join("、")
-                    : t(
-                        "codex.experimentalModelCatalog.models.followOfficial",
-                        "跟随官方",
-                      )}
-                </span>
-                <span className="codex-experimental-model-summary__reasoning">
-                  {model.default_reasoning_effort ? reasoningLabel(model.default_reasoning_effort)
-                    : t("codex.experimentalModels.defaultReasoningFollow")}
-                </span>
-                <span className="codex-experimental-model-summary__reasoning">
-                  {model.ultra_reasoning_effort ? reasoningLabel(model.ultra_reasoning_effort)
-                    : effectiveEfforts[model.model_id]?.includes("ultra")
-                      ? t("codex.experimentalModels.defaultReasoningFollow")
-                      : "—"}
-                </span>
-                <span className="codex-experimental-model-summary__context">
-                  {contextLabel(model)}
-                </span>
-                <span
-                  className={`codex-experimental-model-summary__default${
-                    defaultModelId === model.model_id ? " is-active" : ""
-                  }`}
-                >
-                  {defaultModelId === model.model_id
-                    ? t("codex.experimentalModelCatalog.models.default", "默认")
-                    : "—"}
-                </span>
+          {models.length === 0 ? (
+            <p className="codex-experimental-model-editor__hint">{t("common.noData")}</p>
+          ) : (
+            <div className={`codex-experimental-model-summary__list${draggingModelId ? " is-sorting" : ""}`}
+              tabIndex={0} role="region" aria-label={t("codex.experimentalModelCatalog.models.title")}>
+              <div className={`codex-experimental-model-summary__table-head${showModelSource ? " has-source" : ""}`}
+                aria-hidden="true">
+                <span />
+                <span title={modelLabel}>{modelLabel}</span>
+                {showModelSource && <span>{t("codex.experimentalModelCatalog.models.source")}</span>}
+                {detailLabels.map((label, index) => <span key={index} title={label}>{label}</span>)}
               </div>
-              );
-            })}
-          </div>
+              {models.map((model, index) => {
+                const source = resolveModelSource?.(model.model_id);
+                const name = model.display_name || model.model_id;
+                const details = [
+                  model.reasoning_efforts?.length
+                    ? sortCodexReasoningEfforts(model.reasoning_efforts).map(reasoningLabel).join("、")
+                    : t("codex.experimentalModelCatalog.models.followOfficial"),
+                  model.default_reasoning_effort ? reasoningLabel(model.default_reasoning_effort) : follow,
+                  model.ultra_reasoning_effort ? reasoningLabel(model.ultra_reasoning_effort)
+                    : effectiveEfforts[model.model_id]?.includes("ultra") ? follow : "—",
+                  contextLabel(model),
+                ];
+                return (
+                  <div
+                    className={`codex-experimental-model-summary__row${showModelSource ? " has-source" : ""}${draggingModelId === model.model_id ? " is-dragging" : ""}`}
+                    key={rowKey(model)}
+                    onMouseEnter={() => handleReorderDragMove(index)}
+                  >
+                    <button
+                      type="button"
+                      className="codex-experimental-model-editor__drag-handle"
+                      disabled={disabled}
+                      onMouseDown={(event) => handleReorderDragStart(event, model.model_id)}
+                      title={t("platformLayout.dragHandleLabel")}
+                      aria-label={t("platformLayout.dragHandleLabel")}
+                    >
+                      <GripVertical size={12} strokeWidth={1.75} />
+                    </button>
+                    <div className="codex-experimental-model-summary__identity">
+                      <div>
+                        <strong title={name}>{name}</strong>
+                        {defaultModelId === model.model_id && (
+                          <span role="img" title={defaultLabel} aria-label={defaultLabel}>
+                            <Star size={12} fill="currentColor" aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                      {model.model_id !== name && <code title={model.model_id}>{model.model_id}</code>}
+                    </div>
+                    {source && <ModelSourceBadge className="codex-experimental-model-summary__source" source={source} />}
+                    {details.map((value, column) => (
+                      <span className="codex-experimental-model-summary__detail" key={column}
+                        title={`${detailLabels[column]} · ${value}`}>
+                        <span>{detailLabels[column]}</span>
+                        <span>{value}</span>
+                      </span>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
         {managerOpen && (
           <div className="codex-experimental-model-manager-overlay">
-            <div
+            <DialogSurface onDismiss={() => setManagerOpen(false)}
               className="codex-experimental-model-manager-modal"
               role="dialog"
               aria-modal="true"
@@ -1773,7 +1721,7 @@ export function CodexExperimentalModelEditor({
                 </button>
               </div>
               {editorContent}
-            </div>
+            </DialogSurface>
           </div>
         )}
         {customContextDraft && (

@@ -1,15 +1,15 @@
+import { CheckinAccountIdentity } from './CheckinAccountIdentity';
 /**
  * TraeWork CN 签到弹窗
  *
  * 基于 CodebuddySuiteCheckinModal 模式，适配 Trae 的签到 API。
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import {
   X,
-  ChevronLeft,
   Gift,
   CheckCircle,
   XCircle,
@@ -28,9 +28,11 @@ import {
   getTraeAutoCheckinConfigAsync,
   saveTraeAutoCheckinConfigAsync,
   TRAE_AUTO_CHECKIN_CONFIG_CHANGED_EVENT,
+  TRAE_AUTO_CHECKIN_STATUS_CHANGED_EVENT,
   type TraeAutoCheckinConfig,
 } from '../../services/traeAutoCheckinService';
-import { useEscClose } from '../../hooks/useEscClose';
+import { useEscCloseTopmost } from '../../hooks/useEscClose';
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { TraeAutoCheckinConfigModal } from './TraeAutoCheckinConfigModal';
 
 type CheckinUiState = 'loading' | 'available' | 'claimed' | 'inactive' | 'error';
@@ -66,6 +68,7 @@ function emptyAccountState(uiState: CheckinUiState = 'loading'): AccountCheckinS
 
 interface TraeCheckinModalProps {
   accounts: TraeAccount[];
+  platformId: 'trae_cn' | 'trae_solo_cn';
   platformLabel: string;
   onClose: () => void;
   onCheckinComplete?: () => void;
@@ -73,16 +76,20 @@ interface TraeCheckinModalProps {
 
 export function TraeCheckinModal({
   accounts,
+  platformId,
   platformLabel,
   onClose,
   onCheckinComplete,
 }: TraeCheckinModalProps) {
   const { t } = useTranslation();
-  useEscClose(true, onClose);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [accountStates, setAccountStates] = useState<Record<string, AccountCheckinState>>({});
+  const confirmedRevision = useRef(new Map<string, number>());
   const [checkAllLoading, setCheckAllLoading] = useState(false);
   const [refreshLoading, setRefreshLoading] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
+  useEscCloseTopmost(true, onClose, dialogRef);
+  useModalFocusTrap(dialogRef, true, true, !showConfigModal);
   const [autoCheckinConfig, setAutoCheckinConfig] = useState<TraeAutoCheckinConfig>(() =>
     getTraeAutoCheckinConfig(),
   );
@@ -125,13 +132,41 @@ export function TraeCheckinModal({
     [],
   );
 
+  // A successful automatic claim may arrive while the initial read or a
+  // manual refresh is still outstanding. Do not let that stale read undo it.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<Record<string, TraeCheckinStatusResult>>(TRAE_AUTO_CHECKIN_STATUS_CHANGED_EVENT, ({ payload }) => {
+      if (disposed) return;
+      const confirmed = Object.entries(payload).filter(([, result]) => result.checked_in);
+      for (const [id] of confirmed) {
+        confirmedRevision.current.set(id, (confirmedRevision.current.get(id) ?? 0) + 1);
+      }
+      setAccountStates(previous => {
+        const next = { ...previous };
+        for (const [id, status] of confirmed) {
+          if (previous[id]) next[id] = { ...previous[id], status, uiState: 'claimed', error: null };
+        }
+        return next;
+      });
+    }).then(stop => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }).catch(err => console.warn('[TraeAutoCheckin] status listener failed', err));
+    return () => { disposed = true; unlisten?.(); };
+  }, []);
+
   const fetchStatus = useCallback(
     async (accountId: string) => {
+      const revision = confirmedRevision.current.get(accountId);
       updateAccountState(accountId, { error: null, uiState: 'loading' });
       try {
         const status = await getTraeCheckinStatus(accountId);
+        if (revision !== confirmedRevision.current.get(accountId)) return;
         updateAccountState(accountId, { status, uiState: resolveUiState(status), error: null });
       } catch (err) {
+        if (revision !== confirmedRevision.current.get(accountId)) return;
         const errMsg = err instanceof Error ? err.message : String(err);
         updateAccountState(accountId, {
           status: null,
@@ -159,6 +194,7 @@ export function TraeCheckinModal({
 
   const handleCheck = useCallback(
     async (accountId: string) => {
+      const revision = confirmedRevision.current.get(accountId);
       updateAccountState(accountId, { checkingIn: true, error: null });
       try {
         const result = await claimTraeCheckin(accountId);
@@ -170,10 +206,18 @@ export function TraeCheckinModal({
         });
         onCheckinComplete?.();
       } catch (err) {
+        if (revision !== confirmedRevision.current.get(accountId)) {
+          updateAccountState(accountId, { checkingIn: false });
+          return;
+        }
         const errMsg = err instanceof Error ? err.message : String(err);
         // 领取失败后回查状态：9095 已签到等场景服务端已幂等处理
         try {
           const status = await getTraeCheckinStatus(accountId);
+          if (revision !== confirmedRevision.current.get(accountId)) {
+            updateAccountState(accountId, { checkingIn: false });
+            return;
+          }
           const uiState = resolveUiState(status);
           updateAccountState(accountId, {
             status,
@@ -184,7 +228,7 @@ export function TraeCheckinModal({
         } catch {
           updateAccountState(accountId, {
             checkingIn: false,
-            error: errMsg,
+            error: revision === confirmedRevision.current.get(accountId) ? errMsg : null,
           });
         }
       }
@@ -194,25 +238,28 @@ export function TraeCheckinModal({
 
   const handleCheckAll = useCallback(async () => {
     setCheckAllLoading(true);
-    const targetIds: string[] = [];
+    const targetIds = new Map<string, number | undefined>();
     await Promise.allSettled(
       accounts.map(async (account) => {
         try {
+          const revision = confirmedRevision.current.get(account.id);
           const status = await getTraeCheckinStatus(account.id);
+          if (revision !== confirmedRevision.current.get(account.id)) return;
           updateAccountState(account.id, {
             status,
             uiState: resolveUiState(status),
             error: null,
           });
           if (!status.checked_in && status.active !== false) {
-            targetIds.push(account.id);
+            targetIds.set(account.id, revision);
           }
         } catch (err) {
           console.warn('[TraeCheckin] 一键签到预检失败:', account.id, err);
         }
       }),
     );
-    await Promise.allSettled(targetIds.map((accountId) => handleCheck(accountId)));
+    await Promise.allSettled([...targetIds].map(([id, revision]) =>
+      revision === confirmedRevision.current.get(id) ? handleCheck(id) : undefined));
     setCheckAllLoading(false);
   }, [accounts, handleCheck, updateAccountState]);
 
@@ -238,20 +285,15 @@ export function TraeCheckinModal({
 
   return (
     <div className="modal-overlay">
-      <div className="modal-content checkin-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef} className="modal-content checkin-modal"
+        role="dialog" aria-modal="true" aria-labelledby="daily-checkin-title" tabIndex={-1}
+      >
         <div className="modal-header">
-          <button
-            className="btn btn-secondary icon-only"
-            onClick={onClose}
-            title={t('common.back', '返回')}
-            aria-label={t('common.back', '返回')}
-          >
-            <ChevronLeft size={14} />
-          </button>
-          <h2>
+          <h2 id="daily-checkin-title">
             <CalendarCheck size={20} /> {t('trae.checkin.modalTitle', '每日签到')} - {platformLabel}
           </h2>
-          <button className="modal-close" onClick={onClose}>
+          <button aria-label={t('common.close')} className="modal-close" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
@@ -354,11 +396,7 @@ export function TraeCheckinModal({
                       uiState === 'inactive' ? 'inactive' : ''
                     }`}
                   >
-                    <div className="checkin-account-info">
-                      <span className="checkin-account-name" title={displayEmail}>
-                        {displayEmail}
-                      </span>
-                    </div>
+                    <CheckinAccountIdentity platform={platformId} account={account} name={displayEmail} />
 
                     <div className="checkin-account-status">
                       {uiState === 'loading' && (
@@ -403,18 +441,13 @@ export function TraeCheckinModal({
 
                     <div className="checkin-account-action">
                       {state.checkingIn ? (
-                        <button className="btn btn-primary btn-sm" disabled>
+                        <button className="btn btn-secondary btn-sm" disabled>
                           <Loader2 size={14} className="animate-spin" />
                           {t('workbuddy.checkin.button.loading', '签到中...')}
                         </button>
-                      ) : uiState === 'claimed' ? (
-                        <button className="btn btn-ghost btn-sm" disabled>
-                          <CheckCircle size={14} />
-                          {t('workbuddy.checkin.claimed', '已领取')}
-                        </button>
                       ) : uiState === 'available' ? (
                         <button
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-secondary btn-sm"
                           onClick={() => void handleCheck(account.id)}
                         >
                           <Gift size={14} />
@@ -428,12 +461,7 @@ export function TraeCheckinModal({
                           <RefreshCw size={14} />
                           {t('workbuddy.checkin.retry', '重试')}
                         </button>
-                      ) : (
-                        <button className="btn btn-ghost btn-sm" disabled>
-                          <Ban size={14} />
-                          {t('workbuddy.checkin.inactive', '不可用')}
-                        </button>
-                      )}
+                      ) : null}
                     </div>
 
                     {state.error && uiState !== 'claimed' && (
@@ -450,12 +478,12 @@ export function TraeCheckinModal({
 
         <div className="modal-footer checkin-modal-footer">
           <button
-            className="btn btn-secondary icon-only"
+            className="btn btn-secondary"
             onClick={() => setShowConfigModal(true)}
             title={t('workbuddy.checkin.autoCheckinSettings', '自动签到设置')}
             aria-label={t('workbuddy.checkin.autoCheckinSettings', '自动签到设置')}
           >
-            <Settings size={14} />
+            <Settings size={14} /> {t('workbuddy.checkin.autoCheckinSettings', '自动签到设置')}
           </button>
           <button className="btn btn-secondary" onClick={onClose}>
             {t('common.close', '关闭')}

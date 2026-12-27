@@ -1,6 +1,12 @@
+import { DialogFrame, DialogSurface } from '../components/DialogFrame';
+import { useDialogControls } from '../hooks/useDialogControls';
+import { AccountListError } from '../components/AccountListError';
 import { CodexSwitchThresholds } from '../components/codex/CodexSwitchThresholds';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { CodexAcpPoolQuota } from "../components/codex/CodexAcpPoolQuota";
+import { CodexSourceComparison } from '../components/codex/CodexPlatformAccount';
+import { acpSource } from '../services/acpCodexService';
+import { SelectionCompare } from '../components/workspace/features/SelectionCompare';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -34,8 +40,9 @@ import { formatCodexQuotaPoolPlanLabel, formatCodexQuotaPoolPercent, formatCodex
 import { getMfaOtpToken } from "../utils/mfaVault";
 import type { CodexExportFormat } from "../utils/codexExportFormats";
 import type { CodexAccountsViewProps } from "./CodexAccountsView";
-import { CodexAddAccountDialog } from "./CodexAddAccountDialog";
 import { useCodexPelicanStore } from "../stores/useCodexPelicanStore";
+import { CodexRelayProbe, RelayProbeSelection } from '../components/codex/CodexRelayProbe';
+import { canProbeRelay } from '../components/codex/relayProbeRun';
 import { AccountRecycleJob } from "../components/AccountRecycleJob";
 import { AccountRecycleBinButton, AccountRecycleBinModal } from "../components/AccountRecycleBinModal";
 import { emitAccountsChanged } from "../utils/accountSyncEvents";
@@ -45,8 +52,11 @@ import { filterCodexSavedProviders } from "./codexAccountsControllerModel";
 
 /** 渲染 CodexAccountsView 的 activeTab === "overview" 业务面板。 */
 export function CodexAccountsOverviewPanel(
-  props: CodexAccountsViewProps & { onOpenSessionUsage: () => void },
+  props: CodexAccountsViewProps & { isRemoteEnvironment: boolean; onOpenSessionUsage: () => void },
 ) {
+  // The gateway and its profile belong to this computer, even when SSH shares the account list.
+  const local = !props.isRemoteEnvironment;
+  const serviceVisible = local && props.localAccessEntryVisible;
   const { message: hideEntryError, scrollKey: hideEntryErrorScrollKey, set: setHideEntryError } =
     useModalErrorState();
   const {
@@ -188,7 +198,6 @@ export function CodexAccountsOverviewPanel(
     handleUpdateLocalAccessUpstreamProxyConfig,
     hasActiveOverviewFilters,
     hasDetectableFullQuotaWakeupAccounts,
-    hasGroupEntryCards,
     instanceGateways,
     instanceGatewaysError,
     instanceGatewaysLoading,
@@ -198,7 +207,7 @@ export function CodexAccountsOverviewPanel(
     stopInstanceGateway,
     restartInstanceGateway,
     includeExportSensitiveNotes,
-    inlineFolderCards,
+    renderServiceEntry,
     isAllFilteredSelectionActive,
     isAllPaginatedSelected,
     isCustomSortActive,
@@ -257,6 +266,7 @@ export function CodexAccountsOverviewPanel(
     reloadLocalAccessState,
     renderCompactRows,
     renderGridCards,
+    presentForComparison,
     renderGroupTableRows,
     renderTableRows,
     reportExportModalError,
@@ -374,6 +384,8 @@ export function CodexAccountsOverviewPanel(
       </div>
     );
   };
+  const noteOpen = Boolean(activeAccountNoteMode && !(props.accountNotePausedForReauth && props.showAddModal));
+  const noteDialog = useDialogControls(noteOpen, closeAccountNoteModal, !activeAccountNoteSaving);
   const noteMfaInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!activeAccountNoteMode || !accountNoteFieldErrors.twoFactorSecret) return;
@@ -384,6 +396,7 @@ export function CodexAccountsOverviewPanel(
     return () => window.cancelAnimationFrame(frame);
   }, [activeAccountNoteMode, accountNoteFieldErrors.twoFactorSecret]);
   const quickSwitchDialogRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(quickSwitchDialogRef, Boolean(quickSwitchAccountId));
   useEscCloseTopmost(Boolean(quickSwitchAccountId), closeQuickSwitchModal, quickSwitchDialogRef);
   const [quickSwitchProviderSearch, setQuickSwitchProviderSearch] = useState("");
   const visibleQuickSwitchProviders = filterCodexSavedProviders(managedProviders, quickSwitchProviderSearch);
@@ -394,9 +407,19 @@ export function CodexAccountsOverviewPanel(
   useModalFocusTrap(resetCreditDialogRef, Boolean(resetCreditConfirmAccount));
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
   const recycleBinButton = <AccountRecycleBinButton key="recycle" onOpen={() => setRecycleBinOpen(true)} />;
-  const [compactToolbar, setCompactToolbar] = useState(false);
+
   const hasOverviewToolbar = overviewAccounts.length > 0 || codexGroups.length > 0;
+  const cleanErrors = errorAccountIds.length > 0 && (
+    <button type="button" className="btn btn-danger icon-only codex-overview-clear-error-btn"
+      onClick={handleClearErrorAccounts}
+      title={`${t("messages.cleanErrorAccountsAction")} (${errorAccountIds.length})`}>
+      <CircleAlert size={14} />
+    </button>
+  );
+  const selectedRelayIds = selected.size ? overviewAccounts
+    .filter(account => selected.has(account.id) && canProbeRelay(account)).map(account => account.id) : [];
   const secondaryActions = [
+    selectedRelayIds.length > 0 && <RelayProbeSelection key="relay" ids={selectedRelayIds} />,
     <button type="button" key="test" className="btn btn-secondary" onClick={() => useCodexPelicanStore.getState().open([...selected])}>
       <Play size={14} /><span>{t('pelican.title')}</span>
     </button>,
@@ -418,6 +441,7 @@ export function CodexAccountsOverviewPanel(
   useModalScrollLock(Boolean(quickSwitchAccountId || resetCreditConfirmAccount));
   return (
         <>
+          <CodexRelayProbe accounts={overviewAccounts} present={resolvePresentation} mask={maskAccountText} />
           {recycleBinOpen && <AccountRecycleBinModal
             onClose={() => setRecycleBinOpen(false)}
             maskAccountText={maskAccountText}
@@ -428,16 +452,16 @@ export function CodexAccountsOverviewPanel(
           />}
           {message && (
             <div
-              className={`message-bar ${message.tone === "error" ? "error" : "success"}`}
+              className={`message-bar ${message.tone === "error" ? "error" : "success"}`} role={message.tone === 'error' ? 'alert' : 'status'}
             >
               {message.text}
-              <button onClick={() => setMessage(null)}>
+              <button aria-label={t('common.close')} onClick={() => setMessage(null)}>
                 <X size={14} />
               </button>
             </div>
           )}
 
-          <AccountOverviewToolbar className="codex-overview-tools" compactBelow={920} onCompactChange={setCompactToolbar}>
+          <AccountOverviewToolbar className="codex-overview-tools">
             <div className="toolbar-left">
               <div className="search-box">
                 <Search size={16} className="search-icon" />
@@ -642,16 +666,18 @@ export function CodexAccountsOverviewPanel(
                 />
               </button>
               <ResponsiveDisclosure>
-                {compactToolbar && hasOverviewToolbar && secondaryActions}
-                <button
-                  type="button"
-                  className="btn btn-secondary icon-only"
-                  onClick={props.onOpenSessionUsage}
-                  title={t("codex.sessionUsage.title")}
-                  aria-label={t("codex.sessionUsage.title")}
-                >
-                  <BarChart3 size={14} aria-hidden="true" />
-                </button>
+                {hasOverviewToolbar && secondaryActions}
+                {local && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary icon-only"
+                    onClick={props.onOpenSessionUsage}
+                    title={t("codex.sessionUsage.title")}
+                    aria-label={t("codex.sessionUsage.title")}
+                  >
+                    <BarChart3 size={14} aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   className="btn btn-secondary icon-only"
                   onClick={togglePrivacyMode}
@@ -689,6 +715,7 @@ export function CodexAccountsOverviewPanel(
                   </button>
                 )}
                 <QuickSettingsPopover type="codex" />
+                {hasOverviewToolbar && cleanErrors}
               </ResponsiveDisclosure>
             </div>
           </AccountOverviewToolbar>
@@ -699,11 +726,12 @@ export function CodexAccountsOverviewPanel(
                 <label className="codex-overview-select-all">
                   <input
                     type="checkbox"
+                    aria-label={t('common.selectPage')}
                     checked={isAllPaginatedSelected}
                             disabled={!paginatedAccounts.some((account) => !isCodexChatgptPlanAccount(account))}
                     onChange={handleToggleSelectAllPaginated}
                   />
-                  <span>{t("common.selectAll", "全选")}</span>
+                  <span>{t("common.selectPage")}</span>
                 </label>
                 {selected.size > 0 && !isAllFilteredSelectionActive && (
                   <>
@@ -774,16 +802,6 @@ export function CodexAccountsOverviewPanel(
               </div>
 
               <div className="codex-overview-selection-actions">
-                {!compactToolbar && secondaryActions}
-                {errorAccountIds.length > 0 && (
-                  <button
-                    className="btn btn-danger icon-only codex-overview-clear-error-btn"
-                    onClick={handleClearErrorAccounts}
-                    title={`${t("messages.cleanErrorAccountsAction", "清理 ERROR 账号")} (${errorAccountIds.length})`}
-                  >
-                    <CircleAlert size={14} />
-                  </button>
-                )}
                 {selected.size > 0 && (
                   <>
                     <button
@@ -820,12 +838,21 @@ export function CodexAccountsOverviewPanel(
             </div>
           )}
 
+          {hasOverviewToolbar && !isAllFilteredSelectionActive && (
+            <SelectionCompare rows={overviewAccounts} checked={selected} currentId={overviewCurrentAccountId}
+              platform="codex" mask={maskAccountText} present={presentForComparison}
+              renderSource={(account, current) => acpSource(account) && (
+                <CodexSourceComparison account={account} mask={maskAccountText} current={current} />
+              )} />
+          )}
+          {serviceVisible && renderServiceEntry(Boolean(props.active && !props.showAddModal))}
+          <AccountListError error={store.error} retry={store.fetchAccounts} />
           {loading && overviewAccounts.length === 0 ? (
             <div className="loading-container">
               <RefreshCw size={24} className="loading-spinner" />
               <p>{t("common.loading", "加载中...")}</p>
             </div>
-          ) : overviewAccounts.length === 0 && !hasGroupEntryCards ? (
+          ) : store.error && overviewAccounts.length === 0 && !serviceVisible ? null : overviewAccounts.length === 0 && !serviceVisible ? (
             <div className="empty-state">
               <Globe size={48} />
               <h3>{t("common.shared.empty.title", "暂无账号")}</h3>
@@ -852,22 +879,18 @@ export function CodexAccountsOverviewPanel(
                 </button>
                 <EmptyGuide platform="codex" />
                 {recycleBinButton}
-                <button
-                  className="btn btn-secondary"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent("app-request-navigate", {
-                        detail: "manual",
-                      }),
-                    )
-                  }
-                >
-                  <BookOpen size={16} />
-                  {t("manual.navTitle", "功能使用手册")}
-                </button>
+                {local && (
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => window.dispatchEvent(new CustomEvent("app-request-navigate", { detail: "manual" }))}
+                  >
+                    <BookOpen size={16} />
+                    {t("manual.navTitle", "功能使用手册")}
+                  </button>
+                )}
               </div>
             </div>
-          ) : filteredAccounts.length === 0 && !hasGroupEntryCards ? (
+          ) : filteredAccounts.length === 0 && !serviceVisible ? (
             <div className="empty-state">
               <h3>{t("common.shared.noMatch.title", "没有匹配的账号")}</h3>
               {recycleBinButton}
@@ -978,11 +1001,6 @@ export function CodexAccountsOverviewPanel(
               )}
               {overviewLayoutMode === "compact" ? (
                 <>
-                  {inlineFolderCards && (
-                    <div className="codex-group-entry-grid">
-                      {inlineFolderCards}
-                    </div>
-                  )}
                   {groupByTag ? (
                     <div className="tag-group-list">
                       {tagLayout.visible.map(
@@ -1022,21 +1040,17 @@ export function CodexAccountsOverviewPanel(
                         >
                           <input
                             type="checkbox"
+                            aria-label={t('common.selectPage')}
                             checked={isAllPaginatedSelected}
                             disabled={!paginatedAccounts.some((account) => !isCodexChatgptPlanAccount(account))}
                             onChange={handleToggleSelectAllPaginated}
                           />
-                          {t("common.selectAll", "全选")}
+                          {t("common.selectPage")}
                         </label>
                       </div>
                     )}
                   {groupByTag ? (
                     <>
-                      {inlineFolderCards && (
-                        <div className="codex-group-entry-grid">
-                          {inlineFolderCards}
-                        </div>
-                      )}
                       <div className="tag-group-list">
                         {tagLayout.visible.map(
                           ({ groupKey, items, totalCount }, index) => (
@@ -1052,18 +1066,12 @@ export function CodexAccountsOverviewPanel(
                     </>
                   ) : (
                     <div className="codex-accounts-grid">
-                      {inlineFolderCards}
                       {renderGridCards(paginatedAccounts)}
                     </div>
                   )}
                 </div>
               ) : groupByTag ? (
                 <>
-                  {inlineFolderCards && (
-                    <div className="codex-group-entry-grid">
-                      {inlineFolderCards}
-                    </div>
-                  )}
                   <div className="account-table-container grouped">
                     <table className="account-table codex-overview-table">
                       <caption>{t('common.scrollHorizontally')}</caption>
@@ -1073,6 +1081,7 @@ export function CodexAccountsOverviewPanel(
                             {showOverviewSelectionBar ? null : (
                               <input
                                 type="checkbox"
+                                aria-label={t('common.selectPage')}
                                 checked={isAllPaginatedSelected}
                             disabled={!paginatedAccounts.some((account) => !isCodexChatgptPlanAccount(account))}
                                 onChange={handleToggleSelectAllPaginated}
@@ -1113,11 +1122,6 @@ export function CodexAccountsOverviewPanel(
                 </>
               ) : (
                 <>
-                  {inlineFolderCards && (
-                    <div className="codex-group-entry-grid">
-                      {inlineFolderCards}
-                    </div>
-                  )}
                   <div className="account-table-container">
                     <table className="account-table codex-overview-table">
                       <caption>{t('common.scrollHorizontally')}</caption>
@@ -1127,6 +1131,7 @@ export function CodexAccountsOverviewPanel(
                             {showOverviewSelectionBar ? null : (
                               <input
                                 type="checkbox"
+                                aria-label={t('common.selectPage')}
                                 checked={isAllPaginatedSelected}
                             disabled={!paginatedAccounts.some((account) => !isCodexChatgptPlanAccount(account))}
                                 onChange={handleToggleSelectAllPaginated}
@@ -1174,18 +1179,16 @@ export function CodexAccountsOverviewPanel(
             onNextPage={pagination.goToNextPage}
           />
 
-          {<CodexAddAccountDialog {...props} />}
-
-
           {quickSwitchAccountId && createPortal(
             <div className="modal-overlay codex-account-dialog-overlay">
               <div
-                ref={quickSwitchDialogRef}
+                ref={quickSwitchDialogRef} role="dialog" tabIndex={-1} aria-modal="true"
+                aria-labelledby="codex-switch-provider-title"
                 className="modal-content codex-add-modal codex-api-key-edit-modal codex-account-dialog"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="modal-header">
-                  <h2>{t("codex.quickSwitch.title", "快速切换供应商")}</h2>
+                  <h2 id="codex-switch-provider-title">{t("codex.quickSwitch.title", "快速切换供应商")}</h2>
                   <button
                     className="modal-close"
                     onClick={closeQuickSwitchModal}
@@ -1379,13 +1382,13 @@ export function CodexAccountsOverviewPanel(
 
           {showCustomSortModal && (
             <div className="modal-overlay">
-              <div
+              <DialogSurface onDismiss={() => setShowCustomSortModal(false)} aria-labelledby="codex-custom-sort-title"
                 className="modal codex-custom-sort-modal"
                 onClick={(event) => event.stopPropagation()}
               >
                 <div className="modal-header">
                   <div>
-                    <h2>
+                    <h2 id="codex-custom-sort-title">
                       {t("common.shared.sort.customModalTitle")}
                     </h2>
                     <p className="codex-custom-sort-modal-desc">
@@ -1553,7 +1556,7 @@ export function CodexAccountsOverviewPanel(
                     {t("common.confirm", "确认")}
                   </button>
                 </div>
-              </div>
+              </DialogSurface>
             </div>
           )}
 
@@ -1658,27 +1661,11 @@ export function CodexAccountsOverviewPanel(
             onCopySavedPath={copyFormattedExportSavedPath}
           />
 
-          {showLocalAccessQuotaStatsModal && (
+          {local && showLocalAccessQuotaStatsModal && (
             <div className="modal-overlay codex-local-access-stats-overlay">
-              <div
-                className="modal codex-local-access-stats-modal"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <div className="modal-header">
-                  <h2>
-                    {t(
-                      "codex.localAccess.quotaPool.modalTitle",
-                      "API 服务额度池",
-                    )}
-                  </h2>
-                  <button
-                    className="modal-close"
-                    onClick={() => setShowLocalAccessQuotaStatsModal(false)}
-                    aria-label={t("common.close", "关闭")}
-                  >
-                    <X />
-                  </button>
-                </div>
+              <DialogFrame className="modal codex-local-access-stats-modal"
+                title={t("codex.localAccess.quotaPool.modalTitle", "API 服务额度池")}
+                onClose={() => setShowLocalAccessQuotaStatsModal(false)}>
                 <div className="modal-body">
                   {localAccessQuotaPoolSummary.visiblePlans.length === 0 && !localAccessQuotaPoolSummary.platforms.length ? (
                     <div className="codex-local-access-stats-empty">
@@ -1729,36 +1716,15 @@ export function CodexAccountsOverviewPanel(
                     {t("common.confirm", "确认")}
                   </button>
                 </div>
-              </div>
+              </DialogFrame>
             </div>
           )}
 
-          {showLocalAccessHideConfirm && (
+          {local && showLocalAccessHideConfirm && (
             <div className="modal-overlay codex-local-access-hide-confirm-overlay">
-              <div
-                className="modal codex-local-access-hide-confirm-modal"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <div className="modal-header">
-                  <h2>
-                    {t(
-                      "codex.localAccess.hideEntryAction",
-                      "关闭 API 服务入口",
-                    )}
-                  </h2>
-                  <button
-                    className="modal-close"
-                    onClick={() => {
-                      if (localAccessHideSubmitting) return;
-                      setHideEntryError(null);
-                      setShowLocalAccessHideConfirm(false);
-                    }}
-                    aria-label={t("common.close", "关闭")}
-                    disabled={localAccessHideSubmitting}
-                  >
-                    <X />
-                  </button>
-                </div>
+              <DialogFrame className="modal codex-local-access-hide-confirm-modal"
+                title={t("codex.localAccess.hideEntryAction", "关闭 API 服务入口")}
+                onClose={() => { setHideEntryError(null); setShowLocalAccessHideConfirm(false); }} closeDisabled={localAccessHideSubmitting}>
                 <div className="modal-body">
                   <p className="codex-local-access-hide-confirm-desc">
                     {t(
@@ -1818,18 +1784,18 @@ export function CodexAccountsOverviewPanel(
                       : t("common.confirm", "确认")}
                   </button>}
                 </div>
-              </div>
+              </DialogFrame>
             </div>
           )}
 
           {pendingWebSessionImport && (
             <div className="modal-overlay codex-local-access-hide-confirm-overlay codex-local-access-risk-notice-overlay">
-              <div
+              <DialogSurface onDismiss={() => setPendingWebSessionImport(null)} aria-labelledby="codex-import-notice-title"
                 className="modal codex-local-access-hide-confirm-modal codex-local-access-risk-notice-modal"
                 onClick={(event) => event.stopPropagation()}
               >
                 <div className="modal-header">
-                  <h2>
+                  <h2 id="codex-import-notice-title">
                     <CircleAlert size={18} />
                     {t(
                       "codex.webSessionImport.noticeTitle",
@@ -1907,7 +1873,7 @@ export function CodexAccountsOverviewPanel(
                     )}
                   </button>
                 </div>
-              </div>
+              </DialogSurface>
             </div>
           )}
 
@@ -2093,17 +2059,9 @@ export function CodexAccountsOverviewPanel(
 
           {deleteConfirm && (
             <div className="modal-overlay">
-              <div className="modal" onClick={(e) => e.stopPropagation()}>
-                <div className="modal-header">
-                  <h2>{t("common.recycleBin.move")}</h2>
-                  <button
-                    className="modal-close"
-                    onClick={() => !batchDeleteBusy && setDeleteConfirm(null)}
-                    aria-label={t("common.close", "关闭")}
-                  >
-                    <X />
-                  </button>
-                </div>
+              <DialogFrame className="modal"
+                title={t("common.recycleBin.move")}
+                onClose={() => setDeleteConfirm(null)} closeDisabled={batchDeleteBusy}>
                 <div className="modal-body">
                   <ModalErrorMessage
                     message={batchDeleteModalError || deleteConfirmError}
@@ -2129,23 +2087,15 @@ export function CodexAccountsOverviewPanel(
                       : t("common.recycleBin.move")}
                   </button>
                 </div>
-              </div>
+              </DialogFrame>
             </div>
           )}
 
           {tagDeleteConfirm && (
             <div className="modal-overlay">
-              <div className="modal" onClick={(e) => e.stopPropagation()}>
-                <div className="modal-header">
-                  <h2>{t("common.confirm")}</h2>
-                  <button
-                    className="modal-close"
-                    onClick={() => !deletingTag && setTagDeleteConfirm(null)}
-                    aria-label={t("common.close", "关闭")}
-                  >
-                    <X />
-                  </button>
-                </div>
+              <DialogFrame className="modal"
+                title={t("common.confirm")}
+                onClose={() => setTagDeleteConfirm(null)} closeDisabled={deletingTag}>
                 <div className="modal-body">
                   <ModalErrorMessage
                     message={tagDeleteConfirmError}
@@ -2180,30 +2130,15 @@ export function CodexAccountsOverviewPanel(
                       : t("common.confirm")}
                   </button>
                 </div>
-              </div>
+              </DialogFrame>
             </div>
           )}
 
           {groupDeleteConfirm && (
             <div className="modal-overlay">
-              <div
-                className="modal"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <div className="modal-header">
-                  <h2>{t("accounts.groups.deleteTitle")}</h2>
-                  <button
-                    className="modal-close"
-                    onClick={() => {
-                      if (deletingGroup) return;
-                      setGroupDeleteConfirm(null);
-                      setGroupDeleteError(null);
-                    }}
-                    aria-label={t("common.close", "关闭")}
-                  >
-                    <X />
-                  </button>
-                </div>
+              <DialogFrame className="modal"
+                title={t("accounts.groups.deleteTitle")}
+                onClose={() => { setGroupDeleteConfirm(null); setGroupDeleteError(null); }} closeDisabled={deletingGroup}>
                 <div className="modal-body">
                   <ModalErrorMessage
                     message={groupDeleteError}
@@ -2234,7 +2169,7 @@ export function CodexAccountsOverviewPanel(
                     {t("common.delete")}
                   </button>
                 </div>
-              </div>
+              </DialogFrame>
             </div>
           )}
 
@@ -2249,16 +2184,15 @@ export function CodexAccountsOverviewPanel(
             onSave={handleSaveTags}
           />
 
-          {activeAccountNoteMode &&
-            !(props.accountNotePausedForReauth && props.showAddModal) &&
+          {noteOpen &&
             createPortal(
               <div className="modal-overlay">
                 <div
-                  className="modal codex-account-note-modal"
+                  {...noteDialog} aria-labelledby="codex-note-title" className="modal codex-profile-note-modal"
                   onClick={(event) => event.stopPropagation()}
                 >
                   <div className="modal-header">
-                    <h2>{t("codex.accountNote.title", "账号备注")}</h2>
+                    <h2 id="codex-note-title">{t("codex.accountNote.title", "账号备注")}</h2>
                     <button
                       className="modal-close"
                       onClick={closeAccountNoteModal}
@@ -2268,7 +2202,7 @@ export function CodexAccountsOverviewPanel(
                       <X />
                     </button>
                   </div>
-                  <div className="modal-body">
+                  <div className="modal-body account-note-editor">
                     <ModalErrorMessage
                       message={accountNoteError}
                       scrollKey={accountNoteErrorScrollKey}
@@ -2292,7 +2226,7 @@ export function CodexAccountsOverviewPanel(
                           disabled={activeAccountNoteSaving} />
                       </label>
                     )}
-                    <div className="codex-account-note-field">
+                    <div className={`codex-account-note-field${activeAccountNoteMode === "account" ? "" : " account-note-wide"}`}>
                       <span>{t("common.shared.columns.email", "邮箱")}</span>
                       {activeAccountNoteMode === "pendingOAuth" ? (
                         <>
@@ -2379,7 +2313,7 @@ export function CodexAccountsOverviewPanel(
                       )}
                     </div>
                     {props.reauthorizeAccountNoteEmail && !props.showAddModal && (
-                      <div className="codex-account-note-field">
+                      <div className="account-note-reauthorize">
                         <small className="codex-account-note-field-hint">
                           {t("codex.accountNote.refreshEmailHint")}
                         </small>
@@ -2395,8 +2329,28 @@ export function CodexAccountsOverviewPanel(
                         </div>
                       </div>
                     )}
+                    <label className="codex-account-note-field account-note-wide">
+                      <span>
+                        {t("codex.accountNote.otherNoteLabel", "其他备注")}
+                      </span>
+                      <textarea
+                        className="codex-account-note-textarea"
+                        value={activeAccountNoteForm.note}
+                        onChange={(event) => {
+                          updateActiveAccountNoteForm({
+                            note: event.target.value,
+                          });
+                        }}
+                        placeholder={t(
+                          "codex.accountNote.placeholder",
+                          "其他交付备注、辅助邮箱或账号说明",
+                        )}
+                        disabled={activeAccountNoteSaving}
+                        rows={2}
+                      />
+                    </label>
                     {activeAccountUsesPersonalAccessToken ? (
-                      <label className="codex-account-note-field">
+                      <label className="codex-account-note-field account-note-wide">
                         <span>
                           {t(
                             "codex.accountNote.workspaceIdLabel",
@@ -2947,26 +2901,6 @@ export function CodexAccountsOverviewPanel(
                         onChange={switchThresholds => updateActiveAccountNoteForm({ switchThresholds })}
                       />
                     )}
-                    <label className="codex-account-note-field">
-                      <span>
-                        {t("codex.accountNote.otherNoteLabel", "其他备注")}
-                      </span>
-                      <textarea
-                        className="codex-account-note-textarea"
-                        value={activeAccountNoteForm.note}
-                        onChange={(event) => {
-                          updateActiveAccountNoteForm({
-                            note: event.target.value,
-                          });
-                        }}
-                        placeholder={t(
-                          "codex.accountNote.placeholder",
-                          "其他交付备注、辅助邮箱或账号说明",
-                        )}
-                        disabled={activeAccountNoteSaving}
-                        rows={4}
-                      />
-                    </label>
                     </>}
                   </div>
                   <div className="modal-footer">
@@ -3005,7 +2939,7 @@ export function CodexAccountsOverviewPanel(
           />
 
           <CodexAccountPoolHealthModal
-            isOpen={showLocalAccessHealthModal}
+            isOpen={local && showLocalAccessHealthModal}
             accountIds={localAccessCollection?.accountIds ?? []}
             pausedAccountIds={localAccessCollection?.pausedAccountIds}
             officialAccountBindings={localAccessCollection?.officialAccountBindings}
@@ -3033,8 +2967,8 @@ export function CodexAccountsOverviewPanel(
           />
 
           <CodexLocalAccessModal
-            isOpen={showLocalAccessModal}
-            pageActive={props.active}
+            isOpen={local && showLocalAccessModal}
+            pageActive={local && props.active}
             mode={localAccessModalMode}
             state={localAccessState}
             onStateChange={setLocalAccessState}
@@ -3121,7 +3055,7 @@ export function CodexAccountsOverviewPanel(
           />
 
           <CodexInstanceGatewaysModal
-            isOpen={instanceGatewaysOpen}
+            isOpen={local && instanceGatewaysOpen}
             gateways={instanceGateways}
             loading={instanceGatewaysLoading}
             error={instanceGatewaysError}

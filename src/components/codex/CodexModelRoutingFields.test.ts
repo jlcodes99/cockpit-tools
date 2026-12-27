@@ -11,6 +11,8 @@ const { createCodexModelSourceResolver: resolve, projectRoutingCatalog: project 
     },
     '../../utils/codexAccountDisplayName': {},
     '../../hooks/useEscClose': {},
+    '../../hooks/useModalFocusTrap': {},
+    './CodexAccountPlanBadge': {},
     '../../services/codexService': {},
     '../../services/modelProviderUsageService': {},
     '../../types/instance': {},

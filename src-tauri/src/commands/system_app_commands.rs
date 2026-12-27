@@ -530,8 +530,6 @@ pub fn external_import_take_pending(
 
 #[tauri::command]
 pub async fn external_import_fetch_import_url(import_url: String) -> Result<String, String> {
-    const MAX_IMPORT_BUNDLE_BYTES: usize = 8 * 1024 * 1024;
-
     let import_url = import_url.trim();
     if import_url.is_empty() {
         return Err("导入包地址为空".to_string());
@@ -550,22 +548,72 @@ pub async fn external_import_fetch_import_url(import_url: String) -> Result<Stri
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|err| format!("拉取导入包失败: {}", err))?;
+        .map_err(|err| format!("拉取导入包失败: {}", err.without_url()))?;
 
+    read_import_bundle(response).await
+}
+
+const MAX_IMPORT_BUNDLE_BYTES: usize = 8 * 1024 * 1024;
+
+async fn read_import_bundle(mut response: reqwest::Response) -> Result<String, String> {
     let status = response.status();
     if !status.is_success() {
         return Err(format!("拉取导入包失败: HTTP {}", status.as_u16()));
     }
 
-    let bytes = response
-        .bytes()
+    // Enforce the existing limit on decoded bytes as they arrive, including
+    // compressed and chunked responses without a trustworthy Content-Length.
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|err| format!("读取导入包失败: {}", err))?;
-    if bytes.len() > MAX_IMPORT_BUNDLE_BYTES {
-        return Err("导入包过大".to_string());
+        .map_err(|err| format!("读取导入包失败: {}", err.without_url()))?
+    {
+        if chunk.len() > MAX_IMPORT_BUNDLE_BYTES - bytes.len() {
+            return Err("导入包过大".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    String::from_utf8(bytes).map_err(|_| "导入包不是有效 UTF-8 文本".to_string())
+}
+
+#[cfg(test)]
+mod import_bundle_tests {
+    use super::{read_import_bundle, MAX_IMPORT_BUNDLE_BYTES};
+    use futures::stream;
+
+    #[tokio::test]
+    async fn accepts_the_exact_limit_and_utf8_split_between_chunks() {
+        let body = reqwest::Body::wrap_stream(stream::iter([
+            Ok::<_, std::io::Error>(vec![b'a'; MAX_IMPORT_BUNDLE_BYTES - 3]),
+            Ok(vec![0xe4]),
+            Ok(vec![0xb8, 0xad]),
+        ]));
+        let data = read_import_bundle(axum::http::Response::new(body).into())
+            .await
+            .unwrap();
+        assert_eq!(data.len(), MAX_IMPORT_BUNDLE_BYTES);
+        assert!(data.ends_with('中'));
     }
 
-    String::from_utf8(bytes.to_vec()).map_err(|_| "导入包不是有效 UTF-8 文本".to_string())
+    #[tokio::test]
+    async fn stops_at_the_first_excess_byte_without_waiting_for_the_rest() {
+        use futures::StreamExt;
+        let prefix = stream::iter([
+            Ok::<_, std::io::Error>(vec![b'a'; MAX_IMPORT_BUNDLE_BYTES]),
+            Ok(vec![b'b']),
+        ]);
+        let body = reqwest::Body::wrap_stream(prefix.chain(stream::once(async {
+            panic!("oversized response was read past the limit")
+        })));
+        let result = read_import_bundle(axum::http::Response::new(body).into()).await;
+        assert_eq!(result.unwrap_err(), "导入包过大");
+        let bad = axum::http::Response::new(reqwest::Body::from(vec![0xff]));
+        assert!(read_import_bundle(bad.into())
+            .await
+            .unwrap_err()
+            .contains("UTF-8"));
+    }
 }
 
 /// 打开指定文件夹（如不存在则创建）

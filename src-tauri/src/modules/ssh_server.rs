@@ -550,10 +550,15 @@ async fn sync_account_to_server(
     });
     let target = refresh::Target::new(&server, account, automatic, api_route);
     let synced_at = now_timestamp();
+    let previous_api_port =
+        api_route.and_then(|_| api_service::persisted_api_service_port_u16(&server));
     let status = match project_remote_profile(&server, account, &target).await {
         Ok(bundle) => {
             let mut status = SshCodexSyncStatus {
                 daemon_receipt: None,
+                remote_api_port: api_route
+                    .and_then(api_service::SyncRoute::remote_port)
+                    .or(previous_api_port),
                 account_id: bundle.account_id.clone(),
                 account_email: bundle.account_email.clone(),
                 token_generation: bundle.token_generation,
@@ -567,6 +572,7 @@ async fn sync_account_to_server(
         }
         Err(error) => SshCodexSyncStatus {
             daemon_receipt: None,
+            remote_api_port: previous_api_port,
             account_id: account.id.clone(),
             account_email: account.email.clone(),
             token_generation: account.token_generation,
@@ -662,6 +668,7 @@ pub async fn sync_selected_servers_after_codex_switch(
         logger::log_warn(&format!("[Codex SSH] 无法回读同步目标，跳过此主机: {}", sanitize_error(&error)));
         publish(result_from_status(&server, SshCodexSyncStatus {
             daemon_receipt: None,
+            remote_api_port: None,
             account_id: account.id.clone(), account_email: account.email.clone(),
             token_generation: account.token_generation, bundle_hash: String::new(),
             synced_at: now_timestamp(), verified: false, error: Some(sanitize_error(error)),

@@ -28,8 +28,10 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
  */
 export function CodebuddyQuotaCreditsSummary({
   groups,
+  table = false,
 }: {
   groups: QuotaCategoryGroup[];
+  table?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -78,7 +80,7 @@ export function CodebuddyQuotaCreditsSummary({
         </button>
       </div>
 
-      {visibleGroups.map((group) => {
+      {(!table || detailsOpen) && visibleGroups.map((group) => {
         const Icon = CATEGORY_ICONS[group.key] ?? MoreHorizontal;
         const remainPercent =
           group.remainPercent ?? Math.max(0, 100 - group.usedPercent);

@@ -412,6 +412,12 @@ pub async fn grok_get_instance_defaults() -> Result<modules::instance::InstanceD
 
 #[tauri::command]
 pub async fn grok_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("grok", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     cleanup_legacy_runtime_dir();
     let mut views: Vec<_> = grok_instance::load_instance_store()?
         .instances

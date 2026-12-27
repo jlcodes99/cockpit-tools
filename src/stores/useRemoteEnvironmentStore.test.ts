@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { deferred } from '../../tests/helpers/reactHookHarness';
 import {
   isPageSupportedInRemoteEnvironment,
   isPlatformSupportedInRemoteEnvironment,
@@ -143,4 +144,136 @@ test('remote environment store manages environments, switching, probing, and bin
   await store.deleteEnvironment('env-1');
   assert.equal(useRemoteEnvironmentStore.getState().activeEnvironmentId, LOCAL_ENVIRONMENT_ID);
   assert.equal(useRemoteEnvironmentStore.getState().environments.length, 0);
+});
+
+test('a pending environment list cannot undo a saved selection or restore a deleted server', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: globalThis });
+  const store = useRemoteEnvironmentStore.getState();
+  t.after(() => {
+    clearMocks();
+    Reflect.deleteProperty(globalThis, 'window');
+    useRemoteEnvironmentStore.setState(useRemoteEnvironmentStore.getInitialState(), true);
+  });
+  const env = makeEnv('new');
+  let resolveList!: (value: RemoteEnvironment[]) => void;
+  mockIPC(command => {
+    if (command === 'list_remote_environments') {
+      return new Promise<RemoteEnvironment[]>(resolve => { resolveList = resolve; });
+    }
+    if (command === 'upsert_remote_environment') return [env];
+    if (command === 'delete_remote_environment') return [];
+    throw new Error(command);
+  });
+  const first = store.fetchEnvironments();
+  await store.upsertEnvironment(env);
+  store.setActiveEnvironmentId(env.id);
+  resolveList([]);
+  assert.deepEqual(await first, [env]);
+  assert.equal(useRemoteEnvironmentStore.getState().activeEnvironmentId, env.id);
+  assert.equal(useRemoteEnvironmentStore.getState().loading, false);
+  const pending = store.fetchEnvironments();
+  await store.deleteEnvironment(env.id);
+  resolveList([env]);
+  await pending;
+  assert.deepEqual(useRemoteEnvironmentStore.getState().environments, []);
+  assert.equal(useRemoteEnvironmentStore.getState().activeEnvironmentId, LOCAL_ENVIRONMENT_ID);
+});
+
+test('SSH probes are single-flight per target and cannot overwrite a changed host or later switch', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: globalThis });
+  t.after(() => {
+    clearMocks();
+    Reflect.deleteProperty(globalThis, 'window');
+    useRemoteEnvironmentStore.setState(useRemoteEnvironmentStore.getInitialState(), true);
+  });
+  const first = makeEnv();
+  const second = makeEnv();
+  second.connection = { mode: 'ssh_config_host', host_alias: 'other' };
+  const replies: Array<(result: unknown) => void> = [];
+  const reply = (id: string) => ({
+    environment_id: first.id, agent: 'codex',
+    state: { active_account_id: id, installed: true, unmanaged_detected: false },
+  });
+  mockIPC(command => {
+    if (command === 'probe_remote_agent') return new Promise(resolve => replies.push(resolve));
+    if (command === 'upsert_remote_environment') return [second];
+    if (command === 'switch_remote_agent_account') return reply('chosen');
+    throw new Error(command);
+  });
+  const store = useRemoteEnvironmentStore;
+  store.setState({ environments: [first] });
+  const probe = () => store.getState().probeAgent(first.id, 'codex');
+  const old = probe();
+  assert.equal(probe(), old);
+  await store.getState().upsertEnvironment(second);
+  const current = probe();
+  assert.equal(replies.length, 2);
+  replies[0](reply('old-host'));
+  await old;
+  assert.equal(store.getState().environments[0].agent_states.codex, undefined);
+  assert.equal(store.getState().probingKeys['env-1:codex'], true);
+  await store.getState().switchAgentAccount(first.id, 'codex', 'chosen');
+  replies[1](reply('before-switch'));
+  await current;
+  assert.equal(store.getState().environments[0].agent_states.codex?.active_account_id, 'chosen');
+  assert.equal(store.getState().probingKeys['env-1:codex'], false);
+});
+
+test('a committed remote action can report a storage warning without patching a replacement host', async (t) => {
+  const store = useRemoteEnvironmentStore;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: globalThis });
+  t.after(() => {
+    clearMocks();
+    Reflect.deleteProperty(globalThis, 'window');
+    store.setState(store.getInitialState(), true);
+  });
+  const env = makeEnv();
+  const edited = makeEnv();
+  edited.agent_paths.codex_home = '~/another-profile';
+  const action = deferred<unknown>();
+  const completed = {
+    environment_id: env.id, agent: 'codex', account_id: 'confirmed', account_label: 'Example',
+    state: { active_account_id: 'confirmed', installed: true, unmanaged_detected: false },
+    status_save_error: 'file busy',
+  };
+  mockIPC(command => {
+    if (command === 'switch_remote_agent_account') return completed;
+    if (command === 'import_remote_agent_account') return action.promise;
+    throw Error(command);
+  });
+  store.setState({ environments: [env] });
+  const result = await store.getState().switchAgentAccount(env.id, 'codex', 'confirmed');
+  assert.equal(result.account_id, 'confirmed');
+  assert.equal(store.getState().environments[0].agent_states.codex?.status_save_error, 'file busy');
+  const importing = store.getState().importRemoteAccount(env.id, 'codex');
+  store.setState({ environments: [edited] });
+  action.resolve(completed);
+  assert.equal((await importing).account_id, 'confirmed');
+  assert.equal(store.getState().environments[0].agent_states.codex, undefined);
+  assert.equal(store.getState().importingKeys['env-1:codex'], false);
+});
+
+test('a list reload with unchanged values keeps the in-flight SSH probe usable', async (t) => {
+  const store = useRemoteEnvironmentStore;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: globalThis });
+  t.after(() => {
+    clearMocks();
+    Reflect.deleteProperty(globalThis, 'window');
+    store.setState(store.getInitialState(), true);
+  });
+  const env = makeEnv();
+  const state = { installed: true, unmanaged_detected: false, last_probed_at: 1 };
+  env.agent_states.codex = state;
+  const read = deferred<unknown>();
+  mockIPC(command => {
+    if (command === 'list_remote_environments') return structuredClone([env]);
+    if (command === 'probe_remote_agent') return read.promise;
+    throw Error(command);
+  });
+  store.setState({ environments: [env] });
+  const checking = store.getState().probeAgent(env.id, 'codex');
+  await store.getState().fetchEnvironments();
+  read.resolve({ environment_id: env.id, agent: 'codex', state: { ...state, last_probed_at: 2 } });
+  await checking;
+  assert.equal(store.getState().environments[0].agent_states.codex?.last_probed_at, 2);
 });

@@ -445,6 +445,15 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         writeState(stored);
         return answer(id,{stopReason:'end_turn'});
       }
+      if (prompt.includes('collaboration loopback fixture')) {
+        // Address only this isolated Codex CLI's own root. No child or remote model is needed.
+        const message = 'review fixture: compare main with origin/main\n保留未提交的文件';
+        const result = await callCodexTool('collaboration.send_message', {target: '/root', message});
+        const delivered = typeof result === 'string' && result.includes('Message Type: MESSAGE')
+          && result.split(message).length === 2;
+        notify('agent_message_chunk', {content: {type: 'text', text: delivered ? 'received task once' : 'missing or repeated task'}});
+        return answer(id, {stopReason: 'end_turn'});
+      }
       if (prompt.includes('discovered agents fixture')) {
         const page = JSON.parse(await callCodexTool('tool_search', { query: 'spawn_agent' }));
         const tool = page.tools.find(t => t.name === 'multi_agent_v1.spawn_agent');

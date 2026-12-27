@@ -1,8 +1,8 @@
+import { DialogSurface } from '../DialogFrame';
 import { resolveCodexAccountDisplayName } from "../../utils/codexAccountDisplayName";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, ImagePlus, KeyRound, Play, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useEscClose } from "../../hooks/useEscClose";
 import { ModalErrorMessage } from "../ModalErrorMessage";
 import { useCodexAccountStore } from "../../stores/useCodexAccountStore";
 import {
@@ -371,7 +371,6 @@ export function CodexApiKeyLaunchDialog({
 }: CodexApiKeyLaunchDialogProps) {
   const { t } = useTranslation();
   const [imageConfigReady, setImageConfigReady] = useState(true);
-  useEscClose(!submitting, onCancel);
   const providerLabel =
     subjectLabel?.trim() ||
     account.api_provider_name?.trim() ||
@@ -392,7 +391,7 @@ export function CodexApiKeyLaunchDialog({
       className="modal-overlay codex-launch-preview-overlay"
       role="presentation"
     >
-      <div
+      <DialogSurface onDismiss={submitting ? undefined : onCancel}
         className="modal codex-launch-preview-modal codex-api-key-launch-dialog"
         role="dialog"
         aria-modal="true"
@@ -506,7 +505,7 @@ export function CodexApiKeyLaunchDialog({
               : confirmLabel || t("codex.deepSeek.start.confirm", "确认启动")}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

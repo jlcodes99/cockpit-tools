@@ -957,6 +957,94 @@ fn select_for_thread(fixture: &Fixture, thread: &str, account: &str) {
 }
 
 #[tokio::test]
+async fn websocket_local_compaction_inherits_only_this_threads_tools_on_fresh_and_reused_sockets() {
+    for reconnect in [false, true] {
+        let fixture = Fixture::start(
+            Behavior::Continuation { error: invalid_previous(), delayed: false, business: None, always: false },
+            policy(), false,
+        ).await;
+        let mut socket = connect(&fixture).await;
+        let mut first = root();
+        let thread = uuid::Uuid::new_v4().to_string();
+        let metadata = |kind: &str| json!({
+            "x-codex-turn-metadata":json!({"thread_id":thread,"request_kind":kind}).to_string()
+        });
+        first["client_metadata"] = metadata("turn");
+        first["tools"] = json!([{"type":"function","name":"lookup","parameters":{"type":"object"}}]);
+        socket.send(ClientMessage::Text(first.to_string().into())).await.unwrap();
+        let events = terminal(&mut socket).await;
+        assert_eq!(events.last().unwrap()["type"], "response.completed", "{events:?}");
+        if reconnect {
+            drop(socket);
+            socket = connect(&fixture).await;
+        }
+        let mut compact = root();
+        compact["input"] = json!([{"role":"user","content":"summary"}]);
+        compact["client_metadata"] = metadata("compaction");
+        socket.send(ClientMessage::Text(compact.to_string().into())).await.unwrap();
+        let events = terminal(&mut socket).await;
+        assert_eq!(events.last().unwrap()["type"], "response.completed", "{events:?}");
+        {
+            let requests = fixture.first.requests.lock().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(requests[1].1["tools"], requests[0].1["tools"]);
+            assert_eq!(requests[1].1["tools"][0]["name"], "lookup");
+            assert_eq!(requests[1].1["tool_choice"], "none");
+        }
+        drop(socket);
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn conversation_choice_after_prewarm_routes_the_first_user_message_to_the_selected_member() {
+    let fixture = Fixture::start(
+        Behavior::Continuation { error: invalid_previous(), delayed: false, business: None, always: false },
+        policy(),
+        false,
+    ).await;
+    let thread = uuid::Uuid::new_v4().to_string();
+    let mut socket = connect(&fixture).await;
+    let mut warm = request();
+    warm["generate"] = json!(false);
+    warm["client_metadata"] = json!({"session_id":thread,"thread_id":thread});
+    socket.send(ClientMessage::Text(warm.to_string().into())).await.unwrap();
+    let events = terminal(&mut socket).await;
+    assert_eq!(events.last().unwrap()["type"], "response.completed", "{events:?}");
+    select_for_thread(&fixture, &thread, "b");
+    let mut first = root();
+    first["client_metadata"] = warm["client_metadata"].clone();
+    socket.send(ClientMessage::Text(first.to_string().into())).await.unwrap();
+    let events = terminal(&mut socket).await;
+    assert_eq!(events.last().unwrap()["type"], "response.completed", "{events:?}");
+    assert!(fixture.first.requests.lock().unwrap().iter().all(|(_, body)| body["generate"] == false));
+    assert_eq!(fixture.second.requests.lock().unwrap()[0].1["input"], first["input"]);
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn conversation_choice_prediction_uses_source_without_falling_back_on_rate_limit() {
+    let fixture = Fixture::start_with_second(Behavior::Success, Behavior::Handshake(429), policy(), false).await;
+    let source = uuid::Uuid::new_v4().to_string();
+    let fork = uuid::Uuid::new_v4().to_string();
+    select_for_thread(&fixture, &source, "b");
+    let mut body = root();
+    body["client_metadata"] = json!({
+        "session_id":source, "thread_id":fork,
+        "x-codex-turn-metadata":json!({
+            "session_id":source, "thread_id":fork, "turn_trigger":"composer_predictions",
+            "prediction_source_thread_id":source, "prediction_source_turn_id":"turn",
+        }).to_string()
+    });
+    let events = fixture.request(body, 1).await;
+    assert_eq!(events[0]["status"], 429, "{events:?}");
+    assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), 0);
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 1);
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn conversation_choice_keeps_websocket_on_selected_member_after_429() {
     let fixture = Fixture::start(Behavior::Handshake(429), policy(), false).await;
     let thread = uuid::Uuid::new_v4().to_string();

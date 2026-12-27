@@ -62,6 +62,7 @@ interface RawCodexWakeupTask {
   enabled: boolean;
   accountIds: string[];
   useApiServicePool?: boolean;
+  sessionIds?: string[];
   prompt?: string;
   model?: string;
   modelDisplayName?: string;
@@ -180,6 +181,7 @@ function toRawTask(task: CodexWakeupTask): RawCodexWakeupTask {
     enabled: task.enabled,
     accountIds: task.account_ids,
     useApiServicePool: task.use_api_service_pool,
+    sessionIds: task.session_ids,
     prompt: task.prompt,
     model: task.model,
     modelDisplayName: task.model_display_name,
@@ -234,6 +236,7 @@ function fromRawTask(raw: RawCodexWakeupTask): CodexWakeupTask {
     enabled: raw.enabled,
     account_ids: raw.accountIds ?? [],
     use_api_service_pool: raw.useApiServicePool,
+    session_ids: raw.sessionIds,
     prompt: raw.prompt,
     model: raw.model,
     model_display_name: raw.modelDisplayName,
@@ -461,4 +464,15 @@ export async function cancelCodexWakeupStaggerRound(taskId: string): Promise<Cod
   return fromRawState(
     await invoke<RawCodexWakeupState>('codex_wakeup_cancel_stagger_round', { taskId }),
   );
+}
+
+export interface WakeupSessionPage {
+  accountId: string;
+  apiKey: boolean;
+  threads: { id: string; title: string }[];
+  nextCursor: string | null;
+}
+
+export function loadWakeupSessions(search: string, cursor?: string) {
+  return invoke<WakeupSessionPage>('codex_wakeup_sessions', { search: search.trim(), cursor: cursor ?? null });
 }

@@ -1,6 +1,10 @@
+import { AccountRemovalDialog } from '../components/platform/AccountRemovalDialog';
+import { DialogFrame } from '../components/DialogFrame';
+import { CardCommands } from '../components/workspace/features/CardCommands';
+import { AccountListError } from '../components/AccountListError';
 import { guideAdded } from '../components/account-guide/model';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
-import { AccountCard } from '../components/platform/AccountAppearance';
+import { AccountCard, AccountCardMeta, AccountTags } from '../components/platform/AccountAppearance';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
@@ -38,10 +42,10 @@ import { useWindsurfAccountStore } from '../stores/useWindsurfAccountStore';
 import * as windsurfService from '../services/windsurfService';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
-import { ModalErrorMessage } from '../components/ModalErrorMessage';
 import { DevinAuthorizationCodeForm } from '../components/DevinAuthorizationCodeForm';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
 import { PaginationControls } from '../components/PaginationControls';
+import { SelectionCompare } from '../components/workspace/features/SelectionCompare';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
 import { usePlatformAccountGroups } from '../hooks/usePlatformAccountGroups';
 import {
@@ -376,7 +380,7 @@ export function WindsurfAccountsPage() {
     savingExportJson, saveExportJson, exportSavedPath,
     canOpenExportSavedDirectory, openExportSavedDirectory, copyExportSavedPath, exportPathCopied,
     showAddModal, addTab, addStatus, addMessage, tokenInput, setTokenInput,
-    importing, openAddModal, closeAddModal, setAddStatus, setAddMessage,
+    importing, openAddModal, closeAddModal, beginAddAttempt, setAddStatus, setAddMessage,
     handleTokenImport, handleImportJsonFile, handleImportFromLocal, handlePickImportFile, importFileInputRef,
     handleInjectToVSCode,
     isFlowNoticeCollapsed, setIsFlowNoticeCollapsed,
@@ -543,6 +547,7 @@ export function WindsurfAccountsPage() {
   );
 
   const handlePasswordLogin = useCallback(async () => {
+    const attempt = beginAddAttempt();
     clearPasswordFeedback();
 
     const email = passwordEmail.trim();
@@ -565,20 +570,16 @@ export function WindsurfAccountsPage() {
         reason: 'import',
       });
       guideAdded('windsurf', account);
-      setAddStatus('success');
-      setAddMessage(
+      attempt.success(
         t('windsurf.password.success', {
           login: account.github_login || account.github_email || email,
           defaultValue: '登录成功：{{login}}',
         }),
+        handleCloseAddModal,
       );
-      setTimeout(() => {
-        handleCloseAddModal();
-      }, 1200);
     } catch (error) {
       const errorMsg = String(error).replace(/^Error:\s*/, '');
-      setAddStatus('error');
-      setAddMessage(
+      attempt.error(
         t('windsurf.password.failed', {
           error: errorMsg,
           defaultValue: '登录失败：{{error}}',
@@ -588,6 +589,7 @@ export function WindsurfAccountsPage() {
       setPasswordLoading(false);
     }
   }, [
+    beginAddAttempt,
     clearPasswordFeedback,
     handleCloseAddModal,
     passwordEmail,
@@ -600,6 +602,7 @@ export function WindsurfAccountsPage() {
   ]);
 
   const handlePasswordBatchImport = useCallback(async () => {
+    const attempt = beginAddAttempt();
     clearPasswordFeedback();
 
     if (passwordBatchInputMode === 'text') {
@@ -666,22 +669,18 @@ export function WindsurfAccountsPage() {
       const failureSummary = formatPasswordBatchFailures(result.failures);
       if (result.failed_count === 0) {
         guideAdded('windsurf', result.accounts);
-        setAddStatus('success');
-        setAddMessage(
+        attempt.success(
           t('windsurf.password.batchSuccess', {
             count: result.success_count,
             defaultValue: '成功导入 {{count}} 个账号',
           }),
+          handleCloseAddModal,
         );
-        setTimeout(() => {
-          handleCloseAddModal();
-        }, 1200);
         return;
       }
 
       if (result.success_count > 0) {
-        setAddStatus('error');
-        setAddMessage(
+        attempt.error(
           `${t('windsurf.password.batchPartial', {
             success: result.success_count,
             failed: result.failed_count,
@@ -691,8 +690,7 @@ export function WindsurfAccountsPage() {
         return;
       }
 
-      setAddStatus('error');
-      setAddMessage(
+      attempt.error(
         `${t('windsurf.password.batchFailed', {
           failed: result.failed_count,
           defaultValue: '批量导入失败，共 {{failed}} 个账号失败',
@@ -700,8 +698,7 @@ export function WindsurfAccountsPage() {
       );
     } catch (error) {
       const errorMsg = String(error).replace(/^Error:\s*/, '');
-      setAddStatus('error');
-      setAddMessage(
+      attempt.error(
         t('common.shared.import.failedMsg', {
           error: errorMsg,
           defaultValue: '导入失败: {{error}}',
@@ -711,6 +708,7 @@ export function WindsurfAccountsPage() {
       setPasswordBatchLoading(false);
     }
   }, [
+    beginAddAttempt,
     clearPasswordFeedback,
     formatPasswordBatchFailures,
     handleCloseAddModal,
@@ -1202,8 +1200,6 @@ export function WindsurfAccountsPage() {
       const cycleDisplay = resolveCycleDisplay(credits);
       const usagePanel = buildOfficialUsagePanel(account);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-      const visibleTags = accountTags.slice(0, 2);
-      const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
       const isSelected = selected.has(account.id);
       const isCurrent = currentAccountId === account.id;
       const quotaError = account.quota_query_last_error?.trim();
@@ -1211,7 +1207,7 @@ export function WindsurfAccountsPage() {
       return (
         <AccountCard key={groupKey ? `${groupKey}-${account.id}` : account.id} className={`ghcp-account-card ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''}`}>
           <div className="card-top">
-            <div className="card-select"><input type="checkbox" checked={isSelected} onChange={() => toggleSelect(account.id)} /></div>
+            <div className="card-select"><input type="checkbox" aria-label={maskAccountText(emailText)} checked={isSelected} onChange={() => toggleSelect(account.id)} /></div>
             <span className="account-email" title={maskAccountText(emailText)}>{maskAccountText(emailText)}</span>
             {isCurrent && <span className="current-tag">{t('accounts.status.current')}</span>}
             {quotaError && (
@@ -1222,36 +1218,30 @@ export function WindsurfAccountsPage() {
             )}
             <span className={`tier-badge ${presentation.planClass}`}>{presentation.planLabel}</span>
           </div>
-          <div className="provider-account-proxy-row">
+          <AccountCardMeta tags={accountTags} mask={maskAccountText}>
             <ProviderAccountProxyButton platform={'windsurf'} accountId={account.id} />
-          </div>
-          {accountTags.length > 0 && (
-            <div className="card-tags">
-              {visibleTags.map((tag, idx) => (<span key={`${account.id}-${tag}-${idx}`} className="tag-pill">{tag}</span>))}
-              {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-            </div>
-          )}
+          </AccountCardMeta>
           {renderUsagePanel(usagePanel)}
           {renderPlanDetails(cycleDisplay)}
           <div className="card-footer">
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
-            <div className="card-actions">
+            <CardCommands className="card-actions">
               <button className="card-action-btn success" data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('windsurf.injectToVSCode', '切换到 Windsurf')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
-              <button className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
+              <button data-card-more className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
               <button className="card-action-btn" onClick={() => handleRefresh(account.id)} disabled={refreshing === account.id} title={t('common.shared.refreshQuota', '刷新配额')}>
                 <RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} />
               </button>
-              <button
+              <button data-card-more
                 className="card-action-btn export-btn"
                 onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
                 title={t('common.shared.export.title', '导出')}
               >
                 <Upload size={14} />
               </button>
-              <button className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
-            </div>
+              <button data-card-more className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
+            </CardCommands>
           </div>
         </AccountCard>
       );
@@ -1265,13 +1255,11 @@ export function WindsurfAccountsPage() {
       const cycleDisplay = resolveCycleDisplay(credits);
       const usagePanel = buildOfficialUsagePanel(account);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-      const visibleTags = accountTags.slice(0, 3);
-      const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
       const isCurrent = currentAccountId === account.id;
       const quotaError = account.quota_query_last_error?.trim();
       return (
         <tr key={groupKey ? `${groupKey}-${account.id}` : account.id} className={isCurrent ? 'current' : ''}>
-          <td><input type="checkbox" checked={selected.has(account.id)} onChange={() => toggleSelect(account.id)} /></td>
+          <td><input type="checkbox" aria-label={maskAccountText(emailText)} checked={selected.has(account.id)} onChange={() => toggleSelect(account.id)} /></td>
           <td>
             <div className="account-cell">
               <div className="account-main-line">
@@ -1286,12 +1274,7 @@ export function WindsurfAccountsPage() {
                   </span>
                 </div>
               )}
-              {accountTags.length > 0 && (
-                <div className="account-tags-inline">
-                  {visibleTags.map((tag, idx) => (<span key={`${account.id}-inline-${tag}-${idx}`} className="tag-pill">{tag}</span>))}
-                  {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-                </div>
-              )}
+              <AccountTags tags={accountTags} mask={maskAccountText} />
             </div>
           </td>
           <td><span className={`tier-badge ${presentation.planClass}`}>{presentation.planLabel}</span></td>
@@ -1330,7 +1313,7 @@ export function WindsurfAccountsPage() {
     <div className="ghcp-accounts-page windsurf-accounts-page">
       <WindsurfOverviewTabsHeader active={activeTab} onTabChange={setActiveTab} />
       <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note" aria-live="polite">
-        <button type="button" className="ghcp-flow-notice-toggle" onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)} aria-expanded={!isFlowNoticeCollapsed}>
+        <button type="button" className="ghcp-flow-notice-toggle" aria-expanded={!isFlowNoticeCollapsed} onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)}>
           <div className="ghcp-flow-notice-title"><CircleAlert size={16} /><span>{t('windsurf.flowNotice.title', 'Windsurf 账号管理说明（点击展开/收起）')}</span></div>
           <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
         </button>
@@ -1348,9 +1331,9 @@ export function WindsurfAccountsPage() {
       {activeTab === 'overview' && (
         <>
       {message && (
-        <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`}>
+        <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`} role={message.tone === 'error' ? 'alert' : 'status'}>
           {message.text}
-          <button onClick={() => setMessage(null)}><X size={14} /></button>
+          <button aria-label={t('common.close')} onClick={() => setMessage(null)}><X size={14} /></button>
         </div>
       )}
 
@@ -1462,6 +1445,8 @@ export function WindsurfAccountsPage() {
 
       {(accounts.length > 0 || grouping.groups.length > 0) && (
         <AccountSelectionToolbar
+          comparison={<SelectionCompare rows={accounts} checked={selected} currentId={currentAccountId}
+            platform="windsurf" mask={maskAccountText} present={resolvePresentation} />}
           selectedCount={selected.size}
           allSelected={isAllPaginatedSelected}
           hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
@@ -1484,9 +1469,10 @@ export function WindsurfAccountsPage() {
         />
       )}
 
+      <AccountListError error={page.accountListError} retry={page.retryAccountList} />
       {loading && accounts.length === 0 ? (
         <div className="loading-container"><RefreshCw size={24} className="loading-spinner" /><p>{t('common.loading', '加载中...')}</p></div>
-      ) : accounts.length === 0 ? (
+      ) : page.accountListError && accounts.length === 0 ? null : accounts.length === 0 ? (
         <div className="empty-state">
           <Globe size={48} />
           <h3>{t('common.shared.empty.title', '暂无账号')}</h3>
@@ -1516,7 +1502,7 @@ export function WindsurfAccountsPage() {
         </div>
       ) : groupByTag ? (
         <div className="account-table-container grouped"><table className="account-table"><thead><tr>
-          <th style={{ width: 40 }}><input type="checkbox" checked={isAllPaginatedSelected} onChange={() => toggleSelectAll(paginatedIds)} /></th>
+          <th style={{ width: 40 }}><input type="checkbox" aria-label={t('common.selectPage')} checked={isAllPaginatedSelected} onChange={() => toggleSelectAll(paginatedIds)} /></th>
           <th style={{ width: 240 }}>{t('common.shared.columns.email', '邮箱')}</th><th style={{ width: 120 }}>{t('common.shared.columns.plan', '计划')}</th>
           <th>{t('common.shared.columns.credits', 'Credits')}</th><th>{t('common.detail', '详情')}</th>
           <th className="sticky-action-header table-action-header">{t('common.shared.columns.actions', '操作')}</th></tr></thead>
@@ -1526,7 +1512,7 @@ export function WindsurfAccountsPage() {
           ))}</tbody></table></div>
       ) : (
         <div className="account-table-container"><table className="account-table"><thead><tr>
-          <th style={{ width: 40 }}><input type="checkbox" checked={isAllPaginatedSelected} onChange={() => toggleSelectAll(paginatedIds)} /></th>
+          <th style={{ width: 40 }}><input type="checkbox" aria-label={t('common.selectPage')} checked={isAllPaginatedSelected} onChange={() => toggleSelectAll(paginatedIds)} /></th>
           <th style={{ width: 240 }}>{t('common.shared.columns.email', '邮箱')}</th><th style={{ width: 120 }}>{t('common.shared.columns.plan', '计划')}</th>
           <th>{t('common.shared.columns.credits', 'Credits')}</th><th>{t('common.detail', '详情')}</th>
           <th className="sticky-action-header table-action-header">{t('common.shared.columns.actions', '操作')}</th></tr></thead>
@@ -1549,8 +1535,11 @@ export function WindsurfAccountsPage() {
       />
 
       {showAddModal && (
-        <div className="modal-overlay"><div className="modal-content ghcp-add-modal platform-account-add-modal windsurf-add-modal" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header"><h2>{t('windsurf.addModal.title', '添加 Windsurf 账号')}</h2><button className="modal-close" onClick={handleCloseAddModal} aria-label={t('common.close', '关闭')}><X /></button></div>
+        <div className="modal-overlay"><DialogFrame
+                                         className="modal-content ghcp-add-modal platform-account-add-modal windsurf-add-modal"
+                                         title={t('windsurf.addModal.title', '添加 Windsurf 账号')}
+                                         onClose={handleCloseAddModal}
+                                       >
           <div data-guide-methods className="modal-tabs">
             <button className={`modal-tab ${addTab === 'devin' ? 'active' : ''}`} onClick={() => { if (addTab !== 'devin') openAddModal('devin'); }}><Globe size={14} />{t('common.shared.addModal.oauth', 'OAuth Authorization')}</button>
             <button className={`modal-tab ${addTab === 'token' ? 'active' : ''}`} onClick={() => openAddModal('token')}><KeyRound size={14} />{t('common.shared.addModal.token', 'Token / JSON')}</button>
@@ -1876,7 +1865,7 @@ export function WindsurfAccountsPage() {
               <div ref={passwordStatusRef} className={`add-status ${addStatus}`}>{addStatus === 'success' ? <Check size={16} /> : <CircleAlert size={16} />}<span>{addMessage}</span></div>
             )}
           </div>
-        </div></div>
+        </DialogFrame></div>
       )}
 
       <ExportJsonModal
@@ -1899,21 +1888,16 @@ export function WindsurfAccountsPage() {
       />
 
       {deleteConfirm && (
-        <div className="modal-overlay"><div className="modal" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header"><h2>{t('common.confirm')}</h2><button className="modal-close" onClick={() => !deleting && setDeleteConfirm(null)} aria-label={t('common.close', '关闭')}><X /></button></div>
-          <div className="modal-body"><ModalErrorMessage message={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey} /><p>{deleteConfirm.message}</p></div>
-          <div className="modal-footer"><button className="btn btn-secondary" onClick={() => setDeleteConfirm(null)} disabled={deleting}>{t('common.cancel')}</button>
-            <button className="btn btn-danger" onClick={confirmDelete} disabled={deleting}>{t('common.confirm')}</button></div>
-        </div></div>
+        <AccountRemovalDialog busy={deleting} message={deleteConfirm.message}
+          error={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey}
+          onCancel={() => setDeleteConfirm(null)} onDelete={confirmDelete} />
       )}
 
       {tagDeleteConfirm && (
-        <div className="modal-overlay"><div className="modal" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header"><h2>{t('common.confirm')}</h2><button className="modal-close" onClick={() => !deletingTag && setTagDeleteConfirm(null)} aria-label={t('common.close', '关闭')}><X /></button></div>
-          <div className="modal-body"><ModalErrorMessage message={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey} /><p>{t('accounts.confirmDeleteTag', 'Delete tag "{{tag}}"? This tag will be removed from {{count}} accounts.', { tag: tagDeleteConfirm.tag, count: tagDeleteConfirm.count })}</p></div>
-          <div className="modal-footer"><button className="btn btn-secondary" onClick={() => setTagDeleteConfirm(null)} disabled={deletingTag}>{t('common.cancel')}</button>
-            <button className="btn btn-danger" onClick={confirmDeleteTag} disabled={deletingTag}>{deletingTag ? t('common.processing', '处理中...') : t('common.confirm')}</button></div>
-        </div></div>
+        <AccountRemovalDialog tag busy={deletingTag}
+          message={t('accounts.confirmDeleteTag', { tag: maskAccountText(tagDeleteConfirm.tag), count: tagDeleteConfirm.count })}
+          error={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey}
+          onCancel={() => setTagDeleteConfirm(null)} onDelete={confirmDeleteTag} />
       )}
 
       <TagEditModal isOpen={!!showTagModal} initialTags={accounts.find((a) => a.id === showTagModal)?.tags || []} availableTags={availableTags}

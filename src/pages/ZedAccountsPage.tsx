@@ -1,5 +1,10 @@
+import { AccountRemovalDialog } from '../components/platform/AccountRemovalDialog';
+import { DialogFrame } from '../components/DialogFrame';
+import { CardCommands } from '../components/workspace/features/CardCommands';
+import { AccountListError } from '../components/AccountListError';
+import { OAuthCopyButton } from '../components/authorization/OAuthCopyButton';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
-import { AccountCard } from '../components/platform/AccountAppearance';
+import { AccountCard, AccountCardMeta, AccountTags } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
@@ -13,7 +18,6 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
-  Copy,
   Database,
   Download,
   Eye,
@@ -35,9 +39,10 @@ import {
 import { AccountLastUsed } from '../components/AccountLastUsed';
 import { useTranslation } from 'react-i18next';
 import { ExportJsonModal } from '../components/ExportJsonModal';
-import { ModalErrorMessage } from '../components/ModalErrorMessage';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
 import { PaginationControls } from '../components/PaginationControls';
+import { SelectionCompare } from '../components/workspace/features/SelectionCompare';
+import { buildZedAccountPresentation } from '../presentation/platformAccountPresentation';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
 import { usePlatformAccountGroups } from '../hooks/usePlatformAccountGroups';
 import { MultiSelectFilterDropdown, type MultiSelectFilterOption } from '../components/MultiSelectFilterDropdown';
@@ -106,7 +111,7 @@ function getZedStatusTone(status?: string | null): 'normal' | 'warning' | 'forbi
   if (normalized.includes('trial') || normalized.includes('pending')) {
     return 'warning';
   }
-  if (normalized.includes('active')) {
+  if (normalized === 'active') {
     return 'normal';
   }
   return 'neutral';
@@ -605,10 +610,10 @@ export function ZedAccountsPage() {
             {
               key: 'edit',
               variant: 'simple',
-              label: 'Edit Predictions',
+              label: t('zed.page.editPredictions'),
               value: '--',
               detail: '',
-              title: 'Edit Predictions',
+              title: t('zed.page.editPredictions'),
             },
             {
               key: 'overdue',
@@ -651,10 +656,10 @@ export function ZedAccountsPage() {
         items.push({
           key: 'edit',
           variant: 'metric',
-          label: 'Edit Predictions',
+          label: t('zed.page.editPredictions'),
           value: `${Math.round(editProgressPercent)}%`,
           detail: '',
-          title: `Edit Predictions: ${editValue}`,
+          title: `${t('zed.page.editPredictions')}: ${editValue}`,
           usedText: formatUsedLine(editMetrics.used, editMetrics.total),
           leftText: formatLeftLine(editMetrics.left),
           progressPercent: editProgressPercent,
@@ -670,7 +675,7 @@ export function ZedAccountsPage() {
           variant: 'simple',
           label: t('zed.page.overdueField', '是否欠费'),
           value: overdueValue,
-          detail: updatedText,
+          detail: '',
           title: `${t('zed.page.overdueField', '是否欠费')}: ${overdueValue}`,
           tone: account.has_overdue_invoices ? 'low' : 'high',
         });
@@ -739,6 +744,8 @@ export function ZedAccountsPage() {
     </div>
   );
 
+  const displayStatus = (value: string) =>
+    value.trim().toLowerCase() === 'active' ? t('accounts.status.normal') : value;
   const renderGridCards = (items: typeof filteredAccounts, groupKey?: string) =>
     items.map((account) => {
       const emailText = getZedAccountDisplayEmail(account);
@@ -746,8 +753,6 @@ export function ZedAccountsPage() {
       const cycleDisplay = resolveCycleDisplay(account);
       const usagePanel = buildUsagePanel(account);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-      const visibleTags = accountTags.slice(0, 2);
-      const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
       const isSelected = selected.has(account.id);
       const isCurrent = currentAccountId === account.id;
       const quotaError = account.quota_query_last_error?.trim();
@@ -764,6 +769,7 @@ export function ZedAccountsPage() {
             <div className="card-select">
               <input
                 type="checkbox"
+                aria-label={maskAccountText(emailText)}
                 checked={isSelected}
                 onChange={() => toggleSelect(account.id)}
               />
@@ -782,34 +788,24 @@ export function ZedAccountsPage() {
               {plan.label}
             </span>
           </div>
-          <div className="provider-account-proxy-row">
+          <AccountCardMeta tags={accountTags} mask={maskAccountText}>
             <ProviderAccountProxyButton platform={'zed'} accountId={account.id} />
-          </div>
+          </AccountCardMeta>
 
           <div className="zed-status-row">
             {account.subscription_status && statusTone ? (
-              <span className={`status-pill ${statusTone}`}>{account.subscription_status}</span>
+              <span className={`status-pill ${statusTone}`} title={account.subscription_status}>{displayStatus(account.subscription_status)}</span>
             ) : null}
-            <span className="tag-pill zed-login-pill">@{account.github_login}</span>
+            <span className="tag-pill zed-login-pill" title={maskAccountText(account.github_login)}>@{maskAccountText(account.github_login)}</span>
           </div>
 
-          {accountTags.length > 0 && (
-            <div className="card-tags">
-              {visibleTags.map((tag, index) => (
-                <span key={`${account.id}-${tag}-${index}`} className="tag-pill">
-                  {tag}
-                </span>
-              ))}
-              {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-            </div>
-          )}
 
           {renderUsagePanel(usagePanel)}
           {renderPlanDetails(cycleDisplay)}
 
           <div className="card-footer">
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
-            <div className="card-actions">
+            <CardCommands className="card-actions">
               <button
                 className="card-action-btn success"
                 data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
@@ -826,7 +822,7 @@ export function ZedAccountsPage() {
                   <Play size={14} />
                 )}
               </button>
-              <button
+              <button data-card-more
                 className="card-action-btn"
                 onClick={() => openTagModal(account.id)}
                 title={t('accounts.editTags', '编辑标签')}
@@ -841,21 +837,21 @@ export function ZedAccountsPage() {
               >
                 <RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} />
               </button>
-              <button
+              <button data-card-more
                 className="card-action-btn export-btn"
                 onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
                 title={t('common.shared.export.title', '导出')}
               >
                 <Upload size={14} />
               </button>
-              <button
+              <button data-card-more
                 className="card-action-btn danger"
                 onClick={() => handleDelete(account.id)}
                 title={t('common.delete', '删除')}
               >
                 <Trash2 size={14} />
               </button>
-            </div>
+            </CardCommands>
           </div>
         </AccountCard>
       );
@@ -868,8 +864,6 @@ export function ZedAccountsPage() {
       const cycleDisplay = resolveCycleDisplay(account);
       const usagePanel = buildUsagePanel(account);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-      const visibleTags = accountTags.slice(0, 3);
-      const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
       const isCurrent = currentAccountId === account.id;
       const quotaError = account.quota_query_last_error?.trim();
 
@@ -881,6 +875,7 @@ export function ZedAccountsPage() {
           <td>
             <input
               type="checkbox"
+              aria-label={maskAccountText(emailText)}
               checked={selected.has(account.id)}
               onChange={() => toggleSelect(account.id)}
             />
@@ -896,8 +891,8 @@ export function ZedAccountsPage() {
               <div className="account-sub-line">
                 <span className="kiro-table-subline">
                   {account.subscription_status
-                    ? `@${account.github_login} · ${account.subscription_status}`
-                    : `@${account.github_login}`}
+                    ? `@${maskAccountText(account.github_login)} · ${displayStatus(account.subscription_status)}`
+                    : `@${maskAccountText(account.github_login)}`}
                 </span>
               </div>
               {quotaError && (
@@ -908,16 +903,7 @@ export function ZedAccountsPage() {
                   </span>
                 </div>
               )}
-              {accountTags.length > 0 && (
-                <div className="account-tags-inline">
-                  {visibleTags.map((tag, index) => (
-                    <span key={`${account.id}-inline-${tag}-${index}`} className="tag-pill">
-                      {tag}
-                    </span>
-                  ))}
-                  {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-                </div>
-              )}
+              <AccountTags tags={accountTags} mask={maskAccountText} />
             </div>
           </td>
           <td>
@@ -1026,9 +1012,9 @@ export function ZedAccountsPage() {
       </div>
 
       {message && (
-        <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`}>
+        <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`} role={message.tone === 'error' ? 'alert' : 'status'}>
           {message.text}
-          <button onClick={() => setMessage(null)}>
+          <button aria-label={t('common.close')} onClick={() => setMessage(null)}>
             <X size={14} />
           </button>
         </div>
@@ -1244,6 +1230,8 @@ export function ZedAccountsPage() {
 
       {(accounts.length > 0 || grouping.groups.length > 0) && (
         <AccountSelectionToolbar
+          comparison={<SelectionCompare rows={accounts} checked={selected} currentId={currentAccountId}
+            platform="zed" mask={maskAccountText} present={account => buildZedAccountPresentation(account, t)} />}
           selectedCount={selected.size}
           allSelected={isAllPaginatedSelected}
           hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
@@ -1266,12 +1254,13 @@ export function ZedAccountsPage() {
         />
       )}
 
+      <AccountListError error={page.accountListError} retry={page.retryAccountList} />
       {loading && accounts.length === 0 ? (
         <div className="loading-container">
           <RefreshCw size={24} className="loading-spinner" />
           <p>{t('common.loading', '加载中...')}</p>
         </div>
-      ) : accounts.length === 0 ? (
+      ) : page.accountListError && accounts.length === 0 ? null : accounts.length === 0 ? (
         <div className="empty-state">
           <h3>{t('common.shared.empty.title', '暂无账号')}</h3>
           <p>{t('zed.empty.description', '点击“添加账号”开始管理你的 Zed 账号。')}</p>
@@ -1312,6 +1301,7 @@ export function ZedAccountsPage() {
                 <th style={{ width: 40 }}>
                   <input
                     type="checkbox"
+                    aria-label={t('common.selectPage')}
                     checked={isAllPaginatedSelected}
                     onChange={() => toggleSelectAll(paginatedIds)}
                   />
@@ -1350,6 +1340,7 @@ export function ZedAccountsPage() {
                 <th style={{ width: 40 }}>
                   <input
                     type="checkbox"
+                    aria-label={t('common.selectPage')}
                     checked={isAllPaginatedSelected}
                     onChange={() => toggleSelectAll(paginatedIds)}
                   />
@@ -1385,17 +1376,11 @@ export function ZedAccountsPage() {
 
       {showAddModal && (
         <div className="modal-overlay">
-          <div className="modal-content ghcp-add-modal platform-account-add-modal zed-add-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('zed.addModal.title', '添加 Zed 账号')}</h2>
-              <button
-                className="modal-close"
-                onClick={closeAddModal}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
+          <DialogFrame
+            className="modal-content ghcp-add-modal platform-account-add-modal zed-add-modal"
+            title={t('zed.addModal.title', '添加 Zed 账号')}
+            onClose={closeAddModal}
+          >
 
             <div data-guide-methods className="modal-tabs">
               <button
@@ -1443,10 +1428,8 @@ export function ZedAccountsPage() {
                       <div className="oauth-link">
                         <label>{t('accounts.oauth.linkLabel', '授权链接')}</label>
                         <div className="oauth-url-box">
-                          <input type="text" value={oauthUrl} readOnly />
-                          <button onClick={handleCopyOauthUrl}>
-                            {oauthUrlCopied ? <Check size={16} /> : <Copy size={16} />}
-                          </button>
+                          <input type="text" aria-label={t('accounts.oauth.linkLabel')} value={oauthUrl} readOnly />
+                          <OAuthCopyButton item="link" copied={oauthUrlCopied} onCopy={handleCopyOauthUrl} />
                         </div>
                       </div>
                       {oauthMeta ? (
@@ -1609,7 +1592,7 @@ export function ZedAccountsPage() {
                 </div>
               )}
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
 
@@ -1633,70 +1616,16 @@ export function ZedAccountsPage() {
       />
 
       {deleteConfirm && (
-        <div className="modal-overlay">
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('common.confirm')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => !deleting && setDeleteConfirm(null)}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
-            <div className="modal-body">
-              <ModalErrorMessage message={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey} />
-              <p>{deleteConfirm.message}</p>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setDeleteConfirm(null)} disabled={deleting}>
-                {t('common.cancel')}
-              </button>
-              <button className="btn btn-danger" onClick={confirmDelete} disabled={deleting}>
-                {t('common.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <AccountRemovalDialog busy={deleting} message={deleteConfirm.message}
+          error={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey}
+          onCancel={() => setDeleteConfirm(null)} onDelete={confirmDelete} />
       )}
 
       {tagDeleteConfirm && (
-        <div className="modal-overlay">
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('common.confirm')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => !deletingTag && setTagDeleteConfirm(null)}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
-            <div className="modal-body">
-              <ModalErrorMessage message={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey} />
-              <p>
-                {t('accounts.confirmDeleteTag', 'Delete tag "{{tag}}"? This tag will be removed from {{count}} accounts.', {
-                  tag: tagDeleteConfirm.tag,
-                  count: tagDeleteConfirm.count,
-                })}
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button
-                className="btn btn-secondary"
-                onClick={() => setTagDeleteConfirm(null)}
-                disabled={deletingTag}
-              >
-                {t('common.cancel')}
-              </button>
-              <button className="btn btn-danger" onClick={confirmDeleteTag} disabled={deletingTag}>
-                {deletingTag ? t('common.processing', '处理中...') : t('common.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <AccountRemovalDialog tag busy={deletingTag}
+          message={t('accounts.confirmDeleteTag', { tag: maskAccountText(tagDeleteConfirm.tag), count: tagDeleteConfirm.count })}
+          error={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey}
+          onCancel={() => setTagDeleteConfirm(null)} onDelete={confirmDeleteTag} />
       )}
 
       <TagEditModal

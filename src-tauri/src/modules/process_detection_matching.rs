@@ -1969,7 +1969,7 @@ pub fn resolve_trae_pid_from_entries(
     resolve_pid_from_entries_by_user_data_dir(last_pid, &target, allow_none_for_target, entries)
 }
 
-fn resolve_trae_pid_from_entries_for_platform(
+pub(crate) fn resolve_trae_pid_from_entries_for_platform(
     last_pid: Option<u32>,
     user_data_dir: Option<&str>,
     entries: &[(u32, Option<String>)],
@@ -3752,9 +3752,17 @@ pub fn minimax_code_client_confirmed_stopped() -> bool {
 /// are hints and must still appear in that instance's current process set.
 pub fn resolve_minimax_code_pid(last_pid: Option<u32>, user_data_dir: Option<&str>) -> Option<u32> {
     let entries = collect_minimax_code_process_entries();
+    resolve_minimax_code_pid_from_entries(last_pid, user_data_dir, &entries)
+}
+
+pub(crate) fn resolve_minimax_code_pid_from_entries(
+    last_pid: Option<u32>,
+    user_data_dir: Option<&str>,
+    entries: &[(u32, Option<String>)],
+) -> Option<u32> {
     let default_dir = crate::modules::minimax_code_instance::get_default_minimax_code_user_data_dir().ok()?;
     let target = normalize_path_for_compare(user_data_dir.unwrap_or(default_dir.to_str()?));
-    let matches = minimax_code_pids_for_user_data_dirs(&entries, &[target]);
+    let matches = minimax_code_pids_for_user_data_dirs(entries, &[target]);
     last_pid.filter(|pid| matches.contains(pid)).or_else(|| matches.first().copied())
 }
 

@@ -11,6 +11,9 @@ use std::sync::{Mutex, OnceLock, RwLock};
 mod antigravity_launch_preferences;
 pub use antigravity_launch_preferences::{AntigravityDesktopLayout, AntigravityDesktopPermission};
 
+#[path = "codex_prediction_policy.rs"]
+pub(crate) mod prediction;
+
 pub(crate) fn deserialize_enum_or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -204,6 +207,8 @@ pub struct UserConfig {
     /// 本地 API 模式下的原生下一步预测；额外消耗供应商额度，默认开启。
     #[serde(default = "default_codex_app_native_predictions_enabled")]
     pub codex_app_native_predictions_enabled: bool,
+    #[serde(default)]
+    pub(crate) codex_pool_predictions: prediction::Policy,
     /// 旧配置首次升级后开启预测，之后保留用户偏好。
     #[serde(default)]
     pub(crate) codex_app_native_predictions_default_on_migrated: bool,
@@ -252,6 +257,8 @@ pub struct UserConfig {
     /// WorkBuddy 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_workbuddy_auto_refresh")]
     pub workbuddy_auto_refresh_minutes: i32,
+    #[serde(default = "default_workbuddy_auto_refresh")]
+    pub workbuddy_ai_auto_refresh_minutes: i32,
     /// MiniMax Code 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_minimax_code_auto_refresh")]
     pub minimax_code_auto_refresh_minutes: i32,
@@ -774,9 +781,13 @@ pub struct UserConfig {
     /// 是否启用 WorkBuddy 配额预警通知
     #[serde(default = "default_workbuddy_quota_alert_enabled")]
     pub workbuddy_quota_alert_enabled: bool,
+    #[serde(default = "default_workbuddy_quota_alert_enabled")]
+    pub workbuddy_ai_quota_alert_enabled: bool,
     /// WorkBuddy 配额预警阈值（百分比）
     #[serde(default = "default_workbuddy_quota_alert_threshold")]
     pub workbuddy_quota_alert_threshold: i32,
+    #[serde(default = "default_workbuddy_quota_alert_threshold")]
+    pub workbuddy_ai_quota_alert_threshold: i32,
     /// 是否启用 MiniMax Code 配额预警通知
     #[serde(default = "default_minimax_code_quota_alert_enabled")]
     pub minimax_code_quota_alert_enabled: bool,
@@ -1519,6 +1530,7 @@ impl Default for UserConfig {
             codex_app_ui_injection_enabled: default_codex_app_ui_injection_enabled(),
             codex_app_api_quota_compat_enabled: default_codex_app_enhancements_enabled(),
             codex_app_native_predictions_enabled: default_codex_app_native_predictions_enabled(),
+            codex_pool_predictions: Default::default(),
             codex_app_native_predictions_default_on_migrated: true,
             codex_wsl_config_dir: default_codex_wsl_config_dir(),
             gemini_desktop_auto_refresh_minutes: default_gemini_desktop_auto_refresh(),
@@ -1536,6 +1548,7 @@ impl Default for UserConfig {
             codebuddy_auto_refresh_minutes: default_codebuddy_auto_refresh(),
             codebuddy_cn_auto_refresh_minutes: default_codebuddy_cn_auto_refresh(),
             workbuddy_auto_refresh_minutes: default_workbuddy_auto_refresh(),
+            workbuddy_ai_auto_refresh_minutes: default_workbuddy_auto_refresh(),
             minimax_code_auto_refresh_minutes: default_minimax_code_auto_refresh(),
             qoder_auto_refresh_minutes: default_qoder_auto_refresh(),
             qoder_cn_auto_refresh_minutes: default_qoder_auto_refresh(),
@@ -1731,7 +1744,9 @@ impl Default for UserConfig {
             trae_solo_cn_quota_alert_enabled: default_trae_quota_alert_enabled(),
             trae_solo_cn_quota_alert_threshold: default_trae_quota_alert_threshold(),
             workbuddy_quota_alert_enabled: default_workbuddy_quota_alert_enabled(),
+            workbuddy_ai_quota_alert_enabled: default_workbuddy_quota_alert_enabled(),
             workbuddy_quota_alert_threshold: default_workbuddy_quota_alert_threshold(),
+            workbuddy_ai_quota_alert_threshold: default_workbuddy_quota_alert_threshold(),
             minimax_code_quota_alert_enabled: default_minimax_code_quota_alert_enabled(),
             minimax_code_quota_alert_threshold: default_minimax_code_quota_alert_threshold(),
         }

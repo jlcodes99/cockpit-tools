@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { PlatformId } from '../types/platform';
 import { emitAccountsChanged, emitCurrentAccountChanged } from '../utils/accountSyncEvents';
 import { replaceLegacyAccountDisplayCache, toProviderAccountDisplayCache } from '../utils/providerAccountDisplayCache';
-import { refreshAccountBatch } from '../utils/accountRefreshBatch';
+import { refreshAccountBatch, type AccountRefreshSummary } from '../utils/accountRefreshBatch';
 
 type ProviderUsage = {
   inlineSuggestionsUsedPercent: number | null;
@@ -36,7 +36,7 @@ type ProviderService<TAccount> = {
   deleteAccounts: (accountIds: string[]) => Promise<void>;
   injectAccount: (accountId: string) => Promise<unknown>;
   refreshToken: (accountId: string) => Promise<TAccount>;
-  refreshAllTokens: () => Promise<unknown>;
+  refreshAllTokens: () => Promise<number | void | AccountRefreshSummary>;
   importFromJson: (jsonContent: string) => Promise<TAccount[]>;
   exportAccounts: (accountIds: string[]) => Promise<string>;
   updateAccountTags: (accountId: string, tags: string[]) => Promise<TAccount>;
@@ -72,7 +72,7 @@ export interface ProviderAccountStoreState<TAccount> {
   deleteAccounts: (accountIds: string[]) => Promise<void>;
   refreshToken: (accountId: string) => Promise<void>;
   refreshSelectedTokens: (accountIds: string[]) => ReturnType<typeof refreshAccountBatch>;
-  refreshAllTokens: () => Promise<void>;
+  refreshAllTokens: () => Promise<void | AccountRefreshSummary>;
   importFromJson: (jsonContent: string) => Promise<TAccount[]>;
   exportAccounts: (accountIds: string[]) => Promise<string>;
   updateAccountTags: (accountId: string, tags: string[], options?: { deferRefresh?: boolean }) => Promise<TAccount>;
@@ -248,29 +248,40 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
       }
     };
 
-    const fetchAccounts = async (deleted?: ReadonlySet<string>) => {
-      const requestId = ++fetchAccountsSeq;
+    // A foreground refresh can supersede the read immediately following a
+    // deletion. Carry the exact selected ids through that read, never beyond it.
+    const deletedDuringRead = new Set<string>();
+    let latestRead: Promise<void>;
+    const readAccounts = async (requestId: number): Promise<void> => {
       set({ loading: true, error: null });
       try {
         const accounts = await service.listAccounts();
-        if (requestId !== fetchAccountsSeq) {
-          return;
-        }
-        if (accounts.length === 0 && get().accounts.some((account) => !deleted?.has(account.id))) {
+        if (requestId !== fetchAccountsSeq) return latestRead;
+        if (accounts.length === 0 && get().accounts.some((account) => !deletedDuringRead.has(account.id))) {
           console.warn(`[Provider Store] 忽略异常空账号列表，保留本地缓存: ${cacheKey}`);
           set({ loading: false });
           return;
         }
+        deletedDuringRead.clear();
         const mapped = mapAccountsForUnifiedView(accounts);
         set({ accounts: mapped, loading: false });
         persistAccountsCache(mapped);
         await fetchCurrentAccountId();
       } catch (e) {
-        if (requestId !== fetchAccountsSeq) {
-          return;
-        }
+        if (requestId !== fetchAccountsSeq) return latestRead;
         set({ error: String(e), loading: false });
+      } finally {
+        if (requestId === fetchAccountsSeq) deletedDuringRead.clear();
       }
+    };
+
+    const fetchAccounts = (deleted?: ReadonlySet<string>) => {
+      deleted?.forEach(id => deletedDuringRead.add(id));
+      const requestId = ++fetchAccountsSeq;
+      const read = readAccounts(requestId);
+      // A loading-state subscriber can already have started the next read.
+      if (requestId === fetchAccountsSeq) latestRead = read;
+      return read;
     };
 
     return {
@@ -301,9 +312,22 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
           }
           completed = true;
         } finally {
-          // A failed cleanup may follow a committed deletion. Only this read
-          // may accept an empty result for the selected set.
+          // The deletion may already be committed even if its cleanup failed.
           await fetchAccounts(selected);
+          // A read error (or an anomalous empty read) leaves the old cache
+          // intact. Remove only confirmed deletions from that same snapshot.
+          // A newer list, including a re-import of the same id, wins.
+          if (completed && get().accounts === accounts) {
+            const kept = accounts.filter(account => !selected.has(account.id));
+            if (kept.length !== accounts.length) {
+              const active = get().currentAccountId;
+              const current = active && selected.has(active) ? null : active;
+              fetchCurrentAccountSeq++;
+              set({ accounts: kept, currentAccountId: current });
+              persistAccountsCache(kept);
+              persistCurrentAccountId(current);
+            }
+          }
           const remaining = new Set(get().accounts.map((account) => account.id));
           if (completed || accounts.some(({ id }) => selected.has(id) && !remaining.has(id))) {
             await emitAccountsChanged({ platformId: options.platformId, reason: 'delete' });
@@ -348,16 +372,17 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
       },
 
       refreshToken: async (accountId: string) => {
-        let error: unknown;
         try {
-          await service.refreshToken(accountId);
-        } catch (err) {
-          error = err;
+          const updated = await service.refreshToken(accountId);
+          // Some providers persist a valid login and the previous balance even
+          // when the actual quota query failed. Report that failure to callers.
+          const error = updated.quota_query_last_error?.trim();
+          if (error) throw new Error(error);
+        } finally {
+          await get().fetchAccounts();
         }
-        await get().fetchAccounts();
-        if (error) {
-          throw error;
-        }
+        const readError = get().error;
+        if (readError) throw new Error(readError);
       },
 
       refreshSelectedTokens: async (accountIds) => {
@@ -371,16 +396,17 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
       },
 
       refreshAllTokens: async () => {
-        let error: unknown;
+        let result;
         try {
-          await service.refreshAllTokens();
-        } catch (err) {
-          error = err;
+          result = await service.refreshAllTokens();
+        } finally {
+          await get().fetchAccounts();
         }
-        await get().fetchAccounts();
-        if (error) {
-          throw error;
-        }
+        const readError = get().error;
+        if (readError) throw new Error(readError);
+        // A number alone cannot identify failures. Some platforms skip
+        // ineligible accounts, so only publish counts actually reported.
+        if (result && typeof result === 'object') return result;
       },
 
       importFromJson: async (jsonContent: string) => {

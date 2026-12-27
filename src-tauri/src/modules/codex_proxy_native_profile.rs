@@ -2,22 +2,25 @@
 //! No host-side protocol, regexp, provider or override-expression translation.
 use super::{ParsedCatalog, ParsedGroup, ParsedNode};
 use crate::modules::codex_proxy_engine as engine;
+use futures_util::{stream, StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::{Path, PathBuf},
     time::Duration,
 };
 
 #[path = "codex_proxy_native_assets.rs"]
 mod assets;
+#[path = "codex_proxy_native_links.rs"]
+pub(crate) mod links;
 #[path = "codex_proxy_verge_compat.rs"]
 mod verge;
 
 pub(crate) const KIND: &str = "mihomo-profile";
 const ERROR: &str = "PROXY_ENGINE_CONFIG_INVALID";
-const MAX_CONFIG: usize = 4 * 1024 * 1024;
+const MAX_CONFIG: usize = super::MAX_BYTES;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct NativeProfile {
@@ -33,6 +36,10 @@ pub struct NativeProfile {
     pub names: BTreeMap<String, String>,
     #[serde(default)]
     pub members: BTreeMap<String, Vec<String>>,
+    /// Keep the original definitions for refresh, but a fixed binding must not
+    /// silently pick up a previously unavailable provider on its next start.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unavailable_providers: BTreeSet<String>,
 }
 
 impl NativeProfile {
@@ -50,11 +57,14 @@ impl NativeProfile {
     }
     pub fn entry(&self) -> String {
         let mut name = "account-node".to_owned();
-        while ["proxies", "proxy-groups"].iter().any(|key| {
-            self.config[*key]
-                .as_array()
-                .is_some_and(|list| list.iter().any(|v| v["name"] == name))
-        }) {
+        while self.names.contains_key(&name)
+            || self.config["proxy-providers"].get(&name).is_some()
+            || ["proxies", "proxy-groups"].iter().any(|key| {
+                self.config[*key]
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|v| v["name"] == name))
+            })
+        {
             name.push('_');
         }
         name
@@ -65,11 +75,11 @@ pub fn document(input: &str) -> Result<Option<Value>, String> {
     if input.len() > MAX_CONFIG {
         return Err("CATALOG_LIMIT".into());
     }
+    let input = input.trim_start_matches('\u{feff}').trim();
     let decoded;
     let input = if input
-        .trim()
         .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"+/=_-\r\n ".contains(&b))
+        .all(|b| b.is_ascii_alphanumeric() || b"+/=_-\r\n \t".contains(&b))
     {
         let compact: String = input.chars().filter(|c| !c.is_whitespace()).collect();
         decoded = super::b64(&compact)
@@ -100,7 +110,11 @@ pub fn document(input: &str) -> Result<Option<Value>, String> {
     let value = Value::Object(object);
     Ok(value
         .as_object()
-        .is_some_and(|m| m.contains_key("proxies") || m.contains_key("proxy-providers"))
+        .is_some_and(|m| {
+            m.contains_key("proxies")
+                || m.contains_key("proxy-providers")
+                || m.get("proxy-groups").is_some_and(Value::is_array)
+        })
         .then_some(value))
 }
 
@@ -169,12 +183,17 @@ pub fn from_outbound(
     if value["type"] != KIND {
         return Ok(None);
     }
-    let profile: NativeProfile =
+    let mut profile: NativeProfile =
         serde_json::from_value(value["profile"].clone()).map_err(|_| ERROR)?;
     profile.validate()?;
     let target = value["target"].clone();
     if !target.is_object() {
         return Err(ERROR.into());
+    }
+    if let (Some(raw), Some(display)) = (target["name"].as_str(), target["displayName"].as_str()) {
+        // The controller reports the provider's original name. A fixed-node
+        // binding has enough context to show its unambiguous catalog label.
+        profile.names.insert(raw.to_owned(), display.to_owned());
     }
     let selections = serde_json::from_value(value["selections"].clone()).map_err(|_| ERROR)?;
     Ok(Some((profile, target, selections)))
@@ -190,6 +209,21 @@ pub fn configuration(
 ) -> Result<Value, String> {
     profile.validate()?;
     let mut config = scoped_config(&profile.config, target);
+    if !profile.unavailable_providers.is_empty() && target["inventory"] != true {
+        if let Some(providers) = config["proxy-providers"].as_object_mut() {
+            providers.retain(|name, _| !profile.unavailable_providers.contains(name));
+        }
+        if let Some(groups) = config["proxy-groups"].as_array_mut() {
+            for group in groups {
+                if let Some(uses) = group.get_mut("use").and_then(Value::as_array_mut) {
+                    uses.retain(|v| {
+                        v.as_str()
+                            .is_none_or(|s| !profile.unavailable_providers.contains(s))
+                    });
+                }
+            }
+        }
+    }
     let map = config.as_object_mut().ok_or(ERROR)?;
     for key in [
         "port",
@@ -223,7 +257,7 @@ pub fn configuration(
     config["tun"] = json!({"enable":false});
     config["profile"] = json!({"store-selected":false,"store-fake-ip":false});
     config["log-level"] = json!("warning");
-    if config.get("proxy-groups").is_none() {
+    if config["proxy-groups"].is_null() {
         config["proxy-groups"] = json!([]);
     }
     if let Some(dns) = config.get_mut("dns").and_then(Value::as_object_mut) {
@@ -240,7 +274,7 @@ pub fn configuration(
         return Ok(config);
     }
     if target["rules"] != true {
-        if target["name"] == "GLOBAL" {
+        if target["name"] == "GLOBAL" && !target["provider"].is_string() {
             config["mode"] = json!("global");
             return Ok(config);
         }
@@ -253,7 +287,7 @@ pub fn configuration(
         {
             // Provider-local duplicate names resolve in the source group's order,
             // exactly as they do when selected inside Clash Verge.
-            group = profile.config["proxy-groups"]
+            group = config["proxy-groups"]
                 .as_array()
                 .and_then(|groups| groups.iter().find(|g| g["name"] == context))
                 .cloned()
@@ -273,12 +307,12 @@ pub fn configuration(
             group["type"] = json!("select");
             group["empty-fallback"] = json!("REJECT");
             group["proxies"] = json!(members);
-            group["filter"] = json!(format!("^{}$", regex::escape(name)));
+            group["filter"] = json!(exact_provider_filter(name));
             group["default-selected"] = json!(name);
         } else if let Some(provider) = target.get("provider").and_then(Value::as_str) {
             let name = target["name"].as_str().ok_or(ERROR)?;
             group["use"] = json!([provider]);
-            group["filter"] = json!(format!("^{}$", regex::escape(name)));
+            group["filter"] = json!(exact_provider_filter(name));
         } else {
             group["proxies"] = json!([target
                 .get("name")
@@ -296,6 +330,12 @@ pub fn configuration(
         config["mode"] = json!("rule");
     }
     Ok(config)
+}
+
+fn exact_provider_filter(name: &str) -> String {
+    // Mihomo splits multiple group filters on a literal backtick before
+    // compiling the patterns. A backtick in a node name must stay literal.
+    format!("^{}$", regex::escape(name).replace('`', r"\x60"))
 }
 
 /// Forced-node/group connections do not evaluate the subscription's routing
@@ -364,7 +404,72 @@ fn inventory_uses_routing(config: &Value) -> bool {
         })
 }
 
-fn relocate_files(value: &mut Value, directory: Option<&Path>) -> Result<(), String> {
+// Windows canonicalization can add a verbatim prefix to the selected root.
+// Compare equivalent spellings before looking up the relative snapshot key.
+fn resource_path(raw: &str) -> PathBuf {
+    let path = raw.replace('\\', "/");
+    if let Some(unc) = path.strip_prefix("//?/UNC/") {
+        return PathBuf::from(format!("//{unc}"));
+    }
+    PathBuf::from(path.strip_prefix("//?/").unwrap_or(&path))
+}
+
+// The snapshot index uses paths relative to the chosen directory, with '/' as
+// its separator. Clash configs commonly spell the same key as ./providers/a.yaml.
+fn provider_path(raw: &str, roots: &[PathBuf]) -> Result<String, String> {
+    let path = resource_path(raw);
+    let relative = if path.is_absolute() {
+        roots
+            .iter()
+            .find_map(|root| path.strip_prefix(root).ok())
+            .ok_or("PROXY_PROFILE_DIRECTORY")?
+    } else {
+        &path
+    };
+    let mut parts = Vec::new();
+    for part in relative.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::Normal(s) => {
+                parts.push(s.to_str().ok_or("PROXY_PROFILE_RESOURCE")?)
+            }
+            std::path::Component::ParentDir if parts.pop().is_some() => {}
+            _ => return Err("PROXY_PROFILE_RESOURCE".into()),
+        }
+    }
+    Ok(parts.join("/"))
+}
+
+#[test]
+fn provider_paths_match_the_private_snapshot_and_cannot_escape_it() {
+    for raw in [
+        "./providers/nodes.yaml",
+        r".\providers\nodes.yaml",
+        "unused/../providers/nodes.yaml",
+    ] {
+        assert_eq!(provider_path(raw, &[]).unwrap(), "providers/nodes.yaml");
+    }
+    assert_eq!(
+        resource_path(r"\\?\C:\profiles"),
+        resource_path(r"C:\profiles")
+    );
+    assert_eq!(
+        resource_path(r"\\?\UNC\files\share"),
+        resource_path(r"\\files\share")
+    );
+    let root = std::env::temp_dir().join("chosen");
+    let file = root.join("providers/nodes.yaml");
+    let roots = [root];
+    assert_eq!(
+        provider_path(file.to_str().unwrap(), &roots).unwrap(),
+        "providers/nodes.yaml"
+    );
+    assert!(provider_path(file.to_str().unwrap(), &[]).is_err());
+    assert!(provider_path("../private.yaml", &roots).is_err());
+    assert!(provider_path(r".\providers\..\..\private.yaml", &roots).is_err());
+}
+
+fn relocate_files(value: &mut Value, roots: &[PathBuf]) -> Result<(), String> {
     match value {
         Value::Object(map) => {
             let kind = map
@@ -373,38 +478,35 @@ fn relocate_files(value: &mut Value, directory: Option<&Path>) -> Result<(), Str
                 .unwrap_or("")
                 .to_owned();
             for (key, value) in map {
-                let file_field = (key == "path" && kind == "file")
-                    || (!kind.is_empty()
-                        && [
-                            "certificate",
-                            "private-key",
-                            "client-cert",
-                            "client-key",
-                            "ca",
-                            "ca-str",
-                            "config-path",
-                        ]
-                        .contains(&key.as_str())
-                        && !(key == "private-key"
-                            && matches!(kind.as_str(), "wireguard" | "masque")));
+                if key == "path" && kind == "file" {
+                    if let Some(raw) = value.as_str() {
+                        *value = json!(provider_path(raw, roots)?);
+                    }
+                    continue;
+                }
+                let file_field = !kind.is_empty()
+                    && [
+                        "certificate",
+                        "private-key",
+                        "client-cert",
+                        "client-key",
+                        "ca",
+                        "ca-str",
+                        "config-path",
+                    ]
+                    .contains(&key.as_str())
+                    && !(key == "private-key" && matches!(kind.as_str(), "wireguard" | "masque"));
                 if file_field {
                     if let Some(text) = value.as_str().filter(|s| Path::new(s).is_absolute()) {
-                        let root = directory.ok_or("PROXY_PROFILE_DIRECTORY")?;
-                        let path = Path::new(text)
-                            .strip_prefix(root)
-                            .map_err(|_| "PROXY_PROFILE_DIRECTORY")?;
-                        *value = json!(path
-                            .to_str()
-                            .ok_or("PROXY_PROFILE_RESOURCE")?
-                            .replace('\\', "/"));
+                        *value = json!(provider_path(text, roots)?);
                     }
                 }
-                relocate_files(value, directory)?;
+                relocate_files(value, roots)?;
             }
         }
         Value::Array(items) => {
             for item in items {
-                relocate_files(item, directory)?;
+                relocate_files(item, roots)?;
             }
         }
         _ => {}
@@ -421,14 +523,19 @@ async fn prepare(
     let cancelled = cancel.0.clone();
     tokio::task::spawn_blocking(move || {
         config = verge::normalize(config);
+        let mut roots = Vec::new();
         let directory = if directory.trim().is_empty() {
             None
         } else {
-            Some(
-                PathBuf::from(&directory)
-                    .canonicalize()
-                    .map_err(|_| "PROXY_PROFILE_DIRECTORY")?,
-            )
+            let canonical = PathBuf::from(&directory)
+                .canonicalize()
+                .map_err(|_| "PROXY_PROFILE_DIRECTORY")?;
+            // Accept the explicitly selected spelling, too (e.g. /var vs /private/var).
+            roots.push(resource_path(&directory));
+            roots.push(resource_path(
+                canonical.to_str().ok_or("PROXY_PROFILE_DIRECTORY")?,
+            ));
+            Some(canonical)
         };
         let files = directory
             .as_ref()
@@ -445,7 +552,7 @@ async fn prepare(
                 }
             }
         }
-        relocate_files(&mut config, directory.as_deref())?;
+        relocate_files(&mut config, &roots)?;
         for section in ["proxy-providers", "rule-providers"] {
             if let Some(entries) = config[section].as_object() {
                 for provider in entries.values() {
@@ -476,6 +583,7 @@ async fn prepare(
             rules_name,
             names: BTreeMap::new(),
             members: BTreeMap::new(),
+            unavailable_providers: BTreeSet::new(),
         };
         profile.validate()?;
         Ok(profile)
@@ -505,28 +613,37 @@ pub async fn inspect_mode(
     rules_name: String,
     refreshing: bool,
 ) -> Result<ParsedCatalog, String> {
-    let binary = engine::engine_path_async().await?;
-    inspect_with_binary_mode(&binary, config, directory, rules_name, refreshing).await
+    let profile = prepare(config, directory, rules_name).await?;
+    inspect_profile(profile, refreshing).await
 }
 
-async fn inspect_with_binary_mode(
-    binary: &Path,
-    config: Value,
-    directory: String,
-    rules_name: String,
+async fn inspect_profile(
+    profile: NativeProfile,
     refreshing: bool,
 ) -> Result<ParsedCatalog, String> {
-    let profile = prepare(config, directory, rules_name).await?;
+    let binary = engine::engine_path_async().await?;
     let target = json!({"rules":true,"inventory":true});
     let readiness_config = scoped_config(&profile.config, &target);
     let outbound = envelope(&profile, target, BTreeMap::new());
-    let tunnel = engine::start_native_inspection(binary, outbound).await?;
+    let tunnel = engine::start_native_inspection(&binary, outbound).await?;
     let result = tokio::time::timeout(Duration::from_secs(30), async {
         let mut profile = profile;
         let controller = tunnel.controller();
-        wait_providers(&tunnel, &readiness_config, refreshing).await?;
-        let providers = engine::native_request(&controller, "providers/proxies", None).await?;
+        let stage = if refreshing {
+            ProviderStage::Refresh
+        } else {
+            ProviderStage::Import
+        };
+        let providers = wait_providers(&tunnel, &readiness_config, stage).await?;
         let proxies = engine::native_request(&controller, "proxies", None).await?;
+        profile.unavailable_providers = providers
+            .iter()
+            .filter(|(_, data)| data["proxies"].as_array().is_some_and(Vec::is_empty))
+            .map(|(name, _)| name.clone())
+            .collect();
+        if !profile.unavailable_providers.is_empty() {
+            check_remaining_providers(&profile, &proxies, &providers)?;
+        }
         profile.files = assets::snapshot(tunnel.native_directory_lease()).await?;
         // Keep providers native, including their refresh interval and download
         // proxy. Captured files are bootstrap caches, as in Clash Verge.
@@ -541,42 +658,102 @@ async fn inspect_with_binary_mode(
     result.and_then(|value| stopped.map(|_| value))
 }
 
+// /providers/proxies includes one synthetic provider for every group and
+// duplicates all its members. Even a small include-all profile can exceed the
+// controller response limit. Read just the declared providers, once per name.
+async fn proxy_providers(
+    controller: &engine::EngineController,
+    config: &Value,
+) -> Result<BTreeMap<String, Value>, String> {
+    let Some(providers) = config["proxy-providers"].as_object() else {
+        return Ok(BTreeMap::new());
+    };
+    stream::iter(providers.keys().cloned())
+        .map(|name| async move {
+            let path = format!("providers/proxies/{}", urlencoding::encode(&name));
+            let metadata = engine::native_request(controller, &path, None).await?;
+            Ok((name, metadata))
+        })
+        .buffer_unordered(4)
+        .try_collect()
+        .await
+}
+
+// Without another real node, Mihomo may populate an empty group with
+// COMPATIBLE (direct). Never publish such a substitution as a working import.
+fn check_remaining_providers(
+    profile: &NativeProfile,
+    proxies: &Value,
+    providers: &BTreeMap<String, Value>,
+) -> Result<(), String> {
+    let loaded = profile.config["proxies"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty())
+        || providers.len() > profile.unavailable_providers.len();
+    if !loaded {
+        return Err("CATALOG_DOWNLOAD".into());
+    }
+    for group in profile.config["proxy-groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let affected = group["include-all"] == true
+            || group["include-all-providers"] == true
+            || group["use"].as_array().is_some_and(|uses| {
+                uses.iter()
+                    .filter_map(Value::as_str)
+                    .any(|name| profile.unavailable_providers.contains(name))
+            });
+        let name = group["name"].as_str().ok_or(ERROR)?;
+        if affected
+            && !proxies["proxies"][name]["all"]
+                .as_array()
+                .is_some_and(|members| {
+                    members.iter().filter_map(Value::as_str).any(|member| {
+                        !crate::modules::codex_proxy_catalog_binding::is_builtin_name(member)
+                    })
+                })
+        {
+            return Err("CATALOG_DOWNLOAD".into());
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum ProviderStage {
+    Import,
+    Refresh,
+    Connection,
+}
+
 /// Listening sockets precede provider initialization in Mihomo. Both import and
 /// account startup wait for native readiness under their caller's deadline.
 pub(crate) async fn wait_providers(
     tunnel: &engine::NodeTunnel,
     config: &Value,
-    refreshing: bool,
-) -> Result<(), String> {
+    stage: ProviderStage,
+) -> Result<BTreeMap<String, Value>, String> {
     if ["proxy-providers", "rule-providers"].iter().all(|key| {
         config[*key]
             .as_object()
             .is_none_or(|entries| entries.is_empty())
     }) {
-        return Ok(());
+        return Ok(BTreeMap::new());
     }
     let controller = tunnel.controller();
     loop {
-        let response = match engine::native_request(&controller, "providers/proxies", None).await {
+        let response = match proxy_providers(&controller, config).await {
             Ok(value) => value,
             Err(error) => {
-                if !tunnel.is_running() {
+                if !tunnel.is_running() || error == "CATALOG_LIMIT" {
                     return Err(error);
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             }
         };
-        let ready = config
-            .get("proxy-providers")
-            .and_then(Value::as_object)
-            .is_none_or(|providers| {
-                providers.keys().all(|name| {
-                    response["providers"][name]["proxies"]
-                        .as_array()
-                        .is_some_and(|nodes| !nodes.is_empty())
-                })
-            });
         let mut files_ready = true;
         let rule_providers = if config["rule-providers"]
             .as_object()
@@ -598,7 +775,17 @@ pub(crate) async fn wait_providers(
                     let payload = provider["payload"]
                         .as_array()
                         .is_some_and(|a| !a.is_empty());
-                    if failed && (refreshing || !payload) {
+                    if failed
+                        && stage == ProviderStage::Import
+                        && kind == "proxy"
+                        && provider["type"] == "http"
+                        && !payload
+                    {
+                        // Only a confirmed provider failure qualifies. An
+                        // initializing provider is still pending, not empty.
+                        continue;
+                    }
+                    if failed && (stage == ProviderStage::Refresh || !payload) {
                         return Err(if provider["type"] == "http" {
                             "CATALOG_DOWNLOAD"
                         } else {
@@ -606,13 +793,18 @@ pub(crate) async fn wait_providers(
                         }
                         .into());
                     }
+                    if kind == "proxy" {
+                        files_ready &= response[name]["proxies"]
+                            .as_array()
+                            .is_some_and(|nodes| !nodes.is_empty());
+                    }
                     if !failed && matches!(provider["type"].as_str(), Some("http" | "file")) {
                         let metadata = if kind == "proxy" {
-                            &response
+                            &response[name]
                         } else {
-                            &rule_providers
+                            &rule_providers["providers"][name]
                         };
-                        files_ready &= metadata["providers"][name]["updatedAt"]
+                        files_ready &= metadata["updatedAt"]
                             .as_str()
                             .is_some_and(|time| !time.starts_with("0001-") && !time.is_empty());
                     }
@@ -625,8 +817,8 @@ pub(crate) async fn wait_providers(
                 }
             }
         }
-        if ready && files_ready {
-            return Ok(());
+        if files_ready {
+            return Ok(response);
         }
         if !tunnel.is_running() {
             return Err(ERROR.into());
@@ -638,7 +830,7 @@ pub(crate) async fn wait_providers(
 fn catalog(
     mut profile: NativeProfile,
     proxies: Value,
-    providers: Value,
+    providers: BTreeMap<String, Value>,
 ) -> Result<ParsedCatalog, String> {
     let mut nodes = Vec::new();
     let mut groups = Vec::new();
@@ -675,7 +867,10 @@ fn catalog(
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect(),
-                url: proxy["testUrl"].as_str().map(str::to_owned),
+                url: proxy["testUrl"]
+                    .as_str()
+                    .filter(|url| !url.trim().is_empty())
+                    .map(str::to_owned),
                 interval: None,
                 tolerance: None,
                 error: None,
@@ -685,22 +880,68 @@ fn catalog(
             nodes.push(node(&name, name.clone(), None, proxy));
         }
     }
-    for (provider, data) in providers["providers"].as_object().ok_or(ERROR)? {
-        if profile.config["proxy-providers"].get(provider).is_none() {
-            continue;
-        }
-        for proxy in data["proxies"].as_array().ok_or(ERROR)? {
-            let raw = label(proxy["name"].as_str().ok_or(ERROR)?)?;
-            let label = if nodes.iter().any(|n| n.name == raw) {
-                label(&format!("{raw} ({provider})"))?
+    let mut occupied: HashSet<String> = profile.names.keys().cloned().collect();
+    let mut unnamed = BTreeMap::new();
+    for (provider, data) in providers {
+        for (index, proxy) in data["proxies"].as_array().ok_or(ERROR)?.iter().enumerate() {
+            let raw = proxy["name"].as_str().ok_or(ERROR)?;
+            let mut display = if raw.is_empty() {
+                label(&format!("{provider} · #{}", index + 1))?
             } else {
-                raw.clone()
+                label(raw)?
             };
+            if !occupied.insert(display.clone()) {
+                display = label(&format!("{raw} ({provider})"))?;
+                let mut index = 2;
+                while !occupied.insert(display.clone()) {
+                    display = label(&format!("{raw} ({provider} {index})"))?;
+                    index += 1;
+                }
+            }
+            if raw.is_empty() {
+                unnamed.insert(provider.clone(), display.clone());
+            }
             profile
                 .names
-                .entry(raw.clone())
-                .or_insert_with(|| label.clone());
-            nodes.push(node(&label, raw, Some(provider.clone()), proxy));
+                .entry(raw.to_owned())
+                .or_insert_with(|| display.clone());
+            nodes.push(node(
+                &display,
+                raw.to_owned(),
+                Some(provider.clone()),
+                proxy,
+            ));
+        }
+    }
+    // Some provider link formats have no fragment. The selector API really
+    // uses "" for those nodes. Only the picker needs a nonempty display name.
+    if !unnamed.is_empty() {
+        for group in &mut groups {
+            if !group.members.iter().any(String::is_empty) {
+                continue;
+            }
+            let definition = profile.config["proxy-groups"]
+                .as_array()
+                .and_then(|list| list.iter().find(|entry| entry["name"] == group.name));
+            let display = definition
+                .and_then(|g| g["use"].as_array())
+                .and_then(|names| {
+                    names
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .find_map(|key| unnamed.get(key))
+                })
+                .or_else(|| unnamed.values().next())
+                .ok_or(ERROR)?;
+            for member in group.members.iter_mut().filter(|name| name.is_empty()) {
+                member.clone_from(display);
+            }
+            if let Some(native) = &mut group.native {
+                native["unnamed"] = json!(display);
+                if native["default-selected"] == "" {
+                    native["default-selected"] = json!(display);
+                }
+            }
         }
     }
     let mut name = if profile.rules_name.is_empty() {
@@ -752,7 +993,11 @@ pub fn binding_target(
     choices: &BTreeMap<String, String>,
 ) -> Result<(Value, BTreeMap<String, String>), String> {
     let target = if let Some(node) = catalog.nodes.iter().find(|n| n.id == item_id) {
-        node.outbound.clone().ok_or(ERROR)?
+        let mut target = node.outbound.clone().ok_or(ERROR)?;
+        if target["provider"].is_string() && target["name"] != node.name {
+            target["displayName"] = json!(node.name);
+        }
+        target
     } else {
         json!({"name":catalog.groups.iter().find(|g| g.id == item_id).ok_or(ERROR)?.name})
     };
@@ -761,17 +1006,28 @@ pub fn binding_target(
         if group.kind != "select" {
             continue;
         }
-        if let Some(choice) = choices.get(&group.id) {
+        let choice = if let Some(choice) = choices.get(&group.id) {
             if !group.members.contains(choice) {
                 return Err("PROXY_RESOURCE_SELECTION_REQUIRED".into());
             }
-            selections.insert(group.name.clone(), choice.clone());
-        } else if let Some(choice) = group
-            .native
-            .as_ref()
-            .and_then(|g| g["default-selected"].as_str())
-        {
-            selections.insert(group.name.clone(), choice.into());
+            Some(choice.as_str())
+        } else {
+            group
+                .native
+                .as_ref()
+                .and_then(|g| g["default-selected"].as_str())
+        };
+        if let Some(choice) = choice {
+            let raw = if group
+                .native
+                .as_ref()
+                .is_some_and(|g| g["unnamed"] == choice)
+            {
+                ""
+            } else {
+                choice
+            };
+            selections.insert(group.name.clone(), raw.to_owned());
         }
     }
     Ok((target, selections))

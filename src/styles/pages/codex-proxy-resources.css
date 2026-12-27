@@ -299,7 +299,15 @@
 .codex-resource-add-dialog > .modal-header h2 { font-size: 18px; }
 .codex-resource-add-dialog > .modal-footer { flex-wrap: wrap; }
 .codex-resource-add-dialog > .modal-body { display: grid; gap: 16px; flex: 1 1 auto; min-height: 0; margin: 0; padding: 20px; overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: 0; background: var(--bg-card); }
-.codex-resource-import-notice .codex-proxy-page-note { margin-bottom: 0; }
+.codex-resource-add .codex-resource-import-notice { padding: 0; }
+.codex-resource-add .codex-resource-import-notice > summary {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.codex-resource-add .codex-resource-import-notice > summary:focus-visible { outline-offset: -2px; border-radius: inherit; }
+.codex-resource-import-notice > .codex-proxy-page-note { margin: 0; padding: 0 12px 10px; }
 @container (max-width: 760px) {
   .codex-resource-entry-row { grid-template-columns: 24px minmax(100px, 1fr) auto; gap: 10px; padding: 12px; }
   .codex-resource-entry-status { grid-column: 2 / -1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; padding-inline-start: 52px; }

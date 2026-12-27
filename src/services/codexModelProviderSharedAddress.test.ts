@@ -10,6 +10,7 @@ import {
   invalidateCodexModelProviderCache,
   listCodexModelProviders,
   mergeCodexModelProviderApiKeysFromAccounts,
+  syncImportedCodexModelProviders,
   updateCodexModelProvider,
   upsertCodexModelProviderFromCredential,
 } from './codexModelProviderService';
@@ -44,7 +45,10 @@ test('providers at the same address persist and Key settings follow the selected
   });
   await updateCodexModelProvider(third.id, { baseUrl });
   await updateCodexModelProvider(first.id, {
-    keyModelConfig: { apiKeyId: first.apiKeys[0].id, config: { modelCatalog: ['first-model'], responsesTools: 'code_mode_only' } },
+    keyModelConfig: { apiKeyId: first.apiKeys[0].id, config: {
+      modelCatalog: ['first-model'], responsesTools: 'code_mode_only',
+      modelCapabilities: { ' FIRST-model ': { supportsVision: false, supportsAudio: true } },
+    } },
   });
   await upsertCodexModelProviderFromCredential({
     providerId: second.id, previousProviderId: first.id, apiBaseUrl: baseUrl,
@@ -61,6 +65,11 @@ test('providers at the same address persist and Key settings follow the selected
   assert.deepEqual(secondSnapshot.apiModelCatalog, ['second-model']);
   assert.equal(firstSnapshot.apiWireApi, 'responses');
   assert.equal(firstSnapshot.apiResponsesTools, 'code_mode_only');
+  assert.deepEqual(firstSnapshot.apiModelAudioSupport, {'first-model':true});
+  assert.deepEqual(firstSnapshot.apiModelVisionSupport, {'first-model':false});
+  assert.deepEqual(secondSnapshot.apiModelAudioSupport, {});
+  assert.deepEqual(buildCodexModelProviderAccountSnapshot(providers[0], null, 'different-key').apiModelAudioSupport, {});
+  assert.deepEqual(buildCodexModelProviderAccountSnapshot({ ...providers[0], wireApi: 'chat_completions' }, null, sharedKey).apiModelAudioSupport, {});
   assert.equal(secondSnapshot.apiResponsesTools, 'auto');
   assert.equal(buildCodexModelProviderAccountSnapshot(providers[0], null, 'different-key').apiResponsesTools, 'auto');
   assert.equal(buildCodexModelProviderAccountSnapshot({ ...providers[0], wireApi: 'chat_completions' }, null, sharedKey).apiResponsesTools, 'auto');
@@ -74,6 +83,11 @@ test('providers at the same address persist and Key settings follow the selected
   };
   assert.equal(findCodexModelProviderForAccount(providers, account)?.id, second.id);
   assert.equal(findCodexModelProviderForAccount(providers, { ...account, api_provider_id: undefined }), null);
+  const unassigned = { ...account, api_provider_id: undefined };
+  await syncImportedCodexModelProviders([unassigned]);
+  const unchanged = await mergeCodexModelProviderApiKeysFromAccounts([unassigned]);
+  assert.deepEqual(unchanged.map(provider => provider.id), [first.id, second.id, third.id]);
+  assert.equal(findCodexModelProviderForAccount(unchanged, unassigned), null);
   assert.equal(findCodexModelProviderForAccount(providers, {
     ...account, api_provider_id: undefined, openai_api_key: 'another-fixture-key',
   })?.id, third.id);
@@ -130,13 +144,15 @@ test('saving one Responses key does not project its provider catalog onto a gene
   const local = buildLinkedCodexAccountSnapshot(changed, {
     ...sibling, api_model_catalog: ['model-b'], api_model_context_windows: { 'model-b': 100000 },
     api_responses_tools: 'code_mode_only', api_supports_vision: true,
-    api_model_vision_support: { 'model-b': true }, api_vision_routing_model: 'model-b',
+    api_model_vision_support: { 'model-b': true }, api_model_audio_support: { 'model-b': false },
+    api_vision_routing_model: 'model-b',
   }, '__new__');
   assert.deepEqual(local?.apiModelCatalog, ['model-b']);
   assert.deepEqual(local?.apiModelContextWindows, { 'model-b': 100000 });
   assert.equal(local?.apiResponsesTools, 'code_mode_only');
   assert.equal(local?.apiSupportsVision, true);
   assert.deepEqual(local?.apiModelVisionSupport, { 'model-b': true });
+  assert.deepEqual(local?.apiModelAudioSupport, { 'model-b': false });
   assert.equal(local?.apiVisionRoutingModel, 'model-b');
   assert.equal(buildLinkedCodexAccountSnapshot({ ...provider, wireApi: 'chat_completions' },
     { ...sibling, api_responses_tools: 'search' }, 'one')?.apiResponsesTools, 'auto');

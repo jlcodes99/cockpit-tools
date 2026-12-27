@@ -138,3 +138,46 @@ test('codexWakeupService maps accountStaggerMinutes, staggerProgress, and cancel
 
   h.unmount();
 });
+
+test('session wakeups preserve ordered session IDs and quota reset timing across save and load', async () => {
+  const ordered = ['12345678-1234-1234-1234-123456789012', '12345678-1234-1234-1234-123456789013'];
+  const raw = { enabled: true, tasks: [{ id: 'session-task', enabled: true, name: 'Continue',
+    accountIds: ['api-key'], sessionIds: ordered, prompt: 'continue work', model: 'fixture-model',
+    modelReasoningEffort: 'high', schedule: { kind: 'quota_reset', quotaResetWindow: 'primary_window', quotaResetDelayMinutes: 5 } }] };
+  const h = loadHookModule(new URL('./codexWakeupService.ts', import.meta.url), {
+    '@tauri-apps/api/core': {
+      async invoke(command: string, args?: { tasks: typeof raw.tasks }) {
+        if (command === 'codex_wakeup_get_state') return raw;
+        assert.equal(command, 'codex_wakeup_save_state');
+        assert.deepEqual(args?.tasks[0].sessionIds, ordered);
+        assert.equal(args?.tasks[0].schedule.quotaResetDelayMinutes, 5);
+        assert.equal(args?.tasks[0].modelReasoningEffort, 'high');
+        return args;
+      },
+    },
+  });
+  const loaded = await h.exports.getCodexWakeupState();
+  assert.deepEqual(loaded.tasks[0].session_ids, ordered);
+  const saved = await h.exports.saveCodexWakeupState(true, loaded.tasks, []);
+  assert.deepEqual(saved.tasks[0].session_ids, ordered);
+  assert.equal(saved.tasks[0].prompt, 'continue work');
+  h.unmount();
+});
+
+test('two sessions on the same login retain independent completion records and failure counts', async () => {
+  const { completeWakeupRecords } = await import('../components/codex/codexWakeupPresentation');
+  const initial = ['first', 'second'].map(id => ({ id, accountId: 'shared', accountEmail: 'test@example.invalid',
+    status: 'pending' as const, triggerType: 'scheduled' }));
+  const common = { account_id: 'shared', account_email: 'test@example.invalid', trigger_type: 'scheduled', timestamp: 100, run_id: 'r' };
+  const rows = completeWakeupRecords(initial, [
+    { ...common, id: 'a', success: true, account_context_text: 'session A', reply: 'started' },
+    { ...common, id: 'b', success: false, account_context_text: 'session B', error: 'busy' },
+  ]);
+  assert.deepEqual(rows.map(item => [item.status, item.accountContextText]), [['success', 'session A'], ['error', 'session B']]);
+  assert.equal(rows[0].error, undefined);
+  assert.equal(rows[1].error, 'busy');
+  const t = ((key: string) => key) as TFunction;
+  const result = getCodexWakeupTaskResult({ session_ids: ['a','b'], last_duration_ms: 100,
+    last_status: 'error', last_failure_count: 1, last_success_count: 1 } as CodexWakeupTask, t);
+  assert.equal(result.summary, 'sessionWakeup.result');
+});

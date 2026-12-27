@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { X, Tag, Plus } from 'lucide-react';
+import { X, Tag, Plus, Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { globalRenameTag, globalDeleteTag } from '../utils/globalTagOperations';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
@@ -41,6 +41,10 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
   const [tags, setTags] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
   const [inputValue, setInputValue] = useState('');
+  const [editingTag, setEditingTag] = useState<string | null>(null);
+  const [globalName, setGlobalName] = useState('');
+  const tagInput = useRef<HTMLInputElement>(null);
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
   const [error, setError] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [globalRenamingTag, setGlobalRenamingTag] = useState<string | null>(null);
@@ -54,8 +58,22 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
   const initialTagsSignature = normalizedInitialTags.join('\u0001');
   const effectiveResetKey = resetKey ?? `${initialTagsSignature}\u0002${initialNotesValue}`;
 
-  // ESC closes nested confirm first; only then closes the main modal.
-  useEscCloseTopmost(isOpen && !globalDeleteConfirm && !saving, onClose, dialogRef);
+  const cancelEdit = () => {
+    if (globalRenamingTag) {
+      setGlobalRenamingTag(null);
+      setGlobalName('');
+    } else {
+      setEditingTag(null);
+      setInputValue('');
+    }
+    setError('');
+    editTrigger.current?.focus();
+  };
+
+  useEscCloseTopmost(isOpen && !globalDeleteConfirm && !saving, () => {
+    if (globalRenamingTag || editingTag) cancelEdit();
+    else onClose();
+  }, dialogRef);
   useEscCloseTopmost(!!globalDeleteConfirm && !saving, () => {
     setGlobalDeleteConfirm(null);
     setGlobalDeleteError('');
@@ -65,6 +83,8 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
 
   useEffect(() => {
     if (!isOpen) return;
+    setEditingTag(null);
+    setGlobalName('');
     setTags(normalizedInitialTags);
     setNotes(initialNotesValue);
     setInputValue('');
@@ -74,6 +94,13 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
     setGlobalDeleteError('');
   }, [effectiveResetKey, isOpen]);
 
+  useEffect(() => {
+    if (editingTag && !globalRenamingTag) {
+      tagInput.current?.focus();
+      tagInput.current?.select();
+    }
+  }, [editingTag, globalRenamingTag]);
+
   const normalizedAvailableTags = useMemo(() => normalizeTagList(availableTags), [availableTags]);
   const suggestedTags = useMemo(() => {
     const base = normalizedAvailableTags.filter((tag) => !tags.includes(tag));
@@ -82,7 +109,7 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
     return base.filter((tag) => tag.includes(query));
   }, [normalizedAvailableTags, tags, inputValue]);
 
-  const addTag = (rawValue: string) => {
+  const addTag = (rawValue: string, replace = editingTag) => {
     const normalized = normalizeTag(rawValue);
     if (!normalized) {
       setError(t('accounts.tagModal.error.empty', '标签不能为空'));
@@ -97,16 +124,20 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
       );
       return;
     }
-    if (tags.includes(normalized)) {
+    if (normalized !== replace && tags.includes(normalized)) {
       setError(t('accounts.tagModal.error.duplicate', '标签已存在'));
       return;
     }
-    setTags((prev) => [...prev, normalized]);
+    setTags(prev => replace
+      ? prev.map(tag => tag === replace ? normalized : tag)
+      : [...prev, normalized]);
+    setEditingTag(null);
     setInputValue('');
     setError('');
   };
 
   const removeTag = (target: string) => {
+    if (target === editingTag) cancelEdit();
     setTags((prev) => prev.filter((tag) => tag !== target));
     setError('');
   };
@@ -124,6 +155,12 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
           defaultValue: '标签长度不能超过 {{max}} 个字符',
         }),
       };
+    }
+    if (editingTag) {
+      if (rawInput !== editingTag && tags.includes(rawInput)) {
+        return { nextTags: tags, error: t('accounts.tagModal.error.duplicate') };
+      }
+      return { nextTags: tags.map(tag => tag === editingTag ? rawInput : tag), error: '' };
     }
     const exists = tags.includes(rawInput);
     const merged = exists ? tags : [...tags, rawInput];
@@ -151,7 +188,7 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
 
   const handleGlobalRename = async () => {
     if (saving || !globalRenamingTag) return;
-    const newName = normalizeTag(inputValue);
+    const newName = normalizeTag(globalName);
     if (!newName) {
       setError(t('accounts.tagModal.error.empty', '标签不能为空'));
       return;
@@ -161,15 +198,16 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
       return;
     }
     setSaving(true);
+    setError('');
     try {
       await globalRenameTag(globalRenamingTag, newName);
       // Automatically update the local view to reflect the rename
       setTags(prev => prev.map(t => t === globalRenamingTag ? newName : t));
-      setInputValue('');
+      setGlobalName('');
       setGlobalRenamingTag(null);
       setError('');
-    } catch (err: any) {
-      setError(err?.message || '全局重命名失败');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err) || t('common.operationFailedTitle'));
     } finally {
       setSaving(false);
     }
@@ -198,7 +236,7 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
       setError('');
       if (globalRenamingTag === targetTag) {
         setGlobalRenamingTag(null);
-        setInputValue('');
+        setGlobalName('');
       }
       setGlobalDeleteConfirm(null);
     } catch (err: any) {
@@ -243,6 +281,8 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                 <span className="tag-notes-count">{notes.length}/{MAX_NOTES_LENGTH}</span>
               </div>
               <textarea
+                aria-label={t('accounts.tagModal.notesLabel')}
+                disabled={saving}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t('accounts.tagModal.notesPlaceholder')}
@@ -256,20 +296,26 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
             ) : (
               tags.map((tag) => (
                 <span key={tag} className="tag-chip">
-                  <span
+                  <button
+                    type="button"
                     className="tag-text"
-                    onClick={() => {
+                    aria-pressed={editingTag === tag}
+                    disabled={saving}
+                    onClick={(event) => {
+                      editTrigger.current = event.currentTarget;
+                      setGlobalRenamingTag(null);
+                      setEditingTag(tag);
                       setInputValue(tag);
-                      removeTag(tag);
+                      setError('');
                     }}
-                    style={{ cursor: 'pointer' }}
-                    title={t('common.edit')}
+                    title={`${t('common.edit')} · ${tag}`}
                   >
                     {tag}
-                  </span>
+                  </button>
                   <button
                     type="button"
                     className="tag-remove"
+                    disabled={saving}
                     onClick={() => removeTag(tag)}
                     aria-label={t('accounts.deleteTagAria', {
                       tag,
@@ -294,7 +340,14 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                       <button
                         type="button"
                         className="tag-suggestion"
-                        onClick={() => addTag(tag)}
+                        disabled={saving}
+                        onClick={() => {
+                          if (globalRenamingTag) {
+                            setGlobalRenamingTag(null);
+                            setGlobalName('');
+                          }
+                          addTag(tag, null);
+                        }}
                         title={t('common.add')}
                       >
                         <Tag size={12} />
@@ -303,14 +356,16 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                       <button
                         type="button"
                         className="tag-suggestion-edit-btn"
+                        disabled={saving}
                         onClick={(e) => {
                           e.stopPropagation();
+                          editTrigger.current = e.currentTarget;
                           setGlobalRenamingTag(tag);
-                          setInputValue(tag);
+                          setGlobalName(tag);
                           setError('');
                         }}
                         title={t('accounts.tagModal.globalRenameHint', '全局重命名此标签')}
-                        aria-label={t('accounts.tagModal.globalRenameHint', '全局重命名此标签')}
+                        aria-label={`${t('accounts.tagModal.globalRenameHint')} · ${tag}`}
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
                       </button>
@@ -323,7 +378,7 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                         }}
                         disabled={saving}
                         title={t('accounts.tagModal.globalDeleteHint', '全局删除此标签')}
-                        aria-label={t('accounts.tagModal.globalDeleteHint', '全局删除此标签')}
+                        aria-label={`${t('accounts.tagModal.globalDeleteHint')} · ${tag}`}
                       >
                         <X size={12} />
                       </button>
@@ -341,9 +396,11 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
               <div className="tag-input-wrap">
                 <input
                   type="text"
-                  value={inputValue}
+                  value={globalName}
+                  aria-label={t('accounts.tagModal.renamePlaceholder')}
+                  disabled={saving}
                   onChange={(e) => {
-                    setInputValue(e.target.value);
+                    setGlobalName(e.target.value);
                     if (error) setError('');
                   }}
                   onKeyDown={(e) => {
@@ -351,9 +408,6 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       handleGlobalRename();
-                    } else if (e.key === 'Escape') {
-                      setGlobalRenamingTag(null);
-                      setInputValue('');
                     }
                   }}
                   placeholder={t('accounts.tagModal.renamePlaceholder')}
@@ -363,14 +417,16 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                   type="button"
                   className="btn btn-primary tag-add-btn"
                   onClick={handleGlobalRename}
-                  disabled={!inputValue.trim() || saving}
+                  disabled={!globalName.trim() || saving}
                 >
-                  {t('common.save', '保存')}
+                  {t('common.rename')}
                 </button>
                 <button
+                  aria-label={t('common.cancel')}
+                  title={t('common.cancel')}
                   type="button"
                   className="btn btn-secondary tag-add-btn"
-                  onClick={() => { setGlobalRenamingTag(null); setInputValue(''); setError(''); }}
+                  onClick={cancelEdit}
                   disabled={saving}
                 >
                   <X size={14} />
@@ -381,32 +437,41 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
             <div className="tag-input-row">
               <div className="tag-input-wrap">
                 <input
-                type="text"
-                value={inputValue}
-                onChange={(e) => {
-                  setInputValue(e.target.value);
-                  if (error) setError('');
-                }}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addTag(inputValue);
-                  }
-                }}
-                placeholder={t('accounts.tagModal.inputPlaceholder')}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary tag-add-btn"
-                onClick={() => addTag(inputValue)}
-                disabled={!inputValue.trim()}
-              >
-                <Plus size={14} />
-                {t('accounts.tagModal.add', '添加')}
-              </button>
+                  type="text"
+                  ref={tagInput}
+                  aria-label={t('accounts.tagModal.inputPlaceholder')}
+                  disabled={saving}
+                  value={inputValue}
+                  onChange={(e) => {
+                    setInputValue(e.target.value);
+                    if (error) setError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addTag(inputValue);
+                    }
+                  }}
+                  placeholder={t('accounts.tagModal.inputPlaceholder')}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary tag-add-btn"
+                  onClick={() => addTag(inputValue)}
+                  disabled={!inputValue.trim() || saving}
+                >
+                  {editingTag ? <Check size={14} /> : <Plus size={14} />}
+                  {editingTag ? t('common.confirm') : t('accounts.tagModal.add')}
+                </button>
+                {editingTag && (
+                  <button type="button" className="btn btn-secondary tag-add-btn"
+                    onClick={cancelEdit} disabled={saving} aria-label={t('common.cancel')}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
           )}
           <ModalErrorMessage message={error} position="bottom" className="tag-edit-error" />
         </div>

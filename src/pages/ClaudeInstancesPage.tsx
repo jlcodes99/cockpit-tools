@@ -1,9 +1,9 @@
+import { DialogFrame } from '../components/DialogFrame';
 import { useMemo, useState } from 'react';
-import { Check, ChevronLeft, Copy, Play, X } from 'lucide-react';
+import { Check, Copy, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PlatformInstancesContent } from '../components/platform/PlatformInstancesContent';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
-import { useEscClose } from '../hooks/useEscClose';
 import { useLaunchTerminalOptions } from '../hooks/useLaunchTerminalOptions';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 import * as claudeInstanceService from '../services/claudeInstanceService';
@@ -98,7 +98,6 @@ export function ClaudeInstancesContent({
   const { terminalOptions, selectedTerminal, setSelectedTerminal } =
     useLaunchTerminalOptions();
 
-  useEscClose(!!launchModal, () => setLaunchModal(null));
 
   const accountMap = useMemo(() => {
     const map = new Map<string, ClaudeAccount>();
@@ -234,25 +233,9 @@ export function ClaudeInstancesContent({
 
       {launchModal && (
         <div className="modal-overlay">
-          <div className="modal modal-lg" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={() => setLaunchModal(null)}
-                title={t('common.back', '返回')}
-                aria-label={t('common.back', '返回')}
-              >
-                <ChevronLeft size={14} />
-              </button>
-              <h2>{t('instances.launchDialog.title', '启动实例')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => setLaunchModal(null)}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
+          <DialogFrame className="modal modal-lg"
+            title={t('instances.launchDialog.title', '启动实例')}
+            onClose={() => setLaunchModal(null)}>
             <div className="modal-body">
               <div className="add-status success">
                 <Check size={16} />
@@ -312,7 +295,7 @@ export function ClaudeInstancesContent({
                   : t('instances.launchDialog.runInTerminal', '终端执行')}
               </button>
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
     </>

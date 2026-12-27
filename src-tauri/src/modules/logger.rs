@@ -389,7 +389,7 @@ fn sanitize_message(message: &str) -> String {
         .to_string()
 }
 
-fn mask_email(email: &str) -> String {
+pub(crate) fn mask_email(email: &str) -> String {
     let (local, domain) = match email.split_once('@') {
         Some(parts) => parts,
         None => return email.to_string(),

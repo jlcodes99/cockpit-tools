@@ -113,6 +113,8 @@ pub(crate) struct ActiveDesktopThread {
 pub(crate) struct StopWindow {
     pub start: i64,
     pub end: i64,
+    #[serde(default, rename = "quotaSince", skip_serializing_if = "Option::is_none")]
+    pub quota_since: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -446,6 +448,29 @@ fn claim_startup(
         now,
     )
     .unwrap()
+}
+
+#[test]
+fn auto_switch_quota_failure_cannot_replay_on_another_launch_or_steal_a_pinned_recovery() {
+    for outcome in ["started", "submitted", "uncertain"] {
+        let (mut db, settings, _) = quota_fixture();
+        let claim = |db: &mut Connection, turn: &str, launch: &str, now| {
+            claim_desktop_turn_in_db(
+                db, "default", settings.thread_id.unwrap(), launch, &settings, Some(turn), None,
+                true, true, now,
+            ).unwrap()
+        };
+        assert!(claim(&mut db, "failed", "previous-owner", 10).is_none());
+        let first = claim(&mut db, "exhausted", "switch", 10).unwrap();
+        assert!(claim(&mut db, "exhausted", "racing", 10).is_none());
+        settle_desktop_turn_in_db(&mut db, &first, "notReady").unwrap();
+        let retry = claim(&mut db, "exhausted", "switch", 11).unwrap();
+        assert_eq!(first.client_user_message_id, retry.client_user_message_id);
+        settle_desktop_turn_in_db(&mut db, &retry, outcome).unwrap();
+        assert!(claim(&mut db, "exhausted", "relaunch", 120).is_none());
+        assert!(claim_startup(&mut db, &settings, "exhausted", 121).is_none());
+        assert!(claim(&mut db, "next", "another", 122).is_some());
+    }
 }
 
 #[test]
@@ -851,6 +876,9 @@ fn claim_desktop_turn_in_db(
     // A late callback from a cancelled attempt must not settle its replacement.
     let owner = Uuid::new_v4();
     let mut client_user_message_id = owner;
+    // A quota failure caught by an automatic restart needs the same durable
+    // one-send receipt as original-account recovery, even across another PID.
+    let protected_turn = protected_turn.or(last_turn.filter(|_| stopped_turn && quota_failed));
     if let Some(turn) = protected_turn {
         let id: Option<String> = tx
             .query_row(
@@ -1122,7 +1150,7 @@ fn stopped_turns_are_scoped_to_one_instance_and_one_launch() {
     let snapshot = || {
         Some(ActiveDesktopRecovery {
             settings: settings.clone(),
-            stop: StopWindow { start: 12, end: 14 },
+            stop: StopWindow { start: 12, end: 14, quota_since: None },
             threads: vec![ActiveDesktopThread {
                 thread_id: id,
                 parent_thread_id: None,

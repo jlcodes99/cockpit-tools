@@ -13,6 +13,7 @@ interface Request {
   requestId: string;
   taskName: string;
   accountCount: number;
+  sessionCount?: number;
   model?: string;
   prompt?: string;
   expiresAt: number;
@@ -77,7 +78,9 @@ export function CodexWakeupConfirmation() {
           <button className="btn btn-secondary" aria-label={t('common.close')} disabled={busy} onClick={() => { void answer(false); }}><X size={16} /></button>
         </div>
         <div className="modal-body">
-          <p>{t('wakeup.confirmation.description', { name: request.taskName, count: request.accountCount })}</p>
+          <p>{request.sessionCount != null
+            ? t('sessionWakeup.confirm', { name: request.taskName, count: request.sessionCount })
+            : t('wakeup.confirmation.description', { name: request.taskName, count: request.accountCount })}</p>
           {request.model && <p>{request.model}</p>}
           {request.prompt && <pre>{request.prompt}</pre>}
           <p>{new Date(request.expiresAt * 1000).toLocaleString()}</p>

@@ -2,6 +2,9 @@ import { ALL_PLATFORM_IDS, PlatformId } from '../types/platform';
 import * as accountService from './accountService';
 import * as claudeService from './claudeService';
 import * as codexService from './codexService';
+import { formatCodexProviderImportError, syncImportedCodexModelProviders } from './codexModelProviderService';
+import type { CodexAccount } from '../types/codex';
+import i18n from 'i18next';
 import * as githubCopilotService from './githubCopilotService';
 import * as windsurfService from './windsurfService';
 import * as kiroService from './kiroService';
@@ -397,10 +400,19 @@ export async function importAccountTransferPlatform(
   if (!adapter) throw new Error('unsupported_legacy_account_json');
   const result = await adapter.importFromJson(jsonContent);
   const accounts = Array.isArray(result) ? result : result.imported;
-  const error = Array.isArray(result) ? undefined : result.failed.slice(0, 3).map((row) => {
+  let error = Array.isArray(result) ? undefined : result.failed.slice(0, 3).map((row) => {
     const label = 'index' in row ? '#' + (row.index + 1) : row.email.startsWith('#') ? row.email : '';
     return [label, row.error].filter(Boolean).join(' ');
   }).join('\n') || undefined;
+  if (platform === 'codex' && Array.isArray(result)) {
+    // Account-only backups do not include the provider store. Leave network
+    // refresh to the account view after the selected settings are restored.
+    try {
+      await syncImportedCodexModelProviders(result as CodexAccount[]);
+    } catch (cause) {
+      error = formatCodexProviderImportError(cause, i18n.t);
+    }
+  }
   return { platform, imported_count: accounts.length, skipped: false, error };
 }
 

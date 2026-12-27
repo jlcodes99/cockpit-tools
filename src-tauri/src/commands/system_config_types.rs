@@ -130,6 +130,7 @@ pub struct GeneralConfig {
     pub codebuddy_cn_auto_refresh_minutes: i32,
     /// WorkBuddy 自动刷新间隔（分钟），-1 表示禁用
     pub workbuddy_auto_refresh_minutes: i32,
+    pub workbuddy_ai_auto_refresh_minutes: i32,
     /// MiniMax Code 自动刷新间隔（分钟），-1 表示禁用
     pub minimax_code_auto_refresh_minutes: i32,
     /// Qoder 自动刷新间隔（分钟），-1 表示禁用
@@ -409,8 +410,10 @@ pub struct GeneralConfig {
     pub trae_solo_cn_quota_alert_threshold: i32,
     /// 是否启用 WorkBuddy 配额预警通知
     pub workbuddy_quota_alert_enabled: bool,
+    pub workbuddy_ai_quota_alert_enabled: bool,
     /// WorkBuddy 配额预警阈值（百分比）
     pub workbuddy_quota_alert_threshold: i32,
+    pub workbuddy_ai_quota_alert_threshold: i32,
     /// 是否启用 MiniMax Code 配额预警通知
     pub minimax_code_quota_alert_enabled: bool,
     /// MiniMax Code 配额预警阈值（百分比）
@@ -1334,6 +1337,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "codebuddy_auto_refresh_minutes"
             | "codebuddy_cn_auto_refresh_minutes"
             | "workbuddy_auto_refresh_minutes"
+            | "workbuddy_ai_auto_refresh_minutes"
             | "minimax_code_auto_refresh_minutes"
             | "qoder_auto_refresh_minutes"
             | "qoder_cn_auto_refresh_minutes"
@@ -1493,7 +1497,9 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "trae_solo_cn_quota_alert_enabled"
             | "trae_solo_cn_quota_alert_threshold"
             | "workbuddy_quota_alert_enabled"
+            | "workbuddy_ai_quota_alert_enabled"
             | "workbuddy_quota_alert_threshold"
+            | "workbuddy_ai_quota_alert_threshold"
             | "minimax_code_quota_alert_enabled"
             | "minimax_code_quota_alert_threshold"
     )
@@ -1796,4 +1802,39 @@ fn codex_switch_order_round_trips_without_enabling_automatic_switching() {
             "plans": [],
         })
     );
+}
+
+#[test]
+fn workbuddy_ai_settings_are_independent_on_upgrade_and_patch() {
+    let mut raw = serde_json::to_value(UserConfig::default()).unwrap();
+    for suffix in ["auto_refresh_minutes", "quota_alert_enabled", "quota_alert_threshold"] {
+        raw.as_object_mut().unwrap().remove(&format!("workbuddy_ai_{suffix}"));
+    }
+    raw["workbuddy_auto_refresh_minutes"] = 77.into();
+    raw["workbuddy_quota_alert_threshold"] = 35.into();
+    raw["workbuddy_quota_alert_enabled"] = true.into();
+    raw["workbuddy_ai_app_path"] = "international".into();
+    raw["workbuddy_ai_share_sessions_on_switch"] = false.into();
+    let mut cfg: UserConfig = serde_json::from_value(raw).unwrap();
+    assert_eq!(cfg.workbuddy_ai_auto_refresh_minutes, 10);
+    assert_eq!(cfg.workbuddy_ai_quota_alert_threshold, 20);
+    assert!(!cfg.workbuddy_ai_quota_alert_enabled);
+    let updates = JsonMap::from_iter([
+        ("workbuddy_ai_auto_refresh_minutes".into(), 10080.into()),
+        ("workbuddy_ai_quota_alert_threshold".into(), 12.into()),
+        ("workbuddy_ai_quota_alert_enabled".into(), true.into()),
+    ]);
+    apply_general_config_updates(&mut cfg, &updates).unwrap();
+    assert_eq!(cfg.workbuddy_auto_refresh_minutes, 77);
+    assert_eq!(cfg.workbuddy_quota_alert_threshold, 35);
+    assert!(cfg.workbuddy_quota_alert_enabled);
+    apply_general_config_updates(&mut cfg, &JsonMap::from_iter([
+        ("workbuddy_auto_refresh_minutes".into(), (-1).into()),
+        ("workbuddy_quota_alert_enabled".into(), false.into()),
+    ])).unwrap();
+    assert_eq!(cfg.workbuddy_ai_auto_refresh_minutes, 10080);
+    assert_eq!(cfg.workbuddy_ai_quota_alert_threshold, 12);
+    assert!(cfg.workbuddy_ai_quota_alert_enabled);
+    assert_eq!(cfg.workbuddy_ai_app_path, "international");
+    assert!(!cfg.workbuddy_ai_share_sessions_on_switch);
 }

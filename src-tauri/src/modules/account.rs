@@ -2112,6 +2112,7 @@ fn quota_alert_platform_label(platform: &str) -> &'static str {
         "codebuddy_cn" => "CodeBuddy CN",
         "qoder" => "Qoder",
         "qoder_cn" => "Qoder CN",
+        "workbuddy_ai" => "WorkBuddy AI",
         "zcode" => "ZCode",
         "zed" => "Zed",
         _ => "Antigravity IDE",

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { AutoCheckinLogHeader } from './AutoCheckinLogHeader';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory } from '../../hooks/useLocalHistory';
 import {
@@ -9,13 +10,10 @@ import {
   History,
   Trash2,
   Play,
-  CheckCircle,
-  XCircle,
   Loader2,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
-import { useEscClose } from '../../hooks/useEscClose';
+import { useEscCloseTopmost } from '../../hooks/useEscClose';
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import {
   TraeAutoCheckinConfig,
   parseTimeToMinutes,
@@ -38,7 +36,9 @@ export function TraeAutoCheckinConfigModal({
   onClose,
 }: TraeAutoCheckinConfigModalProps) {
   const { t } = useTranslation();
-  useEscClose(true, onClose);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscCloseTopmost(true, onClose, dialogRef);
+  useModalFocusTrap(dialogRef, true);
 
   const [activeTab, setActiveTab] = useState<'settings' | 'history'>('settings');
   const [enabled, setEnabled] = useState(config.enabled);
@@ -130,24 +130,21 @@ export function TraeAutoCheckinConfigModal({
     }));
   };
 
-  const formatDuration = (ms: number): string => {
-    if (ms < 1000) {
-      return t('trae.checkin.durationMs', '{{ms}} 毫秒', { ms });
-    }
-    return t('trae.checkin.durationSeconds', '{{seconds}} 秒', {
-      seconds: (ms / 1000).toFixed(2),
-    });
-  };
-
   return (
     <div className="modal-overlay auto-checkin-config-overlay">
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('common.shared.checkin.tabSettings')}
+        tabIndex={-1}
         className="modal-content auto-checkin-config-modal"
       >
         <div className="modal-header auto-checkin-modal-header">
           <div className="auto-checkin-tabs-nav">
             <button
               className={`auto-checkin-tab-item ${activeTab === 'settings' ? 'active' : ''}`}
+              aria-current={activeTab === 'settings' ? 'page' : undefined}
               onClick={() => setActiveTab('settings')}
             >
               <Settings size={14} />
@@ -155,6 +152,7 @@ export function TraeAutoCheckinConfigModal({
             </button>
             <button
               className={`auto-checkin-tab-item ${activeTab === 'history' ? 'active' : ''}`}
+              aria-current={activeTab === 'history' ? 'page' : undefined}
               onClick={() => setActiveTab('history')}
             >
               <History size={14} />
@@ -163,7 +161,7 @@ export function TraeAutoCheckinConfigModal({
             </button>
           </div>
 
-          <button className="modal-close" onClick={onClose}>
+          <button aria-label={t('common.close')} className="modal-close" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
@@ -293,53 +291,14 @@ export function TraeAutoCheckinConfigModal({
                 <div className="auto-checkin-history-list">
                   {logs.map((log) => {
                     const isExpanded = !!expandedLogIds[log.id];
-                    const isSuccess = log.status === 'success';
-                    const isPartial = log.status === 'partial';
 
                     return (
                       <div key={log.id} className="history-log-item">
-                        <div className="history-log-header" onClick={() => toggleExpand(log.id)}>
-                          <div className="history-log-main-info">
-                            <span className="log-timestamp">{log.timestamp}</span>
-                            <span
-                              className="log-duration-badge"
-                              title={t('trae.checkin.durationTitle', '累计签到耗时')}
-                            >
-                              <Clock size={11} />
-                              {formatDuration(log.durationMs)}
-                            </span>
-                          </div>
-
-                          <div className="history-log-meta">
-                            <span
-                              className={`log-status-badge ${
-                                isSuccess ? 'success' : isPartial ? 'partial' : 'failed'
-                              }`}
-                            >
-                              {isSuccess ? (
-                                <CheckCircle size={12} />
-                              ) : (
-                                <XCircle size={12} />
-                              )}
-                              {isSuccess
-                                ? t('trae.checkin.logSuccess', '成功 ({{done}}/{{total}})', {
-                                    done: log.successCount + log.alreadyCheckedCount,
-                                    total: log.totalAccounts,
-                                  })
-                                : isPartial
-                                  ? t('trae.checkin.logPartial', '部分成功 ({{done}}/{{total}})', {
-                                      done: log.successCount + log.alreadyCheckedCount,
-                                      total: log.totalAccounts,
-                                    })
-                                  : t('trae.checkin.logIncomplete', '未完成')}
-                            </span>
-                            {log.details && log.details.length > 0 && (
-                              <button className="btn-icon-toggle">
-                                {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                        <AutoCheckinLogHeader
+                          log={log}
+                          expanded={isExpanded}
+                          onToggle={() => toggleExpand(log.id)}
+                        />
 
                         {isExpanded && log.details && log.details.length > 0 && (
                           <div className="history-log-details">
@@ -359,10 +318,10 @@ export function TraeAutoCheckinConfigModal({
                                   }`}
                                 >
                                   {item.status === 'success'
-                                    ? item.message || t('trae.checkin.detailSuccess', '签到成功')
+                                    ? item.message || t('common.shared.checkin.detailSuccess', '签到成功')
                                     : item.status === 'already_checked'
-                                      ? t('trae.checkin.detailAlreadyClaimed', '今日已领')
-                                      : item.message || t('trae.checkin.detailError', '签到异常')}
+                                      ? t('common.shared.checkin.detailAlreadyClaimed', '今日已领')
+                                      : item.message || t('common.shared.checkin.detailError', '签到异常')}
                                 </span>
                               </div>
                             ))}

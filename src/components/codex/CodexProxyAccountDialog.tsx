@@ -86,10 +86,14 @@ export function CodexProxyAccountDialog({ accountId, initialTab, initialMode, on
     setSubmitted(false);
   };
 
+  const dialogAccountName = resolveName(editor.account);
   return createPortal(<div className="modal-overlay codex-proxy-account-dialog-overlay">
     <div className="modal codex-proxy-account-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="codex-proxy-account-dialog-title" tabIndex={-1}>
-      <header className="modal-header"><div><h2 id="codex-proxy-account-dialog-title">{resolveName(editor.account)}</h2>
-        <p>{effectiveLabel}</p></div>
+      <header className="modal-header">
+        <div className="codex-proxy-account-heading">
+          <h2 id="codex-proxy-account-dialog-title" title={dialogAccountName}>{dialogAccountName}</h2>
+          <p title={effectiveLabel}><span>{t('codex.proxy.managerAccounts.proxy')}</span>{effectiveLabel}</p>
+        </div>
         <button type="button" className="btn btn-secondary compact" disabled={Boolean(editor.busy) && !editor.testing} onClick={onClose} aria-label={t('common.close')}><X size={18} /></button>
       </header>
       <div className="codex-proxy-account-dialog-tabs" role="tablist" aria-label={t('codex.proxy.accounts.title')}>

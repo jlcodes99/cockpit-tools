@@ -45,7 +45,9 @@ import {
   findCodexApiProviderPresetById,
   resolveCodexApiProviderPresetId,
 } from "../utils/codexProviderPresets";
-import { useEscClose } from "../hooks/useEscClose";
+import { DialogFrame } from "../components/DialogFrame";
+import { ModalErrorMessage } from "../components/ModalErrorMessage";
+import { Switch } from "../components/ui/Switch";
 import { useCodexRemoteUsageCache } from '../hooks/useCodexRemoteUsageCache';
 import { isCodexRemoteGateway, withCodexRemotePresentation } from '../utils/codexRemotePresentation';
 import {
@@ -162,7 +164,10 @@ export function CodexInstancesContent({
     tone?: "error";
   } | null>(null);
 
-  useEscClose(showSyncSettingsModal, () => setShowSyncSettingsModal(false));
+  const closeSyncSettings = () => {
+    setShowSyncSettingsModal(false);
+    setSyncRecordsMessage(null);
+  };
   useEffect(
     () => () => {
       pendingLaunchResolve.current?.(false);
@@ -388,7 +393,7 @@ export function CodexInstancesContent({
     }
 
     const presentation = resolvePresentation(account);
-    const lines = buildQuotaPreviewLines(presentation.quotaItems, 3);
+    const lines = buildQuotaPreviewLines(presentation.quotaItems.map(item => ({ ...item, label: item.localizedLabel || item.label })), 3);
     if (lines.length === 0) {
       return (
         <span className="account-quota-empty">
@@ -399,7 +404,7 @@ export function CodexInstancesContent({
     return (
       <div className="account-quota-preview">
         {lines.map((line) => (
-          <span className="account-quota-item" key={line.key}>
+          <span className="account-quota-item" key={line.key} title={line.title}>
             <span className={`quota-dot ${line.quotaClass}`} />
             <span className={`quota-text ${line.quotaClass}`}>{line.text}</span>
           </span>
@@ -566,9 +571,10 @@ export function CodexInstancesContent({
 
   const handleSyncAllLocalRecords = async () => {
     if (syncingAllRecords) return;
-
+    setSyncingAllRecords(true);
+    setSyncRecordsMessage(null);
     try {
-      const latestInstances = await instanceStore.refreshInstances();
+      const latestInstances = await instanceStore.refreshInstances({ throwOnError: true });
       if (latestInstances.length < 2) {
         setSyncRecordsMessage({
           text: t(
@@ -604,8 +610,6 @@ export function CodexInstancesContent({
       );
       if (!confirmed) return;
 
-      setSyncingAllRecords(true);
-      setSyncRecordsMessage(null);
       const summary = await instanceStore.syncThreadsAcrossInstances();
       setSyncRecordsMessage({ text: summary.message });
     } catch (error) {
@@ -663,7 +667,7 @@ export function CodexInstancesContent({
       <button
         type="button"
         className="btn btn-secondary icon-only"
-        onClick={() => setShowSyncSettingsModal(true)}
+        onClick={() => { setSyncRecordsMessage(null); setShowSyncSettingsModal(true); }}
         title={t(
           "codex.instances.syncAllRecords.settingsTitle",
           "实例记录设置",
@@ -701,7 +705,7 @@ export function CodexInstancesContent({
   return (
     <>
       <div className="codex-instances-content">
-        {syncRecordsMessage && (
+        {syncRecordsMessage && !showSyncSettingsModal && (
           <div
             className={`action-message${syncRecordsMessage.tone ? ` ${syncRecordsMessage.tone}` : ""}`}
           >
@@ -769,102 +773,34 @@ export function CodexInstancesContent({
       )}
 
       {showSyncSettingsModal && (
-        <div className="codex-sync-settings-overlay">
-          <div
-            className="codex-sync-settings-modal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="codex-sync-settings-header">
-              <div>
-                <div className="codex-sync-settings-title">
-                  {t(
-                    "codex.instances.syncAllRecords.settingsTitle",
-                    "实例记录设置",
-                  )}
-                </div>
-                <div className="codex-sync-settings-subtitle">
-                  {t(
-                    "codex.instances.syncAllRecords.settingsSubtitle",
-                    "管理 Codex 多实例记录同步方式",
-                  )}
-                </div>
+        <div className="modal-overlay">
+          <DialogFrame className="modal codex-sync-settings-modal"
+            title={t("codex.instances.syncAllRecords.settingsTitle")} onClose={closeSyncSettings}>
+            <div className="modal-body">
+              <div className="codex-sync-settings-automatic">
+                <strong>{t("codex.instances.syncAllRecords.autoAction")}</strong>
+                <Switch
+                  aria-label={t("codex.instances.syncAllRecords.autoAction")}
+                  aria-describedby="codex-sync-settings-hint"
+                  checked={Boolean(defaultInstance?.autoSyncThreads)}
+                  disabled={!defaultInstance || autoSyncUpdating}
+                  onChange={handleToggleAutoSyncAllRecords}
+                />
               </div>
-              <button
-                className="codex-sync-settings-close"
-                onClick={() => setShowSyncSettingsModal(false)}
-                aria-label={t("common.close", "关闭")}
-              >
-                <X size={16} />
+              <p id="codex-sync-settings-hint">{t("codex.instances.syncAllRecords.autoDesc")}</p>
+              {syncRecordsMessage?.tone === "error"
+                ? <ModalErrorMessage message={syncRecordsMessage.text} position="bottom" />
+                : syncRecordsMessage && <p className="codex-sync-settings-result" role="status">{syncRecordsMessage.text}</p>}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={closeSyncSettings}>{t("common.close")}</button>
+              <button type="button" className="btn btn-primary" onClick={handleSyncAllLocalRecords}
+                disabled={syncingAllRecords} aria-busy={syncingAllRecords}>
+                <RefreshCw size={15} className={syncingAllRecords ? "icon-spin" : ""} />
+                {syncingAllRecords ? t("common.syncing") : t("codex.instances.syncAllRecords.action")}
               </button>
             </div>
-            <div className="codex-sync-settings-body">
-              <div className="codex-sync-settings-section">
-                <div className="codex-sync-settings-section-header">
-                  <Settings size={15} />
-                  <span>
-                    {t(
-                      "codex.instances.syncAllRecords.settingsSection",
-                      "同步设置",
-                    )}
-                  </span>
-                </div>
-                <div className="codex-sync-settings-row">
-                  <div className="codex-sync-settings-row-label">
-                    <span>
-                      {t(
-                        "codex.instances.syncAllRecords.action",
-                        "同步所有实例记录",
-                      )}
-                    </span>
-                  </div>
-                  <div className="codex-sync-settings-row-control">
-                    <button
-                      className="codex-sync-settings-action"
-                      onClick={handleSyncAllLocalRecords}
-                      disabled={syncingAllRecords}
-                    >
-                      <RefreshCw
-                        size={14}
-                        className={syncingAllRecords ? "icon-spin" : ""}
-                      />
-                      <span>
-                        {syncingAllRecords
-                          ? t("common.syncing")
-                          : t(
-                              "codex.instances.syncAllRecords.action",
-                              "同步所有实例记录",
-                            )}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-                <div className="codex-sync-settings-row">
-                  <div className="codex-sync-settings-row-label">
-                    <span>
-                      {t(
-                        "codex.instances.syncAllRecords.autoAction",
-                        "自动同步所有实例记录",
-                      )}
-                    </span>
-                  </div>
-                  <div className="codex-sync-settings-row-control">
-                    <label className="codex-sync-settings-switch">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(defaultInstance?.autoSyncThreads)}
-                        disabled={!defaultInstance || autoSyncUpdating}
-                        onChange={handleToggleAutoSyncAllRecords}
-                      />
-                      <span className="codex-sync-settings-switch-slider" />
-                    </label>
-                  </div>
-                </div>
-                <div className="codex-sync-settings-hint">
-                  {t("codex.instances.syncAllRecords.autoDesc")}
-                </div>
-              </div>
-            </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
 

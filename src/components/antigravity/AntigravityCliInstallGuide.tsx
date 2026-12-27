@@ -1,3 +1,4 @@
+import { DialogSurface } from '../DialogFrame';
 import { useEffect, useRef, useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -407,18 +408,6 @@ export function AntigravityCliInstallModal({
   const modalError = useModalErrorState();
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !pathSaving) {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, pathSaving]);
-
-  useEffect(() => {
     if (status?.phase === 'failed' && status.error) {
       modalError.report(resolveAntigravityCliInstallError(status.error, t));
     } else if (busy || status?.unifiedReady || status?.phase === 'cancelled') {
@@ -477,7 +466,7 @@ export function AntigravityCliInstallModal({
 
   return (
     <div className="modal-overlay">
-      <div
+      <DialogSurface onDismiss={pathSaving ? undefined : onClose}
         className="modal antigravity-cli-install-modal"
         role="dialog"
         aria-modal="true"
@@ -722,7 +711,7 @@ export function AntigravityCliInstallModal({
             </button>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

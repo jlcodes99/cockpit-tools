@@ -66,6 +66,7 @@ pub(super) struct ThreadOutputSpeed {
 
 pub(super) struct SpeedRead {
     pub binding: Option<String>,
+    pub account_choice: Option<serde_json::Value>,
     pub selection: OutputSpeedSelection,
     pub result: Result<Option<ThreadOutputSpeed>, String>,
     pub transient_failure: bool,
@@ -75,6 +76,7 @@ impl SpeedRead {
     pub(super) fn failed(selection: OutputSpeedSelection, error: String) -> Self {
         Self {
             binding: None,
+            account_choice: None,
             selection,
             result: Err(error),
             transient_failure: false,
@@ -262,6 +264,7 @@ pub(super) fn read_output_speed_with_selection(
     }
     let selection = selection.normalized();
     let mut verified_binding = None;
+    let mut account_choice = None;
     let mut operation = || -> Result<Option<ThreadOutputSpeed>, String> {
         let thread = uuid::Uuid::parse_str(thread_id)
             .map_err(|_| "invalid output-speed thread ID".to_string())?
@@ -274,15 +277,28 @@ pub(super) fn read_output_speed_with_selection(
             return Ok(None);
         };
         // A local installation_id file is not proof of an outgoing header.
-        if scope.instance_id.is_none()
-            || !super::dialog_data::matches_local_service(profile, &conn, &scope)?
-        {
+        if scope.instance_id.is_none() {
             return Ok(None);
         }
+        let Some(config) = super::dialog_data::matched_service_config(profile, &conn, &scope)? else {
+            return Ok(None);
+        };
         let mut member = None;
         let mut result = read_with_budget(&conn, &thread, &scope, &selection, Some(&mut member));
-        if let (Ok(Some(speed)), Some(id)) = (&mut result, member) {
-            speed.account_quota = current_quota(&conn, &scope, &id);
+        // Share the validated configuration and bounded worker. Account choice
+        // is independent of whether the log contains a throughput measurement.
+        if let (Some(root), Ok(collection)) = (
+            conn.path().and_then(|path| Path::new(path).parent()),
+            serde_json::from_value(config),
+        ) {
+            if let (Ok(Some(speed)), Some(id)) = (&mut result, member) {
+                speed.account_quota = super::codex_local_access::injection_member_quota(
+                    root, &collection, &scope.key_id, &id,
+                );
+            }
+            account_choice = super::dialog_data::footer_choice(
+                root, &scope, &binding, &thread, &collection,
+            ).unwrap_or_else(|_| Some(serde_json::json!({"binding":binding, "readFailed":true})));
         }
         // Check both success and failure; an old measurement cannot survive a
         // key/account/service change during the query.
@@ -301,18 +317,12 @@ pub(super) fn read_output_speed_with_selection(
         .err()
         .is_some_and(|error| transient_query_error(error));
     SpeedRead {
+        account_choice: verified_binding.as_ref().and(account_choice),
         binding: verified_binding,
         selection,
         result,
         transient_failure,
     }
-}
-
-fn current_quota(conn: &Connection, scope: &RequestScope, member: &str) -> Option<serde_json::Value> {
-    let root = Path::new(conn.path()?).parent()?;
-    let raw = read_small_file(&root.join("codex_local_access.json")).ok()??;
-    let collection = serde_json::from_str(&raw).ok()?;
-    super::codex_local_access::injection_member_quota(root, &collection, &scope.key_id, member)
 }
 
 fn transient_query_error(error: &str) -> bool {
@@ -355,6 +365,7 @@ impl DedicatedMetrics {
         });
         SpeedRead {
             binding: Some(self.binding.clone()),
+            account_choice: None,
             selection,
             transient_failure: result.as_ref().is_err_and(|error| transient_query_error(error)),
             result,

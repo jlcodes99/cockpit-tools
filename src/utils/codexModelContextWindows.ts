@@ -24,7 +24,7 @@ export function parseContextWindowDrafts(
   catalog: string[] = [],
 ):
   | { ok: true; windows: Record<string, number> }
-  | { ok: false } {
+  | { ok: false; model: string } {
   const windows: Record<string, number> = {};
   const keys = catalog.length > 0 ? catalog : Object.keys(drafts);
   for (const model of keys) {
@@ -40,7 +40,7 @@ export function parseContextWindowDrafts(
     if (!value) continue;
     const parsed = Number(value);
     if (!Number.isInteger(parsed) || parsed <= 0) {
-      return { ok: false };
+      return { ok: false, model: trimmed };
     }
     windows[trimmed] = parsed;
   }

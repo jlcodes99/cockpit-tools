@@ -188,9 +188,14 @@ export function AntigravityProxyAccountDialog({
         : t('codex.proxy.modeDefault');
   const migrate = () => { setMode('independent'); setSource('direct'); setClearAuth(false); setError(''); };
 
+  const dialogAccountName = displayName({ id: account.id, email: account.email, account_name: account.name });
   return createPortal(<div className="modal-overlay codex-proxy-account-dialog-overlay">
     <div className="modal codex-proxy-account-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
-      <header className="modal-header"><div><h2 id={titleId}>{displayName({ id: account.id, email: account.email, account_name: account.name })}</h2><p>{title}</p></div>
+      <header className="modal-header">
+        <div className="codex-proxy-account-heading">
+          <h2 id={titleId} title={dialogAccountName}>{dialogAccountName}</h2>
+          <p title={title}><span>{t('codex.proxy.managerAccounts.proxy')}</span>{title}</p>
+        </div>
         <button type="button" className="btn btn-secondary compact" disabled={busy || pending} onClick={onClose} aria-label={t('common.close')}><X size={18} /></button></header>
       <div className="modal-body">
         <ModalErrorMessage message={error || (view?.error ? t('codex.proxy.unified.errorStale') : '')} />

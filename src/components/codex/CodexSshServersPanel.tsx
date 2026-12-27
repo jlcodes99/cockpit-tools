@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
@@ -116,6 +116,14 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
     text: string;
   } | null>(null);
 
+  const feedback = useRef<HTMLDivElement>(null);
+  const fields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (localMessage?.kind === 'error' || (error && !localMessage)) {
+      feedback.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [error, localMessage]);
+
   const syncMessage = (sync: SshCodexSyncStatus) => {
     const key = sshRefreshMessageKey(sync);
     if (key) return t(`codex.ssh.${key}`);
@@ -182,6 +190,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
   };
 
   const handleSelect = async (serverId: string, selected: boolean) => {
+    setLocalMessage(null);
     setSelecting(true);
     try {
       await setServerSelected(serverId, selected);
@@ -209,6 +218,19 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
       setBusyServerId(null);
     }
   };
+
+  const refreshButton = embedded && (
+    <button
+      className="btn btn-secondary icon-only"
+      type="button"
+      title={t('common.refresh', '刷新')}
+      aria-label={t('common.refresh', '刷新')}
+      onClick={() => void fetchServers()}
+      disabled={loading}
+    >
+      <RefreshCw size={14} className={loading ? 'spin' : undefined} />
+    </button>
+  );
 
   return (
     <div className={`codex-ssh-panel${embedded ? ' codex-ssh-panel--embedded' : ''}`}>
@@ -240,13 +262,14 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
       {(error || localMessage) && (
         <div
           className={`codex-ssh-panel__message codex-ssh-panel__message--${localMessage?.kind ?? 'error'}`}
-          role="status"
+          ref={feedback}
+          role={localMessage?.kind === 'error' || !localMessage ? 'alert' : 'status'}
         >
           {localMessage?.text ?? error}
         </div>
       )}
 
-      <div className="codex-ssh-panel__layout">
+      <div className={`codex-ssh-panel__layout${servers.length === 0 ? ' is-empty' : ''}`}>
         <form
           className="codex-ssh-panel__form"
           onSubmit={(event) => {
@@ -256,28 +279,17 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
         >
           <div className="codex-ssh-panel__form-header">
             <div>
-              <div className="codex-ssh-panel__section-kicker">
-                {form.id
-                  ? t('codex.ssh.editServer', '编辑服务器')
-                  : t('codex.ssh.addServer', '添加服务器')}
-              </div>
               <h3 className="codex-ssh-panel__form-title">
-                {t('codex.ssh.formLead', '填写远端主机信息')}
+                {form.id ? t('codex.ssh.editServer') : t('codex.ssh.addServer')}
               </h3>
             </div>
             <div className="codex-ssh-panel__form-header-actions">
-              {embedded && (
-                <button
-                  className="btn btn-secondary icon-only"
-                  type="button"
-                  title={t('common.refresh', '刷新')}
-                  aria-label={t('common.refresh', '刷新')}
-                  onClick={() => void fetchServers()}
-                  disabled={loading}
-                >
-                  <RefreshCw size={14} className={loading ? 'spin' : undefined} />
-                </button>
+              {servers.length === 0 && (
+                <span className="codex-ssh-panel__empty-label" role="status">
+                  {loading ? t('common.loading') : t('codex.ssh.emptyTitle')}
+                </span>
               )}
+              {servers.length === 0 && refreshButton}
               {form.id && (
                 <button
                   className="btn btn-secondary icon-only"
@@ -292,7 +304,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
             </div>
           </div>
 
-          <div className="codex-ssh-panel__fields">
+          <div className="codex-ssh-panel__fields" ref={fields}>
             <label className="codex-ssh-panel__field">
               <span>{t('codex.ssh.name', '名称')}</span>
               <input
@@ -469,12 +481,9 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
           </div>
         </form>
 
-        <section className="codex-ssh-panel__list-wrap">
+        {servers.length > 0 && <section className="codex-ssh-panel__list-wrap">
           <div className="codex-ssh-panel__list-header">
             <div>
-              <div className="codex-ssh-panel__section-kicker">
-                {t('codex.ssh.serverList', '服务器列表')}
-              </div>
               <h3 className="codex-ssh-panel__list-title">
                 {t('codex.ssh.serverListLead', '选择同步目标（可多选）')}
               </h3>
@@ -485,24 +494,10 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                 total: servers.length,
               })}
             </span>
+            {refreshButton}
           </div>
 
           <div className="codex-ssh-panel__list">
-            {servers.length === 0 && (
-              <div className="codex-ssh-panel__empty">
-                <div className="codex-ssh-panel__empty-icon" aria-hidden="true">
-                  <Server size={22} />
-                </div>
-                <h3>{t('codex.ssh.emptyTitle', '暂无 SSH 服务器')}</h3>
-                <p>
-                  {t(
-                    'codex.ssh.emptyBody',
-                    '在左侧填写主机信息并保存，即可作为切号同步目标。',
-                  )}
-                </p>
-              </div>
-            )}
-
             {servers.map((server) => {
               const isSelected = selectedServerIds.includes(server.id);
               const sync = server.last_sync;
@@ -526,7 +521,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                       </div>
                       <div className="codex-ssh-panel__item-copy">
                         <div className="codex-ssh-panel__item-title">
-                          <strong>{server.name}</strong>
+                          <strong title={server.name}>{server.name}</strong>
                           {isSelected && (
                             <span className="codex-ssh-panel__badge">
                               {t('codex.ssh.selected', '已选中')}
@@ -538,7 +533,8 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                             </span>
                           )}
                         </div>
-                        <div className="codex-ssh-panel__item-meta">
+                        <div className="codex-ssh-panel__item-meta"
+                          title={`${server.username}@${server.host}:${server.port} · ${server.codex_home}`}>
                           <code>
                             {server.username}@{server.host}:{server.port}
                           </code>
@@ -614,12 +610,16 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                       type="button"
                       title={t('common.edit', '编辑')}
                       aria-label={t('common.edit', '编辑')}
-                      onClick={() => setForm(formFromServer(server))}
+                      onClick={() => {
+                        setLocalMessage(null);
+                        setForm(formFromServer(server));
+                        fields.current?.querySelector('input')?.focus();
+                      }}
                     >
                       <Pencil size={14} />
                     </button>
                     <button
-                      className="btn btn-danger icon-only"
+                      className="btn btn-secondary icon-only codex-ssh-panel__delete"
                       type="button"
                       title={t('common.delete', '删除')}
                       aria-label={t('common.delete', '删除')}
@@ -632,7 +632,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
               );
             })}
           </div>
-        </section>
+        </section>}
       </div>
 
       {lastSyncResult && selectedServerIds.includes(lastSyncResult.server_id) && (

@@ -17,17 +17,21 @@ interface SponsorStoreState {
   fetchState: (force?: boolean) => Promise<SponsorModuleState>;
 }
 
-export const useSponsorStore = create<SponsorStoreState>((set) => ({
+let latestRead = 0;
+
+export const useSponsorStore = create<SponsorStoreState>((set, get) => ({
   state: EMPTY_STATE,
   loading: false,
   initialized: false,
 
   fetchState: async (force = false) => {
+    const request = ++latestRead;
     set({ loading: true });
     try {
       const nextState = force
         ? await forceRefreshSponsorModuleState()
         : await getSponsorModuleState();
+      if (request !== latestRead) return get().state;
       set({ state: nextState, loading: false, initialized: true });
       if (nextState.sponsorModule) {
         void syncSponsorRoutes()
@@ -42,9 +46,10 @@ export const useSponsorStore = create<SponsorStoreState>((set) => ({
       }
       return nextState;
     } catch (error) {
+      if (request !== latestRead) return get().state;
       console.error('加载赞助商模块失败:', error);
-      set({ state: EMPTY_STATE, loading: false, initialized: true });
-      return EMPTY_STATE;
+      set({ loading: false, initialized: true });
+      return get().state;
     }
   },
 }));

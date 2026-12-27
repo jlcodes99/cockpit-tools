@@ -1032,7 +1032,7 @@ export function getWindsurfCreditsSummary(account: WindsurfAccount): WindsurfCre
       ['top_up_credits_available'],
     ]) ??
     protoSummary?.addOnCreditsLeft ??
-    0;
+    null;
 
   const usedAddOnCredits =
     getNormalizedNumberFromPaths(planStatus, [

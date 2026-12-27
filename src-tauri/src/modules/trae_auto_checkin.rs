@@ -374,6 +374,29 @@ fn mark_schedule_checked(
     schedule.last_checked_date = Some(today.to_string());
 }
 
+fn schedule_due(schedule: &TraeAccountScheduleState, today: &str, minute: i32) -> bool {
+    schedule.last_checked_date.as_deref() != Some(today)
+        && schedule.scheduled_date == today
+        && minute >= schedule.scheduled_minute
+}
+
+// The two CN clients share a daily claim for an identified user. Only
+// publish server-confirmed results, never a scheduled time as a claim.
+fn confirmed_statuses<'a>(
+    eligible: &[&'a TraeAccount],
+    confirmed: &'a HashMap<String, trae_account::CheckinStatusResult>,
+) -> HashMap<&'a str, &'a trae_account::CheckinStatusResult> {
+    let by_user: HashMap<_, _> = eligible.iter().filter_map(|account| {
+        let status = confirmed.get(&account.id).filter(|s| s.checked_in)?;
+        Some((normalized_user_id(account)?, status))
+    }).collect();
+    eligible.iter().filter_map(|account| {
+        let status = confirmed.get(&account.id).filter(|s| s.checked_in)
+            .or_else(|| by_user.get(&normalized_user_id(account)?).copied())?;
+        Some((account.id.as_str(), status))
+    }).collect()
+}
+
 pub async fn run_trae_auto_checkin_cycle_if_needed(
     app: &AppHandle,
     force: bool,
@@ -390,15 +413,17 @@ pub async fn run_trae_auto_checkin_cycle_if_needed(
         return Ok("disabled".to_string());
     }
 
-    let all_accounts = trae_account::list_accounts_checked()?;
+    let all_accounts = tauri::async_runtime::spawn_blocking(trae_account::list_accounts_checked)
+        .await.map_err(|error| format!("签到账号读取任务失败: {error}"))??;
     // 签到接口仅存在于 Trae CN（api.trae.cn），国际站账号直接跳过
+    let mut enabled = HashMap::new();
     let cn_accounts: Vec<&TraeAccount> = all_accounts
         .iter()
         .filter(|account| {
             let platform = trae_account::resolve_account_platform_kind(account);
             platform.is_cn()
-                && (force
-                    || crate::modules::tray_layout::is_platform_enabled(platform.provider_key()))
+                && (force || *enabled.entry(platform.provider_key())
+                    .or_insert_with(|| crate::modules::tray_layout::is_platform_enabled(platform.provider_key())))
         })
         .collect();
     let accounts: Vec<&TraeAccount> = dedup_checkin_accounts(&cn_accounts);
@@ -448,15 +473,7 @@ pub async fn run_trae_auto_checkin_cycle_if_needed(
                     .account_schedules
                     .as_ref()
                     .and_then(|s| s.get(&account.id));
-                match sch {
-                    Some(s) => {
-                        if s.last_checked_date.as_deref() == Some(&today_str) {
-                            return false;
-                        }
-                        s.scheduled_date == today_str && current_minute >= s.scheduled_minute
-                    }
-                    None => false,
-                }
+                sch.is_some_and(|s| schedule_due(s, &today_str, current_minute))
             })
             .collect()
     };
@@ -479,6 +496,7 @@ pub async fn run_trae_auto_checkin_cycle_if_needed(
     let mut retry_needed = false;
     let mut details = Vec::new();
     let mut claimed_account_ids: Vec<String> = Vec::new();
+    let mut confirmed = HashMap::new();
     let mut new_schedules = config.account_schedules.clone().unwrap_or_default();
 
     for account in target_accounts {
@@ -492,6 +510,7 @@ pub async fn run_trae_auto_checkin_cycle_if_needed(
 
         match trae_account::get_trae_checkin_status(&account.id, &device_id).await {
             Ok(status) if status.checked_in => {
+                confirmed.insert(account.id.clone(), status);
                 already_checked_count += 1;
                 details.push(TraeAutoCheckinAccountDetail {
                     account_id: account.id.clone(),
@@ -518,7 +537,8 @@ pub async fn run_trae_auto_checkin_cycle_if_needed(
             Ok(_) => {
                 match trae_account::claim_trae_checkin(&account.id, &device_id).await {
                     // claim 成功即已签到（9095 幂等已在 API 层归一为成功）
-                    Ok(_) => {
+                    Ok(status) => {
+                        confirmed.insert(account.id.clone(), status);
                         success_count += 1;
                         claimed_account_ids.push(account.id.clone());
                         details.push(TraeAutoCheckinAccountDetail {
@@ -539,6 +559,7 @@ pub async fn run_trae_auto_checkin_cycle_if_needed(
                         // 领取报错但服务端可能已入账：复查状态兜底
                         match trae_account::get_trae_checkin_status(&account.id, &device_id).await {
                             Ok(latest) if latest.checked_in => {
+                                confirmed.insert(account.id.clone(), latest);
                                 already_checked_count += 1;
                                 details.push(TraeAutoCheckinAccountDetail {
                                     account_id: account.id.clone(),
@@ -591,6 +612,9 @@ pub async fn run_trae_auto_checkin_cycle_if_needed(
         }
     }
 
+    if !confirmed.is_empty() {
+        let _ = app.emit("trae-auto-checkin-status-changed", confirmed_statuses(&cn_accounts, &confirmed));
+    }
     save_schedules(config.account_schedules, Some(new_schedules)).await?;
 
     let duration_ms = start_instant.elapsed().as_millis() as u64;
@@ -722,4 +746,53 @@ pub fn start_trae_auto_checkin_scheduler(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(id: &str, user_id: Option<&str>) -> TraeAccount {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "email": "", "user_id": user_id, "access_token": "",
+            "created_at": 0, "last_used": 0
+        })).unwrap()
+    }
+
+    #[test]
+    fn missed_window_runs_once_when_the_app_resumes_later_today() {
+        let account = account("a", None);
+        let mut config = TraeAutoCheckinConfig {
+            enabled: true, start_time: "06:00".into(), end_time: "12:00".into(),
+            ..Default::default()
+        };
+        assert!(ensure_account_schedules(&mut config, &[&account]));
+        assert!(!ensure_account_schedules(&mut config, &[&account]));
+        let schedules = config.account_schedules.as_mut().unwrap();
+        let today = schedules["a"].scheduled_date.clone();
+        assert!(!schedule_due(&schedules["a"], &today, 359));
+        assert!(schedule_due(&schedules["a"], &today, 12 * 60 + 26));
+        mark_schedule_checked(schedules, "a", &today, 12 * 60 + 26);
+        assert!(!schedule_due(&schedules["a"], &today, 13 * 60));
+        assert!(!schedule_due(&schedules["a"], "another day", 13 * 60));
+    }
+
+    #[test]
+    fn confirmed_claims_reach_only_matching_cn_siblings_and_never_merge_missing_users() {
+        let a = account("a", Some("user"));
+        let b = account("b", Some(" user "));
+        let c = account("c", None);
+        let d = account("d", Some(" "));
+        let accounts = [&b, &a, &c, &d];
+        assert_eq!(dedup_checkin_accounts(&accounts).iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["a","c","d"]);
+        let status = trae_account::CheckinStatusResult {
+            checked_in: true, active: true, total_credits: 20, message: String::new(),
+        };
+        let confirmed = HashMap::from([("a".into(), status.clone()), ("c".into(), status.clone()),
+            ("d".into(), trae_account::CheckinStatusResult { checked_in: false, ..status })]);
+        let updates = confirmed_statuses(&accounts, &confirmed);
+        assert_eq!(updates.len(), 3);
+        assert_eq!(updates["b"].total_credits, 20);
+        assert!(!updates.contains_key("d"));
+    }
 }

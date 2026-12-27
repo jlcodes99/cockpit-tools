@@ -217,6 +217,7 @@ pub fn upsert_api_key_account(
     api_model_context_windows: Option<HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
     api_responses_tools: Option<String>,
+    api_model_audio_support: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<CodexAccount, String> {
     let (api_key, api_base_url) = validate_api_key_credentials(&api_key, api_base_url.as_deref())?;
     let provider_config = resolve_api_provider_config(
@@ -252,6 +253,7 @@ pub fn upsert_api_key_account(
             api_model_context_windows.clone(),
             api_auth_scheme.clone(),
             api_responses_tools.clone(),
+            api_model_audio_support,
         );
         if acc.email.trim().is_empty() {
             acc.email = build_api_key_email(&api_key);
@@ -281,7 +283,9 @@ pub fn upsert_api_key_account(
         acc.api_supports_websockets = api_supports_websockets;
         let _ = normalize_api_key_websocket_capability(&mut acc);
         acc.api_supports_vision = api_supports_vision;
-        acc.api_model_vision_support = normalize_api_model_vision_support(api_model_vision_support);
+        acc.api_model_vision_support = normalize_api_model_input_support(api_model_vision_support);
+        acc.api_model_audio_support =
+            normalize_api_model_input_support(api_model_audio_support.unwrap_or_default());
         acc.api_vision_routing_model = normalize_optional_value(api_vision_routing_model);
         acc
     };
@@ -407,6 +411,10 @@ fn oauth_reauth_matches_user_and_workspace(
         && organization_matches
 }
 
+#[cfg(test)]
+#[path = "codex_reauth_workspace_tests.rs"]
+mod reauth_workspace_tests;
+
 fn resolve_reauth_target_account_id(
     target_account_id: Option<&str>,
     email: &str,
@@ -463,6 +471,15 @@ fn resolve_reauth_target_account_id(
     // 历史混合记录保留原文件及引用；本次授权回到 OAuth 身份域独立保存。
     if !is_oauth_identity_candidate(&target) {
         return Ok(None);
+    }
+    let merging = generated_id != target_id && generated_id != target.id
+        && index_accounts.iter().any(|row| row.id == generated_id);
+    reauth_identity::verify(&target, user_id, account_id, organization_id, merging)?;
+    if merging {
+        let duplicate = load_account_checked(generated_id)?
+            .filter(is_oauth_identity_candidate)
+            .ok_or(reauth_identity::MISMATCH)?;
+        reauth_identity::verify(&duplicate, user_id, account_id, organization_id, true)?;
     }
     let id = if target.id.trim().is_empty() {
         target_id
@@ -778,6 +795,7 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
     for id in &deleted_account_ids {
         crate::modules::codex_device_restrictions::retire_account(id);
     }
+    crate::modules::codex_pelican::monitor::retire_accounts(deleted_account_ids.clone());
     // 账号删除后，引用它的混合模型路由必须自动关闭（渠道配置保留），
     // 否则后台监控会反复尝试恢复失败的网关，并弹出与删除账号无关的报错。
     match crate::modules::codex_instance::disable_model_routing_for_deleted_accounts(

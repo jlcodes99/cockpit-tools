@@ -1,10 +1,11 @@
+import { DialogFrame } from './components/DialogFrame';
+import { readMainWindowPreferences } from './services/mainWindowPreferences';
 import { CLI_PATH_LABELS, isCliPathApp, readCliLaunchPath, saveCliLaunchPath, type CliPathApp } from './utils/cliLaunchPath';
 import { AcpRuntimeHelp, checkAcpRuntime } from './components/codex/AcpRuntimeHelp';
 import { APP_PATH_LABELS, INSTANCE_START_COMMANDS, LAUNCH_ONLY_COMMANDS, isLaunchPathApp, readMissingLaunchPathApp, type LaunchPathApp } from './utils/appLaunchPath';
 import { useWorkbuddyAiAccountStore } from './stores/useWorkbuddyAiAccountStore';
 import { useZcodeAccountStore } from './stores/useZcodeAccountStore';
 import { useT3codeAccountStore } from './stores/useT3codeAccountStore';
-import { hydrateDurableUiSettings } from './utils/durableUiSettings';
 import { AppBackground } from './components/AppBackground';
 import { LinuxWindowTitlebar } from './components/layout/LinuxWindowTitlebar';
 import { WindowsWindowTitlebar } from './components/layout/WindowsWindowTitlebar';
@@ -16,7 +17,6 @@ import {
   lazy,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,8 +29,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useTranslation } from 'react-i18next';
-import { FileText, FolderOpen, RefreshCw, X } from 'lucide-react';
-import { SideNav } from './components/layout/SideNav';
+import { FolderOpen, RefreshCw } from 'lucide-react';
+import { WorkspaceProvider, WorkspacePreferenceNotice, useWorkspace } from './components/workspace/WorkspaceProvider';
+import { WorkspaceNav } from './components/workspace/WorkspaceNav';
+import { WorkspaceTools } from './components/workspace/WorkspaceTools';
+import './components/workspace/workspace.css';
 import { BootReadyMarker, VisibleBootPage } from './components/BootReadyMarker';
 import { GlobalModal } from './components/GlobalModal';
 import { AntigravityRecoveryDialog } from './components/antigravity/AntigravityRecoveryDialog';
@@ -59,7 +62,7 @@ import { useCodexQuotaSync } from './hooks/useCodexQuotaSync';
 import { useCodebuddyCnAccountSync } from './hooks/useCodebuddyCnAccountSync';
 import { useEasterEggTrigger } from './hooks/useEasterEggTrigger';
 import { useGlobalModal } from './hooks/useGlobalModal';
-import { changeLanguage, getCurrentLanguage, normalizeLanguage, syncLanguage } from './i18n';
+import { changeLanguage, getCurrentLanguage, localizedVersionJump, normalizeLanguage, syncLanguage } from './i18n';
 import { refreshAfterAntigravityDeletion, useAccountStore } from './stores/useAccountStore';
 import { useCodexAccountStore } from './stores/useCodexAccountStore';
 import { useClaudeAccountStore } from './stores/useClaudeAccountStore';
@@ -78,9 +81,6 @@ import { useWorkbuddyAccountStore } from './stores/useWorkbuddyAccountStore';
 import { useMinimaxCodeAccountStore } from './stores/useMinimaxCodeAccountStore';
 import { useGeminiAccountStore } from './stores/useGeminiAccountStore';
 import { useZedAccountStore } from './stores/useZedAccountStore';
-import { useSideNavLayoutStore } from './stores/useSideNavLayoutStore';
-import { usePlatformLayoutStore } from './stores/usePlatformLayoutStore';
-import { initializeClassicSidebar } from './utils/classicSidebarStartup';
 import { antigravityAppPathTarget, getAntigravityRuntimeTarget, normalizeAntigravityRuntimeTarget, resolveAntigravityStartupTarget, setAntigravityRuntimeTarget } from './utils/antigravityRuntimeTarget';
 import { useTopRightAdStore } from './stores/useTopRightAdStore';
 import { useSponsorStore } from './stores/useSponsorStore';
@@ -121,7 +121,6 @@ import {
 import { runAutoBackupCycle } from './services/scheduledBackupService';
 import {
   hydrateUserMemory,
-  USER_MEMORY_FLAGS,
 } from './utils/userMemory';
 import {
   getWorkbuddyAutoCheckinConfigAsync,
@@ -167,6 +166,7 @@ const AccountsPage = lazy(() =>
   import('./pages/AccountsPage').then((module) => ({ default: module.AccountsPage })),
 );
 const GeminiDesktopPage = lazy(() => import('./pages/GeminiDesktopPage'));
+const AntigravityQuotaForecastPage = lazy(() => import('./pages/AntigravityQuotaForecastPage'));
 const AntigravityTokenUsagePage = lazy(() =>
   import('./pages/AntigravityTokenUsagePage').then((module) => ({
     default: module.AntigravityTokenUsagePage,
@@ -285,6 +285,7 @@ const RENDERABLE_PAGE_VALUES: readonly Page[] = [
   'overview',
   'gemini-desktop',
   'antigravity-usage',
+  'antigravity-forecast',
   'codex',
   'claude',
   'claude-cli',
@@ -490,6 +491,7 @@ type QuotaAlertPlatform =
   | 'qoder_cn'
   | 'trae'
   | 'workbuddy'
+  | 'workbuddy_ai'
   | 'minimaxcode'
   | 'zed';
 function buildExternalImportDedupeKey(payload: {
@@ -572,6 +574,8 @@ function normalizeQuotaAlertPlatform(platform: string | undefined): QuotaAlertPl
     case 'trae-solo-cn':
     case 'trae_solo_cn':
       return 'trae';
+    case 'workbuddy_ai':
+      return 'workbuddy_ai';
     case 'minimaxcode':
       return 'minimaxcode';
     case 'zed':
@@ -610,6 +614,8 @@ function getQuotaAlertPlatformLabel(
       return t('nav.qoderCn', 'Qoder CN');
     case 'trae':
       return t('nav.trae', 'Trae');
+    case 'workbuddy_ai':
+      return t('nav.workbuddyAi', 'WorkBuddy AI');
     case 'minimaxcode':
       return t('nav.minimaxcode', 'MiniMax Code');
     case 'zed':
@@ -645,6 +651,8 @@ function getQuotaAlertTargetPage(platform: QuotaAlertPlatform): Page {
       return 'qoder-cn';
     case 'trae':
       return 'trae';
+    case 'workbuddy_ai':
+      return 'workbuddy_ai';
     case 'workbuddy':
       return 'workbuddy';
     case 'minimaxcode':
@@ -684,6 +692,8 @@ function getQuotaAlertQuickSettingsType(
       return 'qoder_cn';
     case 'trae':
       return 'trae';
+    case 'workbuddy_ai':
+      return 'workbuddy_ai';
     case 'workbuddy':
       return 'workbuddy';
     case 'minimaxcode':
@@ -726,14 +736,10 @@ function isWindowsPlatform(): boolean {
 }
 
 function MainApp() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isLinux = /^linux\b/i.test(navigator.platform);
-  const sideNavLayoutMode = useSideNavLayoutStore((state) => state.mode);
-  const savedSidebarCollapsed = useSideNavLayoutStore((state) => state.classicCollapsed);
-  const toggleSavedSidebar = useSideNavLayoutStore((state) => state.toggleClassicCollapsed);
+  const { view: workspaceView } = useWorkspace();
   const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia('(max-width: 1040px)').matches);
-  const [narrowSidebarOverride, setNarrowSidebarOverride] = useState<boolean | null>(null);
-  const sideNavClassicCollapsed = narrowWindow ? narrowSidebarOverride ?? true : savedSidebarCollapsed;
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1040px)');
     const update = () => {
@@ -743,50 +749,11 @@ function MainApp() {
         return;
       }
       setNarrowWindow(query.matches);
-      setNarrowSidebarOverride(null);
     };
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
 
-  const toggleSidebarCollapsed = () => {
-    if (narrowWindow) {
-      setNarrowSidebarOverride(!sideNavClassicCollapsed);
-    } else {
-      toggleSavedSidebar();
-    }
-  };
-  const [mainWrapperGlide, setMainWrapperGlide] = useState<'collapsing' | 'expanding' | null>(null);
-  const prevClassicSidebarStateRef = useRef({
-    mode: sideNavLayoutMode,
-    collapsed: sideNavClassicCollapsed,
-  });
-
-  useLayoutEffect(() => {
-    const prev = prevClassicSidebarStateRef.current;
-    prevClassicSidebarStateRef.current = {
-      mode: sideNavLayoutMode,
-      collapsed: sideNavClassicCollapsed,
-    };
-    if (sideNavLayoutMode !== 'classic' || prev.mode !== 'classic') {
-      setMainWrapperGlide(null);
-      return;
-    }
-    if (prev.collapsed !== sideNavClassicCollapsed) {
-      setMainWrapperGlide(sideNavClassicCollapsed ? 'collapsing' : 'expanding');
-    }
-  }, [sideNavLayoutMode, sideNavClassicCollapsed]);
-
-  useEffect(() => {
-    if (!mainWrapperGlide) return;
-    const timer = window.setTimeout(() => {
-      setMainWrapperGlide(null);
-    }, 280);
-    return () => window.clearTimeout(timer);
-  }, [mainWrapperGlide]);
-  const sideNavClassicFirstSyncDone = useSideNavLayoutStore((state) => state.classicFirstSyncDone);
-  const markSideNavClassicFirstSyncDone = useSideNavLayoutStore((state) => state.markClassicFirstSyncDone);
-  const syncSidebarEntriesFromDashboard = usePlatformLayoutStore((state) => state.syncSidebarEntriesFromDashboard);
   const [page, setCurrentPage] = useState<Page>(() => {
     try {
       const saved = normalizeStoredActivePage(localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY));
@@ -828,15 +795,7 @@ function MainApp() {
       .then(() => import('./services/apiKeyFunVault'))
       .then(({ initializeApiKeyFunVault }) => initializeApiKeyFunVault())
       .catch(() => console.warn('[Storage] Could not initialize saved credentials'));
-    void hydrateUserMemory().then((memory) => {
-      const store = useSideNavLayoutStore.getState();
-      if (
-        memory.dismissed[USER_MEMORY_FLAGS.classicSwitchPrompt] ||
-        store.hideClassicSwitchPrompt
-      ) {
-        store.setHideClassicSwitchPrompt(true);
-      }
-    }).catch(error => console.warn('[User memory]', error));
+    void hydrateUserMemory().catch(error => console.warn('[User memory]', error));
   }, []);
 
   useEffect(() => {
@@ -988,7 +947,6 @@ function MainApp() {
       });
       console.warn('[ExternalImport][App] 当前版本不支持外部导入方式，已终止导入', {
         currentVersion: currentVersion || null,
-        requiredVersion,
         providerId: payload.providerId,
       });
       return false;
@@ -997,7 +955,6 @@ function MainApp() {
   );
 
   const handleExternalProviderImportRawPayload = useCallback(async (rawPayload: unknown) => {
-    console.info('[ExternalImport][App] 收到原始 payload:', rawPayload);
     const normalized = normalizeExternalProviderImportPayload(rawPayload);
     if (!normalized) {
       console.warn('[ExternalImport][App] payload 归一化失败，已忽略');
@@ -1017,16 +974,17 @@ function MainApp() {
       console.info('[ExternalImport][App] 重复外部导入 payload 已忽略');
       return;
     }
-    externalImportHandledAtRef.current.set(dedupeKey, now);
+    const handled = externalImportHandledAtRef.current;
+    handled.set(dedupeKey, now);
+    // The key contains import contents. Expire it even if no later link arrives.
+    window.setTimeout(() => {
+      if (handled.get(dedupeKey) === now) handled.delete(dedupeKey);
+    }, EXTERNAL_IMPORT_DEDUPE_WINDOW_MS);
     console.info('[ExternalImport][App] payload 归一化成功:', {
       providerId: normalized.providerId,
       page: normalized.page,
       autoImport: normalized.autoImport,
-      tokenLength: normalized.token.length,
       hasImportUrl: Boolean(normalized.importUrl),
-      apiBaseUrl: normalized.apiBaseUrl ?? null,
-      minAppVersion: normalized.minAppVersion ?? null,
-      source: normalized.source ?? null,
     });
     setPage(normalized.page);
     window.setTimeout(() => {
@@ -1078,10 +1036,10 @@ function MainApp() {
   useEffect(() => {
     let disposed = false;
 
-    const syncLanguageFromConfig = async () => {
+    const syncLanguageFromConfig = async (event?: Event) => {
       try {
         const nextLanguage = await syncLanguage(
-          invoke<GeneralConfigLanguage>('get_general_config').then(config => disposed ? '' : config.language),
+          readMainWindowPreferences(event).then(config => disposed ? '' : config.language),
         );
         if (disposed || !nextLanguage) {
           return;
@@ -1132,10 +1090,12 @@ function MainApp() {
     let pendingScale: number | null = null;
     let saveQueue: Promise<void> = Promise.resolve();
 
-    const loadCurrentScale = async () => {
+    let latestRead = 0;
+    const loadCurrentScale = async (event?: Event) => {
+      const request = ++latestRead;
       try {
-        const config = await invoke<{ ui_scale?: number }>('get_general_config');
-        if (disposed) return;
+        const config = await readMainWindowPreferences(event);
+        if (disposed || request !== latestRead) return;
         currentScale = normalizeUiScale(config.ui_scale);
       } catch (error) {
         console.error('Failed to load UI scale for shortcuts:', error);
@@ -1194,6 +1154,7 @@ function MainApp() {
       if (nextScale === currentScale) {
         return;
       }
+      ++latestRead;
       currentScale = nextScale;
       void applyWebviewUiScale(nextScale).catch((error) => {
         console.error('Failed to apply UI scale shortcut:', error);
@@ -1221,10 +1182,12 @@ function MainApp() {
   useEffect(() => {
     let disposed = false;
 
-    const loadTopRightAdVisible = async () => {
+    let latestRead = 0;
+    const loadTopRightAdVisible = async (event?: Event) => {
+      const request = ++latestRead;
       try {
-        const config = await invoke<GeneralConfig>('get_general_config');
-        if (disposed) {
+        const config = await readMainWindowPreferences(event);
+        if (disposed || request !== latestRead) {
           return;
         }
         const nextVisible = config.top_right_ad_visible ?? true;
@@ -1235,12 +1198,10 @@ function MainApp() {
           void forceRefreshTopRightAdState();
         }
       } catch (error) {
-        if (disposed) {
+        if (disposed || request !== latestRead) {
           return;
         }
         console.error('Failed to load top-right ad visibility config:', error);
-        topRightAdVisibleRef.current = true;
-        setTopRightAdVisible(true);
       }
     };
 
@@ -1326,26 +1287,6 @@ function MainApp() {
       setCurrentPage('dashboard');
     }
   }, [page, sponsorEntryVisible, sponsorModuleInitialized]);
-
-  useEffect(() => {
-    if (sideNavLayoutMode !== 'classic' || sideNavClassicFirstSyncDone) {
-      return;
-    }
-    let current = true;
-    void hydrateDurableUiSettings().then(() => initializeClassicSidebar({
-      isCurrent: () => current
-        && useSideNavLayoutStore.getState().mode === 'classic'
-        && !useSideNavLayoutStore.getState().classicFirstSyncDone,
-      initialize: syncSidebarEntriesFromDashboard,
-      markInitialized: markSideNavClassicFirstSyncDone,
-    })).catch(error => console.warn('[Sidebar] failed to read saved preferences:', error));
-    return () => { current = false; };
-  }, [
-    sideNavLayoutMode,
-    sideNavClassicFirstSyncDone,
-    syncSidebarEntriesFromDashboard,
-    markSideNavClassicFirstSyncDone,
-  ]);
 
   const openUpdateNotificationDetails = useCallback((source: UpdateCheckSource = 'manual') => {
     if (source === 'manual') updatePromptPolicyRef.current.openManual();
@@ -2270,10 +2211,12 @@ function MainApp() {
       };
     };
 
-    const syncVisualConfig = async () => {
+    let latestRead = 0;
+    const syncVisualConfig = async (event?: Event) => {
+      const request = ++latestRead;
       try {
-        const config = await invoke<GeneralConfigTheme>('get_general_config');
-        if (disposed) {
+        const config = await readMainWindowPreferences(event);
+        if (disposed || request !== latestRead) {
           return;
         }
         const isDark = applyTheme(config.theme);
@@ -2700,7 +2643,7 @@ function MainApp() {
       try {
         console.log('[StartupPerf][VersionJump] detection started');
         const versionJumpInvokeStartedAt = performance.now();
-        const jumpInfo = await invoke<VersionJumpInfo | null>('check_version_jump');
+        const jumpInfo = await localizedVersionJump(invoke<VersionJumpInfo | null>('check_version_jump'));
         console.log(
           `[StartupPerf][VersionJump] check_version_jump completed in ${(performance.now() - versionJumpInvokeStartedAt).toFixed(2)}ms; hasJump=${Boolean(jumpInfo)}`,
         );
@@ -2872,6 +2815,9 @@ function MainApp() {
                     } else if (platform === 'trae') {
                       await useTraeAccountStore.getState().switchAccount(targetAccountId);
                       setPage('trae');
+                    } else if (platform === 'workbuddy_ai') {
+                      await useWorkbuddyAiAccountStore.getState().switchAccount(targetAccountId);
+                      setPage('workbuddy_ai');
                     } else if (platform === 'workbuddy') {
                       await useWorkbuddyAccountStore.getState().switchAccount(targetAccountId);
                       setPage('workbuddy');
@@ -3437,8 +3383,8 @@ function MainApp() {
     : '';
   const appPathMissingPathLabel = t('appPath.missing.pathLabel', { app: appPathMissingAppName });
   const appPathMissingBusy = appPathSetting || appPathDetecting;
-  const claudeMultiInstanceNeedsExe =
-    appPathMissing?.app === 'claude' && appPathMissing.retry?.kind === 'instance';
+  const claudeWindowsTarget = isWindowsPlatform() && appPathMissing?.app === 'claude';
+  const claudeMultiInstanceNeedsExe = claudeWindowsTarget && appPathMissing?.retry?.kind === 'instance';
   const shouldRenderUpdateNotification = showUpdateNotification
     || (updateRemindersEnabled && updateAction.state !== 'hidden');
   const activeEnvironmentId = useRemoteEnvironmentStore((state) => state.activeEnvironmentId);
@@ -3459,7 +3405,8 @@ function MainApp() {
 
   return (
     <div
-      className={`app-container${isWindowsPlatform() ? ' app-container-windows' : ''}${isLinux ? ' app-container-linux' : ''}${sideNavLayoutMode === 'classic' ? ' app-container-side-nav-classic' : ''}${sideNavLayoutMode === 'classic' && sideNavClassicCollapsed ? ' app-container-side-nav-classic-collapsed' : ''}`}
+      dir={i18n.dir()}
+      className={`app-container${isWindowsPlatform() ? ' app-container-windows' : ''}${isLinux ? ' app-container-linux' : ''} workspace-shell`}
     >
       <AppBackground />
       <ClientInitializationStatus />
@@ -3534,22 +3481,9 @@ function MainApp() {
 
       {appPathMissing && (
         <div className="modal-overlay" style={{ zIndex: 10100 }}>
-          <div className="modal app-path-missing-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>
-                {appPathMissing.retry?.kind === 'configure'
-                  ? appPathMissingPathLabel
-                  : t('appPath.missing.title')}
-              </h2>
-              <button
-                className="modal-close"
-                onClick={closeMissingAppPath}
-                aria-label={t('common.close', '关闭')}
-                disabled={appPathMissingBusy}
-              >
-                <X size={16} />
-              </button>
-            </div>
+          <DialogFrame className="modal app-path-missing-modal"
+            title={appPathMissing.retry?.kind === 'configure' ? appPathMissingPathLabel : t('appPath.missing.title')}
+            onClose={closeMissingAppPath} closeDisabled={appPathMissingBusy}>
 
             <div className="modal-body qs-body">
               <div className="qs-section">
@@ -3591,7 +3525,7 @@ function MainApp() {
                     autoFocus
                     value={appPathDraft}
                     placeholder={
-                      appPathMissing.app === 'claude'
+                      claudeWindowsTarget
                         ? t(
                             'appPath.missing.claudeTargetPlaceholder',
                             'Claude.exe 路径或 shell:AppsFolder\\...',
@@ -3720,7 +3654,7 @@ function MainApp() {
                 {t(appPathMissing.retry?.kind === 'configure' ? 'common.save' : 'appPath.missing.saveAndRetry')}
               </button>
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
       
@@ -3732,36 +3666,21 @@ function MainApp() {
         <div className="drag-region" data-tauri-drag-region onMouseDown={handleDragStart} />
       )}
 
-      {/* 左侧悬浮导航 */}
-      <SideNav
-        classicCollapsed={sideNavClassicCollapsed}
-        onToggleClassicCollapsed={toggleSidebarCollapsed}
+      <WorkspaceNav
+        narrowWindow={narrowWindow}
         page={page}
         setPage={setPage}
         onOpenPlatformLayout={openPlatformLayoutModal}
         easterEggClickCount={easterEggClickCount}
         onEasterEggTriggerClick={handleBreakoutEntryTriggerClick}
         hasBreakoutSession={hasBreakoutSession}
-        updateActionState={updateAction.state}
-        updateProgress={updateAction.progress}
+        updateAction={updateAction}
         onUpdateActionClick={handleQuickUpdateActionClick}
         updateRemindersEnabled={updateRemindersEnabled}
-        sponsorEntryVisible={sponsorEntryVisible}
         onOpenLogViewer={() => setLogViewerMode('expanded')}
       />
 
       <AnnouncementHost onNavigate={setPage} />
-
-      {sideNavLayoutMode !== 'classic' && logViewerMode !== 'minimized' && (
-        <button
-          className="log-entry-fab"
-          onClick={() => setLogViewerMode('expanded')}
-          title={t('manual.dataPrivacy.keywords.5', '日志')}
-          aria-label={t('manual.dataPrivacy.keywords.5', '日志')}
-        >
-          <FileText size={18} />
-        </button>
-      )}
 
       <Suspense fallback={null}>
         <PlatformLayoutModal
@@ -3777,17 +3696,9 @@ function MainApp() {
       <RemoteEnvironmentManageModal />
 
       <div
-        className={`main-wrapper${mainWrapperGlide ? ` is-${mainWrapperGlide}` : ''}`}
-        onAnimationEnd={(event) => {
-          if (
-            event.target === event.currentTarget
-            && (event.animationName === 'main-wrapper-collapse-glide'
-              || event.animationName === 'main-wrapper-expand-glide')
-          ) {
-            setMainWrapperGlide(null);
-          }
-        }}
+        className="main-wrapper"
       >
+        <WorkspacePreferenceNotice />
         {topRightAdVisible && visibleTopCenterPromoAds.length > 0 ? (
           <TopCenterPromoBanner ads={visibleTopCenterPromoAds} />
         ) : null}
@@ -3806,11 +3717,13 @@ function MainApp() {
         {/* overview 现在是合并后的账号总览页面 */}
         <Suspense fallback={suspenseFallback}>
           <VisibleBootPage when={page === 'dashboard'}>
-            <DashboardPage
-              onNavigate={setPage}
-              onOpenPlatformLayout={openPlatformLayoutModal}
-              onEasterEggTriggerClick={handleBreakoutEntryTriggerClick}
-            />
+            {workspaceView === 'tools' ? (
+              <WorkspaceTools onNavigate={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
+                onOpenLogViewer={() => setLogViewerMode('expanded')} />
+            ) : (
+              <DashboardPage onNavigate={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
+                onEasterEggTriggerClick={handleBreakoutEntryTriggerClick} />
+            )}
           </VisibleBootPage>
           <VisibleBootPage when={page === 'api-relay'}>
             <ApiKeyFunPage />
@@ -3823,6 +3736,9 @@ function MainApp() {
           </VisibleBootPage>
           <VisibleBootPage when={page === 'antigravity-usage'}>
             <AntigravityTokenUsagePage onNavigate={setPage} />
+          </VisibleBootPage>
+          <VisibleBootPage when={page === 'antigravity-forecast'}>
+            <AntigravityQuotaForecastPage onNavigate={setPage} />
           </VisibleBootPage>
           {/* Codex suite: keep both pages mounted after first visit to avoid empty flash when switching. */}
           {shouldMountCodexSuite && (
@@ -3955,7 +3871,7 @@ function App() {
   const windowLabel = getCurrentWindow().label;
   const floating = windowLabel === 'floating-card' || windowLabel.startsWith('instance-floating-card-');
   return <>
-    {floating ? <Suspense fallback={null}><FloatingCardWindow /></Suspense> : <MainApp />}
+    {floating ? <Suspense fallback={null}><FloatingCardWindow /></Suspense> : <WorkspaceProvider><MainApp /></WorkspaceProvider>}
     <CodexPathRecoveryDialog />
   </>;
 }

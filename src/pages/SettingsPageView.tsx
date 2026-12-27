@@ -1,48 +1,53 @@
-import { ReleaseMarkdown } from '../components/ReleaseMarkdown';
-import { openProxyManagement } from '../utils/proxyManagementNavigation';
-import { SingleSelectFilterDropdown } from '../components/SingleSelectFilterDropdown';
-import { useEffect, useState } from 'react';
+import { DialogFrame } from '../components/DialogFrame';
+import { SettingsReleaseHistoryDialog } from './settings/SettingsReleaseHistoryDialog';
+import { PlatformSettingsFind } from '../components/PlatformSettingsFind';
+import { SettingsNetworkPanel } from './settings/SettingsNetworkPanel';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useAppBackgroundStore } from '../stores/useAppBackgroundStore';
+import { BACKGROUND_TONES } from '../utils/appBackground';
 import { UnlockFireworksOverlay } from '../components/UnlockFireworksOverlay';
 import { SettingsAccountTransferSection } from '../components/SettingsAccountTransferSection';
 import { SettingsWebdavSyncSection } from '../components/SettingsWebdavSyncSection';
 import { SettingsStorageOverviewSection } from '../components/SettingsStorageOverviewSection';
-import { SettingsDesktopCliSection } from '../components/SettingsDesktopCliSection';
+import { SettingsAboutPanel } from './settings/SettingsAboutPanel';
 import { AntigravityMenuBarQuotaSelect } from '../components/AntigravityMenuBarQuotaSelect';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import './settings/Settings.css';
-import { Github, User, Save, AlertCircle, RefreshCw, Heart, MessageSquare, FileText, Download, X } from 'lucide-react';
-import productIcon from '../../src-tauri/icons/256x256.png';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import type { MenuBarQuotaPlatform, useSettingsPageController } from "./SettingsPage";
+import { useWorkspace } from '../components/workspace/WorkspaceProvider';
+import { WorkspaceSettingsNavigation } from '../components/workspace/WorkspaceSettingsNavigation';
 import { SettingsGeneralPanel } from "./SettingsGeneralPanel";
 import { SettingsAppearancePanel } from "./settings/SettingsAppearancePanel";
-import { SettingsPlatformsPanel } from "./settings/SettingsPlatformsPanel";
+import { SettingsPlatformsPanel, usePlatformSettingSections } from "./settings/SettingsPlatformsPanel";
 import { DataDirectorySetting } from "./settings/DataDirectorySetting";
 import type { PlatformId } from "../types/platform";
-import { Switch } from '../components/ui/Switch';
 
 
 export type SettingsPageViewProps = ReturnType<typeof useSettingsPageController>;
+
+// Changing the background strength only needs to repaint the surface, not rebuild the forms.
+function SettingsSurface({ activeTab, children }: Pick<SettingsPageViewProps, 'activeTab'> & { children: ReactNode }) {
+  const { preset, strength } = useAppBackgroundStore(state => state.record.settings);
+  const tone = preset !== 'default' && preset !== 'custom' ? BACKGROUND_TONES[preset] : undefined;
+  const style = tone ? { '--settings-skin': tone, '--settings-strength': strength / 100 } as CSSProperties : undefined;
+  return (
+    <main className="main-content workspace-settings" data-category={activeTab} data-skin={preset} style={style}>
+      {children}
+    </main>
+  );
+}
 
 /** 渲染 SettingsPage 的界面；业务状态与动作统一由 Controller 提供。 */
 export function SettingsPageView(props: SettingsPageViewProps) {
   const {
     activeTab,
-    actualPort,
-    appVersion,
-    defaultPort,
-    externalNetworkEnabled,
-    setExternalNetworkEnabled,
-    webdavAllowedDomains,
-    setWebdavAllowedDomains,
-    generateReportToken,
-    handleAboutAvatarTap,
-    handleCheckUpdate,
+    generalLoadFailed,
+    loadGeneralConfig,
+    loadUpdateSettings,
+    updateSettingsLoadFailed,
     handleCloseMenuBarQuotaModal,
-    handleCloseReleaseHistory,
     handleConfirmMenuBarQuotaModal,
-    handleDownloadReleaseVersion,
-    handleOpenReleaseHistory,
-    handleSaveNetworkConfig,
     menuBarQuotaDraftLayout,
     menuBarQuotaDraftPlatform,
     menuBarAntigravityAccounts,
@@ -51,39 +56,24 @@ export function SettingsPageView(props: SettingsPageViewProps) {
     menuBarQuotaModalMode,
     menuBarQuotaModalOpen,
     menuBarQuotaPlatformOptions,
-    needsRestart,
-    networkSaving,
-    openLink,
     reducedMotionEnabled,
-    releaseHistoryError,
-    releaseHistoryItems,
-    releaseHistoryLoading,
     releaseHistoryOpen,
-    reportActualPort,
-    reportDefaultPort,
-    reportEnabled,
-    reportPort,
-    reportRawPreviewUrl,
-    reportRenderedPreviewUrl,
-    reportToken,
     setActiveTab,
     setMenuBarQuotaDraftLayout,
     setMenuBarQuotaDraftPlatform,
     setMenuBarAntigravityMetricDraft,
     setMenuBarQuotaDraftShowPrefix,
-    setReportEnabled,
-    setReportPort,
-    setReportToken,
-    setWsEnabled,
-    setWsPort,
     showUnlockFireworks,
     t,
-    updateChecking,
-    updateCheckMessage,
-    wsEnabled,
-    wsPort,
   } = props;
+
+  const retryGeneral = generalLoadFailed && ['general', 'appearance', 'platforms', 'network'].includes(activeTab);
+  const retryUpdates = activeTab === 'general' && updateSettingsLoadFailed;
+  const { visit } = useWorkspace();
+  const visibleSectionIds = usePlatformSettingSections(props.platformSettingsOrder);
   const [selectedPlatformId, setSelectedPlatformId] = useState<PlatformId | null>(null);
+  const selectedSection = selectedPlatformId && visibleSectionIds.includes(selectedPlatformId)
+    ? selectedPlatformId : visibleSectionIds[0] ?? null;
   const [dataVisited, setDataVisited] = useState(activeTab === 'data');
   const [platformsVisited, setPlatformsVisited] = useState(activeTab === 'platforms');
   useEffect(() => {
@@ -91,491 +81,76 @@ export function SettingsPageView(props: SettingsPageViewProps) {
     if (activeTab === 'platforms') setPlatformsVisited(true);
   }, [activeTab]);
   return (
-    <main className="main-content">
-      <div className="page-tabs-row settings-page-tabs-row">
-        <div className="page-tabs-label">{t('settings.title')}</div>
-        <div className="responsive-settings-navigation-select">
-          <SingleSelectFilterDropdown
-            value={activeTab}
-            options={[
-              { value: 'general', label: t('settings.tabs.general') },
-              { value: 'appearance', label: t('settings.tabs.appearance', '外观') },
-              { value: 'platforms', label: t('settings.tabs.platforms', '平台设置') },
-              { value: 'network', label: t('settings.tabs.network') },
-              { value: 'data', label: t('settings.tabs.data', '数据管理') },
-              { value: 'about', label: t('settings.tabs.about') },
-            ]}
-            ariaLabel={t('settings.title')}
-            onChange={(value) => setActiveTab(value as typeof activeTab)}
-          />
-        </div>
-        <div className="page-tabs filter-tabs">
-          <button 
-            className={`filter-tab ${activeTab === 'general' ? 'active' : ''}`}
-            onClick={() => setActiveTab('general')}
-          >
-            {t('settings.tabs.general')}
-          </button>
-          <button
-            className={`filter-tab ${activeTab === 'appearance' ? 'active' : ''}`}
-            onClick={() => setActiveTab('appearance')}
-          >
-            {t('settings.tabs.appearance', '外观')}
-          </button>
-          <button
-            className={`filter-tab ${activeTab === 'platforms' ? 'active' : ''}`}
-            onClick={() => setActiveTab('platforms')}
-          >
-            {t('settings.tabs.platforms', '平台设置')}
-          </button>
-          <button
-            className={`filter-tab ${activeTab === 'network' ? 'active' : ''}`}
-            onClick={() => setActiveTab('network')}
-          >
-            {t('settings.tabs.network')}
-          </button>
-          <button 
-            className={`filter-tab ${activeTab === 'data' ? 'active' : ''}`}
-            onClick={() => setActiveTab('data')}
-          >
-            {t('settings.tabs.data', '数据管理')}
-          </button>
-          <button 
-            className={`filter-tab ${activeTab === 'about' ? 'active' : ''}`}
-            onClick={() => setActiveTab('about')}
-          >
-            {t('settings.tabs.about')}
-          </button>
-        </div>
-      </div>
+    <SettingsSurface activeTab={activeTab}>
+      <WorkspaceSettingsNavigation activeTab={activeTab} setActiveTab={setActiveTab}
+        platforms={visibleSectionIds} selectedPlatform={selectedSection} onPlatformChange={setSelectedPlatformId} />
 
-      {/* 2. Content Area */}
       <div className="settings-container">
         <div className="settings-content">
-        {/* === General Tab === */}
-        {activeTab === 'general' && (
-          <div className="anim-tab-enter">
-            <SettingsGeneralPanel {...props} />
-          </div>
-        )}
-        {activeTab === 'appearance' && (
-          <div className="anim-tab-enter">
-            <SettingsAppearancePanel {...props} />
-          </div>
-        )}
-        {(platformsVisited || activeTab === 'platforms') && (
-          <div className="anim-layered" hidden={activeTab !== 'platforms'}>
-            <SettingsPlatformsPanel
-              {...props}
-              selectedPlatformId={selectedPlatformId}
-              onSelectedPlatformChange={setSelectedPlatformId}
-            />
-          </div>
-        )}
-
-        {(dataVisited || activeTab === 'data') && (
-          <div className="anim-layered" hidden={activeTab !== 'data'}>
-            <div className="settings-group">
-              <DataDirectorySetting />
+          {activeTab !== 'about' && (
+            <div className="settings-page-heading">
+              <h2>{t('settings.tabs.' + activeTab)}</h2>
+              {activeTab === 'platforms' && selectedSection &&
+                <PlatformSettingsFind key={selectedSection} platform={selectedSection} />}
             </div>
-            <SettingsStorageOverviewSection active={activeTab === 'data'} />
-            <SettingsAccountTransferSection />
-            <SettingsWebdavSyncSection />
-          </div>
-        )}
-
-        {/* === Network Tab === */}
-        {activeTab === 'network' && (
-          <div className="anim-tab-enter">
-            <div className="group-title">Antigravity Cockpit API</div>
-            <div className="settings-group">
-              <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title">{t('settings.network.wsService')}</div>
-                  <div className="row-desc">{t('settings.network.wsServiceDesc')}</div>
-                </div>
-                <div className="row-control">
-                  <Switch
-                    checked={wsEnabled}
-                    onChange={(e) => setWsEnabled(e.target.checked)}
-                  />
-                </div>
-              </div>
-
-              {wsEnabled && (
-                <>
-                  <div className="settings-row anim-fade-up">
-                    <div className="row-label">
-                      <div className="row-title">{t('settings.network.preferredPort')}</div>
-                      <div className="row-desc">
-                        {t('settings.network.preferredPortDesc', { port: defaultPort })}
-                      </div>
-                    </div>
-                    <div className="row-control">
-                      <input 
-                        type="number" 
-                        className="settings-input"
-                        value={wsPort}
-                        onChange={(e) => setWsPort(e.target.value)}
-                        placeholder={String(defaultPort)}
-                        min="1024"
-                        max="65535"
-                      />
-                    </div>
-                  </div>
-                  
-                  {actualPort && (
-                    <div className="settings-row anim-fade-up">
-                      <div className="row-label">
-                        <div className="row-title">{t('settings.network.currentPort')}</div>
-                        <div className="row-desc">
-                          {actualPort === parseInt(wsPort, 10) 
-                            ? t('settings.network.portNormal')
-                            : t('settings.network.portFallback')
-                                .replace('{configured}', wsPort)
-                                .replace('{actual}', String(actualPort))}
-                        </div>
-                      </div>
-                      <div className="row-control">
-                        <span style={{ 
-                          fontFamily: 'var(--font-mono)', 
-                          fontSize: '14px',
-                          color: actualPort === parseInt(wsPort, 10) ? 'var(--accent)' : 'var(--warning, #f59e0b)'
-                        }}>
-                          ws://127.0.0.1:{actualPort}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            <div className="group-title">{t('settings.network.reportTitle')}</div>
-            <div className="settings-group">
-              <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title">{t('settings.network.reportService')}</div>
-                  <div className="row-desc">{t('settings.network.reportServiceDesc')}</div>
-                </div>
-                <div className="row-control">
-                  <Switch
-                    checked={reportEnabled}
-                    disabled={networkSaving}
-                    onChange={(e) => setReportEnabled(e.target.checked)}
-                  />
-                </div>
-              </div>
-
-              {reportEnabled && (
-                <>
-                  <div className="settings-row anim-fade-up">
-                    <div className="row-label">
-                      <div className="row-title">{t('settings.network.reportPort')}</div>
-                      <div className="row-desc">
-                        {t('settings.network.reportPortDesc', { port: reportDefaultPort })}
-                      </div>
-                    </div>
-                    <div className="row-control">
-                      <input
-                        type="number"
-                        className="settings-input"
-                        value={reportPort}
-                        disabled={networkSaving}
-                        onChange={(e) => setReportPort(e.target.value)}
-                        placeholder={String(reportDefaultPort)}
-                        min="1024"
-                        max="65535"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="settings-row anim-fade-up">
-                    <div className="row-label">
-                      <div className="row-title">{t('settings.network.reportToken')}</div>
-                      <div className="row-desc">{t('settings.network.reportTokenDesc')}</div>
-                    </div>
-                    <div className="row-control" style={{ minWidth: '260px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        className="settings-input"
-                        value={reportToken}
-                        disabled={networkSaving}
-                        onChange={(e) => setReportToken(e.target.value)}
-                        placeholder="change-this-token"
-                      />
-                      <button
-                        className="btn btn-secondary"
-                        onClick={() => setReportToken(generateReportToken())}
-                        disabled={networkSaving}
-                        type="button"
-                      >
-                        {t('settings.network.generateToken')}
-                      </button>
-                    </div>
-                  </div>
-
-                  {reportActualPort && (
-                    <div className="settings-row anim-fade-up">
-                      <div className="row-label">
-                        <div className="row-title">{t('settings.network.currentPort')}</div>
-                        <div className="row-desc">
-                          {reportActualPort === parseInt(reportPort, 10)
-                            ? t('settings.network.portNormal')
-                            : t('settings.network.portFallback', {
-                                configured: reportPort,
-                                actual: reportActualPort,
-                              })}
-                        </div>
-                      </div>
-                      <div className="row-control">
-                        <span style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '14px',
-                          color: reportActualPort === parseInt(reportPort, 10) ? 'var(--accent)' : 'var(--warning, #f59e0b)',
-                        }}>
-                          {reportActualPort}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {reportRawPreviewUrl && <div className="settings-row anim-fade-up">
-                    <div className="row-label">
-                      <div className="row-title">{t('settings.network.reportUrlPreview')}</div>
-                      <div className="row-desc">
-                        {t('settings.network.reportUrlPreviewDesc')}
-                      </div>
-                    </div>
-                    <div className="row-control">
-                      <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                        alignItems: 'flex-start',
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '12px',
-                        color: 'var(--text-secondary)',
-                        wordBreak: 'break-all',
-                      }}>
-                        <a href={reportRawPreviewUrl} onClick={(event) => {
-                          event.preventDefault();
-                          openLink(reportRawPreviewUrl);
-                        }}>{`${t('settings.network.reportUrlRaw')}: ${reportRawPreviewUrl}`}</a>
-                        <a href={reportRenderedPreviewUrl} onClick={(event) => {
-                          event.preventDefault();
-                          openLink(reportRenderedPreviewUrl);
-                        }}>{`${t('settings.network.reportUrlRendered')}: ${reportRenderedPreviewUrl}`}</a>
-                      </div>
-                    </div>
-                  </div>}
-
-                  <div className="settings-row anim-fade-up">
-                    <div className="row-label">
-                      <div className="row-title">{t('settings.network.firewallHintTitle')}</div>
-                      <div className="row-desc">{t('settings.network.firewallHint')}</div>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="group-title">{t('settings.network.externalTitle', '外部网络')}</div>
-            <div className="settings-group">
-              <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title">
-                    {t('settings.general.externalNetwork', '允许外连')}
-                  </div>
-                  <div className="row-desc">
-                    {t(
-                      'settings.general.externalNetworkDesc',
-                      '关闭后阻断 WebDAV 同步与 OpenRouter 用量刷新（不影响应用更新等其他网络）'
-                    )}
-                  </div>
-                </div>
-                <div className="row-control">
-                  <Switch
-                    checked={externalNetworkEnabled}
-                    onChange={(e) => setExternalNetworkEnabled(e.target.checked)}
-                  />
-                </div>
-              </div>
-
-              <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title">
-                    {t('settings.general.webdavAllowedDomains', 'WebDAV 域名白名单')}
-                  </div>
-                  <div className="row-desc">
-                    {t(
-                      'settings.general.webdavAllowedDomainsDesc',
-                      '逗号分隔；留空不限制。非空时同步 URL 主机必须匹配'
-                    )}
-                  </div>
-                </div>
-                <div className="row-control">
-                  <input
-                    className="settings-input"
-                    value={webdavAllowedDomains}
-                    onChange={(e) => setWebdavAllowedDomains(e.target.value)}
-                    placeholder="example.com, dav.example.org"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="settings-group">
-              <div className="settings-row">
-                <div className="row-title">{t('settings.network.proxyTitle')}</div>
-                <button type="button" className="btn btn-secondary" onClick={() => openProxyManagement({ section: 'global' })}>
-                  {t('codex.proxy.management')}
-                </button>
-              </div>
-            </div>
-
-            {needsRestart && (
-              <div style={{ 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '8px', 
-                padding: '12px 16px',
-                marginTop: '12px',
-                background: 'rgba(245, 158, 11, 0.1)',
-                borderRadius: '8px',
-                color: 'var(--warning, #f59e0b)',
-                fontSize: '14px'
+          )}
+          {(retryGeneral || retryUpdates) && (
+            <div className="settings-load-error" role="alert">
+              <AlertCircle size={16} />
+              <span>{t('settings.loadFailed')}</span>
+              <button className="btn btn-secondary" type="button" onClick={() => {
+                if (retryGeneral) void loadGeneralConfig();
+                if (retryUpdates) void loadUpdateSettings();
               }}>
-                <AlertCircle size={18} />
-                {t('settings.network.restartRequired')}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
-                <button 
-                  className="btn btn-primary" 
-                  onClick={handleSaveNetworkConfig}
-                  disabled={networkSaving}
-                >
-                    <Save size={16} /> {networkSaving ? t('common.saving') : t('settings.saveSettings')}
-                </button>
-            </div>
-          </div>
-        )}
-
-        {/* === About Tab === */}
-        {activeTab === 'about' && (
-          <div className="about-container anim-layered">
-            <div className="about-logo-section">
-              <div
-                className={`app-icon-squircle${showUnlockFireworks ? ' unlock-fireworks-active' : ''}`}
-                onClick={handleAboutAvatarTap}
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                <img src={productIcon} alt="" className="app-icon-squircle-image" draggable={false} />
-              </div>
-              <div className="app-info">
-                <h2>{t('settings.about.appName')}</h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div className="version-tag">{appVersion}</div>
-                  <button 
-                    className="btn btn-sm btn-ghost"
-                    onClick={handleCheckUpdate}
-                    disabled={updateChecking}
-                    style={{ 
-                      fontSize: '12px', 
-                      padding: '4px 10px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}
-                  >
-                    <>
-                      <RefreshCw size={14} className={updateChecking ? 'spin' : undefined} />
-                      {updateChecking ? t('settings.about.checking') : t('settings.about.checkUpdate')}
-                    </>
-                  </button>
-                  <button
-                    className="btn btn-sm btn-ghost"
-                    onClick={handleOpenReleaseHistory}
-                    disabled={releaseHistoryLoading}
-                    style={{
-                      fontSize: '12px',
-                      padding: '4px 10px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    <FileText size={14} />
-                    {t('settings.about.viewReleaseHistory', '更新记录')}
-                  </button>
-                </div>
-                {updateCheckMessage && (
-                  <div
-                    className={`action-message${updateCheckMessage.tone ? ` ${updateCheckMessage.tone}` : ''}`}
-                    style={{ marginTop: '10px', marginBottom: 0 }}
-                  >
-                    <span className="action-message-text">{updateCheckMessage.text}</span>
-                  </div>
-                )}
-              </div>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '14px' }}>
-                {t('settings.about.slogan')}
-              </p>
-            </div>
-
-            <SettingsDesktopCliSection />
-
-            <div className="credits-list">
-              <button className="credit-item" onClick={() => openLink('https://github.com/jlcodes99')}>
-                <div className="credit-icon"><User size={24} /></div>
-                <h3>{t('settings.about.author')}</h3>
-                <p>jlcodes99</p>
-              </button>
-              
-              
-              <button className="credit-item" onClick={() => openLink('https://github.com/jlcodes99/cockpit-tools')}>
-                <div className="credit-icon" style={{ color: 'var(--text-primary)' }}><Github size={24} /></div>
-                <h3>{t('settings.about.github')}</h3>
-                <p>cockpit-tools</p>
-              </button>
-
-              <button className="credit-item" onClick={() => openLink('https://github.com/jlcodes99/cockpit-tools/blob/main/docs/DONATE.md')}>
-                <div className="credit-icon" style={{ color: '#ef4444' }}><Heart size={24} /></div>
-                <h3>{t('settings.about.sponsor')}</h3>
-                <p>{t('settings.about.sponsorDesc', 'Donate')}</p>
-              </button>
-
-              <button className="credit-item" onClick={() => openLink('https://github.com/jlcodes99/cockpit-tools/issues')}>
-                <div className="credit-icon" style={{ color: '#3b82f6' }}><MessageSquare size={24} /></div>
-                <h3>{t('settings.about.feedback', '意见反馈')}</h3>
-                <p>{t('settings.about.feedbackDesc', 'Issues')}</p>
+                <RefreshCw size={14} />{t('common.retry')}
               </button>
             </div>
-          </div>
-        )}
+          )}
+          {activeTab === 'general' && (
+            <div className="anim-tab-enter">
+              <SettingsGeneralPanel {...props} />
+            </div>
+          )}
+          {activeTab === 'appearance' && (
+            <div className="anim-tab-enter">
+              <SettingsAppearancePanel {...props} />
+            </div>
+          )}
+          {(platformsVisited || activeTab === 'platforms') && (
+            <div className="anim-layered" hidden={activeTab !== 'platforms'}>
+              <SettingsPlatformsPanel
+                {...props}
+                visibleSectionIds={visibleSectionIds}
+                selectedPlatformId={selectedSection}
+                onSelectedPlatformChange={id => {
+                  if (id === selectedSection) return;
+                  setSelectedPlatformId(id);
+                  visit('settings:platform.' + id);
+                }}
+              />
+            </div>
+          )}
+
+          {(dataVisited || activeTab === 'data') && (
+            <div className="anim-layered" hidden={activeTab !== 'data'}>
+              <SettingsStorageOverviewSection active={activeTab === 'data'} />
+              <div className="settings-group">
+                <DataDirectorySetting />
+              </div>
+              <SettingsAccountTransferSection />
+              <SettingsWebdavSyncSection />
+            </div>
+          )}
+
+          <SettingsNetworkPanel {...props} />
+          {activeTab === 'about' && <SettingsAboutPanel {...props} />}
         </div>
       </div>
       {menuBarQuotaModalOpen && (
         <div className="modal-overlay">
-          <div
-            className="modal settings-menu-bar-quota-modal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2>
-                {t('settings.general.menuBarQuotaModalTitle', '菜单栏额度')}
-              </h2>
-              <button
-                type="button"
-                className="modal-close"
-                onClick={handleCloseMenuBarQuotaModal}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X size={16} />
-              </button>
-            </div>
+          <DialogFrame className="modal settings-menu-bar-quota-modal"
+            title={t('settings.general.menuBarQuotaModalTitle')}
+            onClose={handleCloseMenuBarQuotaModal}>
             <div className="modal-body">
               <p className="settings-menu-bar-quota-modal-desc">
                 {t(
@@ -709,81 +284,13 @@ export function SettingsPageView(props: SettingsPageViewProps) {
                   : t('common.save', '保存')}
               </button>
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
-      {releaseHistoryOpen && (
-        <div className="modal-overlay">
-          <div className="modal settings-release-history-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('settings.about.releaseHistoryTitle', '更新记录')}</h2>
-              <button
-                className="modal-close"
-                onClick={handleCloseReleaseHistory}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="modal-body settings-release-history-body">
-              {releaseHistoryLoading && (
-                <div className="settings-release-history-state">
-                  <RefreshCw size={14} className="spin" />
-                  <span>{t('settings.about.releaseHistoryLoading', '加载中...')}</span>
-                </div>
-              )}
-              {!releaseHistoryLoading && releaseHistoryError && (
-                <div className="settings-release-history-state settings-release-history-state-error">
-                  {t('settings.about.releaseHistoryLoadFailed', '加载失败：{{error}}', {
-                    error: releaseHistoryError,
-                  })}
-                </div>
-              )}
-              {!releaseHistoryLoading && !releaseHistoryError && releaseHistoryItems.length === 0 && (
-                <div className="settings-release-history-state">
-                  {t('settings.about.releaseHistoryEmpty', '暂无更新记录')}
-                </div>
-              )}
-              {!releaseHistoryLoading &&
-                !releaseHistoryError &&
-                releaseHistoryItems.map((item) => (
-                  <article
-                    key={`${item.version}-${item.date || 'unknown'}`}
-                    className="settings-release-history-item"
-                  >
-                    <div className="settings-release-history-item-head">
-                      <span className="settings-release-history-version">v{item.version}</span>
-                      <div className="settings-release-history-item-meta">
-                        {item.date ? (
-                          <span className="settings-release-history-date">{item.date}</span>
-                        ) : null}
-                        <button
-                          className="settings-release-history-download-btn"
-                          onClick={() => {
-                            void handleDownloadReleaseVersion(item.version);
-                          }}
-                          type="button"
-                        >
-                          <Download size={12} />
-                          {t('settings.about.downloadThisVersion', '下载此版本')}
-                        </button>
-                      </div>
-                    </div>
-                    <ReleaseMarkdown markdown={item.markdown} />
-                  </article>
-                ))}
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={handleCloseReleaseHistory}>
-                {t('common.close', '关闭')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {releaseHistoryOpen && <SettingsReleaseHistoryDialog {...props} />}
       {showUnlockFireworks && !reducedMotionEnabled && (
         <UnlockFireworksOverlay />
       )}
-    </main>
+    </SettingsSurface>
   );
 }

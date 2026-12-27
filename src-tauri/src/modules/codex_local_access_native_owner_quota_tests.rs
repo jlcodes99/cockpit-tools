@@ -1658,7 +1658,7 @@ async fn conversation_choice_overrides_affinity_only_for_its_thread_and_rebuilds
 
 #[test]
 fn conversation_choice_dialog_rechecks_scope_revision_and_account_metadata() {
-    use crate::modules::codex_app_injection::dialog_data::{fixture_dialog, parse_query};
+    use crate::modules::codex_app_injection::dialog_data::{fixture_dialog, fixture_footer_choice, parse_query};
     let Some(data) = isolated_owner_test_dir(concat!(
         module_path!(),
         "::conversation_choice_dialog_rechecks_scope_revision_and_account_metadata"
@@ -1711,6 +1711,8 @@ fn conversation_choice_dialog_rechecks_scope_revision_and_account_metadata() {
     let overview = json!({"requestToken":"test","threadId":thread,"scope":"chat","period":"week","view":"overview"});
     let view = fixture_dialog(&profile, overview.clone());
     assert_eq!(view["available"], true, "{view}");
+    let footer = || fixture_footer_choice(&profile, &thread);
+    assert_eq!(footer(), json!({"binding":view["binding"],"revision":0,"selected":null}));
     assert_eq!(
         view["accountChoice"],
         json!({"revision":0,"selected":null}),
@@ -1782,6 +1784,37 @@ fn conversation_choice_dialog_rechecks_scope_revision_and_account_metadata() {
     let saved = fixture_dialog(&profile, request.clone());
     assert_eq!(saved["accountChoice"]["selected"], items[0], "{saved}");
     assert_eq!(saved["accountChoice"]["revision"], 1);
+    let pinned = footer();
+    assert_eq!(pinned["selected"]["fiveHour"], 60);
+    assert_eq!(pinned["revision"], 1);
+    assert!(pinned["selected"].get("reference").is_none());
+    assert!(!pinned.to_string().contains("pool-a"));
+    assert!(!pinned.to_string().contains("fixture"));
+    assert_eq!(fixture_footer_choice(&profile, &uuid::Uuid::new_v4().to_string())["selected"], Value::Null);
+    // An ordinary 429 and a different member's exhausted quota do not affect
+    // this choice. A confirmed included-quota failure beats the old 60% sample.
+    let host = Arc::new(bridge);
+    {
+        let mut runtime = gateway_runtime().try_lock().unwrap();
+        runtime.running = true;
+        runtime.collection = Some(serde_json::from_value(config.clone()).unwrap());
+        runtime.native_health_source = Some(Arc::downgrade(&host));
+    }
+    let wait = Some(Duration::from_secs(60));
+    {
+        let mut states = host.cooldowns.lock().unwrap();
+        native_upsert_cooldown(&mut states, "pool-a", "gpt-6.3-astra", 429, wait, false, Instant::now());
+        native_mark_quota_exhausted(&mut states, "pool-b", wait, Instant::now());
+    }
+    assert_eq!(footer()["selected"]["exhausted"], false);
+    let included = native_oauth_quota_key("pool-a", "gpt-6.3-astra");
+    native_mark_quota_exhausted_at_key(&mut host.cooldowns.lock().unwrap(), included.clone(), wait, Instant::now());
+    let limited = footer();
+    assert_eq!(limited["selected"]["fiveHour"], 60);
+    assert_eq!(limited["selected"]["exhausted"], true);
+    assert_eq!(limited["selected"]["reserveExhausted"], false);
+    host.cooldowns.lock().unwrap().get_mut(&included).unwrap().until = Instant::now();
+    assert_eq!(footer()["selected"]["exhausted"], false);
     assert_eq!(
         fixture_dialog(&profile, overview.clone())["accountChoice"],
         saved["accountChoice"]
@@ -1799,6 +1832,7 @@ fn conversation_choice_dialog_rechecks_scope_revision_and_account_metadata() {
         "binding_changed"
     );
     let after = fixture_dialog(&profile, overview);
+    assert_eq!(footer()["selected"], Value::Null);
     assert_eq!(
         after["accountChoice"],
         json!({"revision":1, "selected":null})
@@ -1809,6 +1843,7 @@ fn conversation_choice_dialog_rechecks_scope_revision_and_account_metadata() {
         fixture_dialog(&profile, reset)["accountChoice"],
         json!({"revision":2,"selected":null})
     );
+    assert_eq!(footer()["revision"], 2);
 }
 
 #[test]

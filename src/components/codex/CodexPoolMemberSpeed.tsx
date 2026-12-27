@@ -29,7 +29,7 @@ export function CodexPoolMemberSpeed({ value, disabled, onSave }: {
 
   return <div className="codex-pool-member-speed">
     <span title={t('codex.apiService.routing.memberSpeedHint')}>{label}</span>
-    <SingleSelectDropdown ariaLabel={label} value={value ?? ''} disabled={disabled || saving}
+    <SingleSelectDropdown variant="compact" ariaLabel={label} value={value ?? ''} disabled={disabled || saving}
       options={[{ value: '', label: t('codex.apiService.routing.memberSpeedInherit') },
         ...speeds.map((speed) => ({ value: speed, label: t(`codex.speed.${speed}`) }))]}
       onChange={(next) => void save(next)} />

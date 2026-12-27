@@ -890,7 +890,7 @@ fn native_catalog(
                         if let Some(value) = template.get(*field) { model[*field] = value.clone(); }
                     }
                 }
-                native_apply_catalog_account_metadata(model, account, &plan.model, upstream);
+                native_apply_catalog_account_metadata(model, collection, account, &plan.model, upstream);
                 native_restore_pool_inputs(model, collection, key, plan, accounts, &remote_templates);
             }
         }
@@ -1127,7 +1127,7 @@ async fn native_select_route_once<'a>(
     mut request: native_contract::RouteRequest,
     rebuild_available: bool,
 ) -> Result<(native_contract::Route, native_contract::RouteCommit<'a>), native_contract::ServiceError> {
-    let mut collection = host.collection().await?;
+    let mut collection = host.routing_collection().await?;
     if caller.id == NATIVE_INTERNAL_CALLER {
         collection.account_quota_floors.clear();
         collection.account_speeds.clear();

@@ -1,4 +1,4 @@
-import { Children, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Children, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis, ListFilter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ interface ResponsiveDisclosureProps {
   label?: string;
   icon?: ReactNode;
   showLabel?: boolean;
+  closeOnAction?: boolean;
 }
 
 export function ResponsiveDisclosure({
@@ -20,6 +21,7 @@ export function ResponsiveDisclosure({
   label,
   icon,
   showLabel = false,
+  closeOnAction = false,
 }: ResponsiveDisclosureProps) {
   const { t } = useTranslation();
   const toolbarActionLimit = useContext(AccountToolbarActionLimit);
@@ -29,7 +31,6 @@ export function ResponsiveDisclosure({
   const id = useId();
   const internalPointer = useRef<PointerEvent | null>(null);
   const [open, setOpen] = useState(false);
-  const [rowPosition, setRowPosition] = useState<CSSProperties>();
   const name = label ?? t('common.moreActions');
   const toolbarActions = toolbarActionLimit !== null && variant === 'actions';
   const actionItems = toolbarActions ? Children.toArray(children).map((child, index) => (
@@ -76,32 +77,36 @@ export function ResponsiveDisclosure({
   }, [toolbarActions, overflow]);
 
   useLayoutEffect(() => {
-    if (!panelOpen || (!toolbarActions && variant !== 'settings')) return;
+    const row = variant === 'row';
+    if (!panelOpen || (!row && !toolbarActions && variant !== 'settings')) return;
     const element = panel.current;
-    const anchor = trigger.current?.parentElement;
+    const anchor = row ? trigger.current : trigger.current?.parentElement;
     if (!element || !anchor) return;
 
     function placePanel() {
       if (!element || !anchor) return;
+      // A row menu is portaled to body, outside the application's direction and coordinate system.
+      if (row) element.dir = getComputedStyle(anchor).direction;
       const rect = anchor.getBoundingClientRect();
-      const margin = 12;
+      const margin = row ? 8 : 12;
       const gap = 6;
-      const width = element.offsetWidth;
-      const preferredLeft = variant === 'settings' && toolbarActionLimit === null
-        ? rect.left
-        : rect.right - width;
+      const width = row ? element.getBoundingClientRect().width : element.offsetWidth;
+      const alignLeft = row ? element.dir === 'rtl' : variant === 'settings' && toolbarActionLimit === null;
+      const preferredLeft = alignLeft ? rect.left : rect.right - width;
       const left = Math.max(margin, Math.min(preferredLeft, window.innerWidth - width - margin));
       const above = rect.top - margin - gap;
       const below = window.innerHeight - rect.bottom - margin - gap;
       const openUp = below < element.scrollHeight && above > below;
-      element.style.left = `${left - rect.left}px`;
+      element.style.left = `${row ? left : left - rect.left}px`;
       element.style.right = 'auto';
-      element.style.top = openUp ? 'auto' : `calc(100% + ${gap}px)`;
-      element.style.bottom = openUp ? `calc(100% + ${gap}px)` : 'auto';
+      const adjacent = `calc(100% + ${gap}px)`;
+      element.style.top = openUp ? 'auto' : row ? `${rect.bottom + gap}px` : adjacent;
+      element.style.bottom = !openUp ? 'auto' : row ? `${window.innerHeight - rect.top + gap}px` : adjacent;
       element.style.maxHeight = `${Math.max(0, openUp ? above : below)}px`;
     }
 
     placePanel();
+    if (row) return; // Row menus close on resize and outside scrolling.
     window.addEventListener('resize', placePanel);
     return () => window.removeEventListener('resize', placePanel);
   }, [panelOpen, toolbarActions, variant, toolbarActionLimit]);
@@ -116,13 +121,12 @@ export function ResponsiveDisclosure({
       className={portalOpen ? 'responsive-disclosure-row-popup' : 'responsive-disclosure-panel'}
       data-open={panelOpen}
       inert={toolbarActions && !panelOpen ? true : undefined}
-      style={portalOpen ? rowPosition : undefined}
-      onClick={portalOpen ? (event) => {
+      onClick={portalOpen || closeOnAction ? (event) => {
         if (event.target instanceof Element && event.target.closest('button')) {
           event.stopPropagation();
-          const rowTrigger = trigger.current;
-          if (rowTrigger?.isConnected && event.currentTarget.contains(document.activeElement)) {
-            rowTrigger.focus({ preventScroll: true });
+          const anchor = trigger.current;
+          if (anchor?.isConnected && event.currentTarget.contains(document.activeElement)) {
+            anchor.focus({ preventScroll: true });
           }
           setOpen(false);
         }
@@ -141,19 +145,7 @@ export function ResponsiveDisclosure({
       title={name}
       aria-controls={id}
       aria-expanded={panelOpen}
-      onClick={(event) => {
-        if (variant === 'row' && !open) {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const below = window.innerHeight - rect.bottom;
-          setRowPosition({
-            right: Math.max(8, window.innerWidth - Math.max(rect.right, 216)),
-            ...(below >= 220
-              ? { top: rect.bottom + 6, maxHeight: below - 14 }
-              : { bottom: window.innerHeight - rect.top + 6, maxHeight: rect.top - 14 }),
-          });
-        }
-        setOpen(value => !value);
-      }}
+      onClick={() => setOpen(value => !value)}
     >
       {icon ?? (variant === 'filters' ? <ListFilter size={16} /> : <Ellipsis size={16} />)}
       {showLabel && <span>{name}</span>}

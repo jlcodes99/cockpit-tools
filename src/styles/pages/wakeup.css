@@ -296,13 +296,102 @@
   box-shadow: none;
 }
 
+.modal.wakeup-modal {
+  max-height: min(820px, calc(100vh - 32px));
+}
 .wakeup-modal .modal-body {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
+.modal.wakeup-modal[data-task-editor] {
+  width: min(860px, calc(100vw - 32px));
+  max-width: 860px;
+  max-height: min(820px, calc(100vh - 32px));
+}
+
+.wakeup-modal[data-task-editor] .modal-body {
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wakeup-modal[data-task-editor] .modal-body > * { min-width: 0; flex-shrink: 0; }
+.wakeup-modal[data-task-editor] .wakeup-form-group { gap: 7px; }
+.wakeup-modal[data-task-editor] .wakeup-form-group[data-dialog-section] {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light);
+}
+
+.wakeup-modal[data-task-editor] .wakeup-hint { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
+.wakeup-modal[data-task-editor] .wakeup-account-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 312px), 1fr));
+  gap: 5px 12px;
+  padding: 6px;
+  background: var(--bg-surface);
+  border-radius: var(--radius-md);
+  max-height: min(232px, 35vh);
+}
+
+.wakeup-modal[data-task-editor] .wakeup-account-select-toolbar { flex-wrap: wrap; gap: 8px; }
+.wakeup-modal[data-task-editor] .wakeup-account-search-wrap { width: auto; flex: 1 1 166px; max-width: none; }
+.wakeup-modal[data-task-editor] .wakeup-account-filter-row { width: auto; flex-wrap: wrap; }
+.wakeup-modal[data-task-editor] .wakeup-account-select-count { margin-inline-start: 0; }
+
+.wakeup-modal[data-task-editor] .verification-account-item {
+  min-width: 0;
+  padding-block: 7px;
+  border-radius: var(--radius-sm);
+}
+
+.wakeup-modal[data-task-editor] .verification-account-item.selected {
+  background: var(--primary-light);
+  border-color: transparent;
+}
+
+.wakeup-modal[data-task-editor] .codex-wakeup-account-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 8px 12px;
+}
+
+.wakeup-modal[data-task-editor] .wakeup-mode-panel {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.wakeup-modal[data-task-editor] .wakeup-preview-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  list-style: none;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 580px) {
+  .wakeup-modal[data-task-editor] :is(.wakeup-basics, .codex-wakeup-dual-select) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wakeup-basics {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0,1fr) minmax(146px,auto);
+  gap: 16px;
+}
+.wakeup-basics .wakeup-status-field { max-width: 310px; min-width: 0; }
+.wakeup-basics .wakeup-toggle-group { width: 100%; }
+.wakeup-basics .wakeup-toggle-group .btn { flex: 1 1 auto; }
+.wakeup-modal .modal-body > :is(.wakeup-form-group,.wakeup-basics,.wakeup-mode-panel) { flex: none; }
 .wakeup-form-group {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -338,7 +427,7 @@
 .wakeup-select:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
+  outline: 2px solid var(--primary-light);
 }
 
 select.wakeup-input,
@@ -395,55 +484,59 @@ select.wakeup-input::-ms-expand,
   white-space: pre-line;
 }
 
-.wakeup-toggle-group {
+.wakeup-toggle-group, .wakeup-segmented {
   display: flex;
-  gap: 8px;
-}
-
-.wakeup-transport-options {
+  gap: 3px;
   flex-wrap: wrap;
-}
-
-.wakeup-toggle-group .btn.is-active {
-  background: var(--gradient-primary);
-  color: #fff;
-  border-color: transparent;
-}
-
-.wakeup-segmented {
-  display: flex;
-  gap: 8px;
-  padding: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
   border-radius: var(--radius-md);
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
+  background: var(--ws-rail);
 }
-
-.wakeup-segment-btn {
-  flex: 1;
-  border: 1px solid transparent;
+.wakeup-segmented { width: 100%; }
+.wakeup-segment-btn { flex: 1 1 auto; }
+.wakeup-segment-btn, .wakeup-toggle-group .btn {
+  appearance: none;
+  border: 0;
   background: transparent;
-  color: var(--text-secondary);
-  padding: 8px 10px;
+  box-shadow: none;
+  color: var(--ws-quiet);
+  padding: 6px 12px;
+  min-width: 0;
+  min-height: 34px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
+  font: 550 13px/1.4 var(--font-sans);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow-wrap: anywhere;
+  white-space: normal;
   gap: 6px;
-  transition: all 0.2s ease;
 }
-
-.wakeup-segment-btn:hover {
-  background: var(--bg-hover);
+.wakeup-segment-btn:hover:not(:disabled), .wakeup-toggle-group .btn:hover:not(:disabled) {
+  color: var(--ws-ink);
+  background: var(--ws-active);
+  transform: none;
 }
-
-.wakeup-segment-btn.active {
-  background: var(--gradient-primary);
-  color: #fff;
-  border-color: transparent;
+.wakeup-modal :is(.wakeup-segment-btn.active,.wakeup-toggle-group .btn.is-active) {
+  background: var(--bg-surface);
+  color: var(--ws-ink);
+  font-weight: 650;
+  box-shadow: var(--shadow-xs);
+}
+.wakeup-segment-btn:disabled, .wakeup-toggle-group .btn:disabled, .wakeup-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.wakeup-modal :is(.wakeup-chip,.wakeup-segment-btn):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+@media (max-width: 580px) {
+  .wakeup-basics { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .wakeup-basics .wakeup-status-field { max-width: 100%; }
 }
 
 .wakeup-chip-list,
@@ -454,6 +547,12 @@ select.wakeup-input::-ms-expand,
 }
 
 .wakeup-chip {
+  appearance: none;
+  font-family: inherit;
+  font-weight: 500;
+  line-height: 1.4;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 6px 12px;
   border-radius: var(--radius-full);
   border: 1px solid var(--border);
@@ -464,15 +563,15 @@ select.wakeup-input::-ms-expand,
   transition: all 0.2s ease;
 }
 
-.wakeup-chip:hover {
+.wakeup-chip:hover:not(:disabled) {
   border-color: var(--primary);
   color: var(--text-primary);
 }
 
 .wakeup-chip.selected {
-  background: var(--gradient-primary);
-  color: #fff;
-  border-color: transparent;
+  background: var(--ws-active);
+  color: var(--ws-ink);
+  border-color: var(--ws-ink);
 }
 
 .wakeup-account-selector {
@@ -532,10 +631,12 @@ select.wakeup-input::-ms-expand,
 }
 
 .wakeup-mode-panel {
-  padding: 12px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0,1fr);
+  padding: 14px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-light);
-  background: rgba(15, 23, 42, 0.02);
+  background: var(--ws-ground);
 }
 
 .wakeup-custom-row,

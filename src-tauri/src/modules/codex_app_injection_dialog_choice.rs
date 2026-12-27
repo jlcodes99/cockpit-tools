@@ -46,6 +46,7 @@ struct Scope<'a> {
     binding: &'a str,
     thread: &'a str,
     members: Vec<String>,
+    service_port: u16,
     paused: HashSet<String>,
     conn: Connection,
 }
@@ -71,10 +72,17 @@ impl<'a> Scope<'a> {
             .ok_or("missing service configuration")?;
         let config: CodexLocalAccessCollection =
             serde_json::from_str(&raw).map_err(|_| "invalid service configuration")?;
-        let Some(members) = injection_choice_members(&config, &scope.key_id) else {
+        let write = query.choice.as_ref().is_some_and(|q| q.target.is_some());
+        Self::load(data, scope, binding, thread, &config, write)
+    }
+
+    fn load(
+        data: &'a Path, scope: &'a RequestScope, binding: &'a str, thread: &'a str,
+        config: &CodexLocalAccessCollection, write: bool,
+    ) -> Result<Option<Self>, String> {
+        let Some(members) = injection_choice_members(config, &scope.key_id) else {
             return Ok(None);
         };
-        let write = query.choice.as_ref().is_some_and(|q| q.target.is_some());
         let flags = if write {
             OpenFlags::SQLITE_OPEN_READ_WRITE
         } else {
@@ -95,8 +103,9 @@ impl<'a> Scope<'a> {
             binding,
             thread,
             members,
+            service_port: config.port,
             conn,
-            paused: config.paused_account_ids.into_iter().collect(),
+            paused: config.paused_account_ids.iter().cloned().collect(),
         }))
     }
 
@@ -112,7 +121,7 @@ impl<'a> Scope<'a> {
     }
 
     fn entry(&self, id: &str) -> Value {
-        let mut row = card(self.data, id).unwrap_or_else(|| json!({"unavailable":true}));
+        let mut row = card(self.data, id, self.service_port).unwrap_or_else(|| json!({"unavailable":true}));
         row["driver"] = json!(driver(id));
         row["reference"] = json!(self.reference(id));
         row["paused"] = json!(self.paused.contains(id));
@@ -128,17 +137,48 @@ impl<'a> Scope<'a> {
         json!({"revision":choice.revision, "selected":selected})
     }
 
-    fn current(&self) -> Result<Value, String> {
+    fn read_choice(&self) -> Result<ThreadChoice, String> {
         if self.thread.is_empty() {
-            return Ok(self.selection(ThreadChoice::default()));
+            return Ok(ThreadChoice::default());
         }
         thread_choice::read(&self.conn, self.caller, self.thread)
-            .map(|choice| self.selection(choice))
             .map_err(|e| e.to_string())
+    }
+
+    fn current(&self) -> Result<Value, String> {
+        self.read_choice().map(|choice| self.selection(choice))
     }
 }
 
-fn card(data: &Path, id: &str) -> Option<Value> {
+// The footer follows the next request, even when the conversation has no
+// successful request yet. Keep names and references in the explicit dialog.
+pub(in crate::modules::codex_app_injection) fn footer_choice(
+    root: &Path, scope: &RequestScope, binding: &str, thread: &str,
+    config: &CodexLocalAccessCollection,
+) -> Result<Option<Value>, String> {
+    if !choice_available(scope, Some(thread)) {
+        return Ok(None);
+    }
+    let Some(reader) = Scope::load(root, scope, binding, thread, config, false)? else {
+        return Ok(None);
+    };
+    let choice = reader.read_choice()?;
+    // Other platforms already have a separate per-chat quota adapter. Do
+    // not decrypt and project their full account cards on each footer poll.
+    if choice.account.as_deref().is_some_and(|id| driver(id) != "codex") {
+        return Ok(None);
+    }
+    let mut value = reader.selection(choice);
+    if let Some(selected) = value["selected"].as_object_mut() {
+        selected.retain(|key, _| matches!(key.as_str(),
+            "driver" | "fiveHour" | "weekly" | "exhausted" | "reserveExhausted" |
+            "stale" | "paused" | "unavailable"));
+    }
+    value["binding"] = json!(binding);
+    Ok(Some(value))
+}
+
+fn card(data: &Path, id: &str, service_port: u16) -> Option<Value> {
     if !safe_account_id(id) {
         return None;
     }
@@ -224,11 +264,14 @@ fn card(data: &Path, id: &str) -> Option<Value> {
         .or(account.auth_file_plan_type.as_deref())
         .or_else(|| account.is_api_key_auth().then_some("API_KEY"));
     let quota = account.quota.as_ref();
+    let (exhausted, reserve_exhausted) =
+        crate::modules::codex_local_access::injection_quota_exhausted(&account, service_port);
     let percentage = |value: i32, present: Option<bool>| {
         (present != Some(false) && (0..=100).contains(&value)).then_some(value)
     };
     Some(
         json!({"name":name, "plan":text(plan.map(str::to_owned)), "stale":account.quota_error.is_some(),
+        "exhausted":exhausted, "reserveExhausted":reserve_exhausted,
         "fiveHour":quota.and_then(|q| percentage(q.hourly_percentage,q.hourly_window_present)),
         "weekly":quota.and_then(|q| percentage(q.weekly_percentage,q.weekly_window_present)),
         "unavailable":account.requires_reauth || account.is_web_session_auth()}),

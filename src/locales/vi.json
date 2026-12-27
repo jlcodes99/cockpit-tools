@@ -1,4 +1,104 @@
 {
+  "workspaceUi": {
+    "frequent": "Thường dùng",
+    "recent": "Gần đây",
+    "currentPage": "Trang hiện tại",
+    "allDestinations": "Tất cả điểm đến",
+    "relayIntro": "Dùng chung một khóa API cho Codex, Claude Code và Gemini CLI.",
+    "relaySetup": "Tạo khóa trong bảng điều khiển, dán vào đây rồi lưu. Các ứng dụng khả dụng phụ thuộc vào danh sách mô hình mà khóa trả về.",
+    "relayUsageError": "Không tải được mức sử dụng. Hãy thử lại.",
+    "relayModelsError": "Không tải được mô hình. Hãy thử lại.",
+    "saveFailed": "Không thể lưu bố cục. Vui lòng thử lại.",
+    "home": "Không gian làm việc",
+    "platforms": "Nền tảng",
+    "tools": "Công cụ",
+    "pinned": "Nền tảng đã ghim",
+    "pin": "Ghim nền tảng",
+    "unpin": "Bỏ ghim",
+    "noPins": "Chưa ghim nền tảng nào",
+    "jump": "Truy cập nhanh",
+    "jumpHint": "Tìm nền tảng, công cụ hoặc tài khoản",
+    "remoteJumpHint": "Tìm nền tảng hoặc công cụ",
+    "searchInWorkspace": "Tìm trong mọi tài khoản",
+    "searchAccounts": "Tìm tài khoản, thẻ hoặc nền tảng",
+    "searchPlatforms": "Tìm nền tảng",
+    "allPlatforms": "Tất cả nền tảng",
+    "accountCount": "{{count}} tài khoản",
+    "openPlatform": "Quản lý {{name}}",
+    "inWorkspace": "Xem trong Tài khoản",
+    "preview": "Xem trước",
+    "noCurrent": "Chưa xác định tài khoản hiện tại",
+    "attention": "Cần xem lại",
+    "authorization": "Cần đăng nhập",
+    "verification": "Cần xác minh",
+    "quotaError": "Lỗi truy vấn hạn mức",
+    "restricted": "Tài khoản bị hạn chế",
+    "noMatches": "Không có kết quả",
+    "resetFilters": "Xóa bộ lọc",
+    "compare": "So sánh hạn mức",
+    "endCompare": "Dừng so sánh",
+    "compareHint": "Chọn tài khoản khác trong danh sách để so sánh hạn mức tại đây.",
+    "layoutHint": "Các nền tảng đã ghim xuất hiện trước. Nền tảng có tài khoản được chọn cho không gian làm việc sẽ hiển thị theo thứ tự này trên thanh bên và trong không gian làm việc.",
+    "guideOverview": "Xem tài khoản hiện tại, đề xuất và vấn đề cần xử lý trên các nền tảng.",
+    "guideJump": "Nhấn {{shortcut}} để tìm nền tảng hoặc công cụ. Nhập email hoặc thẻ rồi chọn “Tìm trong mọi tài khoản”.",
+    "guideShortcuts": "Trên trang nền tảng, nhấn {{shortcut}} để mở các công cụ của nền tảng đó. Nhấn {{find}} để chuyển đến ô tìm kiếm của danh sách hiện tại.",
+    "guideCompare": "Trên trang nền tảng, chọn một tài khoản khác để so sánh với tài khoản hiện tại. Chọn hai tài khoản để so sánh hạn mức và thời điểm đặt lại.",
+    "guidePins": "Mở “Nền tảng khác” ở thanh bên để ghim hoặc sắp xếp nền tảng. Nhấn {{shortcut}} để tìm cài đặt, nền tảng hoặc công cụ.",
+    "start": "Chọn một nền tảng, sau đó thêm tài khoản đầu tiên trên trang tài khoản.",
+    "otherPlatforms": "Nền tảng khác",
+    "library": "Tài khoản",
+    "operations": "Phiên và tự động hóa",
+    "connections": "Kết nối và truy cập",
+    "developerTools": "Tiện ích phát triển",
+    "support": "Trợ giúp và bảo trì",
+    "findTool": "Tìm công cụ hoặc nền tảng",
+    "switchAccounts": "Đổi tài khoản",
+    "viewAll": "Xem tất cả ({{count}})",
+    "noOtherAccounts": "Không có tài khoản nào khác trên nền tảng này",
+    "moreMetrics": "Hạn mức khác ({{count}})",
+    "compareCurrent": "So sánh với tài khoản hiện tại",
+    "upcomingResets": "Lịch đặt lại hạn mức",
+    "intro": "Hướng dẫn không gian làm việc",
+    "replay": "Xem lại hướng dẫn",
+    "tourHome": "Kiểm tra tài khoản hiện tại",
+    "tourHomeBody": "Chọn nền tảng để xem tài khoản hiện tại, hạn mức và thời gian đặt lại. Tài khoản vẫn giữ nguyên. Bạn có thể so sánh hoặc đổi tài khoản ở danh sách bên dưới.",
+    "next": "Tiếp",
+    "openHome": "Mở không gian làm việc",
+    "tourRemote": "Thanh điều hướng hiện các nền tảng từ xa được hỗ trợ. Nhấn {{shortcut}} để mở công cụ, xác thực hai bước hoặc nhật ký.",
+    "left5h": "Còn lại 5 giờ",
+    "leftWeek": "Còn lại tuần",
+    "used5h": "Đã dùng 5 giờ",
+    "usedWeek": "Đã dùng tuần",
+    "firstAccount": "Thêm tài khoản đầu tiên",
+    "unsuccessful": "Không thành công",
+    "jumpFolder": "Đến thư mục",
+    "sessionSummary": "Thư mục {{folders}} · Phiên {{total}}",
+    "searchProviders": "Tìm nhà cung cấp, URL hoặc mô hình",
+    "searchSettings": "Tìm cài đặt",
+    "byTask": "Theo tác vụ",
+    "byPlatform": "Theo nền tảng",
+    "withAccounts": "Có tài khoản",
+    "currentPlan": "Gói hiện tại",
+    "notEnabled": "Chưa bật",
+    "searchTasks": "Tìm tác vụ hoặc mô hình",
+    "sendTop": "Đưa lên trên",
+    "sendMore": "Đưa vào mục Thêm",
+    "usageSummary": "Tổng quan",
+    "usageSources": "Nguồn dữ liệu và cài đặt quét",
+    "searchModels": "Tìm mô hình",
+    "manualShort": "Trợ giúp",
+    "serviceAccounts": "Tài khoản",
+    "serviceCooldown": "Đang chờ",
+    "serviceMoved": "Dịch vụ API đã chuyển đến đây",
+    "serviceHint": "Thêm tài khoản, khởi chạy hoặc chuyển sang dịch vụ API tại đây. Nhấn vào số để xem nhóm tài khoản và mở rộng thanh để xem kết nối và hạn mức. Chọn Quản lý trong menu ⋯ để mở trang dịch vụ.",
+    "serviceLaunchOptions": "Tùy chọn khởi chạy",
+    "serviceUse": "Dùng dịch vụ API trong Codex",
+    "serviceOnly": "Chỉ bật dịch vụ",
+    "serviceHide": "Ẩn lối tắt và dừng dịch vụ",
+    "serviceConnection": "Kết nối",
+    "serviceNetwork": "Mạng và cổng kết nối",
+    "noAttention": "Không có tài khoản nào cần xử lý"
+  },
   "codexRepair": {
     "transport": "Kết nối WebSocket",
     "hint": "Nếu chỉ nhận được phản hồi sau khi kết nối lại từ 1/5 đến 5/5, hãy thử tắt để dùng luồng HTTP.",
@@ -150,6 +250,35 @@
     "t3CodeSyncedLive": "Đã đồng bộ T3 Code (áp dụng ngay)",
     "t3CodeSyncedSaved": "Đã đồng bộ T3 Code (áp dụng khi mở hoặc tải lại lần sau)",
     "t3CodeNotFound": "Không tìm thấy bản cài đặt hoặc thư mục dữ liệu T3 Code."
+  },
+  "relayProbe": {
+    "title": "Thử mô hình",
+    "passed": "Lần thử trước đạt",
+    "failed": "Thử thất bại",
+    "cost": "Mỗi tài khoản gửi một yêu cầu trò chuyện thực và có thể tốn hạn mức. Chế độ tự động ưu tiên mô hình khởi động.",
+    "incomplete": "Một số lần thử chưa hoàn tất. Kiểm tra cài đặt tài khoản rồi thử lại."
+  },
+  "pelicanMonitor": {
+    "title": "Kiểm tra định kỳ",
+    "help": "Kiểm tra ngay khi bật, sau đó theo khoảng đã đặt khi Cockpit đang chạy. Mỗi câu suy luận ba phần sẽ tốn hạn mức. Bạn được báo khi hai kết quả chấm được liên tiếp đều sai và khi phục hồi. Kết quả chỉ để tham khảo.",
+    "pending": "Chờ kiểm tra lại",
+    "suspect": "Nghi suy giảm suy luận",
+    "recovered": "Đã trở lại bình thường",
+    "failed": "Yêu cầu thất bại",
+    "unscored": "Không thể chấm",
+    "window": "Khoảng thời gian có thể thay đổi",
+    "first": "Bất thường đầu tiên",
+    "intervalError": "Nhập số phút là số nguyên dương hợp lệ."
+  },
+  "sessionWakeup": {
+    "help": "Mở phiên bản Codex mặc định từ Cockpit và duy trì đăng nhập. Mỗi lần chạy sẽ gửi một lời nhắc đến từng phiên đã chọn. Phiên đang bận hoặc chờ nhập liệu sẽ được bỏ qua.",
+    "wrongAccount": "Tài khoản hoặc không gian làm việc không khớp với tác vụ. Chưa gửi lời nhắc. Hãy kiểm tra phiên bản mặc định.",
+    "choose": "Chọn ít nhất một phiên.",
+    "api": "Có thể lên lịch cho phiên dùng khóa API. Kích hoạt khi đặt lại hạn mức cần biết thời điểm đặt lại.",
+    "prompt": "Tiếp tục công việc chưa hoàn tất ở lượt trước.",
+    "confirm": "Chạy “{{name}}” ngay và gửi lời nhắc đến từng phiên trong {{count}} phiên?",
+    "count": "Đã chọn {{count}} phiên",
+    "result": "Đã bắt đầu {{success}} · Chưa xác nhận {{failed}}"
   },
   "pelican": {
     "caseKinds": {
@@ -627,7 +756,12 @@
       "tierAdjusted": "Đã chuyển sang chuẩn",
       "averageCache": "Tỷ lệ bộ nhớ đệm TB",
       "ownerQuotaExhausted": "Tài khoản ban đầu đã hết hạn mức. Hãy đợi hạn mức được đặt lại hoặc bắt đầu cuộc trò chuyện mới bằng tài khoản còn hạn mức.",
-      "ownerQuotaResendInput": "Phản hồi trước thuộc về tài khoản đã đạt giới hạn sử dụng. Hãy gửi lại toàn bộ đầu vào cuộc trò chuyện mà không kèm previous_response_id."
+      "ownerQuotaResendInput": "Phản hồi trước thuộc về tài khoản đã đạt giới hạn sử dụng. Hãy gửi lại toàn bộ đầu vào cuộc trò chuyện mà không kèm previous_response_id.",
+      "choicePinned": "Đã ghim",
+      "choicePool": "Tổng nhóm",
+      "choiceExhausted": "Hết hạn mức",
+      "choiceExhaustedHint": "Tài khoản đã ghim đã hết hạn mức. Chọn tài khoản khác hoặc quay lại chế độ chọn tự động.",
+      "choiceRestore": "Chọn tự động trở lại"
     },
     "apiKeyAccount": "Tài khoản API Key",
     "status": "Trạng thái",
@@ -695,6 +829,16 @@
       "invalidAccountId": "Cần có ID tài khoản."
     },
     "confirm": "Xác nhận",
+    "colors": {
+      "purple": "Tím",
+      "blue": "Xanh dương",
+      "teal": "Xanh cổ vịt",
+      "orange": "Cam",
+      "pink": "Hồng",
+      "red": "Đỏ",
+      "green": "Xanh lá",
+      "indigo": "Chàm"
+    },
     "cancel": "Hủy",
     "cancelling": "Đang hủy...",
     "cancelled": "Đã hủy",
@@ -712,6 +856,8 @@
     "back": "Quay lại",
     "open": "Open​",
     "copy": "Copy​",
+    "copyFailed": "Không thể sao chép. Vui lòng thử lại.",
+    "openLinkFailed": "Không mở được liên kết",
     "copied": "Đã sao chép",
     "add": "Add​",
     "enable": "Enable​",
@@ -777,7 +923,16 @@
         "clearLogs": "Xóa",
         "historyLoadFailed": "Đọc lịch sử điểm danh tự động thất bại: {{message}}",
         "historyLoading": "Đang đọc lịch sử điểm danh tự động...",
-        "noHistory": "Không có lịch sử điểm danh tự động trong 30 ngày gần đây"
+        "noHistory": "Không có lịch sử điểm danh tự động trong 30 ngày gần đây",
+        "durationMs": "{{ms}} ms",
+        "durationSeconds": "{{seconds}} giây",
+        "durationTitle": "Tổng thời gian check-in",
+        "logSuccess": "Thành công ({{done}}/{{total}})",
+        "logPartial": "Một phần ({{done}}/{{total}})",
+        "logIncomplete": "Chưa hoàn tất",
+        "detailSuccess": "Check-in thành công",
+        "detailAlreadyClaimed": "Đã nhận hôm nay",
+        "detailError": "Lỗi check-in"
       },
       "addAccount": "Thêm tài khoản",
       "columns": {
@@ -790,6 +945,7 @@
         "creditPackage": "Gói credit",
         "sharedCreditPackage": "Gói credit dùng chung",
         "account": "Tài khoản",
+        "activityTime": "Thời gian",
         "createdAt": "Thời gian tạo",
         "userId": "ID người dùng"
       },
@@ -856,7 +1012,7 @@
         "stepFetch": "Lấy gói",
         "stepParse": "Phân tích nội dung",
         "stepImport": "Nhập tài khoản",
-        "stepRefresh": "Làm mới danh sách",
+        "stepRefresh": "Yêu cầu làm mới",
         "errorsTitle": "Mục thất bại",
         "viewAccounts": "Xem tài khoản Codex",
         "copyErrors": "Sao chép lỗi",
@@ -907,6 +1063,7 @@
         "accountSaved": "Đã lưu tài khoản",
         "accountSaveFailed": "Không thể lưu tài khoản",
         "checkInApp": "Kiểm tra kết quả trong ứng dụng",
+        "copyDeviceCode": "Sao chép mã",
         "copyAuthLink": "Sao chép liên kết đăng nhập",
         "copyAuthFailed": "Không thể sao chép liên kết. Vui lòng thử lại.",
         "codeRejected": "Mã này bị từ chối. Hãy mở lại trình duyệt và dán mã ủy quyền mới.",
@@ -924,6 +1081,9 @@
         "devtoolsDesc": "Quét mã QR bằng WeChat và xác nhận đăng nhập để thêm tài khoản CodeBuddy CN."
       },
       "refreshAll": "Làm mới tất cả",
+      "accountListFailed": "Không thể tải danh sách tài khoản",
+      "accountUnreadable": "Không đọc được tài khoản.",
+      "refreshCounts": "Đã làm mới · {{succeeded}} thành công · {{failed}} thất bại",
       "refreshSuccess": "Đã làm mới",
       "refreshFailed": "Làm mới thất bại: {{error}}",
       "refreshQuota": "Làm mới hạn mức",
@@ -933,6 +1093,7 @@
         "customReset": "Đặt lại thứ tự",
         "customModalDesc": "Kéo tài khoản hoặc dùng nút lên/xuống để chỉnh thứ tự hiển thị.",
         "customModalTitle": "Thứ tự tài khoản",
+        "weeklyReset": "Thời gian đặt lại theo tuần",
         "customSettingsTooltip": "Thiết lập thứ tự tùy chỉnh",
         "custom": "Thứ tự tùy chỉnh",
         "dragToReorder": "Kéo để sắp xếp lại",
@@ -1074,6 +1235,7 @@
     "deleteTagWarning": "Bạn có chắc chắn muốn xóa thẻ này khỏi tất cả tài khoản không?",
     "expand": "Mở rộng",
     "processing": "Đang xử lý...",
+    "selectPage": "Chọn cả trang",
     "selectAll": "Chọn tất cả",
     "quota": {
       "weeklyWindow": "Tuần"
@@ -1229,9 +1391,11 @@
     "instances": "Đa Phiên Bản",
     "manual": "Hướng dẫn sử dụng",
     "quickUpdate": {
-      "update": "Cập nhật",
-      "restart": "Khởi động lại",
-      "installing": "Đang cài đặt"
+      "available": "Có bản mới",
+      "downloading": "Đang tải",
+      "authorizing": "Cấp quyền",
+      "installing": "Đang cài",
+      "ready": "Mở lại"
     },
     "codebuddy": "CodeBuddy​",
     "qoder": "Qoder​",
@@ -1332,9 +1496,11 @@
     "showSensitive": "Hiện email"
   },
   "instances": {
-    "title": "Nhiều phiên bản",
+    "title": "Phiên bản",
     "subtitle": "Hồ sơ riêng biệt để chạy song song nhiều tài khoản.",
     "defaultName": "Phiên bản mặc định",
+    "readTimeout": "Quá thời gian tải danh sách phiên bản. Vui lòng thử lại.",
+    "noMatches": "Không có phiên bản phù hợp",
     "search": "Tìm kiếm phiên bản",
     "sort": {
       "label": "Sắp xếp",
@@ -1553,6 +1719,7 @@
       "deleted": "Đã xóa phiên bản",
       "started": "Đã bắt đầu phiên bản",
       "stopped": "Đã dừng phiên bản",
+      "startSummary": "Đã khởi chạy {{started}} trong số {{total}} phiên bản đã chọn",
       "startedAll": "Tất cả các phiên bản đã dừng đã được bắt đầu",
       "restartedAll": "Các phiên bản đang chạy đã được khởi động lại",
       "closedAll": "Tất cả các phiên bản đã được dừng",
@@ -1760,8 +1927,8 @@
       "defaultTerminalDesc": "Terminal được sử dụng khi mở CLI",
       "terminalSystem": "Mặc định hệ thống",
       "terminalSystemWindowsCompatibility": "Tương thích hệ thống (PowerShell)",
-      "themeLight": "Sáng (Light)",
-      "themeDark": "Tối (Dark)",
+      "themeLight": "Sáng",
+      "themeDark": "Tối",
       "themeSystem": "Theo hệ thống",
       "uiScale": "Tỷ lệ giao diện",
       "uiScaleDesc": "Điều chỉnh tỷ lệ giao diện (⌘+/⌘- hoặc Ctrl+/Ctrl-, ⌘0/Ctrl+0 đặt lại)",
@@ -1783,6 +1950,9 @@
       "closeBehaviorAsk": "Hỏi mỗi lần",
       "closeBehaviorMinimize": "Thu nhỏ xuống khay",
       "closeBehaviorQuit": "Thoát ứng dụng",
+      "startupAndWindow": "Khởi động và cửa sổ",
+      "trayAndFloating": "Khay hệ thống và thẻ nổi",
+      "backgroundTasks": "Cập nhật và tác vụ nền",
       "startupMinimized": "Khởi động thu nhỏ",
       "startupMinimizedDesc": "Tự động thu nhỏ cửa sổ chính sau khi ứng dụng khởi động; khôi phục từ Dock, thanh tác vụ hoặc khay",
       "rememberMainWindowState": "Ghi nhớ vị trí và kích thước cửa sổ",
@@ -1835,7 +2005,7 @@
       "codexSyncWsl": "Đồng bộ Codex sang WSL",
       "codexSyncWslDesc": "Sau khi chuyển tài khoản Codex mặc định, auth.json và config.toml cũng được ghi vào thư mục Codex trong WSL.",
       "codexAppUiInjection": "Hạn mức trên thanh Codex",
-      "codexAppUiInjectionDesc": "Thanh nhập của Codex liên kết với dịch vụ API hiển thị hạn mức của mô hình đã chọn (hạn mức GPT 5 giờ và theo tuần, số dư DeepSeek hoặc hạn mức Grok), cùng tốc độ đầu ra và tỷ lệ trúng bộ nhớ đệm của hội thoại hiện tại. Hộp thoại có hạn mức, chỉ số hội thoại và thống kê dịch vụ API. Có thể chuyển lịch sử yêu cầu giữa hội thoại hiện tại và toàn dịch vụ, tải thêm hoặc làm mới. Khi không xác định được liên kết hội thoại hoặc thiếu thời gian đo hợp lệ, chỉ số tương ứng hiển thị —. Giữ Cockpit Tools chạy nền; cập nhật hạn mức cần kết nối mạng. WorkBuddy hiển thị số điểm còn lại của tài khoản đã liên kết. Antigravity hiển thị hạn mức của mô hình đã chọn và số tín dụng AI khả dụng. Nhấp để xem chi tiết hoặc làm mới dữ liệu. Với dịch vụ API gốc cục bộ, bạn có thể chọn tài khoản cho cuộc trò chuyện này hoặc trở về chế độ tự động trong hộp thoại sử dụng.",
+      "codexAppUiInjectionDesc": "Hiển thị hạn mức mô hình và thống kê cuộc trò chuyện ở thanh dưới của Codex khi liên kết với dịch vụ API.",
       "codexAppUiInjectionPoolLabel": "Tài khoản",
       "codexAppUiInjectionWeeklyLabel": "Tuần",
       "codexAppUiInjectionFiveHourLabel": "5 giờ",
@@ -1902,6 +2072,8 @@
       "codebuddyShareSessionsOnSwitchDesc": "Hợp nhất phiên cục bộ và trạng thái khôi phục giữa các tài khoản CodeBuddy trên thiết bị này. Nội dung chỉ được đọc và ghi cục bộ, không được tải lên.",
       "workbuddyShareSessionsOnSwitch": "Chia sẻ phiên cục bộ khi chuyển tài khoản",
       "workbuddyShareSessionsOnSwitchDesc": "Hợp nhất phiên cục bộ và trạng thái khôi phục giữa các tài khoản WorkBuddy trên thiết bị này. Nội dung chỉ được đọc và ghi cục bộ, không được tải lên.",
+      "workbuddyAiCreditAlert": "Thông báo khi tài khoản hiện tại sắp hết tín dụng.",
+      "workbuddyAiCreditThreshold": "Tỷ lệ tín dụng còn lại so với tổng số.",
       "workbuddyAiSettingsTitle": "Cài đặt WorkBuddy AI",
       "workbuddyAiShareSessionsOnSwitch": "Chia sẻ cuộc trò chuyện cục bộ khi đổi tài khoản",
       "workbuddyAiShareSessionsOnSwitchDesc": "Cập nhật cơ sở dữ liệu và trạng thái ghim của các cuộc trò chuyện WorkBuddy AI trên thiết bị này. Nội dung trò chuyện không được tải lên.",
@@ -2099,6 +2271,16 @@
         "quotaCompat": "Hạn mức chế độ kết hợp",
         "quotaCompatDesc": "Vẫn có thể gửi văn bản trong dịch vụ API và các phiên bản dùng khóa API liên kết OAuth do Cockpit chuyển đổi. Hạn mức của nhà cung cấp và giới hạn hình ảnh vẫn áp dụng. Tùy chọn này áp dụng cho cấu hình OAuth kết hợp API bên ngoài được thiết lập thủ công.",
         "configFailed": "Không thể đọc hoặc lưu cài đặt: {{error}}",
+        "predictions": {
+          "subscription": "Gói ChatGPT",
+          "api": "Nhà cung cấp API",
+          "member": "Dự đoán Tab",
+          "inherit": "Kế thừa",
+          "allow": "Cho phép",
+          "deny": "Chặn",
+          "hint": "Ưu tiên cài đặt tài khoản, sau đó đến nhà cung cấp và loại kênh. Bỏ qua gợi ý nếu kênh trò chuyện hoặc kênh dự đoán chặn gợi ý đó.",
+          "off": "Hãy bật dự đoán Tab gốc trước."
+        },
         "nativePredictions": "Dự đoán bước tiếp theo gốc (Tab)",
         "nativePredictionsDesc": "Mặc định bật. Gợi ý sử dụng nhà cung cấp API và mô hình của cuộc trò chuyện hiện tại, làm tăng mức sử dụng API. Sau khi thay đổi cài đặt, hãy khởi động lại các phiên bản Codex bị ảnh hưởng và giữ Cockpit Tools chạy."
       },
@@ -2129,7 +2311,7 @@
     },
     "network": {
       "externalTitle": "Mạng bên ngoài",
-      "apiTitle": "API Antigravity Cockpit",
+      "apiTitle": "API cục bộ",
       "wsService": "Dịch vụ WebSocket",
       "wsServiceDesc": "Cho phép các chương trình bên ngoài (như plugin VS Code) kết nối điều khiển",
       "preferredPort": "Cổng ưu tiên",
@@ -2440,7 +2622,7 @@
     },
     "background": {
       "title": "Nền",
-      "description": "Chỉ đổi nền ứng dụng. Thẻ tài khoản và nút điều khiển giữ nguyên giao diện.",
+      "description": "Hình nền có sẵn cũng tạo sắc màu cho trang cài đặt. Giao diện thẻ tài khoản không thay đổi.",
       "presets": "Mẫu nền",
       "default": "Mặc định",
       "mist": "Sương",
@@ -2474,8 +2656,16 @@
       "manageSkin": "Quản lý giao diện: {{name}}",
       "deleteSkinConfirm": "Xóa “{{name}}”? Xóa giao diện đang dùng sẽ khôi phục nền mặc định."
     },
+    "loadFailed": "Không thể tải một số cài đặt.",
+    "findInPlatform": "Tìm trong {{platform}}",
+    "previousMatch": "Kết quả trước",
+    "nextMatch": "Kết quả tiếp theo",
     "commandLine": {
       "title": "Công cụ dòng lệnh",
+      "updateAvailable": "Có bản cập nhật",
+      "setupDesc": "Sao chép lời nhắc để ứng dụng AI cài đặt kỹ năng cục bộ và thiết lập MCP.",
+      "mcpDesc": "Sao chép cấu hình hoặc dùng lời nhắc để thêm dịch vụ Cockpit Tools vào ứng dụng AI.",
+      "skillDesc": "Xuất tệp kỹ năng hoặc sao chép lời nhắc cài đặt cho ứng dụng AI.",
       "description": "Dùng cockpit-cli để xem tài khoản, hạn mức và chuyển đổi tài khoản.",
       "notInstalled": "Chưa cài lệnh",
       "notBundled": "Bản dựng này không kèm CLI",
@@ -2940,6 +3130,7 @@
     },
     "clearTagFilter": "Xóa bộ lọc thẻ",
     "compact": {
+      "groupColor": "Màu của {{name}}",
       "hide": "Ẩn",
       "show": "Hiển thị"
     },
@@ -2992,7 +3183,7 @@
     }
   },
   "overview": {
-    "title": "Tổng quan tài khoản",
+    "title": "Tài khoản",
     "subtitle": "Theo dõi trạng thái hạn mức mô hình của tất cả tài khoản theo thời gian thực.",
     "total": "Tổng cộng {{count}} tài khoản",
     "accountDisabled": "Tài khoản đã vô hiệu hóa",
@@ -3103,7 +3294,7 @@
     "title": "Nhiệm vụ đánh thức",
     "subtitle": "Quản lý nhiều nhiệm vụ đánh thức tự động với điều khiển độc lập.",
     "verification": {
-      "title": "Yêu cầu xác minh",
+      "title": "Xác minh",
       "columns": {
         "verifiedAt": "Thời gian xác minh"
       },
@@ -3386,6 +3577,19 @@
     "other_group": "Mô hình khác"
   },
   "codex": {
+    "card": {
+      "accountId": "ID tài khoản",
+      "profile": "Thông tin tài khoản",
+      "joined": "Đã thêm",
+      "join": "Vào nhóm API",
+      "leave": "Xóa khỏi nhóm API",
+      "fullCost": "Ước tính toàn bộ hạn mức",
+      "credits": "Tín dụng khả dụng",
+      "resetIn": "Đặt lại sau {{duration}}",
+      "subscription": "Còn {{time}}",
+      "expiry": "Đến {{date}}",
+      "lastSwitch": "Đã chuyển {{time}}"
+    },
     "skydive": {
       "trial": "Dùng thử",
       "trialRemaining": "Còn ≈{{minutes}} / 60 phút",
@@ -3406,7 +3610,7 @@
       "subagentOf": "Tác nhân phụ {{agent}} · Phiên chính {{parent}}",
       "deferFailed": "Không thể tạm dừng chuyển đổi. Đồng hồ vẫn đếm ngược. Hãy thử lại.",
       "enable": "Cho phép tự động chuyển tài khoản khi tác vụ đang chạy",
-      "hint": "Sau khi khởi động lại phiên bản máy tính mặc định, chỉ tiếp tục các tác vụ bị gián đoạn do lần chuyển này. Dùng lời nhắc tiếp tục phiên nếu đã bật, nếu không thì dùng lời nhắc mặc định.",
+      "hint": "Sau khi phiên bản máy tính mặc định khởi động lại, tiếp tục các tác vụ bị gián đoạn do chuyển tài khoản hoặc vừa dừng vì hết hạn mức. Dùng lời nhắc tiếp tục của phiên nếu đã bật, nếu không thì dùng lời nhắc mặc định.",
       "needsRestart": "Trước tiên, hãy bật tùy chọn khởi chạy Codex khi chuyển tài khoản. Nếu không, Cockpit sẽ đợi đến khi các tác vụ kết thúc.",
       "prompt": "Kiểm tra tiến độ hiện tại rồi tiếp tục tác vụ bị gián đoạn do chuyển tài khoản. Tránh lặp lại các thao tác đã hoàn tất.",
       "countdown": "Đã đạt ngưỡng hạn mức. Codex sẽ khởi động lại sau {{seconds}} giây và tiếp tục các tác vụ bị gián đoạn.",
@@ -3898,7 +4102,7 @@
     "addModal": {
       "title": "Thêm tài khoản Codex",
       "oauth": "Ủy quyền OAuth",
-      "token": "Nhập JSON",
+      "token": "Khóa API",
       "local": "Nhập từ máy",
       "accessToken": "Token truy cập"
     },
@@ -3910,6 +4114,7 @@
       "trialGuideLink": "Xem hướng dẫn dùng thử",
       "gmailAliasLink": "Tạo bí danh Gmail",
       "preparing": "Đang chuẩn bị liên kết ủy quyền...",
+      "reauthWorkspaceMismatch": "Tài khoản hoặc không gian làm việc không khớp. Dữ liệu vẫn được giữ nguyên. Hãy đăng nhập lại và chọn không gian làm việc ban đầu.",
       "exchanging": "Đang đổi token...",
       "portInUse": "Cổng {{port}} đang được sử dụng. Hãy đóng ứng dụng đang dùng cổng này và thử lại.",
       "portInUseTitle": "Cổng đang được sử dụng",
@@ -4550,7 +4755,6 @@
     "sort": {
       "weekly": "Hạn mức tuần",
       "hourly": "Hạn mức 5 giờ",
-      "weeklyReset": "Thời gian đặt lại theo tuần",
       "hourlyReset": "Thời gian đặt lại 5 giờ",
       "subscriptionExpiry": "Hạn gói"
     },
@@ -4796,7 +5000,7 @@
       "manualRunStaggerConfirm": "Bắt đầu đánh thức lệch giờ \"{{name}}\" ngay bây giờ? Tài khoản số 1 sẽ chạy ngay, {{rest}} tài khoản còn lại sẽ chạy nền lần lượt mỗi {{minutes}} phút."
     },
     "sessionManager": {
-      "title": "Quản lý phiên",
+      "title": "Phiên làm việc",
       "desc": "Đồng bộ, sửa hiển thị, dọn dẹp và khôi phục nằm cùng một chỗ: dùng các nút phía trên để đồng bộ phiên, sửa hiển thị hoặc khôi phục từ thùng rác; bên dưới mở từng dự án để xem và chuyển phiên vào thùng rác.",
       "actions": {
         "moveToTrash": "Chuyển vào thùng rác",
@@ -5364,7 +5568,7 @@
         "saved": "Đã lưu thiết lập mô hình của khóa. Khởi động lại các ứng dụng khách đang chạy để áp dụng.",
         "inherit": "Theo nhà cung cấp"
       },
-      "tab": "Nhà cung cấp mô hình",
+      "tab": "Nhà cung cấp",
       "desc": "Quản lý nhà cung cấp mô hình và nhiều API Key ở một nơi, rồi tái sử dụng trực tiếp khi thêm tài khoản Codex dùng API Key.",
       "add": "Thêm nhà cung cấp",
       "managePresets": "Mẫu mô hình",
@@ -5399,7 +5603,9 @@
         "visionCapability": "Nhập ảnh",
         "visionModels": "Mẫu hỗ trợ ảnh",
         "visionRoutingModel": "Mẫu xử lý ảnh",
-        "supportsWebsockets": "Truyền tải WebSocket"
+        "supportsWebsockets": "Truyền tải WebSocket",
+        "audioInput": "Âm thanh",
+        "audioInputHint": "Chỉ bật cho các mô hình Responses chấp nhận âm thanh đầu vào. Không gửi âm thanh thử nghiệm."
       },
       "validation": {
         "apiKeyExists": "Nhà cung cấp này đã có khóa API đó",
@@ -5918,10 +6124,10 @@
       "useInCodexHint": "Dừng phiên bản Codex mặc định và chuyển sang dịch vụ API. Phiên bản này sẽ khởi động lại nếu đã bật tự khởi động khi đổi tài khoản.",
       "openFullPage": "Xem tất cả tính năng",
       "tabs": {
-        "overview": "Tổng quan dịch vụ",
+        "overview": "Tổng quan",
         "keys": "Khóa máy khách",
         "accounts": "Nhóm tài khoản",
-        "models": "Mô hình và năng lực",
+        "models": "Mô hình và tính năng",
         "logs": "Thống kê và nhật ký"
       },
       "statsRange": {
@@ -6314,7 +6520,7 @@
       "description": "Thêm các tài khoản đã nhập đủ điều kiện vào nhóm tài khoản dịch vụ API.",
       "syncFailed": "Tài khoản đã được nhập nhưng không thể thêm vào dịch vụ API: {{error}}",
       "guideTitle": "Đã thêm tài khoản vào dịch vụ API",
-      "guideDescription": "Đã thêm {{count}} tài khoản vào dịch vụ API. Chọn “Khởi động dịch vụ API” để chuyển đổi và sử dụng.",
+      "guideDescription": "Đã thêm {{count}} tài khoản vào dịch vụ API. Chọn “{{action}}” để sử dụng trong Codex.",
       "later": "Để sau",
       "startAction": "Khởi động dịch vụ API"
     },
@@ -7052,7 +7258,14 @@
         "reasonGroupTimeout": "Nhóm này dùng thời gian chờ kiểm tra độ trễ tùy chỉnh mà lõi hiện tại chưa thể chuyển đổi.",
         "listName": "Danh sách proxy",
         "input_paste": "Nhập bằng cách dán",
-        "pasteHint": "Dán đăng ký, liên kết nút hoặc thông tin proxy; mỗi dòng một mục",
+        "chooseFile": "Chọn tệp",
+        "partialProviders": "Không tải được một số nhà cung cấp. Hãy dùng các nút có sẵn hoặc làm mới nguồn.",
+        "downloadVia": "Tải gói đăng ký qua",
+        "downloadSystem": "Cài đặt hệ thống",
+        "downloadDirect": "Kết nối trực tiếp",
+        "downloadProxy": "Proxy tùy chỉnh",
+        "userAgent": "Định danh ứng dụng (User-Agent)",
+        "pasteHint": "Dán URL đăng ký, cấu hình Clash, liên kết nút hoặc thông tin đăng nhập proxy. Nhập mỗi mục trên một dòng.",
         "inputType": "Loại nội dung",
         "autoDetect": "Tự nhận diện",
         "detectedSubscription": "Đã nhận diện đăng ký. Tên được lấy khi nhập và có thể đổi sau.",
@@ -7503,17 +7716,23 @@
       "transfer": "Nhập / Xuất",
       "title": "Cấu hình mô hình",
       "description": "Xuất các mô hình đã lưu, mô hình mặc định cùng giá, bí danh và tham chiếu định tuyến của dịch vụ API. Tệp không chứa API Key, thông tin xác thực tài khoản hay cài đặt khởi động và dừng dịch vụ.",
-      "importHint": "Việc nhập lưu ngay vào phiên bản hiện tại và cập nhật danh mục mô hình nếu đang bật. Cấu hình dịch vụ API được dùng chung trên toàn ứng dụng. Không bật quản lý mô hình, khởi động cổng hay tiếp quản ứng dụng khách. Kết quả nhập thay thế các chỉnh sửa mô hình chưa lưu.",
-      "import": "Nhập",
-      "export": "Xuất",
-      "file": "Chọn JSON",
-      "jsonLabel": "JSON cấu hình",
+      "importHint": "Mô hình được lưu vào phiên bản hiện tại. Mọi phiên bản dùng chung cấu hình dịch vụ API. Thao tác nhập sẽ thay thế các thay đổi mô hình chưa lưu.",
+      "behaviorHint": "Danh mục mô hình sẽ được cập nhật nếu đang bật. Thao tác nhập không bật quản lý mô hình, khởi động cổng hay tiếp quản ứng dụng khách.",
+      "help": "Chi tiết nhập",
+      "import": "Xác nhận nhập",
+      "export": "Xuất cấu hình",
+      "file": "Chọn tệp",
+      "jsonLabel": "Nhập cấu hình",
+      "placeholder": "Dán cấu hình JSON hoặc chọn tệp trên máy",
       "strategy": "Xung đột",
       "keepExisting": "Giữ hiện có",
       "replace": "Ghi đè trùng tên",
-      "strategyHint": "Mặc định giữ nguyên cấu hình hiện có. Ghi đè chỉ cập nhật các mục trùng tên được liệt kê trong tệp, không xóa những mục khác.",
+      "strategyHint": "Giữ cấu hình hiện tại cho các mục trùng tên.",
+      "replaceHint": "Chỉ ghi đè các mục trùng tên có trong tệp. Các mục khác không thay đổi.",
       "preview": "Xem trước",
-      "previewFirst": "Xem trước và sửa tất cả lỗi rồi mới xác nhận nhập.",
+      "reviewTitle": "Xem trước nội dung nhập",
+      "editImport": "Quay lại chỉnh sửa",
+      "noChanges": "Không có thay đổi nào để nhập.",
       "previewLoading": "Đang xem trước…",
       "importLoading": "Đang nhập…",
       "exported": "Đã xuất cấu hình.",
@@ -7715,14 +7934,6 @@
       "storage": "Phạm vi dữ liệu: nhập cục bộ đọc các phiên đăng nhập GitHub trong VS Code, còn chuyển tài khoản cập nhật các mục này; OAuth, nhập token, xác minh nhập cục bộ và làm mới hạn mức gọi API chính thức của GitHub với các trường xác thực cần thiết. Không tải lên state.vscdb hoặc khóa hệ thống."
     }
   },
-  "runtime": {
-    "installedVersion": {
-      "loading": "Đang phát hiện phiên bản đã cài",
-      "missing": "Không phát hiện phiên bản đã cài",
-      "detecting": "Đang phát hiện",
-      "notFound": "Không phát hiện phiên bản"
-    }
-  },
   "dashboard": {
     "title": "Bảng điều khiển tài khoản",
     "apiRelay": {
@@ -7798,6 +8009,11 @@
     }
   },
   "quickSettings": {
+    "sections": {
+      "refresh": "Tự làm mới",
+      "config": "Tệp cấu hình",
+      "alert": "Cảnh báo"
+    },
     "codexWindow": {
       "orDivider": "Chỉ cần thỏa một điều kiện"
     },
@@ -8211,6 +8427,7 @@
   "cursor": {
     "deviceBoundLogin": "Lượt đăng nhập này dùng khóa thiết bị. Hãy đăng nhập trong ứng dụng Cursor chính thức và sử dụng phiên ở đó.",
     "subscription": "Gói đăng ký",
+    "authId": "ID xác thực · {{id}}",
     "injectToCursor": "Chuyển sang Cursor",
     "quota": {
       "weeklyUsage": "Mức dùng tuần",
@@ -8839,16 +9056,7 @@
       "jsonOnlyPlaceholder": "JSON Trae CN đầy đủ..."
     },
     "checkin": {
-      "modalTitle": "Điểm danh hàng ngày",
-      "durationMs": "{{ms}} ms",
-      "durationSeconds": "{{seconds}} giây",
-      "durationTitle": "Tổng thời gian check-in",
-      "logSuccess": "Thành công ({{done}}/{{total}})",
-      "logPartial": "Một phần ({{done}}/{{total}})",
-      "logIncomplete": "Chưa hoàn tất",
-      "detailSuccess": "Check-in thành công",
-      "detailAlreadyClaimed": "Đã nhận hôm nay",
-      "detailError": "Lỗi check-in"
+      "modalTitle": "Điểm danh hàng ngày"
     }
   },
   "codebuddyCli": {
@@ -9174,6 +9382,10 @@
       "retained": "Đã giữ cuộc trò chuyện thử",
       "cleanupFailed": "Không xóa được cuộc trò chuyện. Bạn có thể xóa thủ công sau.",
       "protocolFailure": "Chưa xác minh xong giao thức. Hãy thử lại hoặc kiểm tra quyền tài khoản.",
+      "freeQuotaFailed": "Không tải được hạn mức miễn phí",
+      "freeQuotaRemain": "Còn lại {{percent}}% hạn mức miễn phí",
+      "freeQuotaReset": ", đặt lại sau {{duration}}",
+      "freeQuotaExhausted": "Hạn mức miễn phí tạm thời đã hết",
       "open": "Thử mô hình"
     },
     "probeNotice": {
@@ -9493,7 +9705,7 @@
     "selectPlatform": "Chuyển nền tảng",
     "currentAccount": "Hiện tại",
     "recommendedAccount": "Tài khoản đề xuất",
-    "accountPreview": "Xem trước tài khoản",
+    "accountPreview": "Xem trước",
     "plan": "Gói",
     "cycle": "Chu kỳ",
     "status": "Trạng thái",
@@ -9523,6 +9735,7 @@
       "switchFailed": "Chuyển đổi thất bại: {{error}}",
       "stopInstanceBeforeSwitch": "Dừng phiên bản trước khi chuyển tài khoản",
       "pinFailed": "Không thể cập nhật trạng thái ghim: {{error}}",
+      "saveCloseFailed": "Không thể lưu tùy chọn đóng. {{error}}",
       "closeFailed": "Đóng thất bại: {{error}}"
     },
     "hiddenNotification": {
@@ -9651,6 +9864,16 @@
     "exportFailed": "Xuất thất bại. Hãy kiểm tra vị trí lưu rồi thử lại."
   },
   "logViewer": {
+    "compact": "Xem nhật ký thu gọn",
+    "moveHint": "Kéo thanh tiêu đề hoặc dùng phím mũi tên để di chuyển. Giữ Shift và nhấn phím mũi tên để đổi kích thước.",
+    "follow": "Theo dõi dòng mới",
+    "pause": "Tạm dừng theo dõi",
+    "latest": "Đến dòng mới nhất",
+    "lineLimit": "Số dòng",
+    "openDirectory": "Mở thư mục nhật ký",
+    "copyPath": "Sao chép đường dẫn tệp nhật ký",
+    "copyLogs": "Sao chép nhật ký",
+    "clearOutput": "Xóa màn hình",
     "previewTruncated": "Chỉ hiển thị 1 MiB cuối nhật ký. Tệp gốc vẫn nguyên vẹn.",
     "fileLabel": "Tệp nhật ký",
     "levelLabel": "Mức",
@@ -9719,9 +9942,10 @@
       "limit": "Không hỗ trợ tạo ảnh và video",
       "custom": "Tùy chỉnh"
     },
-    "eyebrow": "Trung chuyển",
+    "partner": "Đối tác chính thức của Cockpit",
     "title": "Relay APIKEY.FUN",
-    "description": "Relay đối tác chính thức của Cockpit cung cấp quyền truy cập API mô hình lớn ổn định, mở và có hiệu quả chi phí cao. Nền tảng hỗ trợ các mô hình phổ biến như Claude, ChatGPT, Grok, Gemini, Zhipu GLM, Kimi và DeepSeek, phù hợp để cấu hình thống nhất trong Codex, Gemini CLI, Claude Code và các công cụ phát triển khác. Đăng ký qua liên kết độc quyền của Cockpit để nhận ưu đãi nạp tiền vĩnh viễn lên tới 5%.",
+    "description": "Một khóa API cho Claude, ChatGPT, Gemini và nhiều mô hình khác",
+    "descriptionShort": "Đa mô hình",
     "register": "Liên kết độc quyền",
     "docs": "Tài liệu chính thức",
     "viewNow": "Xem ngay",
@@ -10651,7 +10875,8 @@
       "empty": "Không có mức sử dụng phù hợp với bộ lọc.",
       "page": "Trang {{page}} / {{total}}",
       "hourly": "Mức sử dụng theo giờ",
-      "unknownTime": "Không ghi nhận thời gian"
+      "unknownTime": "Không ghi nhận thời gian",
+      "tab": "Theo phút"
     },
     "context": {
       "requestContext": "Ngữ cảnh yêu cầu",
@@ -10728,7 +10953,8 @@
     "actions": {
       "refresh": "Làm mới",
       "rebuild": "Quét lại",
-      "backToAccounts": "Quay lại tài khoản"
+      "backToAccounts": "Quay lại tài khoản",
+      "settings": "Cài đặt dữ liệu"
     },
     "rebuildConfirm": {
       "title": "Quét lại toàn bộ",
@@ -10786,7 +11012,7 @@
     "empty": {
       "title": "Chưa có dữ liệu Token trong bộ lọc hiện tại",
       "desc": "Thử mở rộng khoảng thời gian sang \"Tất cả\" hoặc nhấn Làm mới sau khi sử dụng Antigravity.",
-      "dirMissing": "Không tìm thấy thư mục dữ liệu Antigravity. Hãy kiểm tra lại đường dẫn thư mục ở trên.",
+      "dirMissing": "Không tìm thấy thư mục dữ liệu Antigravity. Hãy kiểm tra đường dẫn.",
       "noRows": "Không có dữ liệu phù hợp"
     },
     "errors": {
@@ -10941,22 +11167,29 @@
       }
     },
     "forecast": {
-      "title": "Dự báo hạn mức Antigravity",
+      "title": "Hạn mức trong 14 ngày tới",
       "basis": "Tài khoản Pro · token quy đổi theo Gemini 4 Hydrogen",
       "assumptions": "Ước tính dựa trên lượng sử dụng Gemini có thể gắn với tài khoản trong 14 ngày trọn vẹn gần nhất theo giờ địa phương. Nhu cầu được giả định phân bổ đều và mỗi khung hạn mức chỉ tính lần đặt lại tiếp theo đã được ghi nhận.",
+      "method": "Cách ước tính",
+      "knownCoverage": "Mức đáp ứng đã biết",
       "demand": "Nhu cầu ước tính",
       "covered": "Lượng có thể đáp ứng (ước tính)",
       "statusCovered": "Đáp ứng được bằng hạn mức đã biết",
       "statusUnknown": "Chưa rõ hạn mức trong tương lai",
       "statusGap": "Thiếu hụt ước tính",
       "todaySlots": "Hôm nay theo khung giờ",
-      "needHistory": "Cần thêm dữ liệu sử dụng gắn được với tài khoản Pro và ghi nhận thay đổi ở cả hai khung hạn mức để ước tính nhu cầu và khả năng đáp ứng.",
-      "needQuota": "Chưa có số liệu hiện tại về hạn mức 5 giờ và hạn mức tuần của các tài khoản Pro.",
+      "needHistory": "Chưa đủ dữ liệu sử dụng Gemini hoặc thay đổi hạn mức gắn với tài khoản Pro trong 14 ngày qua. Sau khi dùng Gemini, hãy làm mới hạn mức trong phần tổng quan tài khoản.",
+      "needQuota": "Không có tài khoản Pro nào có đủ dữ liệu hiện tại cho cả hạn mức 5 giờ và hằng tuần.",
       "failed": "Không tải được dữ liệu dự báo hạn mức.",
       "splits": "Mức đóng góp ước tính của từng tài khoản",
       "resets": "Các lần đặt lại đã ghi nhận",
       "missingAccounts": "Không xác nhận được một số khung hạn mức của tài khoản.",
-      "shortReset": "Đặt lại hạn mức 5 giờ"
+      "shortReset": "Đặt lại hạn mức 5 giờ",
+      "tab": "Dự báo hạn mức",
+      "unavailable": "Chưa thể ước tính mức đáp ứng",
+      "todayDemand": "Nhu cầu đến hết hôm nay",
+      "dailyDemand": "Nhu cầu dự kiến mỗi ngày",
+      "weeklyReset": "Đặt lại hằng tuần"
     }
   },
   "t3code": {
@@ -11487,6 +11720,8 @@
       "sync": "Đồng bộ",
       "warningsTitle": "Cảnh báo",
       "resetFilters": "Đặt lại bộ lọc",
+      "emptyMcp": "Chưa có máy chủ MCP",
+      "emptySkills": "Chưa có kỹ năng",
       "noMatchingTitle": "Không có kết quả"
     },
     "mcp": {
@@ -11558,6 +11793,8 @@
       "unconfigured": "Chưa cấu hình",
       "installed": "Đã cài",
       "install": "Cài đặt",
+      "installedFirst": "Đã cài trước",
+      "mostPlatforms": "Nhiều nền tảng nhất",
       "addSkill": "Thêm kỹ năng",
       "addEnable": "Thêm và bật",
       "enableTo": "Bật trên…",
@@ -11671,6 +11908,9 @@
     "modalSubtitle": "Quản lý môi trường SSH độc lập để chuyển tài khoản Codex, Claude Code và Antigravity không ảnh hưởng máy cục bộ.",
     "savedServers": "Máy chủ SSH đã cấu hình",
     "newServer": "Tạo mới",
+    "statusSaveFailed": "Thao tác đã hoàn tất nhưng không lưu được trạng thái cục bộ. {{error}}",
+    "modeConfigShort": "Bí danh SSH",
+    "deleteServer": "Xóa cài đặt kết nối cục bộ của “{{name}}”?",
     "emptyList": "Chưa có máy chủ SSH nào. Hãy nhập biểu mẫu hoặc quét từ ~/.ssh/config.",
     "currentlyActive": "Đang chọn",
     "enterEnv": "Truy cập",

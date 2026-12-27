@@ -433,6 +433,16 @@ impl NativeHostBridge {
         }
     }
 
+    // Route snapshots must drop dormant overrides even when an independent
+    // key, image source or alternate authorization can still select that ID.
+    async fn routing_collection(
+        &self,
+    ) -> Result<CodexLocalAccessCollection, native_contract::ServiceError> {
+        let mut collection = self.collection().await?;
+        restrict_member_preferences_to_pool(&mut collection);
+        Ok(collection)
+    }
+
     async fn collection_for_caller(
         &self,
         caller: &native_contract::Caller,
@@ -814,6 +824,33 @@ fn native_thread_choice_removed(
 }
 
 impl native_contract::Host for NativeHostBridge {
+    fn composer_prediction_allowed<'a>(
+        &'a self, source: Option<&'a str>, target: &'a native_contract::Route,
+    ) -> futures_util::future::BoxFuture<'a, Result<bool, native_contract::ServiceError>> {
+        Box::pin(async move {
+            // Instance-exclusive gateways do not share the pool's routing settings.
+            if self.profile_dir.is_some() { return Ok(true); }
+            let settings = crate::modules::config::prediction::current()
+                .map_err(|_| native_error(500, "prediction_settings_unavailable", "Unable to read prediction settings"))?;
+            if !settings.enabled || !settings.policy.has_overrides() { return Ok(settings.enabled); }
+            let target_id = target.account_id.as_str();
+            let source = source.filter(|id| *id != target_id);
+            let target_api = Some(!target.chatgpt && !target.chatgpt_plan);
+            let ids = std::iter::once((target_id, target_api)).chain(source.map(|id| (id, None)))
+                .filter(|(id, api)| settings.policy.needs_account(id, *api))
+                .map(|(id, _)| id.to_owned()).collect();
+            let accounts = self.load_accounts(ids).await?;
+            let allowed = |id: &str, kind: Option<bool>| {
+                let account = accounts.iter().find(|a| a.id == id);
+                let api = kind.or_else(|| account.map(|a| !native_is_oauth_authorization_account(a)));
+                let provider = account.and_then(|a| a.api_provider_id.as_deref()).map(str::trim);
+                settings.policy.allows(id, api, provider)
+            };
+            Ok(allowed(target_id, target_api)
+                && source.is_none_or(|id| allowed(id, None)))
+        })
+    }
+
     fn thread_choice_removed<'a>(
         &'a self, caller: &'a native_contract::Caller, account: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Result<bool, native_contract::ServiceError>> {

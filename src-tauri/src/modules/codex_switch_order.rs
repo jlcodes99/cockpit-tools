@@ -14,6 +14,34 @@ pub(super) fn eligible(account: &CodexAccount, global: (i32, i32)) -> Option<Cod
     build_switch_candidate(account, short, week)
 }
 
+#[derive(Default, Debug, PartialEq)]
+pub(super) struct Exclusions {
+    pub outside_scope: usize,
+    pub missing_quota: usize,
+    pub at_or_below_threshold: usize,
+    pub using_individual_thresholds: usize,
+}
+
+pub(super) fn candidates(
+    accounts: &[CodexAccount], current_id: &str, monitored: &HashSet<String>, global: (i32, i32),
+) -> (Vec<CodexSwitchCandidate>, Exclusions) {
+    let mut excluded = Exclusions::default();
+    let mut candidates = Vec::new();
+    for account in accounts.iter().filter(|account| account.id != current_id) {
+        if !monitored.contains(&account.id) {
+            excluded.outside_scope += 1;
+        } else if let Some(candidate) = eligible(account, global) {
+            candidates.push(candidate);
+        } else if extract_quota_metrics(account).is_empty() {
+            excluded.missing_quota += 1;
+        } else {
+            excluded.at_or_below_threshold += 1;
+            excluded.using_individual_thresholds += usize::from(account.auto_switch_thresholds.is_some());
+        }
+    }
+    (candidates, excluded)
+}
+
 fn remaining(account: &CodexAccount) -> Option<i32> {
     let quota = account.quota.as_ref()?;
     if account.quota_error.is_some() {
@@ -273,6 +301,24 @@ mod tests {
             raw_status: None,
         }
     }
+    #[test]
+    fn candidate_diagnostics_do_not_change_scope_or_block_a_weekly_only_target() {
+        let current = account("current", Some(0), 70);
+        let outside = account("outside", Some(90), 90);
+        let mut missing = account("missing", Some(85), 85);
+        missing.quota = None;
+        let mut custom = account("custom", Some(40), 80);
+        custom.auto_switch_thresholds = Some([40, 0]);
+        let weekly = account("weekly", None, 25);
+        let accounts = [current, outside, missing, custom, weekly];
+        let scope = ["current", "missing", "custom", "weekly"].map(str::to_owned).into();
+        let (options, excluded) = candidates(&accounts, "current", &scope, (10, 15));
+        assert_eq!(options.len(), 1);
+        assert_eq!(options[0].account.id, "weekly");
+        assert_eq!(excluded, Exclusions { outside_scope: 1, missing_quota: 1,
+            at_or_below_threshold: 1, using_individual_thresholds: 1 });
+    }
+
     #[test]
     fn individual_thresholds_apply_to_both_windows_and_release_after_reset() {
         let mut a = account("a", Some(10), 35);

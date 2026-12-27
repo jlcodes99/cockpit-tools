@@ -165,6 +165,22 @@ export async function listWorkbuddyWebviewSessions(): Promise<WorkviewSessionInf
 
 export type WorkbuddyModelProbeStatus = 'available' | 'rate_limited' | 'error' | 'unknown';
 
+export interface ModelFreeQuota {
+  remainPercent: number;
+  resetAt: number | null;
+}
+
+const pendingQuota = new Map<string, Promise<ModelFreeQuota | null>>();
+export function fetchBuddyModelFreeQuota(platform: 'workbuddy' | 'codebuddy_cn', accountId: string, model: string) {
+  const key = JSON.stringify([platform, accountId, model]);
+  const pending = pendingQuota.get(key);
+  if (pending) return pending;
+  const request = invoke<ModelFreeQuota | null>('fetch_buddy_model_free_quota', { platform, accountId, model })
+    .finally(() => pendingQuota.delete(key));
+  pendingQuota.set(key, request);
+  return request;
+}
+
 export interface WorkbuddyModelProbeResult {
   status: WorkbuddyModelProbeStatus;
   httpStatus: number | null;

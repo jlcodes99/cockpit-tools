@@ -1517,9 +1517,8 @@ async fn switch_codex_account_internal(
         let step_account_id = step_account_id.clone();
         async move {
             use crate::modules::codex_app_injection::DesktopStop;
-            let recover_active = automatic
-                .as_ref()
-                .is_some_and(|plan| plan.countdown_complete);
+            let recovery_since = automatic.as_ref().and_then(|plan| plan.recovery_since);
+            let recover_active = recovery_since.is_some();
             let retry = active_switch::take_retry(&step_account_id);
             let mut resume_selection = if desktop && !recover_active {
                 crate::modules::codex_app_injection::capture_before_desktop_stop(
@@ -1556,11 +1555,11 @@ async fn switch_codex_account_internal(
                 }
             }
             if let Some(plan) = automatic.as_ref() {
-                if recover_active {
+                if let Some(since) = recovery_since {
                     if !desktop || !launch_after_switch || !active_switch::enabled() {
                         return Err(CODEX_AUTO_SWITCH_SELECTION_CHANGED.to_string());
                     }
-                    let recovery = active_switch::snapshot()
+                    let recovery = active_switch::snapshot(since)
                         .await
                         .ok_or_else(|| CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string())?;
                     if recovery.settings.uses_all_running() {
@@ -1644,6 +1643,11 @@ async fn switch_codex_account_internal(
                 other => other,
             };
             ensure_codex_switch_not_cancelled(&step_account_id)?;
+            if desktop && automatic.is_some()
+                && !crate::modules::codex_app_injection::desktop_composers_clear().await
+            {
+                return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
+            }
             let recovery = selected_desktop_thread_out
                 .as_mut()
                 .and_then(|s| s.active_recovery.as_mut());
@@ -2044,6 +2048,7 @@ async fn default_runtime_auto_switch_block_reason() -> Option<&'static str> {
         Ok(Ok(crate::models::InstanceLaunchMode::App)) => match default_desktop_activity().await {
             DesktopActivity::Idle => None,
             DesktopActivity::Busy => Some("desktop_busy"),
+            DesktopActivity::Draft => Some("desktop_draft"),
             DesktopActivity::Unknown(reason) => Some(reason),
         },
         Ok(Ok(crate::models::InstanceLaunchMode::Cli)) => {
@@ -2107,7 +2112,7 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
                 log_codex_auto_switch_deferred(&selection.target_id, reason);
                 schedule_codex_auto_switch_recheck(app);
             }
-            Ok(countdown_complete) => {
+            Ok(recovery_since) => {
                 let target_id = selection.target_id.clone();
                 // Keep the large switch state machine out of the post-refresh Future.
                 match Box::pin(switch_codex_account_with_path_recovery(
@@ -2121,7 +2126,7 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
                     None,
                     Some(active_switch::Plan {
                         selection,
-                        countdown_complete,
+                        recovery_since,
                     }),
                 ))
                 .await
@@ -2871,6 +2876,7 @@ pub fn add_codex_account_with_api_key(
     api_model_context_windows: Option<std::collections::HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
     api_responses_tools: Option<String>,
+    api_model_audio_support: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<CodexAccount, String> {
     let account = codex_account::upsert_api_key_account(
         api_key,
@@ -2889,6 +2895,7 @@ pub fn add_codex_account_with_api_key(
         api_model_context_windows,
         api_auth_scheme.clone(),
         api_responses_tools.clone(),
+        api_model_audio_support,
     )?;
     codex_account::load_account(&account.id).ok_or_else(|| "账号保存后无法读取".to_string())
 }
@@ -3031,6 +3038,7 @@ pub async fn update_codex_api_key_credentials(
     api_model_context_windows: Option<std::collections::HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
     api_responses_tools: Option<String>,
+    api_model_audio_support: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<CodexAccount, String> {
     tauri::async_runtime::spawn_blocking(move || codex_account::update_api_key_credentials(
         &account_id,
@@ -3050,6 +3058,7 @@ pub async fn update_codex_api_key_credentials(
         api_model_context_windows,
         api_auth_scheme.clone(),
         api_responses_tools.clone(),
+        api_model_audio_support,
     ))
     .await.map_err(|error| format!("更新 API Key 任务失败: {}", error))?
 }
@@ -3070,6 +3079,7 @@ pub async fn sync_codex_api_key_provider_accounts(
     api_model_context_windows: Option<std::collections::HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
     api_responses_tools: Option<String>,
+    api_model_audio_support: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
         codex_account::sync_api_key_provider_accounts(
@@ -3087,6 +3097,7 @@ pub async fn sync_codex_api_key_provider_accounts(
             api_model_context_windows,
             api_auth_scheme.clone(),
             api_responses_tools.clone(),
+            api_model_audio_support,
         )
     })
     .await
@@ -3374,6 +3385,7 @@ pub async fn codex_wakeup_test(
             model_reasoning_effort,
         },
         codex_wakeup::TaskRunContext {
+            session_task: None,
             stagger_claim_id: None,
             trigger_type: "test".to_string(),
             task_id: None,

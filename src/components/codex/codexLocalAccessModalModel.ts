@@ -265,14 +265,22 @@ export function consumeAccountRecoveryResult(
   });
 }
 
-export function summarizeAccountPoolHealth(
+export type PoolMemberState = 'available' | 'cooldown' | 'abnormal' | 'paused' | 'unconfirmed' | 'quotaLimited';
+export type PoolMember = {
+  sourceId: string;
+  state: PoolMemberState;
+  account?: CodexAccount;
+  health?: CodexLocalAccessAccountHealth;
+};
+
+export function accountPoolDetails(
   localAccessAccounts: CodexAccount[],
   accountIds: string[],
   state: (Pick<CodexLocalAccessState, "accountHealth" | "accountPoolHealth" | "recoverySuppressedAccountIds">
     & { collection?: Pick<CodexLocalAccessCollection, 'pausedAccountIds' | 'officialAccountSourceIds' | 'officialAccountBindings'> | null;
       serviceMembers?: CodexLocalAccessState['serviceMembers'] }) | null,
   unconfirmedAccountIds?: ReadonlySet<string>,
-): AccountPoolHealthSummary {
+): { summary: AccountPoolHealthSummary; members: PoolMember[] } {
   const accountById = new Map(
     localAccessAccounts.map((account) => [account.id, account]),
   );
@@ -345,26 +353,38 @@ export function summarizeAccountPoolHealth(
     }
     return account.service_source_issue === 'unconfirmed' ? 'unconfirmed' : 'available';
   };
-  for (const memberIds of sourceMembers.values()) {
+  const members: PoolMember[] = [];
+  for (const [sourceId, memberIds] of sourceMembers) {
     const statuses = memberIds.map(memberStatus);
-    // Display identity is shared; actual route health is not. A healthy
-    // selected transport keeps the original account available.
-    if (statuses.includes('available')) summary.available += 1;
-    else if (statuses.every((status) => status === 'missing')) {
-      summary.missing += 1;
-      summary.abnormal += 1;
-    } else if (statuses.every((status) => status === 'missing' || status === 'unconfirmed')) {
-      summary.unconfirmed += 1;
-    } else if (statuses.includes('cooldown')) summary.cooldown += 1;
-    else if (statuses.includes('quotaLimited')) summary.quotaLimited += 1;
-    else if (statuses.includes('sourceUnavailable')) summary.abnormal += 1;
+    // The routes of an official/linked account share an identity. Keep the
+    // same priority for the totals, the per-account rows and diagnostics.
+    let state: PoolMemberState;
+    if (statuses.includes('available')) state = 'available';
+    else if (statuses.every(value => value === 'missing')) {
+      summary.missing++;
+      state = 'abnormal';
+    } else if (statuses.every(value => value === 'missing' || value === 'unconfirmed')) state = 'unconfirmed';
+    else if (statuses.includes('cooldown')) state = 'cooldown';
+    else if (statuses.includes('quotaLimited')) state = 'quotaLimited';
+    else if (statuses.includes('sourceUnavailable')) state = 'abnormal';
     else if (statuses.includes('authError')) {
-      summary.authError += 1;
-      summary.abnormal += 1;
-    }
+      summary.authError++;
+      state = 'abnormal';
+    } else if (statuses.every(value => value === 'paused' || value === 'missing' || value === 'unconfirmed')) state = 'paused';
+    else state = 'abnormal';
+    if (state !== 'paused') summary[state]++;
+    const id = memberIds.find((_, index) => statuses[index] === state) ?? memberIds[0];
+    members.push({
+      sourceId, state,
+      account: accountById.get(sourceId) ?? accountById.get(id) ?? accountById.get(memberIds.find(key => accountById.has(key)) ?? ''),
+      health: healthById.get(id),
+    });
   }
+  return { summary, members };
+}
 
-  return summary;
+export function summarizeAccountPoolHealth(...args: Parameters<typeof accountPoolDetails>): AccountPoolHealthSummary {
+  return accountPoolDetails(...args).summary;
 }
 
 export function formatAccountPoolHealthDetail(t: TFunction, summary: AccountPoolHealthSummary) {

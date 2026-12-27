@@ -1,3 +1,4 @@
+import { DialogSurface } from './DialogFrame';
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -51,17 +52,6 @@ export function CodexInstanceGatewaysModal({
   const { t } = useTranslation();
   const [copiedGatewayId, setCopiedGatewayId] = useState<string | null>(null);
   const [busyGatewayId, setBusyGatewayId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -135,7 +125,7 @@ export function CodexInstanceGatewaysModal({
 
   return (
     <div className="modal-overlay codex-instance-gateways-overlay">
-      <div
+      <DialogSurface onDismiss={onClose}
         className="modal codex-instance-gateways-modal"
         role="dialog"
         aria-modal="true"
@@ -353,7 +343,7 @@ export function CodexInstanceGatewaysModal({
             );
           })}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

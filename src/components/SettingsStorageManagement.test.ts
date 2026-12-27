@@ -246,7 +246,7 @@ test('cleanup during an overview scan queues just one refresh of the disk estima
   let scans = 0;
   const harness = loadSection('./SettingsStorageOverviewSection.tsx', async (command) => {
     if (command !== 'refresh_storage_overview') return null;
-    return ++scans === 1 ? initial.promise : { estimatedBytes: 4096, incomplete: false };
+    return ++scans === 1 ? initial.promise : { estimatedBytes: 4096, incomplete: false, locations: [] };
   });
   harness.render(() => harness.exports.SettingsStorageOverviewSection({ active: true }));
   await settlePromises();
@@ -287,5 +287,27 @@ test('a fresh complete overview is reused and runtime packages are an included b
   button(harness.flush(), 'common.refresh').props.onClick();
   await settlePromises();
   assert.deepEqual(commands, ['read_cached_storage_overview', 'refresh_storage_overview']);
+  harness.unmount();
+});
+
+test('the storage bar groups locations without counting package details twice and labels partial scans', async () => {
+  const harness = loadSection('./SettingsStorageOverviewSection.tsx', async command => {
+    if (command === 'refresh_storage_overview') return null;
+    return {
+      rootPath: '/app', estimatedBytes: 4096, incomplete: true, scannedAtMs: Date.now(),
+      locations: [
+        { path: '/app', incomplete: false, sizes: { worktrees: 0, sessions: 1024, runtimes: 2048, caches: 0, other: 0 } },
+        { path: '/app/instances/a', incomplete: true, sizes: { worktrees: 0, sessions: 1024, runtimes: 0, caches: 0, other: 0 } },
+      ],
+      runtimePackages: [{ path: '/app/runtime/example', bytes: 2048, referenced: true }],
+    };
+  });
+  harness.render(() => harness.exports.SettingsStorageOverviewSection({ active: true }));
+  await settlePromises();
+  const view = elements(harness.flush());
+  assert.deepEqual(view.filter(node => node.type === 'span' && node.props['data-kind'])
+    .map(node => [node.props['data-kind'], node.props.style.flexGrow]), [['sessions', 0.5], ['runtimes', 0.5]]);
+  assert.deepEqual(view.filter(node => node.type === 'dd').map(node => node.props.children), ['≥ 2 KiB', '≥ 2 KiB']);
+  assert.ok(view.some(node => node.props.children === 'settings.storageOverview.partial'));
   harness.unmount();
 });

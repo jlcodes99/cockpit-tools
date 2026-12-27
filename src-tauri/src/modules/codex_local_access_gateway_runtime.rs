@@ -1081,6 +1081,7 @@ pub async fn get_local_access_state() -> Result<CodexLocalAccessState, String> {
 #[serde(rename_all = "camelCase")]
 pub struct CodexServiceOverview {
     access_scope: CodexLocalAccessScope,
+    configured: bool,
     enabled: bool,
     running: bool,
     member_count: usize,
@@ -1092,6 +1093,7 @@ fn service_overview(runtime: &GatewayRuntime) -> CodexServiceOverview {
     let collection = runtime.collection.as_ref();
     CodexServiceOverview {
         access_scope: collection.map_or(CodexLocalAccessScope::Localhost, |item| item.access_scope),
+        configured: collection.is_some(),
         enabled: collection.is_some_and(|item| item.enabled),
         running: runtime.running && !runtime.native_handle.as_ref().is_some_and(|handle| handle.is_finished()),
         member_count: collection.map_or(0, |item| item.account_ids.len()),
@@ -1112,6 +1114,7 @@ pub async fn get_service_overview() -> Result<CodexServiceOverview, String> {
 #[test]
 fn dashboard_service_overview_counts_mixed_and_paused_members_without_exposing_accounts() {
     let mut runtime = GatewayRuntime::default();
+    assert!(!service_overview(&runtime).configured);
     assert_eq!(service_overview(&runtime).member_count, 0);
     runtime.collection = Some(serde_json::from_value(json!({
         "enabled": true, "port": 1455, "apiKey": "fixture", "accountIds": ["codex-a", "acp:antigravity:b"],
@@ -1120,13 +1123,13 @@ fn dashboard_service_overview_counts_mixed_and_paused_members_without_exposing_a
     runtime.running = true;
     // Legacy settings without accessScope retain the original LAN mode.
     assert_eq!(serde_json::to_value(service_overview(&runtime)).unwrap(),
-        json!({"enabled": true, "running": true, "memberCount": 2, "accessScope":"lan"}));
+        json!({"configured": true, "enabled": true, "running": true, "memberCount": 2, "accessScope":"lan"}));
     runtime.collection.as_mut().unwrap().access_scope = CodexLocalAccessScope::Localhost;
     assert_eq!(service_overview(&runtime).access_scope, CodexLocalAccessScope::Localhost);
     runtime.running = false;
     runtime.collection.as_mut().unwrap().enabled = false;
     assert_eq!(serde_json::to_value(service_overview(&runtime)).unwrap(),
-        json!({"enabled": false, "running": false, "memberCount": 2, "accessScope":"localhost"}));
+        json!({"configured": true, "enabled": false, "running": false, "memberCount": 2, "accessScope":"localhost"}));
 }
 
 /// Read plan activation without starting a listener or refreshing any account.

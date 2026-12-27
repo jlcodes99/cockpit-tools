@@ -1,4 +1,104 @@
 {
+  "workspaceUi": {
+    "frequent": "Häufig genutzt",
+    "recent": "Zuletzt genutzt",
+    "currentPage": "Aktuelle Seite",
+    "allDestinations": "Alle Ziele",
+    "relayIntro": "Ein API-Schlüssel für Codex, Claude Code und Gemini CLI.",
+    "relaySetup": "Schlüssel in der Konsole erstellen, hier einfügen und speichern. Welche Clients verfügbar sind, hängt von den gemeldeten Modellen ab.",
+    "relayUsageError": "Verbrauch konnte nicht geladen werden. Erneut versuchen.",
+    "relayModelsError": "Modelle konnten nicht geladen werden. Erneut versuchen.",
+    "saveFailed": "Layout konnte nicht gespeichert werden. Bitte erneut versuchen.",
+    "home": "Arbeitsbereich",
+    "platforms": "Plattformen",
+    "tools": "Werkzeuge",
+    "pinned": "Angeheftet",
+    "pin": "Plattform anheften",
+    "unpin": "Loslösen",
+    "noPins": "Noch keine Plattformen angeheftet",
+    "jump": "Schnellzugriff",
+    "jumpHint": "Plattform, Werkzeug oder Konto suchen",
+    "remoteJumpHint": "Plattform oder Werkzeug suchen",
+    "searchInWorkspace": "Alle Konten durchsuchen",
+    "searchAccounts": "Konto, Tag oder Plattform suchen",
+    "searchPlatforms": "Plattform suchen",
+    "allPlatforms": "Alle Plattformen",
+    "accountCount": "Konten · {{count}}",
+    "openPlatform": "{{name}} verwalten",
+    "inWorkspace": "Unter Konten anzeigen",
+    "preview": "Vorschau",
+    "noCurrent": "Aktuelles Konto unbekannt",
+    "attention": "Zu prüfen",
+    "authorization": "Anmeldung nötig",
+    "verification": "Bestätigung nötig",
+    "quotaError": "Kontingentabfrage fehlgeschlagen",
+    "restricted": "Eingeschränkt",
+    "noMatches": "Keine Treffer",
+    "resetFilters": "Filter löschen",
+    "compare": "Kontingente vergleichen",
+    "endCompare": "Vergleich beenden",
+    "compareHint": "Wählen Sie ein weiteres Konto aus der Liste, um die Kontingente hier zu vergleichen.",
+    "layoutHint": "Angeheftete Plattformen stehen zuerst. Danach folgen in Seitenleiste und Arbeitsbereich die hier für den Arbeitsbereich ausgewählten Plattformen mit Konten.",
+    "guideOverview": "Aktuelle und empfohlene Konten sowie offene Probleme aller Plattformen im Blick.",
+    "guideJump": "Mit {{shortcut}} finden Sie Plattformen und Werkzeuge. Geben Sie eine E-Mail-Adresse oder ein Tag ein und wählen Sie „Alle Konten durchsuchen“.",
+    "guideShortcuts": "Öffne auf einer Plattformseite mit {{shortcut}} die zugehörigen Werkzeuge. Mit {{find}} wechselst du zum Suchfeld der aktuellen Liste.",
+    "guideCompare": "Ein anderes Konto auf der Plattformseite auswählen, um es mit dem aktuellen zu vergleichen. Zwei Konten auswählen, um Kontingente und Rücksetzzeiten zu vergleichen.",
+    "guidePins": "Unter „Weitere Plattformen“ in der Seitenleiste lassen sich Plattformen anheften und sortieren. {{shortcut}} sucht nach Einstellungen, Plattformen und Tools.",
+    "start": "Öffnen Sie eine Plattform und fügen Sie auf der Kontoseite Ihr erstes Konto hinzu.",
+    "otherPlatforms": "Weitere Plattformen",
+    "library": "Konten",
+    "operations": "Sitzungen und Automatisierung",
+    "connections": "Verbindungen und Zugriff",
+    "developerTools": "Entwicklungserweiterungen",
+    "support": "Hilfe und Wartung",
+    "findTool": "Werkzeug oder Plattform suchen",
+    "switchAccounts": "Konto wechseln",
+    "viewAll": "Alle anzeigen ({{count}})",
+    "noOtherAccounts": "Keine weiteren Konten auf dieser Plattform",
+    "moreMetrics": "Weitere Kontingente ({{count}})",
+    "compareCurrent": "Mit aktuellem Konto vergleichen",
+    "upcomingResets": "Nächste Rücksetzungen",
+    "intro": "Rundgang durch den Arbeitsbereich",
+    "replay": "Einführung wiederholen",
+    "tourHome": "Aktives Konto prüfen",
+    "tourHomeBody": "Wählen Sie eine Plattform, um Konto, Kontingente und Rücksetzzeiten zu sehen. Das Konto bleibt aktiv, bis Sie es unten wechseln. Dort können Sie auch Konten vergleichen.",
+    "next": "Weiter",
+    "openHome": "Arbeitsbereich öffnen",
+    "tourRemote": "Die Navigation zeigt unterstützte Remote-Plattformen. {{shortcut}} öffnet Werkzeuge, 2FA oder Protokolle.",
+    "left5h": "5 Std. übrig",
+    "leftWeek": "Woche übrig",
+    "used5h": "5 Std. genutzt",
+    "usedWeek": "Woche genutzt",
+    "firstAccount": "Erstes Konto hinzufügen",
+    "unsuccessful": "Nicht erfolgreich",
+    "jumpFolder": "Zum Ordner",
+    "sessionSummary": "Ordner {{folders}} · Sitzungen {{total}}",
+    "searchProviders": "Anbieter, URL oder Modell suchen",
+    "searchSettings": "Einstellungen suchen",
+    "byTask": "Nach Aufgabe",
+    "byPlatform": "Nach Plattform",
+    "withAccounts": "Mit Konten",
+    "currentPlan": "Aktueller Tarif",
+    "notEnabled": "Nicht aktiviert",
+    "searchTasks": "Aufgabe oder Modell suchen",
+    "sendTop": "In die Kopfleiste",
+    "sendMore": "Zu „Mehr“",
+    "usageSummary": "Übersicht",
+    "usageSources": "Datenquellen und Scan-Einstellungen",
+    "searchModels": "Modell suchen",
+    "manualShort": "Hilfe",
+    "serviceAccounts": "Konten",
+    "serviceCooldown": "Wartezeit",
+    "serviceMoved": "Der API-Dienst ist jetzt hier",
+    "serviceHint": "Hier kannst du Konten hinzufügen, den API-Dienst starten oder zu ihm wechseln. Klicke auf eine Zahl, um den Kontopool zu sehen. Klappe die Leiste für Verbindungsdaten und Kontingente auf. „Verwalten“ im Menü „⋯“ öffnet die Dienstseite.",
+    "serviceLaunchOptions": "Startoptionen",
+    "serviceUse": "API-Dienst in Codex verwenden",
+    "serviceOnly": "Nur Dienst aktivieren",
+    "serviceHide": "Eintrag ausblenden und Dienst stoppen",
+    "serviceConnection": "Verbindung",
+    "serviceNetwork": "Netzwerk und Gateways",
+    "noAttention": "Kein Konto erfordert Aufmerksamkeit"
+  },
   "codexRepair": {
     "transport": "WebSocket-Verbindung",
     "hint": "Bei wiederholten Verbindungsversuchen von 1/5 bis 5/5 vor jeder Antwort zum Testen deaktivieren und HTTP-Streaming nutzen.",
@@ -150,6 +250,35 @@
     "t3CodeSyncedLive": "T3 Code synchronisiert (sofort aktiv)",
     "t3CodeSyncedSaved": "T3 Code synchronisiert (beim nächsten Start oder Neuladen aktiv)",
     "t3CodeNotFound": "T3 Code-Installation oder Datenverzeichnis wurde nicht gefunden."
+  },
+  "relayProbe": {
+    "title": "Modell testen",
+    "passed": "Letzter Test erfolgreich",
+    "failed": "Test fehlgeschlagen",
+    "cost": "Jedes Konto sendet eine echte Chat-Anfrage, die Kontingent verbrauchen kann. Die Automatik bevorzugt das Startmodell.",
+    "incomplete": "Einige Tests sind unvollständig. Kontoeinstellungen prüfen und erneut versuchen."
+  },
+  "pelicanMonitor": {
+    "title": "Geplante Tests",
+    "help": "Der erste Test startet beim Aktivieren, weitere in diesem Abstand bei laufendem Cockpit. Die dreiteilige Denkaufgabe verbraucht Kontingent. Zwei falsche auswertbare Ergebnisse in Folge und die anschließende Erholung werden gemeldet. Nur als Anhaltspunkt.",
+    "pending": "Nachtest ausstehend",
+    "suspect": "Möglicher Leistungsabfall",
+    "recovered": "Wieder normal",
+    "failed": "Anfrage fehlgeschlagen",
+    "unscored": "Nicht auswertbar",
+    "window": "Möglicher Änderungszeitraum",
+    "first": "Erste Abweichung",
+    "intervalError": "Eine gültige positive ganze Minutenzahl eingeben."
+  },
+  "sessionWakeup": {
+    "help": "Standardinstanz von Codex über Cockpit starten und angemeldet bleiben. Pro Lauf erhält jede gewählte Sitzung die Anweisung einmal. Beschäftigte Sitzungen und solche mit ausstehender Eingabe werden übersprungen.",
+    "wrongAccount": "Die Desktop-Anmeldung passt nicht zum Konto oder Arbeitsbereich der Aufgabe. Nichts gesendet. Standardinstanz prüfen.",
+    "choose": "Mindestens eine Sitzung auswählen.",
+    "api": "Sitzungen mit API-Schlüssel sind planbar. Für den Kontingent-Neustart muss der Rücksetzzeitpunkt bekannt sein.",
+    "prompt": "Setze die unerledigte Arbeit aus dem letzten Schritt fort.",
+    "confirm": "„{{name}}“ jetzt starten und die Anweisung an alle {{count}} Sitzungen senden?",
+    "count": "{{count}} Sitzungen ausgewählt",
+    "result": "Gestartet {{success}} · Unbestätigt {{failed}}"
   },
   "pelican": {
     "caseKinds": {
@@ -627,7 +756,12 @@
       "tierAdjusted": "Auf Standard angepasst",
       "averageCache": "Mittlere Cache-Treffer",
       "ownerQuotaExhausted": "Das ursprüngliche Konto hat sein Kontingent ausgeschöpft. Warte auf die Zurücksetzung oder starte einen neuen Chat mit einem Konto mit verfügbarem Kontingent.",
-      "ownerQuotaResendInput": "Die vorherige Antwort gehört zu einem Konto, das sein Nutzungslimit erreicht hat. Sende die vollständige Konversationseingabe ohne previous_response_id erneut."
+      "ownerQuotaResendInput": "Die vorherige Antwort gehört zu einem Konto, das sein Nutzungslimit erreicht hat. Sende die vollständige Konversationseingabe ohne previous_response_id erneut.",
+      "choicePinned": "Fixiert",
+      "choicePool": "Pool gesamt",
+      "choiceExhausted": "Limit erreicht",
+      "choiceExhaustedHint": "Das Kontingent des fixierten Kontos ist aufgebraucht. Wähle ein anderes Konto oder aktiviere die automatische Auswahl.",
+      "choiceRestore": "Automatisch auswählen"
     },
     "apiKeyAccount": "API-Key-Konto",
     "status": "Zustand",
@@ -695,6 +829,16 @@
       "invalidAccountId": "Eine Konto-ID ist erforderlich."
     },
     "confirm": "Bestätigen",
+    "colors": {
+      "purple": "Violett",
+      "blue": "Blau",
+      "teal": "Blaugrün",
+      "orange": "Orangefarben",
+      "pink": "Rosa",
+      "red": "Rot",
+      "green": "Grün",
+      "indigo": "Indigoblau"
+    },
     "cancel": "Abbrechen",
     "cancelling": "Wird abgebrochen...",
     "cancelled": "Abgebrochen",
@@ -712,6 +856,8 @@
     "back": "Zurück",
     "open": "Öffnen",
     "copy": "Kopieren",
+    "copyFailed": "Kopieren fehlgeschlagen. Bitte erneut versuchen.",
+    "openLinkFailed": "Link konnte nicht geöffnet werden",
     "copied": "Kopiert",
     "add": "Hinzufügen",
     "enable": "Aktivieren",
@@ -782,12 +928,21 @@
         "clearLogs": "Leeren",
         "historyLoadFailed": "Auto-Check-in-Verlauf konnte nicht geladen werden: {{message}}",
         "historyLoading": "Auto-Check-in-Verlauf wird geladen...",
-        "noHistory": "Keine Auto-Check-in-Aufzeichnungen der letzten 30 Tage"
+        "noHistory": "Keine Auto-Check-in-Aufzeichnungen der letzten 30 Tage",
+        "durationMs": "{{ms}} ms",
+        "durationSeconds": "{{seconds}} s",
+        "durationTitle": "Gesamte Check-in-Zeit",
+        "logSuccess": "Erfolgreich ({{done}}/{{total}})",
+        "logPartial": "Teilweise ({{done}}/{{total}})",
+        "logIncomplete": "Unvollständig",
+        "detailSuccess": "Eingecheckt",
+        "detailAlreadyClaimed": "Heute bereits erhalten",
+        "detailError": "Check-in-Fehler"
       },
       "addAccount": "Konto hinzufügen",
       "columns": {
         "actions": "Aktionen",
-        "plan": "Planen",
+        "plan": "Tarif",
         "addOnPromptCredits": "Zusatz-Prompt-Credits",
         "credits": "Credits​",
         "email": "E-Mail",
@@ -795,6 +950,7 @@
         "creditPackage": "Credit-Paket",
         "sharedCreditPackage": "Geteiltes Credit-Paket",
         "account": "Konto",
+        "activityTime": "Zeit",
         "createdAt": "Erstellt am",
         "userId": "Benutzer-ID"
       },
@@ -861,7 +1017,7 @@
         "stepFetch": "Paket laden",
         "stepParse": "Inhalt analysieren",
         "stepImport": "Konten importieren",
-        "stepRefresh": "Liste aktualisieren",
+        "stepRefresh": "Aktualisierung anfordern",
         "errorsTitle": "Fehlgeschlagene Einträge",
         "viewAccounts": "Codex-Konten anzeigen",
         "copyErrors": "Fehler kopieren",
@@ -912,6 +1068,7 @@
         "accountSaved": "Konto gespeichert",
         "accountSaveFailed": "Konto konnte nicht gespeichert werden",
         "checkInApp": "Ergebnis in der App prüfen",
+        "copyDeviceCode": "Code kopieren",
         "copyAuthLink": "Anmeldelink kopieren",
         "copyAuthFailed": "Link konnte nicht kopiert werden. Versuche es erneut.",
         "codeRejected": "Dieser Code wurde abgelehnt. Öffne den Browser erneut und füge den neuen Code ein.",
@@ -929,6 +1086,9 @@
         "devtoolsDesc": "Scanne den QR-Code mit WeChat und bestätige die Anmeldung, um das CodeBuddy-CN-Konto hinzuzufügen."
       },
       "refreshAll": "Alle aktualisieren",
+      "accountListFailed": "Kontoliste konnte nicht geladen werden",
+      "accountUnreadable": "Das Konto konnte nicht gelesen werden.",
+      "refreshCounts": "Aktualisiert · {{succeeded}} erfolgreich · {{failed}} fehlgeschlagen",
       "refreshSuccess": "Aktualisiert",
       "refreshFailed": "Aktualisierung fehlgeschlagen: {{error}}",
       "refreshQuota": "Kontingent aktualisieren",
@@ -938,6 +1098,7 @@
         "customReset": "Reihenfolge zurücksetzen",
         "customModalDesc": "Ziehen Sie Konten oder nutzen Sie die Hoch-/Runter-Tasten, um die Reihenfolge anzupassen.",
         "customModalTitle": "Eigene Kontoreihenfolge",
+        "weeklyReset": "Wöchentliche Reset-Zeit",
         "customSettingsTooltip": "Eigene Reihenfolge konfigurieren",
         "custom": "Eigene Reihenfolge",
         "dragToReorder": "Zum Neuanordnen ziehen",
@@ -982,7 +1143,7 @@
         "resetDone": "Zurückgesetzt",
         "hourly": "5-Stunden-Kontingent",
         "weekly": "Wöchentliches Kontingent",
-        "resetAt": "Zurücksetzung: {{time}}",
+        "resetAt": "Reset: {{time}}",
         "expiresAt": "Läuft ab am: {{time}}",
         "unlimited": "Unbegrenztes Kontingent",
         "leftPercent": "{{value}} % übrig",
@@ -1009,10 +1170,10 @@
         "availableAiCredits": "Verfügbare KI-Credits",
         "periodEndOnly": "Zyklusende: {{end}}",
         "periodRange": "Zyklus: {{start}} - {{end}}",
-        "planEndsIn": "Zyklus wird in {{days}} Tagen zurückgesetzt",
+        "planEndsIn": "Neuer Zyklus in {{days}} T.",
         "planEndsUnknown": "Zykluszeit nicht verfügbar",
         "usedLine": "{{used}} / {{total}} verwendet",
-        "planEndsInHours": "Wird in {{hours}}h zurückgesetzt"
+        "planEndsInHours": "Neuer Zyklus in {{hours}} Std."
       },
       "flowNotice": {
         "alternative": "Multi-Instanz-Isolierung: Nutze getrennte verwaltete Profile und melde dich pro Instanz einmal an, um schnell zwischen Kontoumgebungen zu wechseln."
@@ -1074,6 +1235,7 @@
     "deleteTagWarning": "Möchten Sie dieses Tag wirklich von allen Konten entfernen?",
     "expand": "Erweitern",
     "processing": "Verarbeitung...",
+    "selectPage": "Seite auswählen",
     "selectAll": "Alle auswählen",
     "quota": {
       "weeklyWindow": "Woche"
@@ -1229,9 +1391,11 @@
     "instances": "Multi-Instanz",
     "manual": "Benutzerhandbuch",
     "quickUpdate": {
-      "update": "Aktualisieren",
-      "restart": "Neustart",
-      "installing": "Installation"
+      "available": "Neue Version",
+      "downloading": "Download",
+      "authorizing": "Freigabe",
+      "installing": "Installation",
+      "ready": "Neustart"
     },
     "codebuddy": "CodeBuddy​",
     "qoder": "Qoder​",
@@ -1335,6 +1499,8 @@
     "title": "Instanzen",
     "subtitle": "Isolierte Profile für den parallelen Betrieb mehrerer Konten.",
     "defaultName": "Standardinstanz",
+    "readTimeout": "Zeitüberschreitung beim Laden der Instanzen. Bitte erneut versuchen.",
+    "noMatches": "Keine passenden Instanzen",
     "search": "Instanzen suchen",
     "sort": {
       "label": "Sortierung",
@@ -1553,6 +1719,7 @@
       "deleted": "Instanz gelöscht",
       "started": "Instanz gestartet",
       "stopped": "Instanz gestoppt",
+      "startSummary": "{{started}} von {{total}} ausgewählten Instanzen gestartet",
       "startedAll": "Alle gestoppten Instanzen gestartet",
       "restartedAll": "Laufende Instanzen neu gestartet",
       "closedAll": "Alle Instanzen gestoppt",
@@ -1783,6 +1950,9 @@
       "closeBehaviorAsk": "Jedes Mal fragen",
       "closeBehaviorMinimize": "In den Tray minimieren",
       "closeBehaviorQuit": "Anwendung beenden",
+      "startupAndWindow": "Start und Fenster",
+      "trayAndFloating": "Infobereich und schwebende Karte",
+      "backgroundTasks": "Updates und Hintergrundaufgaben",
       "startupMinimized": "Minimiert starten",
       "startupMinimizedDesc": "Das Hauptfenster nach dem App-Start automatisch minimieren; Wiederherstellung über Dock, Taskleiste oder Tray",
       "rememberMainWindowState": "Position und Größe des Hauptfensters merken",
@@ -1835,7 +2005,7 @@
       "codexSyncWsl": "Codex mit WSL synchronisieren",
       "codexSyncWslDesc": "Nach dem Wechsel des Standard-Codex-Kontos werden auth.json und config.toml auch in das Codex-Verzeichnis in WSL geschrieben.",
       "codexAppUiInjection": "Kontingent in der Codex-Leiste",
-      "codexAppUiInjectionDesc": "Bei Codex-Instanzen mit API Service zeigt die Eingabeleiste das Kontingent des gewählten Modells (GPT für 5 Stunden und eine Woche, DeepSeek-Guthaben oder Grok-Kontingent) sowie Ausgaberate und Cache-Trefferrate des aktuellen Chats. Der Dialog enthält Kontingente, Chat-Messwerte und Dienststatistiken. Anfragen lassen sich für den aktuellen Chat oder den gesamten Dienst anzeigen, nachladen und aktualisieren. Fehlt eine eindeutige Chat-Zuordnung oder eine gültige Zeitmessung, zeigen die betroffenen Werte —. Cockpit Tools muss im Hintergrund laufen; Kontingent-Updates benötigen eine Netzwerkverbindung. WorkBuddy zeigt das Restguthaben des verknüpften Kontos an. Antigravity zeigt das Kontingent des gewählten Modells und die verfügbaren KI-Credits an. Ein Klick öffnet die Details mit einer Aktualisierungsoption. Mit dem lokalen nativen API-Dienst können Sie im Nutzungsdialog das Konto für diesen Chat festlegen oder zur automatischen Auswahl zurückkehren.",
+      "codexAppUiInjectionDesc": "Bei verknüpftem API-Dienst zeigt die untere Codex-Leiste das Modellkontingent und die Chatstatistik.",
       "codexAppUiInjectionPoolLabel": "Konten",
       "codexAppUiInjectionWeeklyLabel": "Woche",
       "codexAppUiInjectionFiveHourLabel": "5 Std.",
@@ -1902,6 +2072,8 @@
       "codebuddyShareSessionsOnSwitchDesc": "Führt lokale Sitzungen und Wiederherstellungsstände zwischen CodeBuddy-Konten auf diesem Gerät zusammen. Sitzungsinhalte werden nur lokal gelesen und geschrieben und nicht hochgeladen.",
       "workbuddyShareSessionsOnSwitch": "Lokale Sitzungen beim Wechsel teilen",
       "workbuddyShareSessionsOnSwitchDesc": "Führt lokale Sitzungen und Wiederherstellungsstände zwischen WorkBuddy-Konten auf diesem Gerät zusammen. Sitzungsinhalte werden nur lokal gelesen und geschrieben und nicht hochgeladen.",
+      "workbuddyAiCreditAlert": "Bei niedrigem Guthaben des aktuellen Kontos benachrichtigen.",
+      "workbuddyAiCreditThreshold": "Verbleibendes Guthaben in Prozent des Gesamtbetrags.",
       "workbuddyAiSettingsTitle": "WorkBuddy AI-Einstellungen",
       "workbuddyAiShareSessionsOnSwitch": "Lokale Chats beim Kontowechsel teilen",
       "workbuddyAiShareSessionsOnSwitchDesc": "Aktualisiert die lokale WorkBuddy AI-Chatdatenbank und die angehefteten Chats. Chatinhalte werden nicht hochgeladen.",
@@ -2099,6 +2271,16 @@
         "quotaCompat": "Kontingente im Mischbetrieb",
         "quotaCompatDesc": "Textnachrichten können im API-Dienst sowie in von Cockpit umgestellten Instanzen mit OAuth-verknüpftem API-Schlüssel gesendet werden. Anbieter- und Bildlimits gelten weiterhin. Dieser Schalter gilt für manuell eingerichtete Kombinationen aus OAuth und externer API.",
         "configFailed": "Einstellungen konnten nicht geladen oder gespeichert werden: {{error}}",
+        "predictions": {
+          "subscription": "ChatGPT-Abos",
+          "api": "API-Anbieter",
+          "member": "Tab-Vorschläge",
+          "inherit": "Übernehmen",
+          "allow": "Erlauben",
+          "deny": "Sperren",
+          "hint": "Zuerst gilt das Konto, dann der Anbieter und dann der Kanaltyp. Sperrt der Chat- oder Vorschlagskanal die Funktion, entfällt der Vorschlag.",
+          "off": "Aktiviere zuerst die nativen Tab-Vorschläge."
+        },
         "nativePredictions": "Native Vorhersagen für den nächsten Schritt (Tab)",
         "nativePredictionsDesc": "Standardmäßig aktiviert. Vorschläge nutzen den API-Anbieter und das Modell des aktuellen Chats und verursachen zusätzlichen API-Verbrauch. Starte nach einer Änderung die betroffenen Codex-Instanzen neu und lasse Cockpit Tools geöffnet."
       },
@@ -2129,7 +2311,7 @@
     },
     "network": {
       "externalTitle": "Externes Netzwerk",
-      "apiTitle": "Antigravity-Cockpit-API",
+      "apiTitle": "Lokale API",
       "wsService": "WebSocket Service​",
       "wsServiceDesc": "Externen Programmen (z. B. VS Code Erweiterung) die Verbindung erlauben",
       "preferredPort": "Bevorzugter Port",
@@ -2440,7 +2622,7 @@
     },
     "background": {
       "title": "Hintergrund",
-      "description": "Ändert nur den App-Hintergrund. Kontokarten und Bedienelemente behalten ihr Aussehen.",
+      "description": "Integrierte Hintergründe tönen auch die Einstellungen. Die Kontokarten bleiben unverändert.",
       "presets": "Hintergrundvorlagen",
       "default": "Standard",
       "mist": "Nebel",
@@ -2474,8 +2656,16 @@
       "manageSkin": "Design verwalten: {{name}}",
       "deleteSkinConfirm": "„{{name}}“ löschen? Beim Löschen des aktiven Designs wird der Standardhintergrund wiederhergestellt."
     },
+    "loadFailed": "Einige Einstellungen konnten nicht geladen werden.",
+    "findInPlatform": "In {{platform}} suchen",
+    "previousMatch": "Vorheriger Treffer",
+    "nextMatch": "Nächster Treffer",
     "commandLine": {
       "title": "Kommandozeilentools",
+      "updateAvailable": "Update verfügbar",
+      "setupDesc": "Mit der kopierten Anweisung kann der KI-Client die lokale Fähigkeit installieren und MCP einrichten.",
+      "mcpDesc": "Kopiere die Konfiguration oder füge den Dienst von Cockpit Tools per Anweisung zum KI-Client hinzu.",
+      "skillDesc": "Exportiere die Fähigkeitsdatei oder kopiere die Installationsanweisung für den KI-Client.",
       "description": "Mit cockpit-cli lassen sich Konten und Kontingente abfragen und Konten wechseln.",
       "notInstalled": "Befehl nicht installiert",
       "notBundled": "Diese Version enthält keine CLI",
@@ -2940,6 +3130,7 @@
     },
     "clearTagFilter": "Tag-Filter löschen",
     "compact": {
+      "groupColor": "Farbe für {{name}}",
       "hide": "Ausblenden",
       "show": "Anzeigen"
     },
@@ -3103,7 +3294,7 @@
     "title": "Weckaufgaben",
     "subtitle": "Mehrere automatische Weckaufgaben mit unabhängigen Steuerungen verwalten.",
     "verification": {
-      "title": "Bestätigung erforderlich",
+      "title": "Kontoprüfung",
       "columns": {
         "verifiedAt": "Verifizierungszeit"
       },
@@ -3386,6 +3577,19 @@
     "other_group": "Andere Modelle"
   },
   "codex": {
+    "card": {
+      "accountId": "Konto-ID",
+      "profile": "Kontodetails",
+      "joined": "Im Pool",
+      "join": "Zum API-Pool",
+      "leave": "Aus API-Pool entfernen",
+      "fullCost": "Schätzwert bei voller Nutzung",
+      "credits": "Guthaben",
+      "resetIn": "Reset in {{duration}}",
+      "subscription": "Noch {{time}}",
+      "expiry": "Bis {{date}}",
+      "lastSwitch": "Wechsel {{time}}"
+    },
     "skydive": {
       "trial": "Testphase",
       "trialRemaining": "≈{{minutes}} / 60 Min. übrig",
@@ -3406,7 +3610,7 @@
       "subagentOf": "Unteragent {{agent}} · Hauptsitzung {{parent}}",
       "deferFailed": "Wechsel nicht angehalten. Der Countdown läuft weiter. Erneut versuchen.",
       "enable": "Automatischen Kontowechsel bei laufenden Aufgaben erlauben",
-      "hint": "Nach dem Neustart der Standard-Desktopinstanz werden nur durch diesen Wechsel unterbrochene Aufgaben fortgesetzt. Bei aktivierter Sitzungsfortsetzung gilt deren Prompt, sonst der Standardprompt.",
+      "hint": "Nach dem Neustart der Standard-Desktopinstanz werden Aufgaben fortgesetzt, die durch den Wechsel oder kurz zuvor durch ein Nutzungslimit unterbrochen wurden. Wenn aktiviert, wird die Fortsetzungsanweisung der Sitzung verwendet, sonst die Standardanweisung.",
       "needsRestart": "Aktiviere zuerst den automatischen Start der Codex-App beim Kontowechsel. Andernfalls wartet Cockpit auf den Leerlauf.",
       "prompt": "Prüfe den bisherigen Fortschritt und setze die durch den Kontowechsel unterbrochene Aufgabe fort. Wiederhole keine bereits abgeschlossenen Schritte.",
       "countdown": "Kontingentschwelle erreicht. Codex startet in {{seconds}} s neu und setzt unterbrochene Aufgaben fort.",
@@ -3898,7 +4102,7 @@
     "addModal": {
       "title": "Codex-Konto hinzufügen",
       "oauth": "OAuth-Autorisierung",
-      "token": "JSON-Import",
+      "token": "API-Schlüssel",
       "local": "Lokaler Import",
       "accessToken": "Zugriffstoken"
     },
@@ -3910,6 +4114,7 @@
       "trialGuideLink": "Testanleitung öffnen",
       "gmailAliasLink": "Gmail-Alias erzeugen",
       "preparing": "Autorisierungslink wird vorbereitet...",
+      "reauthWorkspaceMismatch": "Konto oder Arbeitsbereich stimmen nicht überein. Die Einträge bleiben unverändert. Melde dich erneut an und wähle den ursprünglichen Arbeitsbereich.",
       "exchanging": "Token wird ausgetauscht...",
       "portInUse": "Port {{port}} ist bereits belegt. Bitte schließen Sie die Anwendung, die ihn nutzt, und versuchen Sie es erneut.",
       "portInUseTitle": "Port belegt",
@@ -4420,7 +4625,7 @@
       "recovery": "Anmeldedaten bleiben unter {{path}} erhalten. Wiederholen Sie den Import oder melden Sie sich erneut an, wenn Daten fehlen.",
       "closedWithoutLogin": "Der offizielle Client wurde geschlossen, bevor vollständige Anmeldedaten erkannt wurden.",
       "retryImport": "Import wiederholen",
-      "tab": "Offizielle Anmeldung",
+      "tab": "App-Anmeldung",
       "desc": "Der offizielle Client öffnet den Browser zur Anmeldung und verarbeitet die Autorisierungsantwort. Cockpit liest und importiert die endgültigen Anmeldedaten nach dem Schließen des temporären Clients.",
       "note": "Nach erfolgreichem Import werden temporäre Einstellungen, Laufzeitdaten und zugehörige Anmeldeeinträge entfernt. Bei einem Importfehler bleiben die Anmeldedaten für einen erneuten Versuch erhalten. Andere Instanzen bleiben unverändert.",
       "start": "Offiziellen Client öffnen und anmelden",
@@ -4550,7 +4755,6 @@
     "sort": {
       "weekly": "Wöchentliches Kontingent",
       "hourly": "5-Stunden-Kontingent",
-      "weeklyReset": "Wöchentliche Reset-Zeit",
       "hourlyReset": "5-Stunden-Reset-Zeit",
       "subscriptionExpiry": "Abo-Ablauf"
     },
@@ -4796,7 +5000,7 @@
       "manualRunStaggerConfirm": "Gestaffeltes Aufwecken „{{name}}“ jetzt starten? Konto Nr. 1 wird sofort geweckt, die übrigen {{rest}} Konten folgen im Hintergrund alle {{minutes}} Minuten."
     },
     "sessionManager": {
-      "title": "Sitzungsverwaltung",
+      "title": "Sitzungen",
       "desc": "Synchronisierung, Sichtbarkeitsreparatur, Bereinigung und Wiederherstellung sind hier gebündelt: oben Sitzungen synchronisieren, Sichtbarkeit reparieren oder aus dem Papierkorb wiederherstellen; darunter Projekte öffnen und Sitzungen prüfen oder löschen.",
       "actions": {
         "moveToTrash": "In den Papierkorb verschieben",
@@ -5399,7 +5603,9 @@
         "visionCapability": "Bildeingabe",
         "visionModels": "Vision-Modelle",
         "visionRoutingModel": "Bild-Routing-Modell",
-        "supportsWebsockets": "WebSocket-Übertragung"
+        "supportsWebsockets": "WebSocket-Übertragung",
+        "audioInput": "Toneingabe",
+        "audioInputHint": "Nur für Responses-Modelle mit Audioeingabe aktivieren. Es werden keine Testaufnahmen gesendet."
       },
       "validation": {
         "apiKeyExists": "Der API-Schlüssel ist bei diesem Anbieter bereits vorhanden",
@@ -5918,11 +6124,11 @@
       "useInCodexHint": "Stoppt die Standardinstanz von Codex und stellt sie auf den API-Dienst um. Sie startet neu, wenn der automatische Start beim Kontowechsel aktiviert ist.",
       "openFullPage": "Alle Funktionen anzeigen",
       "tabs": {
-        "overview": "Dienstübersicht",
+        "overview": "Übersicht",
         "keys": "Client-Schlüssel",
         "accounts": "Kontopool",
         "models": "Modelle & Fähigkeiten",
-        "logs": "Statistik & Protokolle"
+        "logs": "Statistik & Logs"
       },
       "statsRange": {
         "today": "Heute",
@@ -6314,7 +6520,7 @@
       "description": "Geeignete importierte Konten zum Kontopool des API-Dienstes hinzufügen.",
       "syncFailed": "Konten wurden importiert, konnten aber nicht zum API-Dienst hinzugefügt werden: {{error}}",
       "guideTitle": "Konten zum API-Dienst hinzugefügt",
-      "guideDescription": "{{count}} Konto/Konten wurden zum API-Dienst hinzugefügt. Mit „API-Dienst starten“ können Sie wechseln und sie verwenden.",
+      "guideDescription": "Hinzugefügte Konten im API-Dienst: {{count}}. Wählen Sie „{{action}}“, um sie in Codex zu nutzen.",
       "later": "Später",
       "startAction": "API-Dienst starten"
     },
@@ -7052,7 +7258,14 @@
         "reasonGroupTimeout": "Die Gruppe verwendet ein eigenes Zeitlimit für Latenztests, das die aktuelle Engine nicht umsetzen kann.",
         "listName": "Proxy-Liste",
         "input_paste": "Einfügen",
-        "pasteHint": "Abonnement, Knotenlinks oder Proxy-Zugangsdaten einfügen; ein Eintrag pro Zeile",
+        "chooseFile": "Datei wählen",
+        "partialProviders": "Einige Anbieter konnten nicht geladen werden. Verfügbare Knoten nutzen oder das Abo aktualisieren.",
+        "downloadVia": "Abo herunterladen über",
+        "downloadSystem": "Systemeinstellungen",
+        "downloadDirect": "Direkt",
+        "downloadProxy": "Eigener Proxy",
+        "userAgent": "Clientkennung (User-Agent)",
+        "pasteHint": "Abo-URL, Clash-Konfiguration, Knotenlinks oder Proxy-Zugangsdaten einfügen. Pro Zeile einen Eintrag eingeben.",
         "inputType": "Eingabetyp",
         "autoDetect": "Automatisch",
         "detectedSubscription": "Abonnement erkannt. Der Name wird beim Import geladen und ist später änderbar.",
@@ -7503,17 +7716,23 @@
       "transfer": "Importieren / Exportieren",
       "title": "Modellkonfiguration",
       "description": "Gespeicherte Modelle, Standardmodell sowie Preise, Aliase und Routingverweise des API-Dienstes exportieren. Die Datei enthält keine API Keys, Kontozugangsdaten oder Einstellungen zum Starten und Stoppen des Dienstes.",
-      "importHint": "Der Import speichert sofort in der aktuellen Instanz und aktualisiert einen aktivierten Modellkatalog. Einstellungen des API-Dienstes gelten global. Modellverwaltung, Gateway und Clientübernahme werden nicht aktiviert. Ungespeicherte Modelländerungen werden durch den Import ersetzt.",
-      "import": "Importieren",
-      "export": "Exportieren",
-      "file": "JSON wählen",
-      "jsonLabel": "Konfigurations-JSON",
+      "importHint": "Modelle werden in dieser Instanz gespeichert. Die Einstellungen des API-Dienstes gelten für alle Instanzen. Der Import ersetzt ungespeicherte Modelländerungen.",
+      "behaviorHint": "Der Import aktualisiert den Modellkatalog, sofern dieser aktiviert ist. Er aktiviert weder die Modellverwaltung noch startet er das Gateway oder übernimmt den Client.",
+      "help": "Hinweise zum Import",
+      "import": "Import bestätigen",
+      "export": "Konfiguration exportieren",
+      "file": "Datei wählen",
+      "jsonLabel": "Konfiguration importieren",
+      "placeholder": "JSON-Konfiguration einfügen oder lokale Datei auswählen",
       "strategy": "Konflikte",
       "keepExisting": "Vorhandene behalten",
       "replace": "Gleiche ersetzen",
-      "strategyHint": "Vorhandene Einstellungen bleiben standardmäßig erhalten. Beim Ersetzen werden nur gleichnamige Einträge aus der Datei aktualisiert; andere Einträge bleiben erhalten.",
-      "preview": "Vorschau",
-      "previewFirst": "Zuerst die Vorschau prüfen und alle Fehler beheben, dann den Import bestätigen.",
+      "strategyHint": "Bei gleichem Namen bleibt die lokale Einstellung erhalten.",
+      "replaceHint": "Nur gleichnamige Einträge aus der Datei ersetzen. Alle anderen bleiben unverändert.",
+      "preview": "Import prüfen",
+      "reviewTitle": "Importvorschau",
+      "editImport": "Zurück zum Bearbeiten",
+      "noChanges": "Keine Änderungen zum Importieren.",
       "previewLoading": "Vorschau wird erstellt…",
       "importLoading": "Import läuft…",
       "exported": "Konfiguration exportiert.",
@@ -7715,14 +7934,6 @@
       "storage": "Datenumfang: Der lokale Import liest GitHub-Anmeldesitzungen aus VS Code, der Wechsel aktualisiert dieselben Einträge; OAuth, Token-Import, lokale Importprüfung und Quotenaktualisierung rufen offizielle GitHub-APIs mit den erforderlichen Auth-Feldern auf. state.vscdb und Systemschlüssel werden nicht hochgeladen."
     }
   },
-  "runtime": {
-    "installedVersion": {
-      "loading": "Installierte Version wird erkannt",
-      "missing": "Keine installierte Version erkannt",
-      "detecting": "Erkennung",
-      "notFound": "Keine Version erkannt"
-    }
-  },
   "dashboard": {
     "title": "Account-Dashboard",
     "apiRelay": {
@@ -7798,6 +8009,11 @@
     }
   },
   "quickSettings": {
+    "sections": {
+      "refresh": "Aktualisierung",
+      "config": "Konfiguration",
+      "alert": "Warnungen"
+    },
     "codexWindow": {
       "orDivider": "Eine Bedingung genügt"
     },
@@ -8086,7 +8302,7 @@
       "invalidResponse": "Devin hat eine unvollständige Antwort gesendet. Versuche es erneut."
     },
     "token": {
-      "desc": "Fügen Sie Ihr Devin-Devin-Access-Token oder exportierte JSON-Daten ein.",
+      "desc": "Fügen Sie Ihr Devin-Zugriffstoken oder exportierte JSON-Daten ein.",
       "requiredFields": "Pflichtfeld: github_access_token (API Key)"
     },
     "import": {
@@ -8109,9 +8325,9 @@
       "plan": "Tag​"
     },
     "usageSummary": {
-      "dailyQuota": "Tägliche Quotennutzung",
-      "weeklyQuota": "Wöchentliche Quotennutzung",
-      "extraUsageBalance": "Zusätzliches Nutzungsguthaben",
+      "dailyQuota": "Tagesverbrauch",
+      "weeklyQuota": "Wochenverbrauch",
+      "extraUsageBalance": "Zusatzguthaben",
       "autoRecharge": "Automatische Aufladung",
       "remaining": "{{value}} verbleibend"
     },
@@ -8119,9 +8335,9 @@
     "injectSuccess": "Wechsel abgeschlossen. Devin wird gestartet.",
     "injectRequireClose": "Bitte schließen Sie Devin vor dem Wechsel.",
     "flowNotice": {
-      "title": "Devin-Devin-Kontoleitfaden (zum Auf-/Zuklappen klicken)",
+      "title": "Hinweise zu Devin-Konten",
       "desc": "Für den Kontowechsel muss der lokale VS-Code-Auth-Speicher gelesen und der System-Anmeldedienst zum Entschlüsseln und Zurückschreiben verwendet werden; die Datenverarbeitung erfolgt nur lokal.",
-      "inject": "Ein-Klick-Wechsel: Dieses Tool liest das lokale Verschlüsselungsmaterial von Devin (DPAPI/Keychain/Secret Service), entschlüsselt die Auth-Sitzung in state.vscdb, ersetzt das Devin-Devin-Token und verschlüsselt sie erneut – alles lokal auf deinem Gerät.",
+      "inject": "Ein-Klick-Wechsel: Dieses Tool liest das lokale Verschlüsselungsmaterial von Devin (DPAPI/Keychain/Secret Service), entschlüsselt die Auth-Sitzung in state.vscdb, ersetzt das Devin-Token und verschlüsselt sie erneut – alles lokal auf deinem Gerät.",
       "reason": "Berechtigungsumfang: Lesen der VS-Code-Auth-Datenbank (state.vscdb) und Aufruf der System-Verschlüsselung (Windows DPAPI / macOS Keychain / Linux Secret Service) zum Entschlüsseln und Zurückschreiben.",
       "storage": "Lesebereich: Es werden nur Devin-Login-Sitzungsdaten verarbeitet; alle Prozesse werden lokal ausgeführt."
     }
@@ -8211,6 +8427,7 @@
   "cursor": {
     "deviceBoundLogin": "Diese Anmeldung verwendet einen Geräteschlüssel. Melde dich in der offiziellen Cursor-App an und verwende die Sitzung dort.",
     "subscription": "Abonnement",
+    "authId": "Authentifizierungs-ID · {{id}}",
     "injectToCursor": "Zu Cursor wechseln",
     "quota": {
       "weeklyUsage": "Wochennutzung",
@@ -8839,16 +9056,7 @@
       "jsonOnlyPlaceholder": "Vollständiges Trae-CN-JSON..."
     },
     "checkin": {
-      "modalTitle": "Täglicher Check-in",
-      "durationMs": "{{ms}} ms",
-      "durationSeconds": "{{seconds}} s",
-      "durationTitle": "Gesamte Check-in-Zeit",
-      "logSuccess": "Erfolgreich ({{done}}/{{total}})",
-      "logPartial": "Teilweise ({{done}}/{{total}})",
-      "logIncomplete": "Unvollständig",
-      "detailSuccess": "Eingecheckt",
-      "detailAlreadyClaimed": "Heute bereits erhalten",
-      "detailError": "Check-in-Fehler"
+      "modalTitle": "Täglicher Check-in"
     }
   },
   "codebuddyCli": {
@@ -9174,6 +9382,10 @@
       "retained": "Testunterhaltung behalten",
       "cleanupFailed": "Löschen fehlgeschlagen. Die Unterhaltung kann später manuell entfernt werden.",
       "protocolFailure": "Protokollprüfung unvollständig. Erneut versuchen oder Kontoberechtigung prüfen.",
+      "freeQuotaFailed": "Kostenloses Kontingent konnte nicht geladen werden",
+      "freeQuotaRemain": "{{percent}} % kostenloses Kontingent übrig",
+      "freeQuotaReset": ", wird in {{duration}} zurückgesetzt",
+      "freeQuotaExhausted": "Kostenloses Kontingent vorübergehend aufgebraucht",
       "open": "Modelle testen"
     },
     "probeNotice": {
@@ -9493,7 +9705,7 @@
     "selectPlatform": "Plattform wechseln",
     "currentAccount": "Aktuell",
     "recommendedAccount": "Empfohlenes Konto",
-    "accountPreview": "Kontovorschau",
+    "accountPreview": "Vorschau",
     "plan": "Tarif",
     "cycle": "Zyklus",
     "status": "Zustand",
@@ -9523,6 +9735,7 @@
       "switchFailed": "Wechsel fehlgeschlagen: {{error}}",
       "stopInstanceBeforeSwitch": "Instanz vor dem Kontowechsel stoppen",
       "pinFailed": "Anheftungsstatus konnte nicht aktualisiert werden: {{error}}",
+      "saveCloseFailed": "Die Einstellung zum Schließen konnte nicht gespeichert werden. {{error}}",
       "closeFailed": "Schließen fehlgeschlagen: {{error}}"
     },
     "hiddenNotification": {
@@ -9651,6 +9864,16 @@
     "exportFailed": "Export fehlgeschlagen. Prüfen Sie den Speicherort und versuchen Sie es erneut."
   },
   "logViewer": {
+    "compact": "Kompakte Protokollansicht",
+    "moveHint": "Zum Verschieben die Titelleiste ziehen oder die Pfeiltasten verwenden. Mit Umschalt und Pfeiltasten die Größe ändern.",
+    "follow": "Ende folgen",
+    "pause": "Mitlauf pausieren",
+    "latest": "Zum Ende",
+    "lineLimit": "Zeilen",
+    "openDirectory": "Protokollordner öffnen",
+    "copyPath": "Pfad der Protokolldatei kopieren",
+    "copyLogs": "Protokoll kopieren",
+    "clearOutput": "Ansicht leeren",
     "previewTruncated": "Nur das letzte 1 MiB des Protokolls wird angezeigt. Die Originaldatei bleibt unverändert.",
     "fileLabel": "Logdatei",
     "levelLabel": "Stufe",
@@ -9719,9 +9942,10 @@
       "limit": "Keine Bild- oder Videogenerierung",
       "custom": "Eigene"
     },
-    "eyebrow": "Vermittler",
+    "partner": "Offizieller Cockpit-Partner",
     "title": "APIKEY.FUN Relay",
-    "description": "Der offizielle Cockpit-Partner-Relay bietet stabilen, offenen und kosteneffizienten API-Zugriff auf Large Models. Unterstützt werden führende Modelle wie Claude, ChatGPT, Grok, Gemini, Zhipu GLM, Kimi und DeepSeek; die Nutzung eignet sich für eine einheitliche Konfiguration in Codex, Gemini CLI, Claude Code und weiteren Entwicklerwerkzeugen. Über den exklusiven Cockpit-Link registriert erhalten Sie dauerhaft bis zu 5% Rabatt auf Aufladungen.",
+    "description": "Ein API-Key für Claude, ChatGPT, Gemini und mehr",
+    "descriptionShort": "Mehrere Modelle",
     "register": "Exklusiver Link",
     "docs": "Offizielle Doku",
     "viewNow": "Jetzt ansehen",
@@ -10651,7 +10875,8 @@
       "empty": "Keine Nutzung für die gewählten Filter.",
       "page": "Seite {{page}} von {{total}}",
       "hourly": "Nutzung pro Stunde",
-      "unknownTime": "Zeit nicht erfasst"
+      "unknownTime": "Zeit nicht erfasst",
+      "tab": "Pro Minute"
     },
     "context": {
       "requestContext": "Anfragekontext",
@@ -10728,7 +10953,8 @@
     "actions": {
       "refresh": "Aktualisieren",
       "rebuild": "Neu scannen",
-      "backToAccounts": "Zurück zu Konten"
+      "backToAccounts": "Zurück zu Konten",
+      "settings": "Dateneinstellungen"
     },
     "rebuildConfirm": {
       "title": "Vollständiger Neuscan",
@@ -10786,7 +11012,7 @@
     "empty": {
       "title": "Keine Token-Nutzung für aktuelle Filter gefunden",
       "desc": "Wechseln Sie den Zeitraum auf „Gesamter Zeitraum“ oder klicken Sie nach der Nutzung von Antigravity auf Aktualisieren.",
-      "dirMissing": "Antigravity-Datenverzeichnis wurde nicht gefunden. Bitte prüfen Sie den Pfad oben.",
+      "dirMissing": "Antigravity-Datenordner nicht gefunden. Bitte den Pfad prüfen.",
       "noRows": "Keine passenden Daten"
     },
     "errors": {
@@ -10941,22 +11167,29 @@
       }
     },
     "forecast": {
-      "title": "Antigravity-Kontingentprognose",
+      "title": "Kontingent für die nächsten 14 Tage",
       "basis": "Pro-Konten · Token-Äquivalente für Gemini 4 Hydrogen",
       "assumptions": "Die Schätzung basiert auf der zuordenbaren Gemini-Nutzung der letzten 14 vollständigen Tage in Ortszeit. Sie geht von einem gleichmäßigen Bedarf aus und berücksichtigt je Kontingentfenster nur den nächsten gemeldeten Reset.",
+      "method": "Berechnung",
+      "knownCoverage": "Bekannte Deckung",
       "demand": "Geschätzter Bedarf",
       "covered": "Voraussichtlich gedeckter Bedarf",
       "statusCovered": "Mit bekanntem Kontingent abdeckbar",
       "statusUnknown": "Künftiges Kontingent unbekannt",
       "statusGap": "Geschätzte Unterdeckung",
       "todaySlots": "Heute nach Zeitfenster",
-      "needHistory": "Für die Schätzung von Bedarf und Deckung werden mehr zuordenbare Nutzungsdaten von Pro-Konten und beobachtete Änderungen in beiden Kontingentfenstern benötigt.",
-      "needQuota": "Für Pro-Konten sind keine aktuellen Messwerte für das 5-Stunden- und das Wochenkontingent verfügbar.",
+      "needHistory": "Für die letzten 14 Tage fehlen Angaben zur Gemini-Nutzung oder zu Kontingentänderungen der Pro-Konten. Aktualisiere die Kontingente nach der Nutzung in der Kontoübersicht.",
+      "needQuota": "Für kein Pro-Konto liegen aktuelle Werte für das 5-Stunden- und das Wochenkontingent vor.",
       "failed": "Die Daten für die Kontingentprognose konnten nicht geladen werden.",
       "splits": "Geschätzte Beiträge je Konto",
       "resets": "Gemeldete Resets",
       "missingAccounts": "Für einige Konten konnten die Kontingentfenster nicht bestätigt werden.",
-      "shortReset": "Reset des 5-Stunden-Kontingents"
+      "shortReset": "Reset des 5-Stunden-Kontingents",
+      "tab": "Kontingentprognose",
+      "unavailable": "Deckung noch nicht abschätzbar",
+      "todayDemand": "Restbedarf für heute",
+      "dailyDemand": "Geschätzter Tagesbedarf",
+      "weeklyReset": "Wöchentliche Rücksetzung"
     }
   },
   "t3code": {
@@ -11487,6 +11720,8 @@
       "sync": "Synchronisieren",
       "warningsTitle": "Warnungen",
       "resetFilters": "Filter zurücksetzen",
+      "emptyMcp": "Noch keine MCP-Server",
+      "emptySkills": "Noch keine Skills",
       "noMatchingTitle": "Keine Treffer"
     },
     "mcp": {
@@ -11558,6 +11793,8 @@
       "unconfigured": "Nicht konfiguriert",
       "installed": "Installiert",
       "install": "Installieren",
+      "installedFirst": "Installierte zuerst",
+      "mostPlatforms": "Meiste Plattformen",
       "addSkill": "Skill hinzufügen",
       "addEnable": "Hinzufügen und aktivieren",
       "enableTo": "Aktivieren in…",
@@ -11671,6 +11908,9 @@
     "modalSubtitle": "Isolierte Remote-SSH-Umgebungen für unabhängiges Umschalten von Codex, Claude Code und Antigravity verwalten.",
     "savedServers": "Konfigurierte SSH-Server",
     "newServer": "Neu",
+    "statusSaveFailed": "Vorgang abgeschlossen. Lokaler Status konnte nicht gespeichert werden. {{error}}",
+    "modeConfigShort": "SSH-Kürzel",
+    "deleteServer": "Lokale Verbindungseinstellungen für „{{name}}“ löschen?",
     "emptyList": "Noch keine SSH-Server konfiguriert. Formular ausfüllen oder aus ~/.ssh/config importieren.",
     "currentlyActive": "Aktiv",
     "enterEnv": "Wechseln",

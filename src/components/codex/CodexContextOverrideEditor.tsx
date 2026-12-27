@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SingleSelectDropdown } from "../SingleSelectDropdown";
 import { deriveAutoCompactTokenLimitInput } from "../../utils/codexModelContext";
@@ -14,6 +14,7 @@ interface CodexContextOverrideEditorProps {
   contextWindow: string;
   compactLimit: string;
   disabled?: boolean;
+  validation?: { field: "contextWindow" | "compactLimit"; message: string } | null;
   onChange: (value: {
     enabled: boolean;
     contextWindow: string;
@@ -60,8 +61,17 @@ export function CodexContextOverrideEditor({
   contextWindow,
   compactLimit,
   disabled = false,
+  validation,
   onChange,
 }: CodexContextOverrideEditorProps) {
+  const contextInput = useRef<HTMLInputElement>(null);
+  const compactInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!validation) return;
+    const input = validation.field === "contextWindow" ? contextInput.current : compactInput.current;
+    input?.scrollIntoView({ block: "center" });
+    input?.focus({ preventScroll: true });
+  }, [validation]);
   const { t } = useTranslation();
   // Editing intent must not be inferred from numbers that may still match a preset.
   const [customEditing, setCustomEditing] = useState(false);
@@ -124,6 +134,8 @@ export function CodexContextOverrideEditor({
               className="form-input"
               min={1}
               step={1}
+              ref={contextInput}
+              aria-invalid={validation?.field === "contextWindow" || undefined}
               value={contextWindow}
               onChange={(event) => {
                 setCustomEditing(true);
@@ -144,6 +156,9 @@ export function CodexContextOverrideEditor({
               }}
               disabled={disabled}
             />
+            {validation?.field === "contextWindow" && (
+              <span role="alert" className="codex-quick-config-field__error">{validation.message}</span>
+            )}
           </label>
           <label>
             <span>
@@ -154,6 +169,8 @@ export function CodexContextOverrideEditor({
               className="form-input"
               min={1}
               step={1}
+              ref={compactInput}
+              aria-invalid={validation?.field === "compactLimit" || undefined}
               value={compactLimit}
               placeholder={t("codex.contextOverride.automatic", "自动")}
               onChange={(event) => {
@@ -171,6 +188,9 @@ export function CodexContextOverrideEditor({
               }}
               disabled={disabled}
             />
+            {validation?.field === "compactLimit" && (
+              <span role="alert" className="codex-quick-config-field__error">{validation.message}</span>
+            )}
           </label>
         </div>
       )}

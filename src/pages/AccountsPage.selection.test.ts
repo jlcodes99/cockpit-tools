@@ -42,6 +42,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
     '../components/antigravity/AntigravityCompactQuotas': {},
+    '../components/antigravity/CompactGroupColorPicker': {},
     '../components/AntigravityLaunchDialog': {},
     '../components/codex/CodexPlatformLaunch': {},
     '../components/antigravity/AntigravityAccountProxyButton': {},

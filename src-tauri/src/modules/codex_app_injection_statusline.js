@@ -2,7 +2,7 @@
 (() => {
   const root = window.__cockpitCodexInjection || (window.__cockpitCodexInjection = {});
   const ownSelector = '[data-cockpit-quota-footer], [data-cockpit-quota-details], [data-cockpit-quota-style]';
-  if (root.statuslineVersion !== 26) {
+  if (root.statuslineVersion !== 27) {
     root.activity?.remove();
     root.activity = null;
     root.observer?.disconnect();
@@ -28,7 +28,7 @@
     root.nativeSpeedState = null;
     root.visibleModelFooter = null;
     usageDialog.reset(root);
-    root.statuslineVersion = 26;
+    root.statuslineVersion = 27;
   }
   const staleBalanceRoot = window.__cockpitDeepSeekBalance;
   if (staleBalanceRoot) {
@@ -340,6 +340,7 @@
     const cache = cacheMeasurement === null ? missingLabel : formatCachePercent(cacheMeasurement);
     const averageCache = cache;
     const fields = [];
+    let scopedQuota = false;
     if (platform) {
       for (const item of platform.fields) {
         const hint = [platform.direct.account, item.label, item.value, platform.direct.updatedText].filter(Boolean).join(' · ');
@@ -378,17 +379,34 @@
         { tone: quotaTone(grokBadgePercent,'grok'), unknown: !Number.isFinite(grokBadgePercent) }));
     } else {
       const readError = !root.refreshing && usageLabels[usageState.__quotaReadError];
-      if (Number.isFinite(fiveHourPercent)) {
-        fields.push(metricField('five-hour', fiveHourLabel, Math.round(fiveHourPercent) + '%', readError || usageLabels.aggregateHint,
-          { tone: quotaTone(fiveHourPercent), stale: Boolean(readError) }));
-      }
-      if (Number.isFinite(weeklyPercent)) {
-        fields.push(metricField('weekly', weeklyLabel, Math.round(weeklyPercent) + '%', readError || usageLabels.aggregateHint,
-          { tone: quotaTone(weeklyPercent), stale: Boolean(readError) }));
-      }
-      if (!fields.length) {
-        fields.push(metricField('five-hour', fiveHourLabel, missingLabel, readError || quotaEmptyLabel, { unknown: true }));
-        fields.push(metricField('weekly', weeklyLabel, missingLabel, readError || quotaEmptyLabel, { unknown: true }));
+      const choice = usageDialog.footerChoice(root);
+      const pinned = choice?.selected?.driver === 'codex' ? choice.selected : null;
+      const scope = pinned ? usageLabels.choicePinned : choice || (!remote && accountCount > 1) ? usageLabels.choicePool : '';
+      const hint = pinned ? usageLabels.choiceHint : usageLabels.aggregateHint;
+      scopedQuota = Boolean(scope);
+      if (choice?.readFailed) {
+        fields.push(metricField('choice', '', missingLabel, usageLabels.choiceFailed, { unknown:true }));
+      } else if (pinned?.paused || pinned?.unavailable) {
+        fields.push(metricField('choice', scope, pinned.paused ? usageLabels.choicePaused : missingLabel,
+          usageLabels.choiceUnavailable, { unknown:true }));
+      } else if (usageDialog.choiceExhausted(pinned, selectedModel)) {
+        fields.push(metricField('choice', scope, usageLabels.choiceExhausted, usageLabels.choiceExhaustedHint,
+          { tone:'critical' }));
+      } else {
+        const stale = pinned ? pinned.stale : Boolean(readError);
+        const windows = [['five-hour',fiveHourLabel,pinned ? pinned.fiveHour : fiveHourPercent],
+          ['weekly',weeklyLabel,pinned ? pinned.weekly : weeklyPercent]];
+        for (const [key, label, percent] of windows) {
+          if (!Number.isFinite(percent)) continue;
+          fields.push(metricField(key, !fields.length && scope ? scope + ' · ' + label : label, formatPercent(percent),
+            stale ? (pinned ? usageLabels.providerQuotaStale : readError) : hint,
+            { tone: stale && pinned ? null : quotaTone(percent), stale }));
+        }
+        if (!fields.length) {
+          fields.push(metricField('five-hour', scope || fiveHourLabel, missingLabel,
+            pinned ? usageLabels.choiceHint : readError || quotaEmptyLabel, { unknown:true }));
+          if (!scope) fields.push(metricField('weekly', weeklyLabel, missingLabel, readError || quotaEmptyLabel, { unknown:true }));
+        }
       }
     }
     // Keep summary numbers compact without rounding cache hit rates upward.
@@ -400,7 +418,7 @@
       field.fill = context.percent ?? '';
       fields.splice(1, 0, field);
     }
-    let quotaFieldCount = platform || antigravityQuota || relay ? 1 : fields.length;
+    let quotaFieldCount = platform || antigravityQuota || relay || scopedQuota ? 1 : fields.length;
     const cacheShort = compactMetric(cache);
     const sampleTime = rate !== null ? new Date(measured.observedAtMs).toLocaleString() : '';
     if (rate !== null) fields.push(metricField('speed', '', speedValue, usageLabels.speedHint

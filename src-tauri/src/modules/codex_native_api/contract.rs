@@ -453,6 +453,13 @@ pub struct WorkbuddyDelegateSelection {
 pub type RouteCommit<'a> = BoxFuture<'a, Option<crate::models::codex_local_access::CodexSessionAffinity>>;
 
 pub trait Host: Send + Sync + 'static {
+    /// The pool may suppress a composer sample without rerouting the user's turn.
+    fn composer_prediction_allowed<'a>(
+        &'a self, _source: Option<&'a str>, _target: &'a Route,
+    ) -> BoxFuture<'a, Result<bool, ServiceError>> {
+        Box::pin(async { Ok(true) })
+    }
+
     /// Only a confirmed pool removal retires a manual choice. A paused,
     /// temporarily unavailable or incompatible member is still in the pool.
     fn thread_choice_removed<'a>(

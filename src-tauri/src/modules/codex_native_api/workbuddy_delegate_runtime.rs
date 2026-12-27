@@ -50,7 +50,8 @@ const START_TIMEOUT: Duration = Duration::from_secs(45);
 const COMPACT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const TURN_QUEUE_TIMEOUT: Duration = Duration::from_secs(120);
 pub(super) const TOOL_IDLE: Duration = Duration::from_secs(30 * 60);
-const READY_IDLE: Duration = Duration::from_secs(15 * 60);
+const ANTIGRAVITY_READY_IDLE: Duration = Duration::from_secs(60 * 60);
+const WORKBUDDY_READY_IDLE: Duration = Duration::from_secs(15 * 60);
 const PROCESS_GROUP_GRACE: Duration = Duration::from_millis(300);
 static METADATA_SLOTS: Semaphore = Semaphore::const_new(2);
 
@@ -311,17 +312,17 @@ impl Core {
         self.activity_kind = kind;
     }
 
-    fn expired_at(&self, now: Instant) -> bool {
-        let idle = now.saturating_duration_since(self.last_activity);
-        if self.pending.values().any(|call| call.delivered.is_none()) {
-            idle >= TOOL_IDLE
+    fn expired_at(&self, now: Instant, antigravity: bool) -> bool {
+        let timeout = if self.pending.values().any(|call| call.delivered.is_none()) {
+            TOOL_IDLE
         } else if self.compacting {
-            idle >= COMPACT_TIMEOUT
+            COMPACT_TIMEOUT
         } else if self.ready {
-            idle >= READY_IDLE
+            if antigravity { ANTIGRAVITY_READY_IDLE } else { WORKBUDDY_READY_IDLE }
         } else {
-            idle >= self.turn_idle_timeout
-        }
+            self.turn_idle_timeout
+        };
+        now.saturating_duration_since(self.last_activity) >= timeout
     }
 }
 
@@ -1672,7 +1673,7 @@ impl Actor {
                     _ = observe_owned_leader_exit(&mut child, pid) => break Some("child_exit"),
                     _ = interval.tick() => {
                         let core = monitor_actor.core.lock().unwrap_or_else(|e| e.into_inner());
-                        if core.expired_at(Instant::now()) { break Some("idle"); }
+                        if core.expired_at(Instant::now(), monitor_actor.antigravity) { break Some("idle"); }
                     }
                 }
             };

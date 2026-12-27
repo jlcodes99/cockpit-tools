@@ -258,6 +258,7 @@ pub(super) fn speed(
     if endpoint.display_only && endpoint.version < 1 {
         return SpeedRead {
             binding: Some(endpoint.binding.clone()),
+            account_choice: None,
             selection,
             result: Ok(None),
             transient_failure: false,
@@ -317,6 +318,7 @@ pub(super) fn speed(
     let transient_failure = result.is_err();
     SpeedRead {
         binding: Some(endpoint.binding.clone()),
+        account_choice: None,
         selection,
         result,
         transient_failure,

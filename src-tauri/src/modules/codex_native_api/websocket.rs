@@ -517,7 +517,7 @@ async fn run(
                                     if !reconnect {
                                         let mut wire_headers = prepared.headers.clone();
                                         let opening = prepared.execution.clone();
-                                        let mut wire_body = opening.run(prepare_ws_body(&state, &mut prepared, &mut wire_headers)).await?;
+                                        let mut wire_body = opening.run(prepare_ws_body(&state, &mut prepared, &mut wire_headers, &mut tracker.field_compat)).await?;
                                         tracker.field_compat.apply(&prepared.route, &mut wire_body);
                                         if super::multi_agent_compat::is_codex_client(
                                             client_headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("")
@@ -892,6 +892,9 @@ async fn run(
                                     if upstream_http {
                                         let id = target.unwrap().to_owned();
                                         let incomplete = history.interrupted(&prepared, &id)?;
+                                        tracing::info!(target: "codex_api", request_id=tracker.diagnostic_request_id(),
+                                            upstream="http", phase="interrupted_locally", visible_output=observation.visible_product,
+                                            "[NativeAPI][interrupt]");
                                         // Dropping the boxed HTTP body cancels this turn only. Never
                                         // promote a local interruption to a durable completed response.
                                         upstream_events.clear();
@@ -918,6 +921,9 @@ async fn run(
                                             retain_after_write_loss(result, &mut upstream_stream, &mut upstream_events)?;
                                         }
                                         interrupt_pending = Some((steering.next_control_order(), body.get("event_id").cloned()));
+                                        tracing::info!(target: "codex_api", request_id=tracker.diagnostic_request_id(),
+                                            upstream="websocket", phase="awaiting_terminal", visible_output=observation.visible_product,
+                                            "[NativeAPI][interrupt]");
                                     }
                                 }
                                 _ => {
@@ -929,7 +935,11 @@ async fn run(
                     }
                 }
                 next = next_upstream_event(&mut upstream_stream, &mut upstream_events, upstream_http), if active || (!upstream_http && !upstream_lost && !upstream_idle_lost) => {
-                    upstream_deadline = tokio::time::Instant::now() + policy.websocket_idle_timeout;
+                    // A Pong only confirms the socket is alive. After an explicit
+                    // interrupt, only a protocol event can advance the pending turn.
+                    if interrupt_pending.is_none() || matches!(&next, Some(Ok(UpstreamMessage::Text(_)))) {
+                        upstream_deadline = tokio::time::Instant::now() + policy.websocket_idle_timeout;
+                    }
                     let loss = match &next {
                         None | Some(Ok(UpstreamMessage::Close(None))) => true,
                         Some(Ok(UpstreamMessage::Close(Some(frame)))) => u16::from(frame.code) != 1009,
@@ -1158,6 +1168,8 @@ async fn run(
                             }
                             super::upstream_errors::normalize_response_error(&mut event);
                             if steering.interrupt_rejected(&event, interrupt_pending.as_ref()) {
+                                tracing::info!(target: "codex_api", request_id=tracker.diagnostic_request_id(),
+                                    upstream="websocket", phase="interrupt_rejected", "[NativeAPI][interrupt]");
                                 if let Some((_, Some(id))) = interrupt_pending.take() {
                                     if event.get("event_id").is_none() { event["event_id"] = id; }
                                 }
@@ -1227,7 +1239,7 @@ async fn run(
                                     let mut body = prepared
                                         .execution
                                         .clone()
-                                        .run(prepare_ws_body(&state, &mut prepared, &mut wire_headers))
+                                        .run(prepare_ws_body(&state, &mut prepared, &mut wire_headers, &mut tracker.field_compat))
                                         .await?;
                                     tracker.field_compat.apply(&prepared.route, &mut body);
                                     if tracker.field_compat.rejected_for(&prepared, &body, 400, &event) {
@@ -1415,6 +1427,12 @@ async fn run(
                                 }
                                 if wire_changed || wire.has_switch_notice() { text = event.to_string(); }
                                 if active && observation.terminal {
+                                    if interrupt_pending.is_some() {
+                                        tracing::info!(target: "codex_api", request_id=tracker.diagnostic_request_id(),
+                                            upstream="websocket", phase="terminal", success=observation.succeeded,
+                                            terminal=super::events::response_terminal_kind(&event),
+                                            visible_output=observation.visible_product, "[NativeAPI][interrupt]");
+                                    }
                                     steering.completed(event.pointer("/response/id").and_then(Value::as_str).or(response_id.as_deref()));
                                     if prepared.continuation_recovered {
                                         tracing::info!(target: "codex_api", "[NativeAPI][continuation] request_id={} recovery=finished success={} status={}",
@@ -1450,6 +1468,15 @@ async fn run(
             }
         }
     }).await;
+    if let Err(error) = &result {
+        if active && !observation.terminal {
+            tracing::info!(target: "codex_api", request_id=tracker.diagnostic_request_id(),
+                upstream=if upstream_http { "http" } else if upstream_local { "local" } else { "websocket" },
+                interrupt_pending=interrupt_pending.is_some(), response_started=response_id.is_some(),
+                visible_output=observation.visible_product, code=error.code, status=error.status,
+                "[NativeAPI][stream_ended_before_terminal]");
+        }
+    }
     if state.stop.stopped() {
         if let Err(error) = result {
             tracker.fail(&error).await;
@@ -1743,7 +1770,7 @@ async fn open_response(
         }
         let mut headers = prepared.headers.clone();
         let opening = prepared.execution.clone();
-        let mut wire_body = opening.run(prepare_ws_body(state, prepared, &mut headers)).await?;
+        let mut wire_body = opening.run(prepare_ws_body(state, prepared, &mut headers, &mut tracker.field_compat)).await?;
         tracker.field_compat.apply(&prepared.route, &mut wire_body);
         let parent = state.reasoning_proofs.parent(prepared, &wire_body);
         prepared.reasoning_ceiling_proof = opening
@@ -2508,6 +2535,7 @@ async fn prepare_ws_body(
     state: &AppState,
     prepared: &mut Prepared,
     headers: &mut HeaderMap,
+    budget: &mut super::request_compat::Budget,
 ) -> Result<Value, ServiceError> {
     if prepared.route.chatgpt_plan {
         return Err(ServiceError::new(
@@ -2516,7 +2544,7 @@ async fn prepare_ws_body(
             "ChatGPT plan accounts support HTTP Responses inference only",
         ));
     }
-    let mut body = super::anthropic_compact::expand_wire(state,prepared.body.clone()).await?;
+    let mut body = super::anthropic_compact::expand_wire(state, budget.attempt_body(prepared)).await?;
     if prepared.route.chatgpt {
         body["store"] = Value::Bool(false);
         body["stream"] = Value::Bool(true);

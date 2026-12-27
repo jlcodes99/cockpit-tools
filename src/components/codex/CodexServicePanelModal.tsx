@@ -1,5 +1,11 @@
-import { Copy, Eye, EyeOff, X } from "lucide-react";
-import type { ReactNode } from "react";
+import "../../pages/CodexAccountDialogs.css";
+import "./CodexServicePanelModal.css";
+import { Check, Copy, Eye, EyeOff, X } from "lucide-react";
+import { useRef, type ReactNode } from "react";
+import { useEscCloseTopmost } from "../../hooks/useEscClose";
+import { useModalFocusTrap } from "../../hooks/useModalFocusTrap";
+import { useClipboardFeedback } from "../../hooks/useClipboardFeedback";
+import { ModalErrorMessage } from "../ModalErrorMessage";
 import { useTranslation } from "react-i18next";
 
 export interface CodexServicePanelMetricItem {
@@ -36,6 +42,61 @@ interface CodexServicePanelModalProps {
   emptyDetailText?: string;
 }
 
+type ConnectionProps = Pick<CodexServicePanelModalProps,
+  "baseUrl" | "rawApiKey" | "apiKeyDisplay" | "apiKeyVisible" | "onToggleApiKeyVisible" | "connectionExtra"
+>;
+
+export function CodexServiceConnection({
+  baseUrl, apiKeyDisplay, rawApiKey, apiKeyVisible, onToggleApiKeyVisible, connectionExtra,
+}: ConnectionProps) {
+  const { t } = useTranslation();
+  const { copy, copied, failed } = useClipboardFeedback();
+  const copyButton = (item: "address" | "key", value: string | undefined) => {
+    const name = item === "address" ? t("codex.localAccess.baseUrl") : t("codex.localAccess.apiKey");
+    const label = [t("common.copy"), name].join(" · ");
+    return (
+      <button
+        type="button"
+        className="folder-icon-btn cockpit-api-icon-btn"
+        onClick={() => value && void copy(item, value)}
+        disabled={!value}
+        title={copied === item ? t("common.copied") : label}
+        aria-label={label}
+      >
+        {copied === item ? <Check size={14} /> : <Copy size={14} />}
+      </button>
+    );
+  };
+  return (
+    <section className="cockpit-api-connection-card">
+      <div className="cockpit-api-connection-row">
+        <span>{t("codex.localAccess.baseUrl")}</span>
+        <code title={baseUrl}>{baseUrl}</code>
+        {copyButton("address", baseUrl)}
+      </div>
+      <div className="cockpit-api-connection-row">
+        <span>{t("codex.localAccess.apiKey")}</span>
+        <code title={apiKeyVisible ? rawApiKey : undefined}>{apiKeyDisplay}</code>
+        <div className="cockpit-api-connection-actions">
+          {onToggleApiKeyVisible && (
+            <button
+              type="button"
+              className="folder-icon-btn cockpit-api-icon-btn"
+              onClick={onToggleApiKeyVisible}
+              title={apiKeyVisible ? t("codex.localAccess.hideKey") : t("codex.localAccess.showKey")}
+            >
+              {apiKeyVisible ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          )}
+          {copyButton("key", rawApiKey)}
+        </div>
+      </div>
+      <ModalErrorMessage message={failed ? t("common.copyFailed") : null} />
+      {connectionExtra}
+    </section>
+  );
+}
+
 export function CodexServicePanelModal({
   open,
   title,
@@ -53,19 +114,27 @@ export function CodexServicePanelModal({
   emptyDetailText,
 }: CodexServicePanelModalProps) {
   const { t } = useTranslation();
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(dialog, open);
+  useEscCloseTopmost(open, onClose, dialog);
   if (!open) return null;
 
   return (
     <div className="modal-overlay">
       <div
-        className="modal-content cockpit-api-panel-modal"
+        className="modal-content codex-account-dialog codex-service-details"
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="modal-header cockpit-api-panel-header">
-          <div>
+        <div className="modal-header">
+          <div className="codex-service-details-heading">
             <h2>{title}</h2>
             {subtitle ? (
-              <span className="cockpit-api-panel-subtitle">{subtitle}</span>
+              <span className="workspace-truncate" title={subtitle}>{subtitle}</span>
             ) : null}
           </div>
           <button
@@ -77,97 +146,43 @@ export function CodexServicePanelModal({
           </button>
         </div>
 
-        <div className="cockpit-api-panel-body">
-          <section className="cockpit-api-connection-card">
-            <div className="cockpit-api-connection-row">
-              <span>{t("codex.localAccess.baseUrl", "地址")}</span>
-              <code title={baseUrl}>{baseUrl}</code>
-              <button
-                type="button"
-                className="folder-icon-btn cockpit-api-icon-btn"
-                onClick={() =>
-                  void navigator.clipboard.writeText(baseUrl).catch(() => {})
-                }
-                title={t("common.copy", "复制")}
-              >
-                <Copy size={14} />
-              </button>
-            </div>
-            <div className="cockpit-api-connection-row">
-              <span>{t("codex.localAccess.apiKey", "密钥")}</span>
-              <code title={apiKeyVisible ? rawApiKey || "" : ""}>
-                {apiKeyDisplay}
-              </code>
-              <div className="cockpit-api-connection-actions">
-                {onToggleApiKeyVisible ? (
-                  <button
-                    type="button"
-                    className="folder-icon-btn cockpit-api-icon-btn"
-                    onClick={onToggleApiKeyVisible}
-                    title={
-                      apiKeyVisible
-                        ? t("codex.localAccess.hideKey", "隐藏密钥")
-                        : t("codex.localAccess.showKey", "显示密钥")
-                    }
-                  >
-                    {apiKeyVisible ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="folder-icon-btn cockpit-api-icon-btn"
-                  onClick={() =>
-                    void navigator.clipboard.writeText(rawApiKey || "").catch(() => {})
-                  }
-                  title={t("common.copy", "复制")}
-                  disabled={!rawApiKey}
-                >
-                  <Copy size={14} />
-                </button>
-              </div>
-            </div>
-            {connectionExtra}
-          </section>
+        <div className="modal-body">
+          <CodexServiceConnection
+            baseUrl={baseUrl}
+            apiKeyDisplay={apiKeyDisplay}
+            rawApiKey={rawApiKey}
+            apiKeyVisible={apiKeyVisible}
+            onToggleApiKeyVisible={onToggleApiKeyVisible}
+            connectionExtra={connectionExtra}
+          />
 
-          {coreMetrics.length > 0 && <section className="cockpit-api-summary-grid compact">
+          {coreMetrics.length > 0 && <section className="codex-service-detail-totals">
             {coreMetrics.map((item) => (
-              <div
-                className="cockpit-api-stat-card cockpit-api-stat-card-center"
-                key={item.key}
-              >
-                <span className="cockpit-api-card-label">{item.label}</span>
+              <div key={item.key}>
+                <span className="codex-service-field-label">{item.label}</span>
                 <strong>{item.value}</strong>
                 {item.meta ? <small>{item.meta}</small> : null}
               </div>
             ))}
           </section>}
 
-          <section className="cockpit-api-panel-section">
-            <div className="cockpit-api-section-head">
-              <strong>
-                {t("codex.modelProviders.usage.rawFields", "服务数据")}
-              </strong>
-            </div>
-            <div className="cockpit-api-usage-card-grid">
-              {detailMetrics.length > 0 ? (
-                detailMetrics.map((item) => (
-                  <div className="cockpit-api-usage-card" key={item.key}>
-                    <span className="cockpit-api-card-label">{item.label}</span>
-                    <strong>{item.value}</strong>
-                    {item.rawKey ? <small>{item.rawKey}</small> : null}
+          <section className="codex-service-fields">
+            <h3>{t("codex.modelProviders.usage.rawFields")}</h3>
+            {detailMetrics.length ? (
+              <dl>
+                {detailMetrics.map(item => (
+                  <div key={item.key}>
+                    <dt title={item.rawKey}>{item.label}</dt>
+                    <dd dir="auto">{item.value}</dd>
                   </div>
-                ))
-              ) : (
-                <div className="cockpit-api-empty-row">
-                  {emptyDetailText || t("codex.cockpitApi.noStats", "暂无统计")}
-                </div>
-              )}
-            </div>
+                ))}
+              </dl>
+            ) : <p>{emptyDetailText || t("codex.cockpitApi.noStats")}</p>}
           </section>
         </div>
 
-        <div className="modal-footer cockpit-api-panel-footer">
-          {actions.map((action) => (
+        <div className="modal-footer">
+          {[...actions].sort((a, b) => Number(a.variant === "primary") - Number(b.variant === "primary")).map((action) => (
             <button
               key={action.key}
               className={`btn ${action.variant === "primary" ? "btn-primary" : "btn-secondary"}`}

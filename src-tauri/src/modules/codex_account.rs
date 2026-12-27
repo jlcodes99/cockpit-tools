@@ -31,6 +31,8 @@ use crate::modules::codex_config_format::read_codex_config_doc_from_str as parse
 include!("codex_account_windows_auth_store.rs");
 #[path = "../../../crates/cockpit-core/src/modules/codex_login_metadata.rs"]
 mod codex_login_metadata;
+#[path = "../../../crates/cockpit-core/src/modules/codex_reauth_identity.rs"]
+mod reauth_identity;
 include!("codex_account_projection.rs");
 include!("codex_account_runtime_switch.rs");
 include!("codex_account_import.rs");

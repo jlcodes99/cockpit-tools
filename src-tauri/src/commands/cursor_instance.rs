@@ -49,6 +49,12 @@ pub async fn cursor_get_instance_defaults() -> Result<modules::instance::Instanc
 
 #[tauri::command]
 pub async fn cursor_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("cursor", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::cursor_instance::load_instance_store()?;
     let default_dir = modules::cursor_instance::get_default_cursor_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();

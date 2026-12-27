@@ -1,14 +1,19 @@
+import { AccountRemovalDialog } from '../components/platform/AccountRemovalDialog';
+import { DialogFrame } from '../components/DialogFrame';
+import { CardCommands } from '../components/workspace/features/CardCommands';
+import { AccountListError } from '../components/AccountListError';
+import { OAuthCopyButton } from '../components/authorization/OAuthCopyButton';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
-import { AccountCard } from '../components/platform/AccountAppearance';
+import { AccountCard, AccountCardMeta, AccountTags } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
-import { useMemo, useCallback, Fragment, useRef, useState } from 'react';
+import { useMemo, useCallback, Fragment, useState } from 'react';
 import {
   Plus, RefreshCw, Download, Upload, Trash2, X, Globe, KeyRound, Database,
-  Copy, Check, RotateCw, LayoutGrid, List, Search,
+  Check, RotateCw, LayoutGrid, List, Search,
   Tag, Play, Eye, EyeOff, CircleAlert, ChevronDown, Terminal,
 } from 'lucide-react';
 import { AccountLastUsed } from '../components/AccountLastUsed';
@@ -20,12 +25,12 @@ import { emitCurrentAccountChanged } from '../utils/accountSyncEvents';
 import { TagEditModal } from '../components/TagEditModal';
 import { AccountTagFilterDropdown } from '../components/AccountTagFilterDropdown';
 import { ExportJsonModal } from '../components/ExportJsonModal';
-import { ModalErrorMessage } from '../components/ModalErrorMessage';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
 import { PaginationControls } from '../components/PaginationControls';
+import { SelectionCompare } from '../components/workspace/features/SelectionCompare';
+import { buildCodebuddyAccountPresentation } from '../presentation/platformAccountPresentation';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
 import { usePlatformAccountGroups } from '../hooks/usePlatformAccountGroups';
-import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import {
   CB_PACKAGE_CODE,
   CodebuddyAccount,
@@ -169,8 +174,6 @@ export function CodebuddyAccountsPage() {
   } = page;
 
   const grouping = usePlatformAccountGroups('codebuddy', () => toggleSelectAll(Array.from(selected)));
-  const tagConfirmRef = useRef<HTMLDivElement>(null);
-  useModalFocusTrap(tagConfirmRef, Boolean(tagDeleteConfirm));
 
   const toggleFilterTypeValue = useCallback((value: string) => {
     setFilterTypes((prev) => {
@@ -512,8 +515,6 @@ export function CodebuddyAccountsPage() {
       const displayEmail = getCodebuddyAccountDisplayEmail(account);
       const { label: planBadge, className: tierBadgeClass } = getCodebuddySuitePlanBadge('codebuddy', account);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-      const visibleTags = accountTags.slice(0, 2);
-      const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
       const isSelected = selected.has(account.id);
       const isCurrent = currentAccountId === account.id;
       return (
@@ -521,21 +522,15 @@ export function CodebuddyAccountsPage() {
           className={`ghcp-account-card ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''}`}>
           <div className="card-top">
             <div className="card-select">
-              <input type="checkbox" checked={isSelected} onChange={() => toggleSelect(account.id)} />
+              <input type="checkbox" aria-label={maskAccountText(displayEmail)} checked={isSelected} onChange={() => toggleSelect(account.id)} />
             </div>
             <span className="account-email" title={maskAccountText(displayEmail)}>{maskAccountText(displayEmail)}</span>
             {isCurrent && <span className="current-tag">{t('accounts.status.current', '当前')}</span>}
             <span className={`tier-badge ${tierBadgeClass}`}>{planBadge}</span>
           </div>
-          <div className="provider-account-proxy-row">
+          <AccountCardMeta tags={accountTags} mask={maskAccountText}>
             <ProviderAccountProxyButton platform={'codebuddy'} accountId={account.id} />
-          </div>
-          {accountTags.length > 0 && (
-            <div className="card-tags">
-              {visibleTags.map((tag, idx) => <span key={`${account.id}-${tag}-${idx}`} className="tag-pill">{tag}</span>)}
-              {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-            </div>
-          )}
+          </AccountCardMeta>
           <div className="ghcp-quota-section">
             {renderQuotaQuerySection(account, 'card')}
           </div>
@@ -547,20 +542,20 @@ export function CodebuddyAccountsPage() {
               formatDate={formatDate}
               refreshAt={getCodebuddyOfficialQuotaModel(account).updatedAt}
             />
-            <div className="card-actions">
+            <CardCommands className="card-actions">
               <button className="card-action-btn success" data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting}
                 title={t('common.shared.switchAccount', '切换账号')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
               <button type="button" className="card-action-btn" title={t('codebuddyCli.launch')} aria-label={t('codebuddyCli.launch')}
                 onClick={() => setCliAccountId(account.id)}><Terminal size={14} /></button>
-              <button className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
+              <button data-card-more className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
               <button className="card-action-btn" onClick={() => handleRefresh(account.id)} disabled={refreshing === account.id} title={t('common.shared.refreshQuota', '刷新')}>
                 <RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} />
               </button>
-              <button className="card-action-btn export-btn" onClick={() => handleExportByIds([account.id])} title={t('common.shared.export.title', '导出')}><Upload size={14} /></button>
-              <button className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
-            </div>
+              <button data-card-more className="card-action-btn export-btn" onClick={() => handleExportByIds([account.id])} title={t('common.shared.export.title', '导出')}><Upload size={14} /></button>
+              <button data-card-more className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
+            </CardCommands>
           </div>
         </AccountCard>
       );
@@ -574,22 +569,13 @@ export function CodebuddyAccountsPage() {
       const isCurrent = currentAccountId === account.id;
       return (
         <tr key={account.id} className={`${isCurrent ? 'current-row' : ''} ${isSelected ? 'selected-row' : ''}`}>
-          <td><input type="checkbox" checked={isSelected} onChange={() => toggleSelect(account.id)} /></td>
+          <td><input type="checkbox" aria-label={maskAccountText(displayEmail)} checked={isSelected} onChange={() => toggleSelect(account.id)} /></td>
           <td>
             <div className="table-email-cell">
               <span className="table-email" title={maskAccountText(displayEmail)}>{maskAccountText(displayEmail)}</span>
               {isCurrent && <span className="current-tag">{t('accounts.status.current', '当前')}</span>}
             </div>
-            {(account.tags?.length ?? 0) > 0 && (
-              <div className="card-tags">
-                {(account.tags || []).map((tag) => tag.trim()).filter(Boolean).slice(0, 2).map((tag, idx) => (
-                  <span key={`${account.id}-${tag}-${idx}`} className="tag-pill">{tag}</span>
-                ))}
-                {(account.tags || []).map((tag) => tag.trim()).filter(Boolean).length > 2 && (
-                  <span className="tag-pill more">+{(account.tags || []).map((tag) => tag.trim()).filter(Boolean).length - 2}</span>
-                )}
-              </div>
-            )}
+            <AccountTags tags={account.tags ?? []} mask={maskAccountText} />
           </td>
           <td><span className={`tier-badge ${tierBadgeClass}`}>{planBadge}</span></td>
           <td>
@@ -622,7 +608,6 @@ export function CodebuddyAccountsPage() {
         platform="codebuddy"
         active={activeTab}
         onTabChange={setActiveTab}
-        tabs={['overview', 'sessions', 'instances']}
       />
       {activeTab === 'instances' ? (
         <CodebuddyInstancesContent accountsForSelect={sortedAccounts} />
@@ -631,7 +616,7 @@ export function CodebuddyAccountsPage() {
       ) : (
         <>
       <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note">
-        <button type="button" className="ghcp-flow-notice-toggle" onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)}>
+        <button type="button" className="ghcp-flow-notice-toggle" aria-expanded={!isFlowNoticeCollapsed} onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)}>
           <div className="ghcp-flow-notice-title">
             <CircleAlert size={16} />
             <span>{t('codebuddy.flowNotice.title', 'CodeBuddy 账号管理说明（点击展开/收起）')}</span>
@@ -652,9 +637,9 @@ export function CodebuddyAccountsPage() {
       </div>
 
       {message && (
-        <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`}>
+        <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`} role={message.tone === 'error' ? 'alert' : 'status'}>
           {message.text}
-          <button onClick={() => setMessage(null)}><X size={14} /></button>
+          <button aria-label={t('common.close')} onClick={() => setMessage(null)}><X size={14} /></button>
         </div>
       )}
 
@@ -716,6 +701,8 @@ export function CodebuddyAccountsPage() {
 
       {(accounts.length > 0 || grouping.groups.length > 0) && (
         <AccountSelectionToolbar
+          comparison={<SelectionCompare rows={accounts} checked={selected} currentId={currentAccountId}
+            platform="codebuddy" mask={maskAccountText} present={account => buildCodebuddyAccountPresentation(account, t, true)} />}
           selectedCount={selected.size}
           allSelected={isAllPaginatedSelected}
           hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
@@ -738,9 +725,10 @@ export function CodebuddyAccountsPage() {
         />
       )}
 
+      <AccountListError error={page.accountListError} retry={page.retryAccountList} />
       {loading && accounts.length === 0 ? (
         <div className="loading-container"><RefreshCw size={24} className="loading-spinner" /><p>{t('common.loading', '加载中...')}</p></div>
-      ) : accounts.length === 0 ? (
+      ) : page.accountListError && accounts.length === 0 ? null : accounts.length === 0 ? (
         <div className="empty-state">
           <Globe size={48} />
           <h3>{t('common.shared.empty.title', '暂无账号')}</h3>
@@ -780,7 +768,7 @@ export function CodebuddyAccountsPage() {
           <table className="account-table">
             <thead>
               <tr>
-                <th style={{ width: 40 }}><input type="checkbox" checked={isAllPaginatedSelected} onChange={() => toggleSelectAll(paginatedIds)} /></th>
+                <th style={{ width: 40 }}><input type="checkbox" aria-label={t('common.selectPage')} checked={isAllPaginatedSelected} onChange={() => toggleSelectAll(paginatedIds)} /></th>
                 <th style={{ width: 240 }}>{t('common.shared.columns.email', '邮箱')}</th>
                 <th style={{ width: 120 }}>{t('common.shared.columns.plan', '套餐')}</th>
                 <th>{t('codebuddy.quotaQuery.sectionTitle', '配额查询')}</th>
@@ -802,7 +790,7 @@ export function CodebuddyAccountsPage() {
           <table className="account-table">
             <thead>
               <tr>
-                <th style={{ width: 40 }}><input type="checkbox" checked={isAllPaginatedSelected} onChange={() => toggleSelectAll(paginatedIds)} /></th>
+                <th style={{ width: 40 }}><input type="checkbox" aria-label={t('common.selectPage')} checked={isAllPaginatedSelected} onChange={() => toggleSelectAll(paginatedIds)} /></th>
                 <th style={{ width: 240 }}>{t('common.shared.columns.email', '邮箱')}</th>
                 <th style={{ width: 120 }}>{t('common.shared.columns.plan', '套餐')}</th>
                 <th>{t('codebuddy.quotaQuery.sectionTitle', '配额查询')}</th>
@@ -831,11 +819,11 @@ export function CodebuddyAccountsPage() {
 
       {showAddModal && (
         <div className="modal-overlay">
-            <div className="modal-content ghcp-add-modal platform-account-add-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('codebuddy.addAccount', '添加 CodeBuddy 账号')}</h2>
-              <button className="modal-close" onClick={closeAddModal}><X size={18} /></button>
-            </div>
+            <DialogFrame
+              className="modal-content ghcp-add-modal platform-account-add-modal"
+              title={t('codebuddy.addAccount', '添加 CodeBuddy 账号')}
+              onClose={closeAddModal}
+            >
             <div data-guide-methods className="modal-tabs">
               <button className={`modal-tab ${addTab === 'oauth' ? 'active' : ''}`} onClick={() => openAddModal('oauth')}><Globe size={14} /> {t('common.shared.addModal.oauth', '授权登录')}</button>
               <button className={`modal-tab ${addTab === 'token' ? 'active' : ''}`} onClick={() => openAddModal('token')}><KeyRound size={14} />{t('common.shared.addModal.token', 'Token / JSON')}</button>
@@ -871,20 +859,16 @@ export function CodebuddyAccountsPage() {
                       <div className="oauth-url-box">
                         <input
                           type="text"
-                          value={oauthUrl}
+                          aria-label={t('accounts.oauth.linkLabel')} value={oauthUrl}
                           readOnly
                           placeholder={t('codebuddy.oauthUrlInputPlaceholder', '可手动输入授权地址')}
                         />
-                        <button onClick={handleCopyOauthUrl}>
-                          {oauthUrlCopied ? <Check size={16} /> : <Copy size={16} />}
-                        </button>
+                        <OAuthCopyButton item="link" copied={oauthUrlCopied} onCopy={handleCopyOauthUrl} />
                       </div>
                       {!oauthUrl.includes('user_code=') && oauthUserCode && (
                         <div className="oauth-url-box">
-                          <input type="text" value={oauthUserCode} readOnly />
-                          <button onClick={handleCopyOauthUserCode}>
-                            {oauthUserCodeCopied ? <Check size={16} /> : <Copy size={16} />}
-                          </button>
+                          <input type="text" aria-label={t('common.shared.oauth.deviceCode')} value={oauthUserCode} readOnly />
+                          <OAuthCopyButton item="code" copied={oauthUserCodeCopied} onCopy={handleCopyOauthUserCode} />
                         </div>
                       )}
                       {oauthMeta && (
@@ -964,59 +948,21 @@ export function CodebuddyAccountsPage() {
                 </div>
               )}
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
 
       {deleteConfirm && (
-        <div className="modal-overlay">
-          <div className="modal confirm-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('common.confirmDelete', '确认删除')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => !deleting && setDeleteConfirm(null)}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
-            <div className="modal-body">
-              <ModalErrorMessage message={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey} />
-              <p>{deleteConfirm.message}</p>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setDeleteConfirm(null)} disabled={deleting}>{t('common.cancel', '取消')}</button>
-              <button className="btn btn-danger" onClick={confirmDelete} disabled={deleting}>{deleting ? t('common.processing', '处理中...') : t('common.confirm', '确认')}</button>
-            </div>
-          </div>
-        </div>
+        <AccountRemovalDialog busy={deleting} message={deleteConfirm.message}
+          error={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey}
+          onCancel={() => setDeleteConfirm(null)} onDelete={confirmDelete} />
       )}
 
       {tagDeleteConfirm && (
-        <div className="modal-overlay">
-          <div className="modal confirm-modal" ref={tagConfirmRef} role="dialog" aria-modal="true"
-            aria-label={t('common.confirmDeleteTag')} tabIndex={-1}>
-            <div className="modal-header">
-              <h2>{t('common.confirmDeleteTag', '确认删除标签')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => !deletingTag && setTagDeleteConfirm(null)}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
-            <div className="modal-body">
-              <ModalErrorMessage message={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey} />
-              <p>{t('accounts.confirmDeleteTag', { tag: tagDeleteConfirm.tag, count: tagDeleteConfirm.count })}</p>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setTagDeleteConfirm(null)} disabled={deletingTag}>{t('common.cancel', '取消')}</button>
-              <button className="btn btn-danger" onClick={confirmDeleteTag} disabled={deletingTag}>{deletingTag ? t('common.processing', '处理中...') : t('common.confirm', '确认')}</button>
-            </div>
-          </div>
-        </div>
+        <AccountRemovalDialog tag busy={deletingTag}
+          message={t('accounts.confirmDeleteTag', { tag: maskAccountText(tagDeleteConfirm.tag), count: tagDeleteConfirm.count })}
+          error={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey}
+          onCancel={() => setTagDeleteConfirm(null)} onDelete={confirmDeleteTag} />
       )}
 
       <ExportJsonModal

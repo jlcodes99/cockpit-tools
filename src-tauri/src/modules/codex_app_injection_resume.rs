@@ -726,7 +726,7 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
             settings.prompt.clone()
         };
         let payload = json!({
-            "prompt": prompt, "expectedTurn": last_turn, "stop": stop, "quota": quota,
+            "prompt": prompt, "expectedTurn": last_turn, "stop": stop, "quota": quota, "quotaFailed": quota_failed,
             "clientUserMessageId": claim.client_user_message_id,
         });
         let result = if let Some(request) = quota {
@@ -794,7 +794,7 @@ fn status(value: &Value) -> Option<&str> {
 async fn cancellations_apply_to_individual_queued_turns_before_any_network_access() {
     let recovery = ActiveDesktopRecovery {
         settings: ResumeSettings::default(),
-        stop: StopWindow { start: 1, end: 2 },
+        stop: StopWindow { start: 1, end: 2, quota_since: None },
         threads: (0..7)
             .map(|index| codex_session_resume::ActiveDesktopThread {
                 thread_id: Uuid::new_v4(),

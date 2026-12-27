@@ -243,6 +243,12 @@ pub async fn codebuddy_get_instance_defaults() -> Result<modules::instance::Inst
 
 #[tauri::command]
 pub async fn codebuddy_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("codebuddy", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::codebuddy_instance::load_instance_store()?;
     let default_dir = modules::codebuddy_instance::get_default_codebuddy_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();

@@ -26,6 +26,7 @@ import { useGrokAccountStore } from '../stores/useGrokAccountStore';
 import { useCodebuddyAccountStore } from '../stores/useCodebuddyAccountStore';
 import { useCodebuddyCnAccountStore } from '../stores/useCodebuddyCnAccountStore';
 import { useWorkbuddyAccountStore } from '../stores/useWorkbuddyAccountStore';
+import { useWorkbuddyAiAccountStore } from '../stores/useWorkbuddyAiAccountStore';
 import { useMinimaxCodeAccountStore } from '../stores/useMinimaxCodeAccountStore';
 import { useQoderAccountStore } from '../stores/useQoderAccountStore';
 import { useQoderCnAccountStore } from '../stores/useQoderCnAccountStore';
@@ -49,6 +50,7 @@ import { getZedAccountDisplayEmail } from '../types/zed';
 import * as traeService from '../services/traeService';
 import {
   CURRENT_ACCOUNT_REFRESH_PREFERENCES_CHANGED_EVENT,
+  loadAccountRefreshOverrides,
   loadCurrentAccountRefreshMinutesMap,
   getAccountRefreshMinutes,
   type CurrentAccountRefreshPlatform,
@@ -95,6 +97,7 @@ interface GeneralConfig extends GeminiRefreshConfig {
   codebuddy_auto_refresh_minutes: number;
   codebuddy_cn_auto_refresh_minutes: number;
   workbuddy_auto_refresh_minutes: number;
+  workbuddy_ai_auto_refresh_minutes: number;
   minimax_code_auto_refresh_minutes: number;
   qoder_auto_refresh_minutes: number;
   qoder_cn_auto_refresh_minutes: number;
@@ -200,6 +203,7 @@ function getCurrentAccountEmails(): Record<OtherRefreshPlatform, string | null> 
     codebuddy: getProviderEmail(useCodebuddyAccountStore, getCodebuddyAccountDisplayEmail),
     codebuddy_cn: getProviderEmail(useCodebuddyCnAccountStore, getCodebuddyAccountDisplayEmail),
     workbuddy: getProviderEmail(useWorkbuddyAccountStore, getWorkbuddyAccountDisplayEmail),
+    workbuddy_ai: getProviderEmail(useWorkbuddyAiAccountStore, getWorkbuddyAccountDisplayEmail),
     minimaxcode: getProviderEmail(useMinimaxCodeAccountStore, getMinimaxCodeAccountDisplayEmail),
     qoder: getProviderEmail(useQoderAccountStore, getQoderAccountDisplayEmail),
     qoder_cn: getProviderEmail(useQoderCnAccountStore, getQoderAccountDisplayEmail),
@@ -232,8 +236,11 @@ export function useAutoRefresh() {
   const fetchCurrentGrokAccountId = useGrokAccountStore((state) => state.fetchCurrentAccountId);
   const refreshGrokToken = useGrokAccountStore((state) => state.refreshToken);
   const refreshAllWorkbuddyTokens = useWorkbuddyAccountStore((state) => state.refreshAllTokens);
+  const refreshAllWorkbuddyAiTokens = useWorkbuddyAiAccountStore((state) => state.refreshAllTokens);
   const fetchCurrentWorkbuddyAccountId = useWorkbuddyAccountStore((state) => state.fetchCurrentAccountId);
+  const fetchCurrentWorkbuddyAiAccountId = useWorkbuddyAiAccountStore((state) => state.fetchCurrentAccountId);
   const refreshWorkbuddyToken = useWorkbuddyAccountStore((state) => state.refreshToken);
+  const refreshWorkbuddyAiToken = useWorkbuddyAiAccountStore((state) => state.refreshToken);
   const refreshAllMinimaxCodeTokens = useMinimaxCodeAccountStore((state) => state.refreshAllTokens);
   const fetchCurrentMinimaxCodeAccountId = useMinimaxCodeAccountStore((state) => state.fetchCurrentAccountId);
   const refreshMinimaxCodeToken = useMinimaxCodeAccountStore((state) => state.refreshToken);
@@ -274,7 +281,9 @@ export function useAutoRefresh() {
   const codebuddyCnRefreshingRef = useRef(false);
   const codebuddyCnCurrentRefreshingRef = useRef(false);
   const workbuddyRefreshingRef = useRef(false);
+  const workbuddyAiRefreshingRef = useRef(false);
   const workbuddyCurrentRefreshingRef = useRef(false);
+  const workbuddyAiCurrentRefreshingRef = useRef(false);
   const minimaxcodeRefreshingRef = useRef(false);
   const minimaxcodeCurrentRefreshingRef = useRef(false);
   const qoderRefreshingRef = useRef(false);
@@ -400,6 +409,16 @@ export function useAutoRefresh() {
 
           const currentRefreshMinutesMap = loadCurrentAccountRefreshMinutesMap();
           const currentAccountEmails = getCurrentAccountEmails();
+          // A cold store has no current ID until the official session is read.
+          // Resolve overrides in the background, without delaying other schedulers.
+          if (config.workbuddy_ai_auto_refresh_minutes > 0 && !isPlatformDisabled('workbuddy_ai')
+              && !currentAccountEmails.workbuddy_ai && loadAccountRefreshOverrides().workbuddy_ai) {
+            const state = useWorkbuddyAiAccountStore.getState();
+            if (!state.loading) {
+              if (state.accounts.length) void state.fetchCurrentAccountId();
+              else void state.fetchAccounts();
+            }
+          }
           const resolveTraeCurrentMinutes = (platform: TraeRefreshPlatform): number =>
             traeCurrentAccounts?.[platform] === undefined
               ? 0
@@ -639,6 +658,27 @@ export function useAutoRefresh() {
                   fetchCurrentWorkbuddyAccountId,
                   refreshWorkbuddyToken,
                 );
+              },
+            },
+            {
+              key: 'workbuddy_ai',
+              label: 'WorkBuddy AI',
+              intervalMinutes: config.workbuddy_ai_auto_refresh_minutes,
+              currentMinutes: resolveCurrentMinutes('workbuddy_ai', currentAccountEmails.workbuddy_ai, currentRefreshMinutesMap),
+              fullRefreshingRef: workbuddyAiRefreshingRef,
+              currentRefreshingRef: workbuddyAiCurrentRefreshingRef,
+              runFullRefresh: async () => {
+                await refreshAllWorkbuddyAiTokens();
+              },
+              runCurrentRefresh: async () => {
+                const id = await fetchCurrentWorkbuddyAiAccountId();
+                if (!id) return;
+                const account = useWorkbuddyAiAccountStore.getState().accounts.find(row => row.id === id);
+                if (!account) return;
+                const email = getWorkbuddyAccountDisplayEmail(account);
+                if (resolveCurrentMinutes('workbuddy_ai', email, currentRefreshMinutesMap) > 0) {
+                  await refreshWorkbuddyAiToken(id);
+                }
               },
             },
             {
@@ -938,6 +978,7 @@ export function useAutoRefresh() {
     fetchTraeAccounts,
     fetchCurrentWindsurfAccountId,
     fetchCurrentWorkbuddyAccountId,
+    fetchCurrentWorkbuddyAiAccountId,
     fetchCurrentMinimaxCodeAccountId,
     fetchCurrentZedAccountId,
     refreshAllClaudeQuotas,
@@ -951,6 +992,7 @@ export function useAutoRefresh() {
     refreshAllT3codeTokens,
     refreshAllWindsurfTokens,
     refreshAllWorkbuddyTokens,
+    refreshAllWorkbuddyAiTokens,
     refreshAllMinimaxCodeTokens,
     refreshAllZedTokens,
     refreshClaudeQuota,
@@ -965,6 +1007,7 @@ export function useAutoRefresh() {
     refreshTraeToken,
     refreshWindsurfToken,
     refreshWorkbuddyToken,
+    refreshWorkbuddyAiToken,
     refreshMinimaxCodeToken,
     refreshZedToken,
   ]);
@@ -1010,6 +1053,7 @@ export function useAutoRefresh() {
             break;
           }
           case 'workbuddy': await useWorkbuddyAccountStore.getState().fetchAccounts(); break;
+          case 'workbuddy_ai': await useWorkbuddyAiAccountStore.getState().fetchAccounts(); break;
           case 'codebuddy': await useCodebuddyAccountStore.getState().fetchAccounts(); break;
           case 'codebuddy_cn': await useCodebuddyCnAccountStore.getState().fetchAccounts(); break;
           case 'github-copilot': await useGitHubCopilotAccountStore.getState().fetchAccounts(); break;
@@ -1073,6 +1117,11 @@ export function useAutoRefresh() {
       void setupAutoRefresh();
     };
 
+    const unsubscribeWorkbuddyAi = useWorkbuddyAiAccountStore.subscribe((next, previous) => {
+      if (next.currentAccountId !== previous.currentAccountId && loadAccountRefreshOverrides().workbuddy_ai) {
+        handleConfigUpdate();
+      }
+    });
     window.addEventListener('config-updated', handleConfigUpdate);
     window.addEventListener(CURRENT_ACCOUNT_REFRESH_PREFERENCES_CHANGED_EVENT, handleConfigUpdate);
     window.addEventListener(WAKEUP_TASKS_UPDATED, handleConfigUpdate);
@@ -1092,6 +1141,7 @@ export function useAutoRefresh() {
         window.clearTimeout(startupTimer);
       }
       stopScheduler();
+      unsubscribeWorkbuddyAi();
       unlistenCurrentAccount?.();
       window.removeEventListener('config-updated', handleConfigUpdate);
       window.removeEventListener(CURRENT_ACCOUNT_REFRESH_PREFERENCES_CHANGED_EVENT, handleConfigUpdate);

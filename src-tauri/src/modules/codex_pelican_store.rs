@@ -30,7 +30,7 @@ fn with_batch<T>(id: &str, operation: impl FnOnce() -> Result<T, String>) -> Res
     operation()
 }
 
-fn storage_error(error: impl std::fmt::Display) -> String {
+pub(super) fn storage_error(error: impl std::fmt::Display) -> String {
     format!("pelican.error.storage: {error}")
 }
 
@@ -61,7 +61,7 @@ fn safe_dir(path: &Path) -> Result<(), String> {
     }
 }
 
-fn open(path: &Path) -> Result<Connection, String> {
+pub(super) fn open(path: &Path) -> Result<Connection, String> {
     let database = path.join("history.sqlite3");
     if fs::symlink_metadata(&database).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
         return Err("pelican.error.unsafePath".into());
@@ -92,6 +92,7 @@ fn initialize(path: &Path) -> Result<(), String> {
          INSERT OR IGNORE INTO settings(key,value) VALUES('retention_days','7');",
         )
         .map_err(storage_error)?;
+    super::monitor::initialize(&connection).map_err(storage_error)?;
     // Only mark unfinished rows. Read-time projection updates item states without rewriting a
     // potentially large history, and repeated recovery never touches completed data/artifacts.
     connection
@@ -104,7 +105,7 @@ fn initialize(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     operation: impl FnOnce(PathBuf) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tokio::time::timeout(
@@ -237,6 +238,7 @@ fn cleanup_expired_at(
     active_id: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let cutoff = current_time.saturating_sub(i64::from(days).saturating_mul(86_400_000));
+    super::monitor::expire(&open(root)?, cutoff).map_err(storage_error)?;
     let batches = {
         let connection = open(root)?;
         let mut statement = connection.prepare(
@@ -290,6 +292,7 @@ fn clear_all_at(root: &Path) -> Result<usize, String> {
     connection
         .execute("DELETE FROM batches", [])
         .map_err(storage_error)?;
+    super::monitor::clear_history(&connection).map_err(storage_error)?;
     connection.execute_batch("VACUUM").map_err(storage_error)?;
     Ok(count)
 }

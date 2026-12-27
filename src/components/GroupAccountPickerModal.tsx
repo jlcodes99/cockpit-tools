@@ -1,3 +1,4 @@
+import { DialogSurface } from './DialogFrame';
 import { ModalErrorMessage } from "./ModalErrorMessage";
 import { useDialogSession } from "../hooks/useDialogSession";
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -17,7 +18,6 @@ import {
 } from '../utils/accountFilters'
 import { MultiSelectFilterDropdown } from './MultiSelectFilterDropdown'
 import { AccountTagFilterDropdown } from './AccountTagFilterDropdown'
-import { useEscClose } from '../hooks/useEscClose'
 import './GroupAccountPickerModal.css'
 
 interface GroupAccountPickerModalProps {
@@ -46,7 +46,6 @@ export function GroupAccountPickerModal({
   mode = 'edit',
 }: GroupAccountPickerModalProps) {
   const { t } = useTranslation()
-  useEscClose(isOpen, onClose)
   const isQuickAddMode = mode === 'addAccounts'
   const [query, setQuery] = useState('')
   const [groupName, setGroupName] = useState('')
@@ -212,9 +211,9 @@ export function GroupAccountPickerModal({
 
   return (
     <div className="modal-overlay">
-      <div className="modal group-account-picker-modal" onClick={(event) => event.stopPropagation()}>
+      <DialogSurface onDismiss={onClose} aria-labelledby="account-group-picker-title" className="modal group-account-picker-modal" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
-          <h2 className="group-account-picker-title">
+          <h2 id="account-group-picker-title" className="group-account-picker-title">
             {isQuickAddMode ? <FolderPlus size={18} /> : <Pencil size={18} />}
             <span>{isQuickAddMode ? t('accounts.groups.addAccounts') : t('accounts.groups.editTitle')}</span>
             {isQuickAddMode && (
@@ -377,7 +376,7 @@ export function GroupAccountPickerModal({
                 : `${t('common.save')} (${selected.size})`}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   )
 }

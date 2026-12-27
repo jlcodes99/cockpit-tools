@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Download,
@@ -13,7 +13,7 @@ import {
   resolveRemoteAgentFromPage,
   useRemoteEnvironmentStore,
 } from '../../stores/useRemoteEnvironmentStore';
-import { formatRemoteConnectionLabel, type RemoteAgentKind } from '../../types/remoteEnvironment';
+import { formatRemoteConnectionLabel, remoteTargetKey, type RemoteAgentKind } from '../../types/remoteEnvironment';
 import type { Page } from '../../types/navigation';
 
 interface RemoteEnvironmentBannerProps {
@@ -49,24 +49,37 @@ export function RemoteEnvironmentBanner({
 
   const agent = resolveRemoteAgentFromPage(page);
 
+  const target = activeEnv ? remoteTargetKey(activeEnv) : '';
+  const state = agent ? activeEnv?.agent_states?.[agent] : undefined;
+  const needsProbe = !state?.last_probed_at;
+  const statusError = state?.status_save_error
+    ? t('remoteEnv.statusSaveFailed', { error: state.status_save_error })
+    : state?.last_error;
+  const actionRequest = useRef(0);
+
   useEffect(() => {
+    ++actionRequest.current;
     setActionMessage(null);
-  }, [activeEnvironmentId, page]);
+  }, [target, page]);
 
   useEffect(() => {
-    if (!activeEnv || !agent) return;
-    const state = activeEnv.agent_states?.[agent];
-    const key = `${activeEnv.id}:${agent}`;
-    if (!state?.last_probed_at && !probingKeys[key]) {
-      void probeAgent(activeEnv.id, agent).catch(() => {});
-    }
-  }, [activeEnv, agent, probingKeys, probeAgent]);
+    if (!target || !agent || !needsProbe) return;
+    // An IPC failure clears the loading flag. That is not a new probe request.
+    let active = true;
+    void probeAgent(activeEnvironmentId, agent).catch((err) => {
+      if (active) setActionMessage({ kind: 'error', text: String(err) });
+    });
+    return () => { active = false; };
+  }, [activeEnvironmentId, target, agent, needsProbe, probeAgent]);
 
-  if (!activeEnv) {
-    return null;
-  }
+  if (!activeEnv) return null;
 
-  const state = agent ? activeEnv.agent_states?.[agent] : undefined;
+  const title = `${t('remoteEnv.bannerTitle')}: ${activeEnv.name}`;
+  const address = formatRemoteConnectionLabel(activeEnv.connection);
+  const unmanaged = t('remoteEnv.unmanagedDetected', {
+    label: state?.observed_label || state?.observed_email || t('common.unknown'),
+  });
+  const observed = t('remoteEnv.remoteActiveLabel', { label: state?.observed_label });
   const opKey = agent ? `${activeEnv.id}:${agent}` : '';
   const probing = Boolean(opKey && probingKeys[opKey]);
   const importing = Boolean(opKey && importingKeys[opKey]);
@@ -75,20 +88,23 @@ export function RemoteEnvironmentBanner({
 
   const handleProbe = async () => {
     if (!agent) return;
+    const request = ++actionRequest.current;
     setActionMessage(null);
     try {
       await probeAgent(activeEnv.id, agent);
     } catch (err) {
-      setActionMessage({ kind: 'error', text: String(err) });
+      if (request === actionRequest.current) setActionMessage({ kind: 'error', text: String(err) });
     }
   };
 
   const handleImport = async () => {
     if (!agent) return;
+    const request = ++actionRequest.current;
     setActionMessage(null);
     try {
       const res = await importRemoteAccount(activeEnv.id, agent);
       onImportedAccount?.(agent);
+      if (request !== actionRequest.current) return;
       setActionMessage({
         kind: 'info',
         text: t('remoteEnv.importedSuccess', '已导入远端账号：{{label}}', {
@@ -96,46 +112,36 @@ export function RemoteEnvironmentBanner({
         }),
       });
     } catch (err) {
-      setActionMessage({ kind: 'error', text: String(err) });
+      if (request === actionRequest.current) setActionMessage({ kind: 'error', text: String(err) });
     }
   };
 
   return (
-    <div className="remote-env-banner" role="region" aria-label="Remote SSH Environment">
+    <div className="remote-env-banner" role="region" aria-label={t('remoteEnv.bannerTitle')}>
       <div className="remote-env-banner-left">
         <span className="remote-env-banner-pill">
           <Server size={13} />
-          <span>
-            {t('remoteEnv.bannerTitle', '远端 SSH 环境')}: {activeEnv.name}
-          </span>
+          <span title={title}>{title}</span>
         </span>
-        <span className="remote-env-banner-host">
-          {formatRemoteConnectionLabel(activeEnv.connection)}
-        </span>
+        <span className="remote-env-banner-host" title={address}>{address}</span>
 
-        {agent && state?.last_error && (
-          <span className="remote-env-banner-status is-error" title={state.last_error}>
+        {agent && statusError && (
+          <span className="remote-env-banner-status is-error" title={statusError} role="alert">
             <AlertTriangle size={13} />
-            <span>{state.last_error}</span>
+            <span>{statusError}</span>
           </span>
         )}
 
-        {agent && !state?.last_error && state?.unmanaged_detected && (
+        {agent && !statusError && state?.unmanaged_detected && (
           <span className="remote-env-banner-status is-unmanaged">
             <AlertTriangle size={13} />
-            <span>
-              {t('remoteEnv.unmanagedDetected', '检测到远端未纳管账号：{{label}}', {
-                label: state.observed_label || state.observed_email || 'Unknown',
-              })}
-            </span>
+            <span title={unmanaged}>{unmanaged}</span>
           </span>
         )}
 
-        {agent && !state?.last_error && !state?.unmanaged_detected && state?.observed_label && (
+        {agent && !statusError && !state?.unmanaged_detected && state?.observed_label && (
           <span className="remote-env-banner-status">
-            {t('remoteEnv.remoteActiveLabel', '远端当前账号：{{label}}', {
-              label: state.observed_label,
-            })}
+            <span title={observed}>{observed}</span>
           </span>
         )}
 
@@ -143,7 +149,9 @@ export function RemoteEnvironmentBanner({
           <span
             className={`remote-env-banner-status${actionMessage.kind === 'error' ? ' is-error' : ''}`}
           >
-            {actionMessage.text}
+            <span role={actionMessage.kind === 'error' ? 'alert' : 'status'} title={actionMessage.text}>
+              {actionMessage.text}
+            </span>
           </span>
         )}
       </div>
@@ -154,6 +162,7 @@ export function RemoteEnvironmentBanner({
             <button
               type="button"
               className={`remote-env-filter-btn${bindingFilter === 'all' ? ' active' : ''}`}
+              aria-pressed={bindingFilter === 'all'}
               onClick={() => setBindingFilter(agent, 'all')}
             >
               {t('remoteEnv.filterAll', '全部账号')}
@@ -161,6 +170,7 @@ export function RemoteEnvironmentBanner({
             <button
               type="button"
               className={`remote-env-filter-btn${bindingFilter === 'bound' ? ' active' : ''}`}
+              aria-pressed={bindingFilter === 'bound'}
               onClick={() => setBindingFilter(agent, 'bound')}
             >
               {t('remoteEnv.filterBound', '仅当前主机绑定')} ({boundCount})

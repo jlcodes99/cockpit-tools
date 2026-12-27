@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
-import { Bird, Fingerprint, History, Minus, Square, X } from 'lucide-react';
+import { Bird, Clock, Fingerprint, History, Minus, Square, X } from 'lucide-react';
 import { useCodexPelicanStore } from '../../../stores/useCodexPelicanStore';
 import { activePelican, cancelPelican, cleanupExpiredPelican } from '../../../services/codexPelicanService';
 import { isFingerprintBatch, isPelicanRunning, pelicanCompletedCount, type CodexPelicanBatch } from '../../../types/codexPelican';
@@ -17,6 +17,7 @@ const PelicanSetup = lazy(() => import('./PelicanSetup').then((module) => ({ def
 const PelicanResults = lazy(() => import('./PelicanResults').then((module) => ({ default: module.PelicanResults })));
 
 const PelicanHistory = lazy(() => import('./PelicanHistory').then((module) => ({ default: module.PelicanHistory })));
+const PelicanMonitor = lazy(() => import('./PelicanMonitor').then((module) => ({ default: module.PelicanMonitor })));
 
 export function CodexPelicanHost() {
   const { t } = useTranslation();
@@ -123,6 +124,7 @@ export function CodexPelicanHost() {
       {!resultsView && <nav className="pelican-tabs">
         <button className={`btn pelican-tab${state.view === 'setup' ? ' is-active' : ''}`} aria-current={state.view === 'setup' ? 'page' : undefined} disabled={state.starting || isPelicanRunning(state.active)} onClick={() => { setError(null); state.show('setup'); }}>{t('pelican.newTest')}</button>
         {state.active && <button className={`btn pelican-tab${state.view === 'results' ? ' is-active' : ''}`} aria-current={state.view === 'results' ? 'page' : undefined} onClick={() => { setError(null); state.show('results'); }}>{t('pelican.current')}</button>}
+        <button className={`btn pelican-tab${state.view === 'monitor' ? ' is-active' : ''}`} aria-current={state.view === 'monitor' ? 'page' : undefined} onClick={() => { setError(null); state.show('monitor'); }}><Clock size={15} />{t('pelicanMonitor.title')}</button>
         <button className={`btn pelican-tab${state.view === 'history' ? ' is-active' : ''}`} aria-current={state.view === 'history' ? 'page' : undefined} onClick={() => { setError(null); state.show('history'); }}><History size={15} />{t('pelican.history')}</button>
       </nav>}
       <div className="pelican-body">
@@ -130,6 +132,7 @@ export function CodexPelicanHost() {
         {connectionError && <button className="btn btn-secondary" onClick={() => setListenerAttempt((attempt) => attempt + 1)}>{t('common.refresh')}</button>}
         <Suspense fallback={<span role="status">{t('common.loading')}</span>}>
           {state.view === 'setup' && <PelicanSetup mask={mask} />}
+          {state.view === 'monitor' && <PelicanMonitor mask={mask} />}
           {state.view === 'results' && batch && <PelicanResults batch={batch} mask={mask} />}
           {state.view === 'history' && <PelicanHistory />}
         </Suspense>

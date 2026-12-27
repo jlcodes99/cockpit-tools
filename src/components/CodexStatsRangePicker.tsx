@@ -39,7 +39,7 @@ export function CodexStatsRangePicker({
     setStartInput(range.startInput);
     setEndInput(range.endInput);
     setValidationError("");
-  }, [range.endInput, range.startInput]);
+  }, [range.endInput, range.startInput, value]);
 
   const presets = [
     { key: "daily" as const, label: t("codex.localAccess.statsRange.daily", "日") },
@@ -88,37 +88,39 @@ export function CodexStatsRangePicker({
           {t("codex.localAccess.statsRange.custom", "自定义")}
         </button>
       </div>
-      <div className="codex-stats-range-fields">
-        <label>
-          <span>{t("codex.localAccess.statsRange.start", "开始")}</span>
-          <input
-            type="date"
-            value={startInput}
-            disabled={disabled}
-            onChange={(event) => {
-              const nextValue = event.target.value;
-              setStartInput(nextValue);
-              setValidationError("");
-              applyCustomRange(nextValue, endInput);
-            }}
-          />
-        </label>
-        <span className="codex-stats-range-separator">—</span>
-        <label>
-          <span>{t("codex.localAccess.statsRange.end", "结束")}</span>
-          <input
-            type="date"
-            value={endInput}
-            disabled={disabled}
-            onChange={(event) => {
-              const nextValue = event.target.value;
-              setEndInput(nextValue);
-              setValidationError("");
-              applyCustomRange(startInput, nextValue);
-            }}
-          />
-        </label>
-      </div>
+      {(!compact || value === "custom") && (
+        <div className="codex-stats-range-fields">
+          <label>
+            <span>{t("codex.localAccess.statsRange.start", "开始")}</span>
+            <input
+              type="date"
+              value={startInput}
+              disabled={disabled}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setStartInput(nextValue);
+                setValidationError("");
+                applyCustomRange(nextValue, endInput);
+              }}
+            />
+          </label>
+          <span className="codex-stats-range-separator">—</span>
+          <label>
+            <span>{t("codex.localAccess.statsRange.end", "结束")}</span>
+            <input
+              type="date"
+              value={endInput}
+              disabled={disabled}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setEndInput(nextValue);
+                setValidationError("");
+                applyCustomRange(startInput, nextValue);
+              }}
+            />
+          </label>
+        </div>
+      )}
       {(validationError || error) && (
         <div className="codex-stats-range-error" role="alert">
           {validationError || error}

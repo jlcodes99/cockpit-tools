@@ -27,6 +27,7 @@ import type { CodexProxyProbeResult } from '../../services/codexAccountProxyServ
 import { cancelProxyCatalog, catalogErrorKey, clearProxyCatalogDefault, getProxyCatalog, importProxyCatalog, probeProxyCatalog,
   setProxyCatalogDefault, setProxyCatalogNetwork, refreshProxyCatalog, removeProxyCatalog, reorderProxyCatalog, renameProxySource, getProxyCatalogDependencies,
   type ProxyCatalog, type ProxyCatalogSource, type ProxyCatalogDependencies, type ProxyCatalogNetwork, type ProxyCatalogSelections } from '../../services/codexProxyCatalogService';
+import { ResultSegments } from '../workspace/features/ResultSegments';
 import '../../styles/pages/codex-proxy-resources.css';
 
 export function CodexProxyResources({ onAssign, onBindingsChanged }: {
@@ -46,6 +47,8 @@ export function CodexProxyResources({ onAssign, onBindingsChanged }: {
   const [sourceId, setSourceId] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
+  const [sourceType, setSourceType] = useState<'all' | ProxyCatalog['sources'][number]['kind']>('all');
+  const filtering = !!query.trim() || (sourceType !== 'all');
   const [menuId, setMenuId] = useState('');
   const [strategyEditing, setStrategyEditing] = useState('');
   const [strategyDeleting, setStrategyDeleting] = useState('');
@@ -81,7 +84,7 @@ export function CodexProxyResources({ onAssign, onBindingsChanged }: {
   const deletingRevision = catalog.sources.find((entry) => entry.id === deleting?.id)?.revision;
   const latency = useProxyLatency(source);
   const locked = !!busy || !!defaultPending || catalogPending;
-  const orderDisabled = locked || loading || adding || renaming || !!strategyEditing || !!strategyDeleting || !!deleting || !!query.trim();
+  const orderDisabled = locked || loading || adding || renaming || !!strategyEditing || !!strategyDeleting || !!deleting || filtering;
   const ordering = useProxyResourceOrder(catalog.sources, orderDisabled, (ids) => {
     setMenuId('');
     void run('reorder', async () => {
@@ -98,10 +101,11 @@ export function CodexProxyResources({ onAssign, onBindingsChanged }: {
     });
   });
   const hasCandidates = useMemo(() => strategyCandidates(catalog.sources, true).length > 0, [catalog.sources]);
-  const visibleSources = useMemo(() => {
+  const matches = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     return ordering.orderedSources.filter((entry) => !needle || [entry.name, ...entry.nodes.map((node) => node.name)].some((value) => value.toLocaleLowerCase().includes(needle)));
   }, [ordering.orderedSources, query]);
+  const visibleSources = sourceType === 'all' ? matches : matches.filter(entry => entry.kind === sourceType);
   const selected = source?.nodes.find((entry) => entry.id === itemId) ?? source?.groups.find((entry) => entry.id === itemId);
   const selections = useMemo(() => source ? defaultProxySelections(source, itemId, selectedChoices) : null, [source, itemId, selectedChoices]);
   const selectionReady = !!selected?.supported && selections !== null;
@@ -315,8 +319,22 @@ export function CodexProxyResources({ onAssign, onBindingsChanged }: {
       {!source && <button type="button" className="btn btn-secondary compact" disabled={!!busy} onClick={() => void run('load', async () => { const next = await getProxyCatalog(); if (mounted.current) apply(next); })}>{t('common.retry')}</button>}</div>}
     {latency.running && (!expanded || !visibleSources.some((entry) => entry.id === sourceId)) && <div className="codex-resource-progress"><button type="button" className="btn btn-secondary compact" onClick={latency.cancel}>{t('codex.proxy.cancelCheck')}</button></div>}
     {loading && !catalogKnown ? <p className="codex-proxy-page-note" role="status">{t('common.loading')}</p> : catalog.sources.length === 0 ? null : <>
-      <div className="codex-resource-list-caption"><span>{t('codex.proxy.managerResources.count', { count: catalog.sources.length })}</span><span>{t('codex.proxy.managerResources.listHint')}</span></div>
-      {catalog.sources.length > 1 && <p className="codex-resource-sort-hint">{t(query.trim() ? 'common.dragSortFilteredHint' : 'common.dragSortHint')}</p>}
+      {(
+        <ResultSegments<typeof sourceType> name={t('codex.proxy.managerResources.title')} value={sourceType}
+          onChange={kind => { setMenuId(''); setSourceType(kind); }} items={[
+            { value: 'all', label: t('accounts.filters.all'), count: matches.length },
+            { value: 'subscription', label: t('codex.proxy.overview.kindSubscription'), count: matches.filter(s => s.kind === 'subscription').length },
+            { value: 'manual', label: t('codex.proxy.overview.kindManual'), count: matches.filter(s => s.kind === 'manual').length },
+            { value: 'strategy', label: t('codex.proxy.overview.kindStrategy'), count: matches.filter(s => s.kind === 'strategy').length },
+          ]}>
+          {filtering
+            ? <button className="workspace-plain-btn" type="button" onClick={() => { setQuery(''); setSourceType('all'); }}>
+                {t('workspaceUi.resetFilters')}
+              </button>
+            : <span className="workspace-proxy-hint">{t('codex.proxy.managerResources.listHint')}</span>}
+        </ResultSegments>
+      )}
+      {catalog.sources.length > 1 && <p className="codex-resource-sort-hint">{t(filtering ? 'common.dragSortFilteredHint' : 'common.dragSortHint')}</p>}
       <div className={'codex-resource-list' + (ordering.draggingId ? ' is-sorting' : '')} onMouseLeave={ordering.finish}>{visibleSources.map((entry, index) => {
         const sourceError = proxySourceDisplayError(entry.error, readiness);
         const open = expanded && sourceId === entry.id;

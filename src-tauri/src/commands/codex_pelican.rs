@@ -1,7 +1,25 @@
 use crate::modules::codex_pelican::{
-    self, Artifact, Batch, CleanupSummary, FingerprintDataStatus, History, PreparedChallenge,
+    self, monitor, Artifact, Batch, CleanupSummary, FingerprintDataStatus, History, PreparedChallenge,
     RetentionSettings, StartRequest,
 };
+
+#[tauri::command]
+pub async fn codex_pelican_monitor_list() -> Result<Vec<monitor::Schedule>, String> {
+    monitor::list().await
+}
+
+#[tauri::command]
+pub async fn codex_pelican_monitor_set(settings: monitor::Settings) -> Result<monitor::Schedule, String> {
+    monitor::configure(settings).await
+}
+
+#[tauri::command]
+pub async fn codex_pelican_monitor_history(
+    account_id: String,
+    before: Option<i64>,
+) -> Result<monitor::History, String> {
+    monitor::history(account_id, before).await
+}
 
 #[tauri::command]
 pub async fn codex_pelican_start(

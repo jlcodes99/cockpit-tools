@@ -28,7 +28,7 @@ import { isApiKeyFunProviderBaseUrl } from "../utils/apikeyFunLinks";
 import { type ApiKeyFunPrefillPayload } from "../utils/apiKeyFunPrefill";
 import { resolveCodexProviderCapabilityProfile } from "../utils/codexProviderGateway";
 import { contextWindowDraftsFromRecord } from "../utils/codexModelContextWindows";
-import { resolveCodexModelProviderForApiKey } from "../utils/codexModelProviderKeyConfig";
+import { modelInputStates, resolveCodexAutofillKeyId, resolveCodexModelProviderForApiKey } from "../utils/codexModelProviderKeyConfig";
 import { findCodexModelProviderById, findCodexModelProviderByBaseUrl, findCodexModelProviderForAccount, listCodexModelProviders, mergeCodexModelProviderApiKeysFromAccounts, type CodexModelProvider } from "../services/codexModelProviderService";
 import { readCodexApiKeyUsageCache, type CodexApiKeyUsageState } from "../services/codexApiKeyUsageRefreshService";
 import { parseMfaCredentialInput } from "../utils/mfaVault";
@@ -319,7 +319,8 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     const oauthEventSeqRef = useRef(0);
     const oauthAttemptSeqRef = useRef(0);
     const inlineRenameDiscardRef = useRef(false);
-    const skipManagedProviderApiKeyAutofillRef = useRef(false);
+    // A relay key or manual input stays authoritative across provider reloads.
+    const [manualApiKey, setManualApiKey] = useState(false);
     const apiProviderPresetExplicitlySelectedRef = useRef(false);
     const apiKeyFunPrefillModelCatalogRef = useRef<string[] | null>(null);
     const pendingApiKeyFunCodexPrefillRef =
@@ -554,6 +555,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         apiResponsesTools?: CodexAccount["api_responses_tools"];
         apiSupportsVision?: boolean;
         apiModelVisionSupport?: Record<string, boolean>;
+        apiModelAudioSupport?: Record<string, boolean>;
         apiVisionRoutingModel?: string;
         accountName?: string;
         sponsorTemplate?: SponsorApiProviderTemplate;
@@ -618,14 +620,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             apiSupportsWebsockets: managedProvider.supportsWebsockets,
             apiResponsesTools: effective.responsesTools,
             apiSupportsVision: effective.supportsVision,
-            apiModelVisionSupport: Object.fromEntries(
-              Object.entries(effective.modelCapabilities ?? {}).map(
-                ([model, capability]) => [
-                  model,
-                  capability.supportsVision === true,
-                ],
-              ),
-            ),
+            apiModelVisionSupport: modelInputStates(effective.modelCapabilities, "supportsVision"),
+            apiModelAudioSupport: (effective.wireApi ?? "responses") === "responses"
+              ? modelInputStates(effective.modelCapabilities, "supportsAudio") : {},
             apiVisionRoutingModel: effective.visionRoutingModel,
             accountName: resolveCodexModelProviderAccountName(
               managedProvider.name,
@@ -762,6 +759,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     useEffect(() => {
       if (!showAddModal) {
         apiProviderPresetExplicitlySelectedRef.current = false;
+        setManualApiKey(false);
         if (!pendingApiKeyFunCodexPrefillRef.current) {
           apiKeyFunPrefillModelCatalogRef.current = null;
         }
@@ -849,7 +847,6 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   
     useEffect(() => {
       if (apiProviderPresetId === OPENAI_OFFICIAL_PRESET_ID) {
-        skipManagedProviderApiKeyAutofillRef.current = false;
         setManagedProviderId("");
         setManagedProviderApiKeyId("");
         return;
@@ -868,45 +865,23 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           ? matchedById
           : matchedByUrl;
   
-      if (matched) {
-        if (managedProviderId !== matched.id) {
-          setManagedProviderId(matched.id);
-        }
-      } else if (managedProviderId) {
-        skipManagedProviderApiKeyAutofillRef.current = false;
-        setManagedProviderId("");
-        setManagedProviderApiKeyId("");
-        return;
-      } else {
-        skipManagedProviderApiKeyAutofillRef.current = false;
-        setManagedProviderApiKeyId("");
-        return;
-      }
-  
-      if (
-        matched.apiKeys.length === 0 ||
-        skipManagedProviderApiKeyAutofillRef.current
-      ) {
-        skipManagedProviderApiKeyAutofillRef.current = false;
-        setManagedProviderApiKeyId("");
-        return;
-      }
-      setManagedProviderApiKeyId((prev) => {
-        if (matched.apiKeys.some((item) => item.id === prev)) return prev;
-        return matched.apiKeys[0]?.id ?? "";
-      });
+      setManagedProviderId(matched?.id ?? "");
+      setManagedProviderApiKeyId((prev) =>
+        resolveCodexAutofillKeyId(matched?.apiKeys ?? [], prev, manualApiKey),
+      );
     }, [
       apiBaseUrlInput,
       apiProviderPresetId,
       managedProviderId,
       managedProviders,
+      manualApiKey,
     ]);
   
     useEffect(() => {
-      if (!selectedManagedProviderApiKey) return;
+      if (manualApiKey || !selectedManagedProviderApiKey) return;
       setApiKeyInput(selectedManagedProviderApiKey.apiKey);
       setApiKeyInputVisible(false);
-    }, [managedProviderApiKeyId, selectedManagedProviderApiKey]);
+    }, [manualApiKey, selectedManagedProviderApiKey]);
   
     useEffect(() => {
       if (!quickSwitchAccountId) return;
@@ -1402,6 +1377,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         const message = describeOauthProxyError(error);
         const restartPrefix = "CODEX_OAUTH_RESTART_REQUIRED: ";
         const restartRequired = message.startsWith(restartPrefix);
+        const reason = restartRequired ? message.slice(restartPrefix.length) : message;
         if (manualCallback && !allowTokenExchangeRetry && !restartRequired) {
           setAddStatus("idle");
           setAddMessage("");
@@ -1412,8 +1388,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         setOauthCallbackError(null);
         setAddStatus("error");
         setAddMessage(
-          t("common.shared.oauth.failed", "授权失败") + ": " +
-            (restartRequired ? message.slice(restartPrefix.length) : message),
+          reason === "CODEX_OAUTH_WORKSPACE_MISMATCH"
+            ? t("codex.oauth.reauthWorkspaceMismatch")
+            : t("common.shared.oauth.failed", "授权失败") + ": " + reason,
         );
         setOauthRetryAction(restartRequired ? "restart" : allowTokenExchangeRetry ? "exchange" : null);
       },
@@ -2374,7 +2351,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     showAdditionalQuota,
     showCodeReviewQuota,
     showCustomSortModal,
-    skipManagedProviderApiKeyAutofillRef,
+    setManualApiKey,
     sponsorApiProviderTemplates,
     switching,
     visibleApiKeyAccountIds,

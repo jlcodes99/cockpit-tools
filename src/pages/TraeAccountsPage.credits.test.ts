@@ -6,6 +6,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import type { TraeAccount } from '../types/trae';
 
 let server: ViteDevServer;
+let WorkspaceProvider: typeof import('../components/workspace/WorkspaceProvider').WorkspaceProvider;
 let TraeAccountsPage: typeof import('./TraeAccountsPage').TraeAccountsPage;
 let store: typeof import('../stores/useTraeAccountStore').useTraeAccountStore;
 let applyDurableUiSnapshot: typeof import('../utils/durableUiSettings').applyDurableUiSnapshot;
@@ -35,6 +36,7 @@ before(async () => {
   });
   const { initI18n } = await server.ssrLoadModule('/src/i18n/index.ts');
   await initI18n();
+  ({ WorkspaceProvider } = await server.ssrLoadModule('/src/components/workspace/WorkspaceProvider.tsx'));
   ({ TraeAccountsPage } = await server.ssrLoadModule('/src/pages/TraeAccountsPage.tsx'));
   ({ useTraeAccountStore: store } = await server.ssrLoadModule('/src/stores/useTraeAccountStore.ts'));
   ({ applyDurableUiSnapshot } = await server.ssrLoadModule('/src/utils/durableUiSettings.ts'));
@@ -76,10 +78,10 @@ for (const platformId of ['trae', 'trae_solo', 'trae_cn', 'trae_solo_cn'] as con
       ];
       Object.assign(store.getInitialState(), { accounts: [balance, exhausted, unlimited, unknown, legacy] });
       applyDurableUiSnapshot({
-        values: { [`agtools.${platformId}.accounts_overview_filters.view_mode`]: JSON.stringify(viewMode) },
+        values: { [`agtools.${platformId}.accounts_overview_filters.v2_view_mode`]: JSON.stringify(viewMode) },
       });
 
-      const html = renderToStaticMarkup(createElement(TraeAccountsPage, { platformId }));
+      const html = renderToStaticMarkup(createElement(WorkspaceProvider, { children: createElement(TraeAccountsPage, { platformId }) }));
 
       assert.match(html, viewMode === 'grid' ? /class="ghcp-accounts-grid"/ : /<table class="account-table"/);
       const remaining = [...html.matchAll(/<span>Total credits left<\/span><strong>([^<]+)<\/strong>/g)]

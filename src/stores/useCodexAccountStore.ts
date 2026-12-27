@@ -206,6 +206,7 @@ interface CodexAccountState {
     apiModelContextWindows?: Record<string, number>,
     apiAuthScheme?: "x-api-key" | "bearer",
     apiResponsesTools?: CodexAccount["api_responses_tools"],
+    apiModelAudioSupport?: Record<string, boolean>,
   ) => Promise<CodexAccount>;
   updateApiKeyBoundOAuthAccount: (
     accountId: string,
@@ -560,6 +561,7 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
     apiModelContextWindows?: Record<string, number>,
     apiAuthScheme?: "x-api-key" | "bearer",
     apiResponsesTools?: CodexAccount["api_responses_tools"],
+    apiModelAudioSupport?: Record<string, boolean>,
   ) => {
     const account = await codexService.updateCodexApiKeyCredentials(
       accountId,
@@ -579,6 +581,7 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
       apiModelContextWindows,
       apiAuthScheme,
       apiResponsesTools,
+      apiModelAudioSupport,
     );
     await get().fetchAccounts();
     await get().fetchCurrentAccount();

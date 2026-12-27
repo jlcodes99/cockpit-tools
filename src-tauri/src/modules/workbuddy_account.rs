@@ -1347,7 +1347,7 @@ fn auth_path_exists(path: &Path) -> Result<bool, String> {
 }
 
 // 5.13 迁移时会保留共享目录里的旧副本。退出登录后也不能再从该副本恢复身份。
-fn uses_instance_auth(path: &Path) -> Result<bool, String> {
+pub(super) fn uses_instance_auth(path: &Path) -> Result<bool, String> {
     Ok(auth_path_exists(path)?
         || auth_path_exists(&path.with_extension("info.migrated"))?
         || auth_path_exists(&workbuddy_logout_marker_path(path))?)

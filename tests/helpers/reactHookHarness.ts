@@ -48,14 +48,14 @@ export function loadHookModule(file: URL, imports: Record<string, unknown>, glob
   };
   const exports: Record<string, any> = {};
   const require = createRequire(file);
-  // Context creation is not a hook; retain React's provider shape for context-owner tests.
-  const createContext = require('react').createContext;
+  // Keep React's own renderable types when replacing its hook scheduler.
+  const { createContext, Fragment } = require('react');
   const compiled = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
   vm.runInNewContext(compiled, { exports, crypto: globalThis.crypto, setTimeout, clearTimeout, ...globals, require(name: string) {
     if (name in imports) return imports[name];
-    if (name === 'react') return { ...hooks, createContext };
+    if (name === 'react') return { ...hooks, createContext, Fragment };
     if (name.endsWith('.css')) return {};
     return require(name);
   } });

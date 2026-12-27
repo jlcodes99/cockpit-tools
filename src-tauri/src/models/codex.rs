@@ -241,6 +241,9 @@ pub struct CodexAccount {
     pub api_supports_vision: bool,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub api_model_vision_support: HashMap<String, bool>,
+    /// Audio input declared per upstream model on a Responses credential.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub api_model_audio_support: HashMap<String, bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_vision_routing_model: Option<String>,
     /// DeepSeek Responses: `gateway` lists official shells via instance sidecar; `direct` talks to api.deepseek.com.
@@ -732,6 +735,7 @@ impl CodexAccount {
             api_supports_websockets: false,
             api_supports_vision: false,
             api_model_vision_support: HashMap::new(),
+            api_model_audio_support: HashMap::new(),
             api_vision_routing_model: None,
             api_instance_access_mode: None,
             api_startup_model: None,
@@ -820,6 +824,7 @@ impl CodexAccount {
         account.api_supports_websockets = false;
         account.api_supports_vision = false;
         account.api_model_vision_support = HashMap::new();
+        account.api_model_audio_support = HashMap::new();
         account.api_vision_routing_model = None;
         account.plan_type = Some("API_KEY".to_string());
         account

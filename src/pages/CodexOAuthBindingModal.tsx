@@ -132,7 +132,7 @@ export function CodexOAuthBindingModal(props: CodexAccountsViewProps) {
       {oauthBindingTargetActive && (
         <div className="modal-overlay">
           <div
-            className="modal-content codex-add-modal codex-oauth-binding-modal"
+            className="modal-content codex-account-dialog codex-oauth-binding-modal"
             ref={bindingDialogRef}
             role="dialog"
             aria-modal={!reserveOpen}
@@ -226,10 +226,6 @@ export function CodexOAuthBindingModal(props: CodexAccountsViewProps) {
                                 )
                               }
                               disabled={oauthBindingSaving}
-                            />
-                            <span
-                              className="codex-oauth-binding-checkbox-ui"
-                              aria-hidden="true"
                             />
                             <span>
                               {t(
@@ -448,7 +444,7 @@ export function CodexOAuthBindingModal(props: CodexAccountsViewProps) {
                                     {emailText}
                                   </span>
                                   <span
-                                    className={`tier-badge codex-oauth-binding-row-plan ${presentation.planClass || "unknown"}`}
+                                    className={`tier-badge codex-account-plan-badge codex-oauth-binding-row-plan ${presentation.planClass || "unknown"}`}
                                     title={presentation.planLabel}
                                   >
                                     {presentation.planLabel}
@@ -464,7 +460,7 @@ export function CodexOAuthBindingModal(props: CodexAccountsViewProps) {
                                     <strong>
                                       {subscriptionInfo.valueText}
                                     </strong>
-                                    <span>{subscriptionInfo.detailText}</span>
+                                    {subscriptionInfo.detailText !== subscriptionInfo.valueText && <span>{subscriptionInfo.detailText}</span>}
                                   </span>
                                 </div>
                               </label>
@@ -489,50 +485,50 @@ export function CodexOAuthBindingModal(props: CodexAccountsViewProps) {
                     </>
                   )}
                 </div>
-                <div className="api-key-edit-actions">
-                  {oauthAccounts.length === 0 && (
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => {
-                        closeOAuthBindingModal();
-                        openCodexAddModal("oauth");
-                      }}
-                      disabled={oauthBindingSaving}
-                    >
-                      {t("codex.addModal.oauth", "OAuth 授权")}
-                    </button>
-                  )}
-                  {oauthBindingHasExistingBinding && (
-                    <button
-                      className="btn btn-secondary codex-oauth-binding-clear"
-                      onClick={() => void handleClearOAuthBinding()}
-                      disabled={oauthBindingSaving}
-                    >
-                      {t("codex.api.oauthBinding.clearAction", "解除绑定")}
-                    </button>
-                  )}
-                  <button
-                    className="btn btn-secondary"
-                    onClick={closeOAuthBindingModal}
-                    disabled={oauthBindingSaving}
-                  >
-                    {t("common.cancel")}
-                  </button>
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => void handleSubmitOAuthBinding()}
-                    disabled={
-                      oauthBindingSaving ||
-                      !selectedOAuthBindingAccount ||
-                      oauthBindingEligibleAccounts.length === 0
-                    }
-                  >
-                    {oauthBindingSaving
-                      ? t("common.saving", "保存中...")
-                      : t("common.save")}
-                  </button>
-                </div>
               </div>
+            </div>
+            <div className="modal-footer">
+              {oauthAccounts.length === 0 && (
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    closeOAuthBindingModal();
+                    openCodexAddModal("oauth");
+                  }}
+                  disabled={oauthBindingSaving}
+                >
+                  {t("codex.addModal.oauth", "OAuth 授权")}
+                </button>
+              )}
+              {oauthBindingHasExistingBinding && (
+                <button
+                  className="btn btn-secondary codex-oauth-binding-clear"
+                  onClick={() => void handleClearOAuthBinding()}
+                  disabled={oauthBindingSaving}
+                >
+                  {t("codex.api.oauthBinding.clearAction", "解除绑定")}
+                </button>
+              )}
+              <button
+                className="btn btn-secondary"
+                onClick={closeOAuthBindingModal}
+                disabled={oauthBindingSaving}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => void handleSubmitOAuthBinding()}
+                disabled={
+                  oauthBindingSaving ||
+                  !selectedOAuthBindingAccount ||
+                  oauthBindingEligibleAccounts.length === 0
+                }
+              >
+                {oauthBindingSaving
+                  ? t("common.saving", "保存中...")
+                  : t("common.save")}
+              </button>
             </div>
           </div>
         </div>
@@ -674,23 +670,23 @@ export function CodexOAuthBindingModal(props: CodexAccountsViewProps) {
                     {marginError && <span className="codex-account-note-field-error">{marginError}</span>}
                   </label>
                 </div>
-                <div className="api-key-edit-actions">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={closeOAuthBindingQuotaReserveEditor}
-                  >
-                    {t("common.cancel", "取消")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={confirmReserve}
-                  >
-                    {t("common.confirm", "确认")}
-                  </button>
-                </div>
               </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={closeOAuthBindingQuotaReserveEditor}
+              >
+                {t("common.cancel", "取消")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={confirmReserve}
+              >
+                {t("common.confirm", "确认")}
+              </button>
             </div>
           </div>
         </div>

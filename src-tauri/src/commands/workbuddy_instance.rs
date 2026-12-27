@@ -84,17 +84,28 @@ pub async fn workbuddy_get_instance_defaults() -> Result<modules::instance::Inst
 
 #[tauri::command]
 pub async fn workbuddy_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("workbuddy", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::workbuddy_instance::load_instance_store()?;
     let default_dir = modules::workbuddy_instance::get_default_workbuddy_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();
 
     let default_settings = store.default_settings.clone();
+    let entries = modules::process::collect_workbuddy_process_entries();
 
     let mut result: Vec<InstanceProfileView> = store
         .instances
         .into_iter()
         .map(|instance| {
-            let running_pid = resolve_running_pid(instance.last_pid, Some(&instance.user_data_dir));
+            let running_pid = modules::process::resolve_workbuddy_pid_from_entries(
+                instance.last_pid,
+                Some(&instance.user_data_dir),
+                &entries,
+            );
             let running = running_pid.is_some();
             let initialized = is_profile_initialized(&instance.user_data_dir);
             let mut view = InstanceProfileView::from_profile(instance, running, initialized);
@@ -103,7 +114,11 @@ pub async fn workbuddy_list_instances() -> Result<Vec<InstanceProfileView>, Stri
         })
         .collect();
 
-    let default_pid = resolve_running_pid(default_settings.last_pid, None);
+    let default_pid = modules::process::resolve_workbuddy_pid_from_entries(
+        default_settings.last_pid,
+        None,
+        &entries,
+    );
     result.push(InstanceProfileView {
         id: DEFAULT_INSTANCE_ID.to_string(),
         name: String::new(),

@@ -32,11 +32,11 @@ test('service tiles coalesce updates, discard stale counts and distinguish error
   updated?.();
   window.dispatchEvent(new Event('codex-local-access-state-updated'));
   assert.equal(requests.length, 1);
-  requests[0].resolve({ accessScope: "localhost", enabled: true, running: true, memberCount: 8 });
+  requests[0].resolve({ accessScope: "localhost", configured: true, enabled: true, running: true, memberCount: 8 });
   await settlePromises();
   assert.equal(requests.length, 2);
   assert.equal(page.flush().props.children, 'common.loading');
-  requests[1].resolve({ accessScope: "localhost", enabled: true, running: true, memberCount: 4 });
+  requests[1].resolve({ accessScope: "localhost", configured: true, enabled: true, running: true, memberCount: 4 });
   await settlePromises();
   assert.equal(page.flush().props.title, 'codex.localAccess.statusRunning · dashboard.serviceMembers 4');
   updated?.();
@@ -44,7 +44,7 @@ test('service tiles coalesce updates, discard stale counts and distinguish error
   await settlePromises();
   assert.equal(page.flush().props.children, 'common.unknown');
   window.dispatchEvent(new Event('focus'));
-  requests[3].resolve({ accessScope: "localhost", enabled: false, running: true, memberCount: 0 });
+  requests[3].resolve({ accessScope: "localhost", configured: true, enabled: false, running: true, memberCount: 0 });
   await settlePromises();
   assert.equal(page.flush().props.title, 'codex.localAccess.statusDisabled · dashboard.serviceMembers 0');
   page.unmount();

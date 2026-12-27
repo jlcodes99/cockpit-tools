@@ -1,3 +1,4 @@
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -170,13 +171,7 @@ export function Dialog({
     errorRef = useRef<HTMLDivElement>(null);
   const heading = useId();
   useEscCloseTopmost(true, onClose, ref);
-  useEffect(() => {
-    const last = document.activeElement;
-    ref.current?.focus({ preventScroll: true });
-    return () => {
-      if (last instanceof HTMLElement && last.isConnected) last.focus({ preventScroll: true });
-    };
-  }, []);
+  useModalFocusTrap(ref, true);
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
   }, [error]);

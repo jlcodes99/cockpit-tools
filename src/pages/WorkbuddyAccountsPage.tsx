@@ -1,3 +1,4 @@
+import { buildWorkbuddyAccountPresentation } from '../presentation/platformAccountPresentation';
 import { guideUsed } from '../components/account-guide/model';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Crosshair, Sparkles } from 'lucide-react';
@@ -41,6 +42,7 @@ const WORKBUDDY_FLOW_NOTICE_COLLAPSED_KEY = 'agtools.workbuddy.flow_notice_colla
 const workbuddyPlatformConfig: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount> = {
   pageClassName: 'workbuddy-accounts-page',
   quickSettingsType: 'workbuddy',
+  presentForComparison: buildWorkbuddyAccountPresentation,
   searchPlaceholderKey: 'workbuddy.search',
   searchPlaceholderDefault: '搜索 WorkBuddy 账号...',
   flowNotice: {
@@ -239,7 +241,6 @@ export function WorkbuddyAccountsPage() {
         platform="workbuddy"
         active={activeTab}
         onTabChange={setActiveTab}
-        tabs={['overview', 'sessions', 'instances']}
       />
       {activeTab === 'sessions' ? (
         <CodebuddySessionManager platform="workbuddy" accounts={store.accounts as any} />

@@ -48,6 +48,33 @@ pub(crate) fn isolated_root(test_path: &str, default_location: bool) -> Option<P
     None
 }
 
+#[tokio::test]
+async fn provider_audio_survives_export_import_but_not_unrelated_credentials() {
+    use crate::models::codex::CodexApiProviderMode;
+    let Some(_root) = isolated_data(concat!(
+        module_path!(), "::provider_audio_survives_export_import_but_not_unrelated_credentials"
+    )) else { return };
+    let model = "gpt-6.3-astra";
+    let save = |base: &str, audio| codex_account::upsert_api_key_account(
+        "sk-fake-provider-audio".into(), Some(base.into()), Some(CodexApiProviderMode::Custom),
+        None, None, vec![model.to_string()], Some(true), Some("responses".into()), false,
+        false, [(model.to_string(), false)].into(), None, None, None, None, None, audio,
+    ).unwrap();
+    let base = "https://audio.example.invalid/v1";
+    let account = save(base, Some([(" GPT-6.3-ASTRA ".to_string(), true)].into()));
+    assert_eq!(account.api_model_audio_support.get(model), Some(&true));
+    assert_eq!(account.api_model_vision_support.get(model), Some(&false));
+    let exported = codex_account::export_accounts(std::slice::from_ref(&account.id)).unwrap();
+    assert_eq!(exported.exported, 1);
+    assert_eq!(save(base, None).api_model_audio_support.get(model), Some(&true));
+    assert!(save(base, Some(Default::default())).api_model_audio_support.is_empty());
+    let restored = codex_account::import_from_json(&exported.json).await.unwrap();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].api_model_audio_support.get(model), Some(&true));
+    assert_eq!(codex_account::load_account(&account.id).unwrap().api_model_audio_support.get(model), Some(&true));
+    assert!(save("https://different.example.invalid/v1", None).api_model_audio_support.is_empty());
+}
+
 #[test]
 fn temporary_absence_preserves_current_account_and_reappearing_details() {
     let Some(root) = isolated_data(concat!(

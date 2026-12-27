@@ -29,11 +29,7 @@ pub async fn restore_codex_recycled_account(recycle_id: String) -> Result<(), St
 
 #[tauri::command]
 pub async fn delete_codex_recycled_account(recycle_id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        codex_account::delete_recycled_account(&recycle_id)
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    codex_local_access::delete_recycled_account_with_preferences(recycle_id).await
 }
 
 /// Only clear the user's confirmed snapshot, preserving concurrently recycled accounts.

@@ -18,11 +18,15 @@
   white-space: nowrap;
 }
 
-.ag-usage-trend .codex-usage-trend__metrics {
+.ag-usage-trend .ag-usage-trend__metric {
+  width: auto;
+  max-width: min(100%, 180px);
   min-width: 0;
-  flex-wrap: wrap;
-  justify-content: flex-start;
 }
+
+.ag-usage-trend[data-metric="cacheTokens"] { --ag-series: var(--accent); }
+.ag-usage-trend[data-metric="thinkingTokens"] { --ag-series: var(--warning); }
+.ag-usage-trend[data-metric="outputTokens"] { --ag-series: var(--text-purple); }
 
 .ag-usage-trend .codex-usage-trend__chart {
   height: 276px;
@@ -36,12 +40,12 @@
 
 .ag-usage-trend .codex-usage-trend__line,
 .ag-usage-trend .codex-usage-trend__point:not(.is-hovered) {
-  stroke: var(--primary);
+  stroke: var(--ag-series, var(--primary));
 }
 
 .ag-usage-trend__peak,
 .ag-usage-trend .codex-usage-trend__point.is-hovered {
-  fill: var(--primary);
+  fill: var(--ag-series, var(--primary));
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;

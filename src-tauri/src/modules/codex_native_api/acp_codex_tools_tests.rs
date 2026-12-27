@@ -104,6 +104,60 @@ fn acp_description_checks_only_apply_to_effective_declarations() {
 }
 
 #[test]
+fn acp_collaboration_messages_reach_codex_as_plaintext_on_every_response_event() {
+    let task = "检查 main 相对 origin/main 的变更。\n保留未提交的文件。";
+    for (namespace, name, plaintext) in [
+        ("collaboration", "spawn_agent", true),
+        ("collaboration", "send_message", true),
+        ("collaboration", "followup_task", true),
+        ("collaboration", "wait_agent", false),
+        ("other", "send_message", false),
+    ] {
+        let mut tool = message();
+        tool["name"] = json!(name);
+        let catalog =
+            parse(json!({"tools":[{"type":"namespace","name":namespace,"tools":[tool]}]})).unwrap();
+        let alias = &catalog.mcp_definitions()[0]["name"];
+        let args = json!({"message":task});
+        let call = catalog
+            .route_call(
+                &json!({"toolId":alias,"input":args}),
+                "call_review",
+                &ToolCatalog::default(),
+                true,
+            )
+            .unwrap();
+        let doc = response_document("resp_wb_review", "antigravity/fixture-model", vec![call]);
+        let stream = response_events(&doc).unwrap();
+        let events: Vec<Value> = stream
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .map(|data| serde_json::from_str(data).unwrap())
+            .collect();
+        let items = events
+            .iter()
+            .filter_map(|event| match event["type"].as_str()? {
+                "response.output_item.added" | "response.output_item.done" => Some(&event["item"]),
+                "response.completed" => Some(&event["response"]["output"][0]),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(items.len(), 3);
+        for item in items {
+            assert_eq!(
+                item.get("encrypted_function_args"),
+                plaintext.then_some(&json!([])),
+                "{namespace}.{name}"
+            );
+        }
+        assert_eq!(
+            serde_json::from_str::<Value>(doc["output"][0]["arguments"].as_str().unwrap()).unwrap(),
+            args
+        );
+    }
+}
+
+#[test]
 fn acp_codex_encrypted_annotation_keeps_validation() {
     let catalog = parse(json!({"tools":[message()]})).unwrap();
     assert_eq!(

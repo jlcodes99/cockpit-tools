@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { PlatformInstanceService } from './platform/createPlatformInstanceService';
+import { readInstanceList, type PlatformInstanceService } from './platform/createPlatformInstanceService';
 import type { InstanceInitMode, InstanceLaunchMode, InstanceProfile } from '../types/instance';
 import type { TraePlatformId } from './traeService';
 
@@ -31,8 +31,7 @@ export function createTraeInstanceService(
     getInstanceDefaults: async () =>
       await invoke('trae_get_instance_defaults', { platformId }),
 
-    listInstances: async () =>
-      await invoke('trae_list_instances', { platformId }),
+    listInstances: () => readInstanceList('trae', { platformId }),
 
     createInstance: async (payload: InstancePayload) =>
       await invoke('trae_create_instance', {
