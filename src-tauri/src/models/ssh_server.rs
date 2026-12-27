@@ -85,9 +85,13 @@ pub enum SshAuthConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SshCodexSyncStatus {
-    /// Confirmed daemon and effective profile, excluding the volatile projection timestamp.
+    /// Last confirmed daemon and effective profile. A failed tunnel connection
+    /// may carry it forward without marking the current sync as verified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daemon_receipt: Option<String>,
+    /// Last remote loopback port whose API Service projection was verified on this host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_api_port: Option<u16>,
     pub account_id: String,
     pub account_email: String,
     pub token_generation: u64,

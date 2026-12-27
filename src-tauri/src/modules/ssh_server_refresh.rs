@@ -193,6 +193,34 @@ fn defer(
     });
 }
 
+/// A tunnel failure can carry a previously confirmed receipt across retries.
+/// It never authorizes a different port or an interrupted/failed projection.
+pub(super) fn previous_daemon_receipt(
+    server: &SshServer,
+    remote_api_port: Option<u16>,
+) -> Option<String> {
+    let last = server.last_sync.as_ref()?;
+    if last.remote_api_port != remote_api_port
+        || (remote_api_port.is_some()
+            && api_service::persisted_api_service_port_u16(server) != remote_api_port)
+    {
+        return None;
+    }
+    let reconnect = remote_api_port.is_some()
+        && codex_instance::is_api_service_bind_account_id(&last.account_id)
+        && !last.verified
+        && last.bundle_hash.is_empty()
+        && last
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with("ssh_tunnel_failed:"));
+    if (last.verified && last.error.is_none()) || reconnect {
+        last.daemon_receipt.clone()
+    } else {
+        None
+    }
+}
+
 pub(super) async fn run(
     server: &SshServer,
     target: &Target,
@@ -201,7 +229,12 @@ pub(super) async fn run(
     status: &mut SshCodexSyncStatus,
     interrupt: bool,
 ) {
-    let mut plan = match daemon::Plan::new(account, bundle, interrupt) {
+    let port = target
+        .route
+        .as_ref()
+        .and_then(api_service::SyncRoute::remote_port);
+    let previous = previous_daemon_receipt(server, port);
+    let mut plan = match daemon::Plan::new(account, bundle, interrupt, previous) {
         Ok(plan) => plan,
         Err(error) => return set_result(server, status, Err(error)),
     };
@@ -223,6 +256,7 @@ fn retry_status_expires_and_replaced_tasks_do_not_cancel_new_retries() {
         bundle_hash: "bundle".into(),
         synced_at: 0,
         daemon_receipt: None,
+        remote_api_port: None,
         verified: true,
         error: Some(WAITING.into()),
     };
