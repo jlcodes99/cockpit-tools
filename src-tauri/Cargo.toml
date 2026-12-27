@@ -138,6 +138,7 @@ objc2-app-kit = "0.3.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["async-secret-service", "async-io", "crypto-rust"] }
+backhand = { version = "0.25", default-features = false, features = ["gzip", "zstd", "lz4"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-process = "2.3.1"

@@ -661,34 +661,44 @@ fn is_linux_executable_file(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn resolve_linux_antigravity_exec_path(path: &Path) -> Result<std::path::PathBuf, String> {
+fn resolve_linux_exec_in_dir(
+    path: &Path,
+    dir_candidates: &[&str],
+    label: &str,
+) -> Result<std::path::PathBuf, String> {
     if path.is_file() {
-        if is_linux_executable_file(path) {
-            return Ok(path.to_path_buf());
-        }
-        return Err(format!(
-            "Linux Antigravity executable is not executable: {}",
-            path.display()
-        ));
+        return is_linux_executable_file(path)
+            .then(|| path.to_path_buf())
+            .ok_or_else(|| format!("Linux {label} executable is not executable: {}", path.display()));
     }
-
     if path.is_dir() {
-        for relative in ["antigravity-ide", "bin/antigravity-ide"] {
-            let candidate = path.join(relative);
-            if is_linux_executable_file(&candidate) {
-                return Ok(candidate);
-            }
-        }
-        return Err(format!(
-            "Linux Antigravity install directory does not contain an executable antigravity-ide or bin/antigravity-ide: {}",
-            path.display()
-        ));
+        return dir_candidates
+            .iter()
+            .map(|relative| path.join(relative))
+            .find(|candidate| is_linux_executable_file(candidate))
+            .ok_or_else(|| {
+                format!(
+                    "Linux {label} install directory does not contain an executable {}: {}",
+                    dir_candidates.join(" or "),
+                    path.display()
+                )
+            });
     }
+    Err(format!("Linux {label} path does not exist: {}", path.display()))
+}
 
-    Err(format!(
-        "Linux Antigravity path does not exist: {}",
-        path.display()
-    ))
+#[cfg(target_os = "linux")]
+fn resolve_linux_antigravity_exec_path(path: &Path) -> Result<std::path::PathBuf, String> {
+    resolve_linux_exec_in_dir(path, &["antigravity-ide", "bin/antigravity-ide"], "Antigravity")
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_linux_antigravity_legacy_exec_path(path: &Path) -> Result<std::path::PathBuf, String> {
+    resolve_linux_exec_in_dir(
+        path,
+        &["antigravity-app", "antigravity", "Antigravity.AppImage"],
+        "Antigravity Desktop",
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -719,19 +729,32 @@ fn linux_antigravity_install_root_for_match(path: &Path) -> Option<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn antigravity_executable_paths_match(expected: &str, actual: &str) -> bool {
-    let expected = normalize_path_for_compare(expected);
-    let actual = normalize_path_for_compare(actual);
-    if expected.is_empty() || actual.is_empty() {
+    let expected_norm = normalize_path_for_compare(expected);
+    let actual_norm = normalize_path_for_compare(actual);
+    if expected_norm.is_empty() || actual_norm.is_empty() {
         return false;
     }
-    if expected == actual {
+    if expected_norm == actual_norm {
         return true;
     }
 
-    let Some(expected_root) = linux_antigravity_install_root_for_match(Path::new(&expected)) else {
+    let canon = |raw: &str, fallback: &str| {
+        std::fs::canonicalize(raw)
+            .map(|path| normalize_path_for_compare(&path.to_string_lossy()))
+            .unwrap_or_else(|_| fallback.to_owned())
+    };
+    let expected_canon = canon(expected, &expected_norm);
+    let actual_canon = canon(actual, &actual_norm);
+    if !expected_canon.is_empty() && expected_canon == actual_canon {
+        return true;
+    }
+
+    let Some(expected_root) = linux_antigravity_install_root_for_match(Path::new(&expected_canon))
+    else {
         return false;
     };
-    let Some(actual_root) = linux_antigravity_install_root_for_match(Path::new(&actual)) else {
+    let Some(actual_root) = linux_antigravity_install_root_for_match(Path::new(&actual_canon))
+    else {
         return false;
     };
     normalize_path_for_compare(&expected_root.to_string_lossy())
@@ -911,13 +934,24 @@ pub fn detect_antigravity_legacy_exec_path() -> Option<std::path::PathBuf> {
 
     #[cfg(target_os = "linux")]
     {
-        let candidates = [
-            "/usr/bin/antigravity",
-            "/opt/antigravity/antigravity",
-            "/usr/share/antigravity/antigravity",
-        ]
-        .map(PathBuf::from);
-        if let Some(executable) = first_linux_antigravity_executable(candidates) {
+        let mut candidates = vec![
+            PathBuf::from("/usr/bin/antigravity-app"),
+            PathBuf::from("/opt/Antigravity/antigravity-app"),
+            PathBuf::from("/usr/bin/antigravity"),
+            PathBuf::from("/opt/antigravity/antigravity"),
+            PathBuf::from("/usr/share/antigravity/antigravity"),
+        ];
+        if let Some(path_env) = std::env::var_os("PATH") {
+            for directory in std::env::split_paths(&path_env) {
+                if !directory.as_os_str().is_empty() {
+                    candidates.push(directory.join("antigravity-app"));
+                }
+            }
+        }
+        if let Some(executable) = candidates
+            .into_iter()
+            .find_map(|candidate| resolve_linux_antigravity_legacy_exec_path(&candidate).ok())
+        {
             return Some(executable);
         }
     }
@@ -2495,7 +2529,11 @@ fn resolve_antigravity_configured_path(custom: &str, legacy: bool) -> Option<std
 
     #[cfg(target_os = "linux")]
     {
-        let executable = resolve_linux_antigravity_exec_path(Path::new(custom)).ok()?;
+        let executable = if legacy {
+            resolve_linux_antigravity_legacy_exec_path(Path::new(custom)).ok()?
+        } else {
+            resolve_linux_antigravity_exec_path(Path::new(custom)).ok()?
+        };
         if legacy {
             let actual = executable.canonicalize().unwrap_or_else(|_| executable.clone());
             if linux_antigravity_install_root_for_match(&executable).is_some()
@@ -3560,10 +3598,16 @@ fn is_linux_chromium_helper_tokens(tokens: &[String]) -> bool {
 
 #[cfg(target_os = "linux")]
 fn linux_proc_cmdline_args(raw: &[u8]) -> Vec<String> {
-    raw.split(|byte| *byte == 0)
+    let args: Vec<String> = raw
+        .split(|byte| *byte == 0)
         .filter(|arg| !arg.is_empty())
         .map(|arg| String::from_utf8_lossy(arg).into_owned())
-        .collect()
+        .collect();
+    // Chromium/Electron replaces '\0' separators with spaces via setproctitle on Linux.
+    if args.len() == 1 && args[0].bytes().any(|b| b.is_ascii_whitespace()) {
+        return split_command_tokens(&args[0]);
+    }
+    args
 }
 
 #[cfg(target_os = "linux")]
@@ -3686,6 +3730,132 @@ fn linux_antigravity_external_runtime_matches_expected_launch(
         index += 1;
     }
     false
+}
+
+#[cfg(target_os = "linux")]
+fn linux_is_appimage_launch_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("appimage"))
+        || crate::commands::system::antigravity_linux_asar::is_appimage_file(path)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_proc_environ_value(proc_dir: &Path, key: &str) -> Option<String> {
+    let bytes = std::fs::read(proc_dir.join("environ")).ok()?;
+    let prefix = format!("{key}=");
+    bytes.split(|b| *b == 0).find_map(|entry| {
+        let value = std::str::from_utf8(entry.strip_prefix(prefix.as_bytes())?).ok()?.trim();
+        (!value.is_empty()).then(|| value.to_owned())
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn linux_appimage_env_matches(proc_dir: &Path, app_dir: &str, expected_launch: &str) -> bool {
+    let Some(appimage) = linux_proc_environ_value(proc_dir, "APPIMAGE") else {
+        return false;
+    };
+    let Some(appdir) = linux_proc_environ_value(proc_dir, "APPDIR") else {
+        return false;
+    };
+    normalize_path_for_compare(&appdir) == normalize_path_for_compare(app_dir)
+        && antigravity_executable_paths_match(expected_launch, &appimage)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_appimage_mountinfo_matches(
+    mountinfo: &str,
+    app_dir: &Path,
+    expected_launch: &str,
+) -> bool {
+    let Some(expected_name) = Path::new(expected_launch)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+    else {
+        return false;
+    };
+    let app_dir_norm = normalize_path_for_compare(&app_dir.to_string_lossy());
+    let expected_fs_type = format!("fuse.{expected_name}");
+    mountinfo.lines().any(|line| {
+        let Some((left, right)) = line.split_once(" - ") else {
+            return false;
+        };
+        let Some(mount_point) = left.split_whitespace().nth(4) else {
+            return false;
+        };
+        if normalize_path_for_compare(mount_point) != app_dir_norm {
+            return false;
+        }
+        let mut right_fields = right.split_whitespace();
+        let fs_type = right_fields.next().unwrap_or_default().to_ascii_lowercase();
+        let source = right_fields.next().unwrap_or_default().to_ascii_lowercase();
+        fs_type == expected_fs_type || source == expected_name
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn linux_proc_appimage_main_matches_expected_launch(
+    proc_dir: &Path,
+    proc_root: &Path,
+    exe_path: &str,
+    expected_launch: &str,
+) -> bool {
+    let exe = Path::new(exe_path);
+    let Some(app_dir) = exe.parent() else {
+        return false;
+    };
+    let Some(file_name) = exe
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+    else {
+        return false;
+    };
+    if !matches!(file_name.as_str(), "antigravity-app" | "antigravity" | "electron") {
+        return false;
+    }
+    let app_dir_str = app_dir.to_string_lossy();
+    // 1. Direct environ (when Chromium has not zeroed /proc/<pid>/environ).
+    if linux_appimage_env_matches(proc_dir, &app_dir_str, expected_launch) {
+        return true;
+    }
+    // 2. Child environ (Electron zeroes its main environ; language_server retains APPIMAGE/APPDIR).
+    if let Ok(tasks) = std::fs::read_dir(proc_dir.join("task")) {
+        for task in tasks.flatten() {
+            let Ok(children) = std::fs::read_to_string(task.path().join("children")) else {
+                continue;
+            };
+            if children
+                .split_whitespace()
+                .filter(|pid| pid.chars().all(|ch| ch.is_ascii_digit()))
+                .any(|pid| linux_appimage_env_matches(&proc_root.join(pid), &app_dir_str, expected_launch))
+            {
+                return true;
+            }
+        }
+    }
+    // 3. Startup fallback before child spawns: verify /.mount_* + mountinfo.
+    app_dir
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with(".mount_"))
+        && app_dir.join("AppRun").is_file()
+        && std::fs::read_to_string(proc_root.join("self/mountinfo"))
+            .is_ok_and(|info| linux_appimage_mountinfo_matches(&info, app_dir, expected_launch))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_process_matches_expected_launch(
+    proc_dir: &Path,
+    proc_root: &Path,
+    exe_path: &str,
+    expected_launch: &str,
+) -> bool {
+    if exe_path.is_empty() {
+        return false;
+    }
+    if linux_is_appimage_launch_path(Path::new(expected_launch)) {
+        linux_proc_appimage_main_matches_expected_launch(proc_dir, proc_root, exe_path, expected_launch)
+    } else {
+        antigravity_executable_paths_match(expected_launch, exe_path)
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -247,7 +247,12 @@ fn filter_entries_by_expected_launch_path_with_options(
             Some(actual) => {
                 #[cfg(target_os = "linux")]
                 if allow_linux_antigravity_layout
-                    && antigravity_executable_paths_match(&expected, actual)
+                    && linux_process_matches_expected_launch(
+                        &PathBuf::from(format!("/proc/{pid}")),
+                        Path::new("/proc"),
+                        actual,
+                        &expected,
+                    )
                 {
                     result.push((pid, dir));
                     continue;
@@ -782,7 +787,7 @@ fn collect_antigravity_process_entries_from_proc(
             .unwrap_or_default();
         let exe_path_lower = exe_path.to_lowercase();
         let expected_executable_match =
-            !exe_path.is_empty() && antigravity_executable_paths_match(expected_launch, &exe_path);
+            linux_process_matches_expected_launch(&process_dir, proc_root, &exe_path, expected_launch);
         if !is_linux_antigravity_process_candidate_from_tokens(
             &args,
             &exe_path_lower,
@@ -820,7 +825,12 @@ fn read_linux_process_entry(
     if exe_path.is_empty() {
         return None;
     }
-    let expected_executable_match = antigravity_executable_paths_match(expected_launch, &exe_path);
+    let expected_executable_match = linux_process_matches_expected_launch(
+        &PathBuf::from(format!("/proc/{pid}")),
+        Path::new("/proc"),
+        &exe_path,
+        expected_launch,
+    );
     if !is_linux_antigravity_process_candidate_from_tokens(
         &args,
         &exe_path.to_ascii_lowercase(),
@@ -4173,4 +4183,104 @@ where
     }
 
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_antigravity_layout_tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    fn write_proc_entry(
+        proc_root: &Path,
+        pid: u32,
+        exe: &Path,
+        cmdline: &[u8],
+        environ: &[u8],
+    ) -> PathBuf {
+        let dir = proc_root.join(pid.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        symlink(exe, dir.join("exe")).unwrap();
+        std::fs::write(dir.join("cmdline"), cmdline).unwrap();
+        std::fs::write(dir.join("environ"), environ).unwrap();
+        dir
+    }
+
+    #[test]
+    fn matches_appimage_main_and_filters_setproctitle_helpers_ls_and_fuse() {
+        let tmp = tempfile::tempdir().unwrap();
+        let appimage = tmp.path().join("Antigravity.AppImage");
+        std::fs::write(&appimage, b"stub").unwrap();
+        let mount_dir = tmp.path().join(".mount_AntigrTEST");
+        let ls_dir = mount_dir.join("resources/bin");
+        std::fs::create_dir_all(&ls_dir).unwrap();
+        std::fs::write(mount_dir.join("AppRun"), b"#!/bin/sh\n").unwrap();
+        let main_exe = mount_dir.join("antigravity-app");
+        let ls_exe = ls_dir.join("language_server");
+        std::fs::write(&main_exe, b"bin").unwrap();
+        std::fs::write(&ls_exe, b"bin").unwrap();
+
+        let proc_root = tmp.path().join("proc");
+        std::fs::create_dir_all(&proc_root).unwrap();
+        let expected = appimage.to_string_lossy().into_owned();
+        let env = format!("APPIMAGE={expected}\0APPDIR={}\0", mount_dir.to_string_lossy());
+
+        // Main process with zeroed environ and space-joined setproctitle cmdline.
+        let main_cmd = format!("{} --reuse-window\0", main_exe.to_string_lossy());
+        let main_dir = write_proc_entry(&proc_root, 100, &main_exe, main_cmd.as_bytes(), &[0u8; 64]);
+        let task_dir = main_dir.join("task/100");
+        std::fs::create_dir_all(&task_dir).unwrap();
+        std::fs::write(task_dir.join("children"), "101 102 103").unwrap();
+
+        // Space-joined setproctitle helpers (actual Linux Chromium behavior).
+        let zygote_cmd = format!("{} --type=zygote --no-zygote-sandbox\0", main_exe.to_string_lossy());
+        write_proc_entry(&proc_root, 101, &main_exe, zygote_cmd.as_bytes(), &[0u8; 64]);
+        let gpu_cmd = format!("{} --type=gpu-process --ozone-platform=wayland\0", main_exe.to_string_lossy());
+        write_proc_entry(&proc_root, 102, &main_exe, gpu_cmd.as_bytes(), &[0u8; 64]);
+        // Bundled language_server retaining APPIMAGE/APPDIR.
+        write_proc_entry(&proc_root, 103, &ls_exe, b"language_server\0--standalone\0", env.as_bytes());
+        // FUSE daemon pointing directly to the AppImage file.
+        write_proc_entry(&proc_root, 104, &appimage, format!("{expected}\0").as_bytes(), b"");
+
+        assert_eq!(
+            collect_antigravity_process_entries_from_proc(&proc_root, &expected),
+            vec![(100, None)]
+        );
+
+        let mountinfo = "184 75 0:78 / /tmp/.mount_AntigrX ro - fuse.Antigravity.AppImage Antigravity.AppImage ro\n";
+        assert!(linux_appimage_mountinfo_matches(
+            mountinfo,
+            Path::new("/tmp/.mount_AntigrX"),
+            "/opt/custom/Antigravity.AppImage",
+        ));
+    }
+
+    #[test]
+    fn resolves_deb_and_tarball_dirs_and_matches_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        for dir_name in ["Antigravity", "Antigravity-x64"] {
+            let install_dir = tmp.path().join(dir_name);
+            std::fs::create_dir_all(&install_dir).unwrap();
+            let bin = install_dir.join("antigravity-app");
+            std::fs::write(&bin, b"#!/bin/sh\n").unwrap();
+            let mut perms = std::fs::metadata(&bin).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&bin, perms).unwrap();
+            assert_eq!(
+                resolve_linux_antigravity_legacy_exec_path(&install_dir).ok(),
+                Some(bin.clone())
+            );
+            if dir_name == "Antigravity" {
+                let alt = tmp.path().join("etc/alternatives/antigravity-app");
+                let usr = tmp.path().join("usr/bin/antigravity-app");
+                std::fs::create_dir_all(alt.parent().unwrap()).unwrap();
+                std::fs::create_dir_all(usr.parent().unwrap()).unwrap();
+                symlink(&bin, &alt).unwrap();
+                symlink(&alt, &usr).unwrap();
+                assert!(antigravity_executable_paths_match(
+                    &usr.to_string_lossy(),
+                    &bin.to_string_lossy()
+                ));
+            }
+        }
+    }
 }
