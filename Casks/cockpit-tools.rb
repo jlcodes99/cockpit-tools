@@ -1,6 +1,6 @@
 cask "cockpit-tools" do
-  version "1.6.9"
-  sha256 "ed471da9bd6a427c610fac7317150a9fe4cab7f96ef92df1692a699b8042c2b9"
+  version "1.7.0"
+  sha256 "91b7210598ea8becdeb3ae6c859a882d691a0a70ed50d126d94109d563909fe5"
 
   url "https://github.com/jlcodes99/cockpit-tools/releases/download/v#{version}/Cockpit.Tools_#{version}_universal.dmg"
   name "Cockpit Tools"
