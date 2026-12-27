@@ -360,12 +360,13 @@ export function WorkspaceComparison({ first, second, sources, mask, onClear }: {
         {[first, second].map(row => {
           if (!row) return <p key="prompt">{t('workspaceUi.compareHint')}</p>;
           const info = row.present();
-          const source = sources.get(row.platformId);
-          const label = source?.entry.label ?? getPlatformLabel(row.platformId, t);
+          const displayPlatform = info.planPlatform ?? row.platformId;
+          const source = sources.get(displayPlatform);
+          const label = source?.entry.label ?? getPlatformLabel(displayPlatform, t);
           return (
             <div className="workspace-compare-col" key={workspaceAccountKey(row)}>
               <div className="workspace-account-meta">
-                {sourceIcon(row.platformId, source, 16)}
+                {sourceIcon(displayPlatform, source, 16)}
                 <span className="workspace-truncate" title={label}>{label}</span>
                 <WorkspaceStatus row={row} />
               </div>
