@@ -47,12 +47,14 @@ pub(super) fn appended_agent_message(
         || active.id.is_none()
         || active.id != config.turn_id
         || !body["previous_response_id"].is_null()
-        || !independent_message(items)
         || protocol::recovery_turn(items).is_none()
     {
         return false;
     }
 
+    // A tool result immediately before this message can already belong to
+    // saved.history. Unlike new_intent, we verify the entire prefix below,
+    // so a new or changed receipt still cannot become a prompt.
     // input_items normalizes agent_message to a user message. Check the wire
     // type too, so an ordinary retry cannot take this recovery path.
     let Some(raw) = body["input"].as_array().and_then(|input| {
