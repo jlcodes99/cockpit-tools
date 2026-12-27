@@ -7650,6 +7650,7 @@
       "firstResponseHint": "Per le nuove richieste Responses in streaming, il tempo va dal termine dell’elaborazione del corpo da parte del gateway al primo evento di risposta del server a monte. I segnali di mantenimento della connessione e gli avvisi sui limiti di frequenza vengono ignorati.",
       "unavailable": "Diagnostica non ancora disponibile. Aggiorna più tardi. Le vecchie richieste non vengono completate.",
       "attempts": "Tentativi",
+      "accountQueueTimeout": "Tempo di attesa scaduto nella coda locale per le richieste simultanee dell’account. La richiesta non è stata inviata al fornitore.",
       "noAttempts": "Nessuna traccia dei tentativi registrata.",
       "detailTruncated": "Alcuni dati diagnostici sono stati omessi per il limite di dimensione.",
       "payloads": "Copie delle richieste",

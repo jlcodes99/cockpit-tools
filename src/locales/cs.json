@@ -7650,6 +7650,7 @@
       "firstResponseHint": "U nových streamovaných požadavků Responses se čas měří od zpracování těla požadavku bránou do první události odpovědi nadřazeného serveru. Zprávy keep-alive a oznámení o limitech se přeskakují.",
       "unavailable": "Diagnostika zatím není k dispozici. Obnovte později. Starší požadavky se nedoplňují.",
       "attempts": "Pokusy",
+      "accountQueueTimeout": "Vypršel čas čekání na volné místo v místní frontě účtu. Požadavek nebyl odeslán poskytovateli.",
       "noAttempts": "Historie pokusů nebyla zaznamenána.",
       "detailTruncated": "Část diagnostiky byla vynechána kvůli limitu velikosti.",
       "payloads": "Kopie požadavků",

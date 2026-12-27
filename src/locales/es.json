@@ -7650,6 +7650,7 @@
       "firstResponseHint": "En las nuevas solicitudes de transmisión de Responses, el tiempo se mide desde que la pasarela termina de procesar el cuerpo hasta el primer evento de respuesta del servidor de origen. Se omiten las señales de mantenimiento y los avisos de límite de frecuencia.",
       "unavailable": "Aún no hay diagnóstico. Actualiza más tarde. Las solicitudes antiguas no se completan.",
       "attempts": "Intentos",
+      "accountQueueTimeout": "Se agotó el tiempo de espera en la cola local de concurrencia de la cuenta. La solicitud no se envió al proveedor.",
       "noAttempts": "No se registró el historial de intentos.",
       "detailTruncated": "Se omitieron algunos diagnósticos por el límite de tamaño.",
       "payloads": "Capturas de solicitudes",

@@ -7904,6 +7904,7 @@
       "firstResponseHint": "新的 Responses 流式请求在网关处理完请求体后开始计首响，直至首个有效上游事件，跳过保活和限额通知。",
       "unavailable": "此请求暂无诊断详情，可稍后刷新。旧请求不会补录。",
       "attempts": "尝试轨迹",
+      "accountQueueTimeout": "本地账号并发已满，排队超时。本次请求未发送到上游。",
       "noAttempts": "未记录尝试轨迹。",
       "detailTruncated": "诊断超出容量限制，部分记录已省略。",
       "payloads": "请求快照",

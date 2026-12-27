@@ -7650,6 +7650,7 @@
       "firstResponseHint": "Em novas solicitações de streaming do Responses, o tempo vai do fim do processamento do corpo pelo gateway ao primeiro evento de resposta do servidor de origem. Sinais de manutenção da conexão e avisos de limite de taxa são ignorados.",
       "unavailable": "Ainda não há diagnóstico. Atualize mais tarde. Solicitações antigas não são preenchidas.",
       "attempts": "Tentativas",
+      "accountQueueTimeout": "O tempo de espera na fila local de solicitações simultâneas da conta expirou. A solicitação não foi enviada ao provedor.",
       "noAttempts": "Nenhum histórico de tentativas registrado.",
       "detailTruncated": "Alguns diagnósticos foram omitidos pelo limite de tamanho.",
       "payloads": "Capturas de solicitações",

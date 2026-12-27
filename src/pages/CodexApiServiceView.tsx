@@ -1704,7 +1704,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                               <CodexPoolQuotaFloor disabled={busy} value={collection.accountQuotaFloors?.[account.id]}
                                 onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountQuotaFloor(account.id, value))} />
                             )}
-                            <CodexPoolAccountConcurrency disabled={busy} value={collection.accountConcurrencyLimits?.[account.id] ?? null}
+                            <CodexPoolAccountConcurrency disabled={busy} globalLimit={collection.maxAccountConcurrency} value={collection.accountConcurrencyLimits?.[account.id] ?? null}
                               onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountConcurrencyLimit(account.id, value))} />
                           </>
                         )}
@@ -2122,7 +2122,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                     accountId={overloadAccount.id} accountName={maskAccountText(overloadAccount.name)}
                     startAt={statsTimeRange.startAt} endAt={statsTimeRange.endAt}
                     onClose={() => setOverloadAccount(null)} />
-                : <CodexApiRequestLogs {...props} />
+                : <CodexApiRequestLogs {...props} onOpenRouting={() => { setRouting(true); setActiveTab("accounts"); }} />
             )}
           </section>
         )}

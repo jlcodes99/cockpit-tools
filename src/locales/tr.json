@@ -7650,6 +7650,7 @@
       "firstResponseHint": "Yeni Responses akış isteklerinde süre, ağ geçidi istek gövdesini işledikten sonra başlar ve üst sunucunun ilk yanıt olayında biter. Bağlantıyı canlı tutma sinyalleri ve hız sınırı bildirimleri atlanır.",
       "unavailable": "Henüz tanılama yok. Daha sonra yenileyin. Eski istekler sonradan doldurulmaz.",
       "attempts": "Denemeler",
+      "accountQueueTimeout": "Hesabın yerel eşzamanlı istek kuyruğunda bekleme süresi doldu. İstek sağlayıcıya gönderilmedi.",
       "noAttempts": "Deneme geçmişi kaydedilmedi.",
       "detailTruncated": "Boyut sınırı nedeniyle bazı tanılama kayıtları atlandı.",
       "payloads": "İstek kopyaları",

@@ -7650,6 +7650,7 @@
       "firstResponseHint": "Pour les nouvelles requêtes Responses en flux, la mesure va de la fin du traitement du corps par la passerelle au premier événement de réponse du serveur en amont. Les signaux de maintien de la connexion et les avis de limite de débit sont ignorés.",
       "unavailable": "Aucun diagnostic pour le moment. Actualisez plus tard. Les anciennes requêtes ne sont pas complétées.",
       "attempts": "Essais",
+      "accountQueueTimeout": "Le délai d’attente dans la file locale des requêtes simultanées du compte a expiré. La requête n’a pas été envoyée au fournisseur.",
       "noAttempts": "Aucun historique d’essais enregistré.",
       "detailTruncated": "Certains diagnostics ont été omis en raison de la limite de taille.",
       "payloads": "Captures de requêtes",
