@@ -478,6 +478,7 @@ pub(super) fn pre_execution(event: &Value) -> bool {
                                     value.as_str(),
                                     Some(
                                         "none"
+                                            | "disabled"
                                             | "minimal"
                                             | "low"
                                             | "medium"
@@ -645,6 +646,33 @@ mod official_handshake_tests {
         let mut event = created;
         event["metadata"] = json!({"tool_usage": {"web_search": {"num_requests": 0}}});
         assert!(!handshake(&event));
+    }
+
+    #[test]
+    fn persistent_mode_disabled_effort_echo_is_configuration_not_execution() {
+        // Codex sends reasoning.effort="disabled" for Persistent mode; an
+        // upstream echo of it in response.created must not be treated as
+        // execution evidence (issue #4040).
+        let mut created = created_with_zero_tool_usage();
+        created["response"]["reasoning"]["effort"] = json!("disabled");
+        assert!(handshake(&created));
+        assert!(pre_execution(&created));
+        // Execution evidence still fails closed with the disabled echo.
+        for (path, value) in [
+            (
+                "/response/output",
+                json!([{"type": "function_call", "arguments": "{}"}]),
+            ),
+            ("/response/usage", json!({"output_tokens": 1})),
+            ("/response/reasoning/effort", json!("generated")),
+        ] {
+            let mut event = created.clone();
+            *event.pointer_mut(path).unwrap() = value;
+            assert!(!handshake(&event), "{path}");
+        }
+        let mut executed = created;
+        executed["response"]["executed"] = json!(true);
+        assert!(!handshake(&executed));
     }
 
     #[test]
