@@ -6,6 +6,7 @@ use tabled::{Table, Tabled};
 
 mod automation;
 mod mcp;
+mod quota;
 
 const SKILL: &str = include_str!("../../../skills/cockpit-local/SKILL.md");
 
@@ -52,10 +53,14 @@ enum Commands {
         /// Exact account ID or a unique email address
         account: String,
     },
-    /// Show the availability of quota queries for a platform
+    /// Read per-account quota windows without a running desktop app
     Quota {
+        /// Omit to include all supported platforms
         #[arg(value_enum, ignore_case = true)]
-        platform: Platform,
+        platform: Option<quota::Platform>,
+        /// Query providers with existing sessions instead of only reading saved quota
+        #[arg(long)]
+        refresh: bool,
     },
     Account {
         #[command(subcommand)]
@@ -230,11 +235,8 @@ async fn main() -> anyhow::Result<()> {
                 );
             }
         }
-        Some(Commands::Quota { platform }) => {
-            bail!(
-                "Quota queries for {} are not available in the CLI.",
-                platform.name()
-            );
+        Some(Commands::Quota { platform, refresh }) => {
+            quota::run(platform, refresh, cli.json).await?;
         }
         Some(Commands::Account { command }) => automation::run_account(command, cli.json).await?,
         Some(Commands::Doctor) => {

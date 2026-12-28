@@ -513,6 +513,19 @@ cargo run --locked --package cockpit-cli -- switch codex "你的账号ID" --json
 cargo run --locked --package cockpit-cli -- switch cursor "你的账号ID" --json
 ```
 
+#### 无桌面端查询额度
+
+使用已保存的账号数据，无需启动桌面端。自定义数据目录时设置 `COCKPIT_TOOLS_DATA_DIR`。可指定 `codex`、`cursor`、`copilot` 或 `antigravity`，省略平台时查询以上四个平台。
+
+```bash
+cockpit-cli quota --json
+cockpit-cli quota codex --refresh --json
+```
+
+默认读取缓存（`cached`）。`--refresh` 使用现有登录信息在线查询（`live`），不切换账号，查询结果仅用于本次输出。Codex API Key 不提供用量窗口。需要重新登录或设置了独立出口代理的 Codex 账号，以及已禁用或设置了独立出口代理的 Antigravity 账号会跳过在线查询。
+
+脚本应逐个检查 `status`。刷新失败或跳过时，有缓存返回 `stale`，无缓存返回 `failed`。`unavailable` 表示没有可用数据或不支持。每个窗口的 `usedPercent` 是已用百分比，`updatedAt` 和 `resetAt` 为 Unix 秒，未知时间为 `null`。
+
 #### 全平台账号自动化
 
 启动与 CLI 协议版本匹配的 Cockpit Tools 桌面端后，在同一台机器、同一用户下运行以下命令。使用开发版或自定义数据目录时，CLI 也要使用对应的配置。桌面端的 Codex API 服务可以保持关闭。

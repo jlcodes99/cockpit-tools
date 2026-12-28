@@ -496,7 +496,7 @@ fn extract_premium_metric(account: &GitHubCopilotAccount) -> Option<(String, i32
     Some(("Premium Interactions".to_string(), percent_remaining))
 }
 
-pub(crate) fn extract_quota_metrics(account: &GitHubCopilotAccount) -> Vec<(String, i32)> {
+pub fn extract_quota_metrics(account: &GitHubCopilotAccount) -> Vec<(String, i32)> {
     let mut metrics = extract_limited_metrics(account);
     if let Some(premium) = extract_premium_metric(account) {
         metrics.push(premium);

@@ -515,6 +515,19 @@ cargo run --locked --package cockpit-cli -- switch codex "your-account-id" --jso
 cargo run --locked --package cockpit-cli -- switch cursor "your-account-id" --json
 ```
 
+#### Headless quota queries
+
+Read saved accounts without starting the desktop app. Set `COCKPIT_TOOLS_DATA_DIR` for a custom data directory. Pass `codex`, `cursor`, `copilot` or `antigravity`, or omit the platform to query all four.
+
+```bash
+cockpit-cli quota --json
+cockpit-cli quota codex --refresh --json
+```
+
+The default reads saved data (`cached`). Add `--refresh` to query providers with existing credentials (`live`). Results stay in this process and the active account is unchanged. Codex API keys have no quota windows. Online queries skip Codex accounts requiring reauthentication, disabled Antigravity accounts and accounts on either platform with a per-account proxy.
+
+Check each account's `status`. A skipped or unsuccessful refresh returns `stale` with cached data or `failed` without it. Missing or unsupported data is `unavailable`. Each window reports `usedPercent`. JSON timestamps (`updatedAt`, `resetAt`) are Unix seconds or `null` when unknown.
+
 #### Account automation
 
 Run these commands as the same user on the machine running a Cockpit Tools desktop app with a matching automation protocol version. If you use a development profile or custom data directory, point the CLI at that same configuration. The Codex API Service can stay off.
