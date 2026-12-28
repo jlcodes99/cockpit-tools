@@ -954,7 +954,8 @@ async fn forward_with_policy(
         if status.is_success() {
             if !compact && prepared.source_body["generate"] != false
                 && super::response_product::empty_completion(value) {
-                let error = ServiceError::new(502, super::response_product::CODE, super::response_product::MESSAGE);
+                let error = ServiceError::new(502, super::response_product::CODE, super::response_product::MESSAGE)
+                    .with_error_details(super::response_product::empty_output_error(value));
                 tracker.capture_usage(&value.get("response").unwrap_or(value).get("usage").cloned());
                 tracker.fail(&error).await;
                 return Err(error);
