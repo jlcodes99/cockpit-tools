@@ -957,12 +957,41 @@ async fn refresh_subscription_state(account: &mut CodexAccount) -> Result<(), St
     Ok(())
 }
 
+// Subscription and token metadata can describe a Team workspace without
+// distinguishing its Business billing mode. Only retain a matching usage
+// reading for this identity. A new usage response can always replace it.
+pub(super) fn keep_business_usage_plan(
+    account: &CodexAccount,
+    workspace: Option<&str>,
+    incoming: Option<&str>,
+) -> bool {
+    let Some(plan @ ("business" | "self_serve_business_usage_based")) = account.plan_type.as_deref()
+    else {
+        return false;
+    };
+    let Some(usage) = account.quota.as_ref().and_then(|q| q.raw_data.as_ref()) else {
+        return false;
+    };
+    incoming.is_some_and(|p| p.eq_ignore_ascii_case("team"))
+        && account.quota_error.is_none()
+        && workspace.is_some_and(|id| !id.trim().is_empty())
+        && workspace == account.account_id.as_deref()
+        && usage["plan_type"] == plan
+        && usage.get("account_id").is_none_or(|id| id.as_str() == workspace)
+        && usage.get("user_id").is_none_or(|id| id.as_str().is_some() && id.as_str() == account.user_id.as_deref())
+}
+
 fn apply_subscription_snapshot(account: &mut CodexAccount, snapshot: SubscriptionStatusSnapshot) {
     let is_free = snapshot.is_free_without_active_subscription();
+    let keep_business = keep_business_usage_plan(
+        account,
+        snapshot.account_id.as_deref(),
+        snapshot.plan_type.as_deref(),
+    );
     if snapshot.account_id.is_some() {
         account.account_id = snapshot.account_id;
     }
-    if snapshot.plan_type.is_some() {
+    if snapshot.plan_type.is_some() && !keep_business {
         account.plan_type = snapshot.plan_type;
     }
     if is_free || snapshot
@@ -2961,6 +2990,49 @@ mod quota_unauthorized_retry_tests {
                 raw_data: None,
             },
             plan_type: Some("pro".to_string()),
+        }
+    }
+
+    #[test]
+    fn business_usage_survives_team_subscription_only_for_the_same_workspace() {
+        let expiry = "2099-01-01T00:00:00Z";
+        let refresh = |account: &mut CodexAccount, workspace: &str, plan: &str| {
+            apply_subscription_snapshot(account, SubscriptionStatusSnapshot {
+                account_id: Some(workspace.into()),
+                plan_type: Some(plan.into()),
+                subscription_active_until: Some(expiry.into()),
+            });
+        };
+        for plan in ["business", "self_serve_business_usage_based"] {
+            let mut account = oauth_account(None);
+            account.account_id = Some("workspace".into());
+            account.user_id = Some("user".into());
+            account.plan_type = Some(plan.into());
+            let mut quota = sample_fetch_result(70).quota;
+            quota.raw_data = Some(json!({"plan_type": plan}));
+            account.quota = Some(quota);
+            assert!(!keep_business_usage_plan(&account, None, Some("team")));
+            assert!(!keep_business_usage_plan(&account, Some("workspace"), Some("free")));
+            refresh(&mut account, "workspace", "team");
+            assert_eq!(account.plan_type.as_deref(), Some(plan));
+            assert_eq!(account.subscription_active_until.as_deref(), Some(expiry));
+
+            for raw in [
+                None,
+                Some(json!({"plan_type":"team"})),
+                Some(json!({"plan_type":plan,"account_id":"other"})),
+                Some(json!({"plan_type":plan,"user_id":"other"})),
+            ] {
+                let mut changed = account.clone();
+                changed.quota.as_mut().unwrap().raw_data = raw;
+                refresh(&mut changed, "workspace", "team");
+                assert_eq!(changed.plan_type.as_deref(), Some("team"));
+            }
+            let mut other = account.clone();
+            refresh(&mut other, "other", "team");
+            assert_eq!(other.plan_type.as_deref(), Some("team"));
+            refresh(&mut account, "workspace", "enterprise");
+            assert_eq!(account.plan_type.as_deref(), Some("enterprise"));
         }
     }
 
