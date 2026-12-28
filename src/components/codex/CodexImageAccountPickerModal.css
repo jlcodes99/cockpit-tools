@@ -53,6 +53,144 @@
   min-width: 0;
 }
 
+.codex-image-account-picker .codex-oauth-binding-row.codex-image-account-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.codex-image-account-row-side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.codex-image-account-tags {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.codex-image-account-tag {
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--primary) 15%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.codex-image-account-tag.more {
+  color: var(--text-muted);
+}
+
+.codex-image-account-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.codex-image-account-pin-btn:hover:not(:disabled),
+.codex-image-account-pin-btn.active {
+  border-color: color-mix(in srgb, var(--primary) 24%, transparent);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+  color: var(--primary);
+}
+
+.codex-image-account-pin-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.codex-image-account-tag-picks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 2px;
+  padding: 0 2px;
+}
+
+.codex-image-account-tag-picks-label {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.codex-image-account-tag-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.codex-image-account-tag-pick:hover:not(:disabled),
+.codex-image-account-tag-pick.partial {
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border-light));
+  color: var(--text-primary);
+}
+
+.codex-image-account-tag-pick.active {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary);
+}
+
+.codex-image-account-tag-pick:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.codex-image-account-tag-pick-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.codex-image-account-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 2px 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.codex-image-account-section-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.codex-image-account-pinned-list {
+  padding-bottom: 5px;
+  border-bottom: 1px dashed var(--border-light);
+}
+
 .codex-image-account-picker .codex-image-account-model-select {
   width: 100%;
   min-width: 0;
@@ -100,10 +238,14 @@
     padding-inline-start: 26px;
     box-sizing: border-box;
   }
+  .codex-image-account-row-side {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 .codex-image-account-picker .codex-image-account-row.is-oauth-source {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 /* 菜单通过 portal 挂载，单独命名避免继承共享大号菜单的尺寸。 */

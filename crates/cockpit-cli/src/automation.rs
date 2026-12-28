@@ -20,6 +20,12 @@ pub enum AccountCommand {
     /// List saved accounts, including cached credits for codebuddy_cn and codebuddy_cn_cli
     List {
         platform: String,
+        /// Only return accounts carrying at least one of the specified tags (repeat for multiple tags)
+        #[arg(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
+        /// Only return pinned accounts
+        #[arg(long)]
+        pinned: bool,
     },
     /// Show quota for one account, optionally refreshing it first
     Quota {
@@ -48,6 +54,16 @@ pub enum AccountCommand {
         /// Tag to remove; repeat the option to remove multiple tags
         #[arg(long = "remove", value_name = "TAG")]
         remove: Vec<String>,
+    },
+    /// Pin saved Codex accounts so they stay at the top in account pickers
+    Pin {
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
+    },
+    /// Remove the pin from saved Codex accounts
+    Unpin {
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
     },
     /// List Codex account groups
     Groups,
@@ -471,12 +487,21 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
                 data: serde_json::json!(platforms),
             });
         }
-        AccountCommand::List { platform } if platform == CODEBUDDY_CN_CLI_TARGET => {
-            Operation::ListCodebuddyCnCli
+        AccountCommand::List {
+            platform,
+            tags,
+            pinned,
+        } => {
+            let operation = if platform == CODEBUDDY_CN_CLI_TARGET {
+                Operation::ListCodebuddyCnCli
+            } else {
+                Operation::List {
+                    platform: parse_platform(&platform)?,
+                }
+            };
+            let outcome = call(operation).await?;
+            return Ok(filter_account_list_outcome(outcome, &tags, pinned));
         }
-        AccountCommand::List { platform } => Operation::List {
-            platform: parse_platform(&platform)?,
-        },
         AccountCommand::Quota {
             platform,
             account_id,
@@ -525,10 +550,58 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
             add,
             remove,
         },
+        AccountCommand::Pin { account_ids } => Operation::CodexAccountPinUpdate {
+            account_ids,
+            pinned: true,
+        },
+        AccountCommand::Unpin { account_ids } => Operation::CodexAccountPinUpdate {
+            account_ids,
+            pinned: false,
+        },
         AccountCommand::Groups => Operation::CodexAccountGroupsList,
         AccountCommand::Group { command } => command.into(),
     };
     call(command).await
+}
+
+fn filter_account_list_outcome(outcome: Outcome, tags: &[String], pinned_only: bool) -> Outcome {
+    if tags.is_empty() && !pinned_only {
+        return outcome;
+    }
+    let Outcome::Ok { data } = outcome else {
+        return outcome;
+    };
+    let Some(items) = data.as_array() else {
+        return Outcome::Ok { data };
+    };
+    let normalized_tags: Vec<String> = tags
+        .iter()
+        .map(|tag| tag.trim().to_lowercase())
+        .filter(|tag| !tag.is_empty())
+        .collect();
+    let filtered = items
+        .iter()
+        .filter(|item| {
+            if pinned_only && item.get("pinned").and_then(Value::as_bool) != Some(true) {
+                return false;
+            }
+            if normalized_tags.is_empty() {
+                return true;
+            }
+            item.get("tags")
+                .and_then(Value::as_array)
+                .is_some_and(|account_tags| {
+                    account_tags
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .any(|tag| normalized_tags.contains(&tag.trim().to_lowercase()))
+                })
+        })
+        .cloned()
+        .collect();
+    Outcome::Ok {
+        data: Value::Array(filtered),
+    }
 }
 
 pub async fn run_api_service(command: ApiServiceCommand, json: bool) -> anyhow::Result<()> {

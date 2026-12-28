@@ -30,6 +30,9 @@
 - 修复从本机导入 WorkBuddy Code CN 登录状态时，令牌中的加号导致内容截断的问题。 [#4111](https://github.com/jlcodes99/cockpit-tools/pull/4111)
 - Trae 自动签到失败后按账号重试，不再拖延其他到期账号。WorkBuddy、WorkBuddy AI 和 MiniMax Code 已打开的签到窗口会同步后台确认结果。 [#4114](https://github.com/jlcodes99/cockpit-tools/pull/4114) [#4106](https://github.com/jlcodes99/cockpit-tools/pull/4106) [#4030](https://github.com/jlcodes99/cockpit-tools/issues/4030)
 
+- Codex 生图账号选择器支持按标签筛选并展示账号标签，可一键选中或取消同一标签下所有可用账号。
+- Codex 账号支持置顶；置顶账号在生图账号选择器中不受筛选影响并始终显示在顶部，在账号总览中优先排序。`cockpit-cli` 与 MCP 新增 `account pin` / `unpin`、`--tag` 和 `--pinned` 支持，置顶仅影响展示排序，不改变调用路由优先级。
+
 ## [1.7.1] - 2026-12-27
 
 ### 新增

@@ -1,7 +1,7 @@
 import { CardCommands } from '../workspace/features/CardCommands';
 import { AccountCard } from '../platform/AccountAppearance';
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { Clock, Play, Trash2 } from 'lucide-react';
+import { Clock, Pin, Play, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CodexAccount } from '../../types/codex';
 import { useAccountStore } from '../../stores/useAccountStore';
@@ -98,7 +98,7 @@ export function usePlatformSummary(source?: AcpSource, savedPlan?: string | null
 type Props = {
   account: CodexAccount; view: 'grid' | 'table' | 'compact'; current: boolean; selected: boolean;
   mask: (v: string) => string; onToggle: () => void; onLaunch: () => void; onDelete: () => void;
-  drag?: React.HTMLAttributes<HTMLDivElement>;
+  onTogglePin?: () => void; drag?: React.HTMLAttributes<HTMLDivElement>;
 };
 
 export function CodexSourceComparison({ account, mask, current }: Pick<Props, 'account' | 'mask'> & { current: ReactNode }) {
@@ -117,7 +117,7 @@ export function CodexSourceComparison({ account, mask, current }: Pick<Props, 'a
   </>;
 }
 
-export function CodexPlatformAccount({ account, view, current, selected, mask, onToggle, onLaunch, onDelete, drag }: Props) {
+export function CodexPlatformAccount({ account, view, current, selected, mask, onToggle, onLaunch, onDelete, onTogglePin, drag }: Props) {
   const { t } = useTranslation();
   const data = usePlatformSummary(acpSource(account), account.plan_type);
   if (!data) return null;
@@ -132,6 +132,19 @@ export function CodexPlatformAccount({ account, view, current, selected, mask, o
   const name = <><span className="codex-platform-icon" title={data.name} role="img" aria-label={data.name}>{data.icon}</span>
     <span className={styles.name + ' codex-platform-name'} title={label}>{label}</span></>;
   const actions = <CardCommands platform={`codex.${acpSource(account)?.platform}.${view}`} card={view === "grid"} label={t("instances.actions.start")} className={styles.actions}>
+    {onTogglePin && (
+      <button
+        data-quick="pin"
+        type="button"
+        className={styles.button + (account.pinned ? ' active' : '')}
+        title={account.pinned ? t('floatingCard.actions.unpin', '取消置顶') : t('floatingCard.actions.pin', '置顶')}
+        aria-label={account.pinned ? t('floatingCard.actions.unpin', '取消置顶') : t('floatingCard.actions.pin', '置顶')}
+        aria-pressed={Boolean(account.pinned)}
+        onClick={onTogglePin}
+      >
+        <Pin size={14} fill={account.pinned ? 'currentColor' : 'none'} />
+      </button>
+    )}
     <button type="button" className={styles.button + (current ? '' : ' success')} title={t('instances.actions.start')} aria-label={t('instances.actions.start')} data-guide-use={account.id} onClick={onLaunch}><Play size={14} /></button>
     <button data-quick="delete" data-quick-menu type="button" className={styles.button + ' danger'} title={t('codex.acpLaunch.removeTitle')} aria-label={t('codex.acpLaunch.removeTitle')} onClick={onDelete}><Trash2 size={14} /></button>
   </CardCommands>;

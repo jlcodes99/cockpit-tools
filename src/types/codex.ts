@@ -181,6 +181,8 @@ export interface CodexAccount {
   };
   quota_error?: CodexQuotaErrorInfo;
   tags?: string[];
+  /** 置顶账号：仅影响展示顺序，不影响路由或调用优先级。 */
+  pinned?: boolean;
   created_at: number;
   last_used: number;
   last_switched_at?: number | null;

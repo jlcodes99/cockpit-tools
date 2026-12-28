@@ -10,6 +10,47 @@ export type CodexImageAccountModels = Record<string, string>;
 export const CODEX_OAUTH_IMAGE_MODELS = ['gpt-image-2', 'gpt-image-2.5', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2.6', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'];
 export const DEFAULT_CODEX_IMAGE_MODELS = ['gpt-image-2.6', 'gpt-image-2.5', 'gpt-image-2'];
 
+export function normalizeCodexImageAccountTag(tag: string): string {
+  return tag.trim().toLowerCase();
+}
+
+/** 生图账号标签：忽略大小写和两侧空白，保持稳定排序。 */
+export function collectCodexImageAccountTags(accounts: readonly Pick<CodexAccount, 'tags'>[]): string[] {
+  const tags = new Set<string>();
+  for (const account of accounts) {
+    for (const tag of account.tags ?? []) {
+      const normalized = normalizeCodexImageAccountTag(tag);
+      if (normalized) tags.add(normalized);
+    }
+  }
+  return Array.from(tags).sort((left, right) => left.localeCompare(right));
+}
+
+/** 多选标签之间为 OR；未选择标签时不过滤。 */
+export function accountMatchesCodexImageTagFilters(
+  account: Pick<CodexAccount, 'tags'>,
+  selectedTags: readonly string[],
+): boolean {
+  if (selectedTags.length === 0) return true;
+  const selected = new Set(selectedTags.map(normalizeCodexImageAccountTag));
+  return (account.tags ?? []).some((tag) => selected.has(normalizeCodexImageAccountTag(tag)));
+}
+
+/** 当前生图模型可用且带有指定标签的账号，用于按标签批量勾选。 */
+export function imageAccountIdsForTag(
+  accounts: readonly CodexAccount[],
+  tag: string,
+  model?: string | null,
+  deleted: string[] = [],
+): string[] {
+  const normalized = normalizeCodexImageAccountTag(tag);
+  if (!normalized) return [];
+  return accounts
+    .filter((account) => isImageGenerationEligibleAccount(account, model, deleted))
+    .filter((account) => (account.tags ?? []).some((item) => normalizeCodexImageAccountTag(item) === normalized))
+    .map((account) => account.id);
+}
+
 /** 发现只读取已有模型目录，不探测网络，也不把视频型号加入图片目录。 */
 export function discoverImageModels(accounts: CodexAccount[]): string[] {
   return [...new Set(accounts.filter((account) => !isCodexChatgptPlanAccount(account)).flatMap((account) => [...(account.api_model_catalog ?? []), ...Object.values(account.api_image_generation_account_models ?? {})])

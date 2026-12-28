@@ -10,6 +10,7 @@ pub(super) struct AccountSummary {
     name: Option<String>,
     plan: Option<String>,
     tags: Vec<String>,
+    pinned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     quota: Option<super::quotas::QuotaSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -30,6 +31,7 @@ macro_rules! project {
                     name: $name,
                     plan: $plan,
                     tags: Option::<Vec<String>>::from($account.tags.clone()).unwrap_or_default(),
+                    pinned: false,
                     quota: None,
                     rate_limit: None,
                 }
@@ -46,12 +48,20 @@ project!(
         .as_ref()
         .and_then(|quota| quota.subscription_tier.clone())
 );
-project!(
-    models::codex::CodexAccount,
-    |self| Some(self.email.clone()),
-    self.account_name.clone(),
-    self.plan_type.clone()
-);
+impl AccountProjection for models::codex::CodexAccount {
+    fn summary(&self) -> AccountSummary {
+        AccountSummary {
+            id: self.id.clone(),
+            email: Some(self.email.clone()),
+            name: self.account_name.clone(),
+            plan: self.plan_type.clone(),
+            tags: self.tags.clone().unwrap_or_default(),
+            pinned: self.pinned,
+            quota: None,
+            rate_limit: None,
+        }
+    }
+}
 project!(
     models::t3code::T3CodeAccount,
     |self| Some(self.email.clone()),

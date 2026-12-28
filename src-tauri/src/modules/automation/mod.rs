@@ -699,6 +699,31 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
             }
             Ok(json!({"accounts": updated_accounts}))
         }
+        Operation::CodexAccountPinUpdate {
+            account_ids,
+            pinned,
+        } => {
+            check_ids(&account_ids)?;
+            let mut current_accounts = Vec::with_capacity(account_ids.len());
+            for account_id in &account_ids {
+                current_accounts.push(
+                    codex_account::load_account_checked(account_id)
+                        .map_err(Failure::host)?
+                        .ok_or_else(codex_account_not_found)?,
+                );
+            }
+            let mut updated_accounts = Vec::with_capacity(account_ids.len());
+            for account_id in &account_ids {
+                let updated = codex_account::update_account_pinned(account_id, pinned)
+                    .map_err(Failure::host)?;
+                updated_accounts.push(json!({
+                    "id": updated.id,
+                    "email": updated.email,
+                    "pinned": updated.pinned,
+                }));
+            }
+            Ok(json!({"accounts": updated_accounts}))
+        }
         Operation::CodexAccountGroupsList => {
             let store = account_groups_store::store(account_groups_store::CODEX)
                 .map_err(Failure::host)?;

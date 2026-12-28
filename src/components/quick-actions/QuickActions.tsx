@@ -135,7 +135,7 @@ function PersistentControl({ item, slots, inline, close }: {
   );
 }
 
-const defaultPriority = ['refresh', 'cli', 'edit', 'privacy', 'groups', 'tags', 'note'];
+const defaultPriority = ['pin', 'refresh', 'cli', 'edit', 'privacy', 'groups', 'tags', 'note'];
 
 export function QuickActions({ scope, variant, children, priority = defaultPriority, triggerLabel }: Props) {
   const { t } = useTranslation();

@@ -2227,6 +2227,7 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 
 .codex-accounts-page .codex-compact-note-btn:hover,
 .codex-accounts-page .codex-compact-note-btn.has-note,
+.codex-accounts-page .codex-compact-note-btn.active,
 .codex-accounts-page .codex-compact-api-service-btn:hover:not(:disabled) {
   color: var(--primary);
   border-color: rgba(37, 99, 235, 0.22);
