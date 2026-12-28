@@ -750,8 +750,7 @@ pub fn collect_cursor_process_entries() -> Vec<(u32, Option<String>)> {
                     Ok(value) => value,
                     Err(_) => continue,
                 };
-                let lower = cmdline.to_lowercase();
-                if !lower.contains("cursor.app/contents/") || lower.contains("--type=") {
+                if !modules::cursor_macos::is_main_process(cmdline) {
                     continue;
                 }
                 let dir = extract_user_data_dir_from_command_line(cmdline).and_then(|value| {
@@ -989,15 +988,8 @@ fn detect_cursor_exec_path() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         // On macOS, check well-known paths first to avoid sysinfo TCC dialogs
-        let candidates = [
-            "/Applications/Cursor.app/Contents/MacOS/Cursor",
-            "/Applications/Cursor.app/Contents/MacOS/Electron",
-        ];
-        for candidate in candidates {
-            let path = PathBuf::from(candidate);
-            if path.exists() {
-                return Some(path);
-            }
+        if let Some(path) = modules::cursor_macos::detect_in(Path::new("/Applications")) {
+            return Some(path);
         }
         // Fallback: try to find from running processes via ps
         for (pid, _) in collect_cursor_process_entries() {
