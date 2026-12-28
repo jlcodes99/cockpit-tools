@@ -10,6 +10,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- A selected thread on the default Codex desktop can resume after quota recovers and the account switches automatically. This option is off by default. Enabling it can send thread context to another account or workspace. Resumed turns use the model and reasoning effort reported by the client when available. [#4066](https://github.com/jlcodes99/cockpit-tools/pull/4066) [#4048](https://github.com/jlcodes99/cockpit-tools/issues/4048) [#4095](https://github.com/jlcodes99/cockpit-tools/issues/4095)
+- After an account switch, Cockpit warns if the default Codex desktop reports a different account or workspace in two consecutive checks. [#4112](https://github.com/jlcodes99/cockpit-tools/pull/4112) [#4028](https://github.com/jlcodes99/cockpit-tools/issues/4028)
+- CodeBuddy CN now appears as WorkBuddy Code CN with existing accounts and settings preserved. WorkBuddy quota alerts use the localized platform label. [#4119](https://github.com/jlcodes99/cockpit-tools/pull/4119) [#4113](https://github.com/jlcodes99/cockpit-tools/pull/4113) [#4096](https://github.com/jlcodes99/cockpit-tools/issues/4096)
+- Codex API exposes reported ACP context occupancy and window size in Responses metadata. Clients can read these values without per-inference usage or changes to billing. [#4117](https://github.com/jlcodes99/cockpit-tools/pull/4117) [#4105](https://github.com/jlcodes99/cockpit-tools/issues/4105)
+- When reasoning ends without a visible answer or tool call, Codex API errors include the upstream completion status and available token counts. Cockpit does not replay the request. [#4118](https://github.com/jlcodes99/cockpit-tools/pull/4118) [#4108](https://github.com/jlcodes99/cockpit-tools/issues/4108)
+
+### Fixed
+
+- Antigravity usage now reads generation metadata to distinguish Carbon, Neon and orchestrator models, correcting attribution and estimated cost. Background scans refresh older cached records. [#4120](https://github.com/jlcodes99/cockpit-tools/issues/4120)
+- ACP errors for Antigravity and WorkBuddy now identify the exceeded limit, measured value and threshold. Gemini errors no longer name WorkBuddy. [#4123](https://github.com/jlcodes99/cockpit-tools/issues/4123)
+- On Windows, the Codex desktop’s Node service now uses local HTTP CONNECT for workspace connections when launched with a managed proxy. [#4103](https://github.com/jlcodes99/cockpit-tools/pull/4103) [#4102](https://github.com/jlcodes99/cockpit-tools/issues/4102)
+- Codex WebSocket context preloading recognizes the echoed `reasoning.effort=disabled` setting in Persistent mode, avoiding false 502 errors before output starts. [#4104](https://github.com/jlcodes99/cockpit-tools/pull/4104) [#4040](https://github.com/jlcodes99/cockpit-tools/issues/4040)
+- The Volcengine Agent Plan and Coding Plan presets now use separate endpoints in Codex, Claude Code and Claude Desktop. New Codex Agent Plan entries default to Responses. Saved URLs and explicit protocols stay unchanged. [#4115](https://github.com/jlcodes99/cockpit-tools/pull/4115) [#4101](https://github.com/jlcodes99/cockpit-tools/issues/4101)
+- Antigravity imports retain CPA login hints and project IDs. Isolated terminals, quota checks and wake-ups use the account’s sign-in mode. [#4116](https://github.com/jlcodes99/cockpit-tools/pull/4116) [#4107](https://github.com/jlcodes99/cockpit-tools/issues/4107)
+- Improved Linux detection of Antigravity desktop versions and main processes for installed directories, symlinks and AppImages. [#4075](https://github.com/jlcodes99/cockpit-tools/pull/4075)
+- Fixed truncation of WorkBuddy Code CN tokens containing plus signs when importing a local session. [#4111](https://github.com/jlcodes99/cockpit-tools/pull/4111)
+- Trae retries failed check-ins per account so other accounts can check in on time. Open WorkBuddy, WorkBuddy AI and MiniMax Code dialogs reflect background check-in confirmations. [#4114](https://github.com/jlcodes99/cockpit-tools/pull/4114) [#4106](https://github.com/jlcodes99/cockpit-tools/pull/4106) [#4030](https://github.com/jlcodes99/cockpit-tools/issues/4030)
+
 ## [1.7.1] - 2026-12-27
 
 ### Added
