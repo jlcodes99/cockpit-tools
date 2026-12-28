@@ -625,13 +625,15 @@ fn native_quota_summary(
             continue;
         };
         total = Some(total.unwrap_or(0) + value);
-        for (value, minutes) in [first, second].into_iter().flatten() {
-            let (field, aggregate, capacity) = if minutes >= 5 * 24 * 60 {
-                ("weeklyRemainingPercent", &mut weekly, &mut weekly_capacity)
-            } else if minutes > 0 && minutes <= 6 * 60 {
-                ("fiveHourRemainingPercent", &mut hourly, &mut hourly_capacity)
-            } else {
-                continue;
+        for (window, fallback) in [(first, "5h"), (second, "weekly")] {
+            let Some((value, minutes)) = window else { continue; };
+            // Use the menu bar's actual-duration buckets. In particular, a Free
+            // account's multi-week window is not extra weekly quota/capacity.
+            let (key, _, _) = api_service_window_bucket(Some(minutes), fallback);
+            let (field, aggregate, capacity) = match key.as_str() {
+                "weekly" => ("weeklyRemainingPercent", &mut weekly, &mut weekly_capacity),
+                "5h" => ("fiveHourRemainingPercent", &mut hourly, &mut hourly_capacity),
+                _ => continue,
             };
             *aggregate = Some(aggregate.unwrap_or(0) + value);
             *capacity = Some(capacity.unwrap_or(0) + 100);
@@ -711,6 +713,10 @@ fn native_quota_summary(
     response["plans"] = json!(plans.into_values().collect::<Vec<_>>());
     response
 }
+
+#[cfg(test)]
+#[path = "codex_local_access_native_quota_window_tests.rs"]
+mod native_quota_window_tests;
 
 #[test]
 fn quota_resume_requires_fresh_complete_subscription_pool() {
