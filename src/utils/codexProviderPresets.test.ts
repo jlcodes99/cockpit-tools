@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { findClaudeApiProviderPresetById } from "./claudeProviderPresets";
+import { findClaudeDesktopGatewayProviderPresetById } from "./claudeDesktopProviderPresets";
 
 import {
   DEEPSEEK_API_BASE_URL,
@@ -307,4 +309,20 @@ test("presets without a declared vision catalog report no image support", () => 
   assert.ok(preset);
   assert.deepEqual(codexApiProviderPresetVisionSupport(preset), {});
   assert.deepEqual(codexApiProviderPresetVisionSupport(null), {});
+});
+
+test("Ark Agent Plan and Coding Plan keep distinct endpoints and default protocols", () => {
+  const host = "https://ark.cn-beijing.volces.com/api";
+  for (const [id, path] of [["volcengine_agentplan", "plan"], ["volcengine_codingplan", "coding"]]) {
+    const url = host + "/" + path;
+    const baseUrl = url + "/v3";
+    assert.deepEqual(findClaudeApiProviderPresetById(id)?.baseUrls, [url]);
+    assert.deepEqual(findClaudeDesktopGatewayProviderPresetById(id)?.baseUrls, [url]);
+    assert.equal(findCodexApiProviderPresetByBaseUrl(baseUrl)?.id, id);
+    assert.equal(findCodexApiProviderPresetById(id)?.modelCatalog?.[0], "ark-code-latest");
+    const expected = path === "plan" ? "responses" : "chat_completions";
+    assert.equal(resolveCodexProviderCapabilityProfile({ baseUrl }).wireApi, expected);
+    assert.equal(resolveCodexProviderCapabilityProfile({ baseUrl, presetId: "volcengine_agentplan" }).wireApi, expected);
+    assert.equal(codexProviderNeedsProtocolGateway({ api_base_url: baseUrl + "/" }), path === "coding");
+  }
 });

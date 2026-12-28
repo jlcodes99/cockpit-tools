@@ -293,7 +293,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
   },
   {
     id: "volcengine_agentplan",
-    name: "火山Agentplan",
+    name: "火山 Agent Plan",
+    baseUrls: ["https://ark.cn-beijing.volces.com/api/plan/v3"],
+    modelCatalog: defaultModels["https://ark.cn-beijing.volces.com/api/plan/v3"],
+    website: "https://ark.volcengine.com/region:cn-beijing/subscription/agent-plan",
+  },
+  {
+    id: "volcengine_codingplan",
+    name: "火山 Coding Plan",
     baseUrls: ["https://ark.cn-beijing.volces.com/api/coding/v3"],
     modelCatalog: defaultModels["https://ark.cn-beijing.volces.com/api/coding/v3"],
     website: "https://www.volcengine.com/product/ark",

@@ -10,6 +10,9 @@ pub(crate) fn normalize_model_provider_wire_api(value: Option<&str>, base_url: &
         Some("responses") => return "responses".to_string(),
         _ => {}
     }
+    if crate::modules::codex_client_policy::is_ark_agent_plan(base_url) {
+        return "responses".to_string();
+    }
     let lower = base_url.trim().to_ascii_lowercase();
     if lower.contains("/chat/completions")
         || lower.contains("api.moonshot.cn")
@@ -65,4 +68,15 @@ pub(crate) fn authenticate_provider_request(
     } else {
         builder.bearer_auth(key.trim())
     }
+}
+
+#[test]
+fn ark_agent_plan_uses_responses_without_changing_coding_plan_or_explicit_protocols() {
+    let plan = "https://ark.cn-beijing.volces.com/api/plan/v3/";
+    assert_eq!(normalize_model_provider_wire_api(None, plan), "responses");
+    assert_eq!(normalize_model_provider_wire_api(Some("chat"), plan), "chat_completions");
+    assert_eq!(
+        normalize_model_provider_wire_api(None, "https://ark.cn-beijing.volces.com/api/coding/v3"),
+        "chat_completions"
+    );
 }

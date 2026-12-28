@@ -69,7 +69,7 @@ export function codexProviderNeedsProtocolGateway(account: Pick<CodexAccount, "a
     return false;
   }
   const baseUrl = (account.api_base_url || "").trim().toLowerCase();
-  if (!baseUrl) {
+  if (!baseUrl || baseUrl.replace(/\/+$/, "") === "https://ark.cn-beijing.volces.com/api/plan/v3") {
     return false;
   }
   if (baseUrl.includes("/chat/completions")) {

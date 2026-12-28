@@ -58,7 +58,7 @@ const CHAT_COMPLETIONS_PRESET_IDS = new Set([
   "siliconflow_en",
   "zhipu_glm",
   "zhipu_glm_en",
-  "volcengine_agentplan",
+  "volcengine_codingplan",
   "byteplus",
   "doubaoseed",
   "qianfan_coding",
@@ -91,7 +91,10 @@ export function resolveCodexProviderCapabilityProfile(input: {
 }): CodexProviderCapabilityProfile {
   const presetId =
     input.presetId?.trim() || resolveCodexApiProviderPresetId(input.baseUrl);
-  const inferredChatCompletions = CHAT_COMPLETIONS_PRESET_IDS.has(presetId);
+  // Older saved Coding Plan entries used the Agent Plan ID. Keep their endpoint authoritative.
+  const effectivePreset = presetId === "volcengine_agentplan"
+    ? resolveCodexApiProviderPresetId(input.baseUrl) : presetId;
+  const inferredChatCompletions = CHAT_COMPLETIONS_PRESET_IDS.has(effectivePreset);
   let officialDeepSeek = false;
   try { officialDeepSeek = new URL(input.baseUrl?.trim() || '').hostname.toLowerCase() === 'api.deepseek.com'; } catch { /* incomplete URL */ }
   const wireApi =

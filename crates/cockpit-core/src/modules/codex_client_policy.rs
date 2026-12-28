@@ -31,6 +31,12 @@ pub(crate) fn validate_switch(account: &CodexAccount) -> Result<(), String> {
     ))
 }
 
+pub(crate) fn is_ark_agent_plan(base_url: &str) -> bool {
+    base_url.trim().trim_end_matches('/').eq_ignore_ascii_case(
+        "https://ark.cn-beijing.volces.com/api/plan/v3",
+    )
+}
+
 pub(crate) fn provider_gateway_wire_api_for_account(account: &CodexAccount) -> String {
     if account.auth_mode != crate::models::codex::CodexAuthMode::Apikey {
         return "responses".to_string();
@@ -54,6 +60,9 @@ pub(crate) fn provider_gateway_wire_api_for_account(account: &CodexAccount) -> S
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase();
+    if is_ark_agent_plan(&base_url) {
+        return "responses".to_string();
+    }
     if base_url.contains("/chat/completions") {
         return "chat_completions".to_string();
     }
