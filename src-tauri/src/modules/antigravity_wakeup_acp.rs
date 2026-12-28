@@ -246,7 +246,7 @@ async fn wake_once(
     )
     .await?
     .map_err(|_| TIMEOUT.to_string())??;
-    let (temp, email) = await_with_cancel(
+    let (temp, email, mode) = await_with_cancel(
         cancel,
         tokio::task::spawn_blocking(move || {
             let account = account::load_account(&account_id)?;
@@ -269,7 +269,7 @@ async fn wake_once(
                 r#"{"auth":{"type":"oauth-personal"}}"#,
             )
             .map_err(|error| error.to_string())?;
-            Ok::<_, String>((temp, account.email))
+            Ok::<_, String>((temp, account.email, crate::modules::antigravity_unified_oauth::LoginMode::for_token(&account.token)))
         }),
     )
     .await?
@@ -280,6 +280,7 @@ async fn wake_once(
     let mut command = antigravity_background::command_with_pid(binary)
         .map_err(|_| PROCESS_FAILED.to_string())?;
     configure_acp_command(&mut command);
+    mode.configure(&mut command);
     command
         .arg("--gemini-dir")
         .arg(&profile)

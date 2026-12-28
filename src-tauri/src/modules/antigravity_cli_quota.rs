@@ -552,6 +552,7 @@ pub(super) async fn profile_command(
 ) -> Result<(tempfile::TempDir, Command), String> {
     let binary = super::antigravity_unified_oauth::resolve_unified_cli().await?;
     let proxy = super::antigravity_proxy::launch_proxy(&account.id).await?;
+    let mode = super::antigravity_unified_oauth::LoginMode::for_token(&account.token);
     let home = tokio::task::spawn_blocking(move || {
         let home = create_profile_home().map_err(|_| QuotaError::Io.code())?;
         let data = super::account::get_data_dir()?;
@@ -561,6 +562,7 @@ pub(super) async fn profile_command(
     .await
     .map_err(|e| e.to_string())??;
     let mut cmd = command(&binary, home.path()).map_err(|e| e.code())?;
+    mode.configure(&mut cmd);
     cmd.envs(antigravity_cli_proxy_pairs(&proxy).into_iter().flatten());
     Ok((home, cmd))
 }
@@ -736,7 +738,9 @@ async fn fetch_with_cli(
         .iter()
         .flatten()
         .find_map(|(name, value)| (name == "https_proxy").then_some(value.as_str()));
+    let mode = super::antigravity_unified_oauth::LoginMode::for_token(&account.token);
     let mut usage = command(binary, home.path())?;
+    mode.configure(&mut usage);
     usage
         .args(["usage", "--json"])
         .envs(proxy.iter().flatten().cloned());
@@ -764,6 +768,7 @@ async fn fetch_with_cli(
 
     let balance = async {
         let mut credits = command(binary, home.path())?;
+        mode.configure(&mut credits);
         credits.args(CREDITS_ARGS).envs(proxy.into_iter().flatten());
         let (status, stdout, stderr) = run(credits, Duration::from_secs(12)).await?;
         let balance = command_data::<CreditsData>(&stdout, &stderr, status.success(), "credits")?;

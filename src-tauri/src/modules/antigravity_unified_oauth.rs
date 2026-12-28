@@ -34,15 +34,16 @@ pub(crate) enum LoginMode {
 }
 
 impl LoginMode {
-    fn for_token(token: &TokenData) -> Self {
+    pub(crate) fn for_token(token: &TokenData) -> Self {
         if token.is_unified_oauth() { Self::Unified } else { Self::Legacy }
     }
 
-    fn configure(self, command: &mut Command) {
-        command.env(
-            "AGY_UNIFIED_LOGIN",
-            if self == Self::Unified { "1" } else { "0" },
-        );
+    pub(crate) fn env_value(self) -> &'static str {
+        if self == Self::Unified { "1" } else { "0" }
+    }
+
+    pub(crate) fn configure(self, command: &mut Command) {
+        command.env("AGY_UNIFIED_LOGIN", self.env_value());
     }
 }
 
