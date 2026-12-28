@@ -192,6 +192,8 @@ const limitFailure = {
 };
 
 function quotaDesktop(legacy: boolean) {
+  const startParams: Record<string, unknown>[] = [];
+  const threadConfig: Record<string, unknown> = {};
   const state = {
     status: 'active', latest: { id: 'one', status: 'inProgress' } as Record<string, unknown>,
     identity: login() as Record<string, unknown>, workspace: 'workspace-a', allowed: true,
@@ -207,13 +209,14 @@ function quotaDesktop(legacy: boolean) {
     if (method === 'account/rateLimits/read') return {
       accountId: state.workspace, ordinaryUsageAllowed: state.allowed, rateLimits: { limitId: 'codex' },
     };
-    if (method === 'thread/read') return thread(state.status);
+    if (method === 'thread/read') return { thread: { ...thread(state.status).thread, ...threadConfig } };
     if (method === 'thread/turns/list') return { data: [state.latest] };
     if (method === 'thread/queue/list') {
       state.queueReads++;
       return { data: state.queued ? [{ id: 'human' }] : [], nextCursor: null };
     }
     if (method === 'turn/start') {
+      startParams.push(params);
       sent.push(params.clientUserMessageId);
       if (method === state.hang) return new Promise(() => {});
       if (state.loseReply) throw Error('lost reply');
@@ -236,8 +239,36 @@ function quotaDesktop(legacy: boolean) {
     state.queueReads = 0;
     return () => app.quota('send', observed);
   }
-  return { app, state, sent, receipts, prepare };
+  return { app, state, sent, receipts, prepare, threadConfig, startParams };
 }
+
+test('quota recovery uses the final verified thread settings without overriding native permissions', async () => {
+  for (const legacy of [false, true]) {
+    const { app, prepare, threadConfig, startParams } = quotaDesktop(legacy);
+    Object.assign(threadConfig, { model: 'old-model', reasoningEffort: 'medium' });
+    const send = await prepare();
+    app.setAuthorization(async () => {
+      Object.assign(threadConfig, { model: 'thread-model', reasoningEffort: 'high',
+        approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } });
+      return true;
+    });
+    assert.equal((await send()).status, 'started');
+    assert.equal(startParams.length, 1);
+    assert.equal(startParams[0].model, 'thread-model');
+    assert.equal(startParams[0].effort, 'high');
+    assert.ok(!('approvalPolicy' in startParams[0]));
+    assert.ok(!('sandboxPolicy' in startParams[0]));
+  }
+});
+
+test('missing thread model does not pair persisted effort with a default model', async () => {
+  const { prepare, threadConfig, startParams } = quotaDesktop(false);
+  Object.assign(threadConfig, { model: '  ', reasoningEffort: 'high' });
+  const send = await prepare();
+  assert.equal((await send()).status, 'started');
+  assert.ok(!('model' in startParams[0]));
+  assert.ok(!('effort' in startParams[0]));
+});
 
 test('quota preflight does not reuse pending manager reads from another operation', async () => {
   const { app, prepare } = quotaDesktop(false);
@@ -545,11 +576,16 @@ test('an automatic switch can recover a quota stop before capture, during countd
         assert.equal(params.currentAccountOnly, true);
         return { data: [{ id, updatedAt: at }] };
       }
-      if (method === 'thread/read') return thread(latest.status === 'failed' ? 'idle' : 'active');
+      if (method === 'thread/read') return { thread: {
+        ...thread(latest.status === 'failed' ? 'idle' : 'active').thread,
+        model: 'switch-model', reasoningEffort: 'xhigh',
+      } };
       if (method === 'thread/turns/list') return { data: [latest] };
       if (method === 'thread/queue/list') return { data: [] };
       if (method === 'turn/start') {
         starts++;
+        assert.equal(params.model, 'switch-model');
+        assert.equal(params.effort, 'xhigh');
         assert.equal(params.clientUserMessageId, clientUserMessageId);
         latest = { id: 'new', status: 'inProgress' };
         return { turn: latest };

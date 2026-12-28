@@ -45,8 +45,11 @@
     if (current?.id !== thread || current.archived || current.parentThreadId || current.source?.subAgent ||
         current.status?.type !== 'idle' || current.status?.activeFlags?.length) return 'blocked';
     if (!prompt || !await check()) return 'changed';
+    const model = typeof current.model === 'string' && current.model.trim();
+    const effort = model && typeof current.reasoningEffort === 'string' && current.reasoningEffort.trim();
     // No retransmission on a missing response. Acknowledgement may have been lost.
     const reply = await request('turn/start', {threadId:thread, input:[{type:'text',text:prompt,text_elements:[]}],
+      ...(model ? {model} : {}), ...(effort ? {effort} : {}),
       turnTrigger:'cockpit_resume'});
     return reply?.result?.turn?.id ? 'submitted' : 'uncertain';
   });
