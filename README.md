@@ -114,6 +114,8 @@
 
 > ![Codex Accounts](docs/images/codex_list.png)
 
+通过 Codex API 调用 ACP 代理时，若代理报告了正数的上下文占用，可读取 Responses 对象的 `metadata.cockpit_acp_context_used` 和可选的 `metadata.cockpit_acp_context_window`（流式请求见 `response.completed` 的 `response.metadata`）。两者为十进制字符串，单位为 token。缺失表示未知。即使没有单步 `usage` 也可显示占用，请勿将其计入本轮消耗。
+
 #### 3.1 Codex 应用多开
 
 **Windows 插件授权**　部分插件通过浏览器回到 `codex://`，Windows 可能启动默认实例。若发起连接的实例仍显示未连接，且默认实例日志出现 `pending_state_missing`，请在默认实例使用目标账号发起并完成连接。需要在独立实例访问 GitHub 时，可在该实例单独配置 GitHub MCP Server（STDIO）并完成其自身授权。这不会连接桌面版 GitHub 插件。请勿复制或转发授权回调链接。
