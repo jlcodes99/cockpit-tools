@@ -16,8 +16,19 @@ import { confirmedCurrent } from '../workspaceAccountModel';
 import { workspaceGaugePercent } from '../workspaceOverviewModel';
 
 // Only report confirmed, already loaded readings. Never initiate a quota read from navigation.
-function Reading({ items, prefix }: { items: UnifiedQuotaMetric[]; prefix?: string }) {
-  const metric = items.find(item => item.quotaClass === 'critical' && workspaceGaugePercent(item) !== null);
+function Reading({
+  items,
+  prefix,
+  isCritical,
+}: {
+  items: UnifiedQuotaMetric[];
+  prefix?: string;
+  isCritical?: (percent: number) => boolean;
+}) {
+  const metric = items.find((item) => {
+    const percent = workspaceGaugePercent(item);
+    return percent !== null && (isCritical ? isCritical(percent) : item.quotaClass === 'critical');
+  });
   if (!metric) return null;
   const title = [metric.localizedLabel || metric.label, metric.valueText, metric.resetText].filter(Boolean).join(' · ');
   return <span className="workspace-rail-alert" title={title} aria-label={title}>
@@ -51,7 +62,7 @@ function AntigravityReading() {
   const all = useAccountStore(state => state.accounts);
   const account = useMemo(() => confirmedCurrent(all, current?.id, current), [all, current]);
   if (!account || account.quota?.quota_data_stale) return null;
-  return <Reading items={buildAntigravityAccountPresentation(account, [], t).quotaItems} />;
+  return <Reading items={buildAntigravityAccountPresentation(account, [], t).quotaItems} isCritical={percent => percent <= 10} />;
 }
 
 export default function RailQuota({ platform }: { platform: PlatformId }) {
