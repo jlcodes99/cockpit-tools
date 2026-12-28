@@ -576,6 +576,13 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
     baseUrl: 'https://aigrow.gg',
     website: 'https://aigrow.gg/ai-api',
     apiKeyUrl: 'https://aigrow.gg/dashboard/api',
+    modelCatalog: [
+      'claude-haiku-5.5',
+      'claude-sonnet-5.6',
+      'claude-sonnet-5.5',
+      'claude-opus-5.6',
+      'claude-opus-5.5',
+    ],
     extraEnv: modelEnv('claude-haiku-5.5', {
       ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5.5',
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
