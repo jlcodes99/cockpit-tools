@@ -1104,7 +1104,7 @@
         "manualCallbackLabel": "Nhập URL callback thủ công",
         "manualCallbackPlaceholder": "Dán đầy đủ URL callback, ví dụ: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Đăng nhập bằng công cụ dành cho nhà phát triển WeChat",
-        "devtoolsDesc": "Quét mã QR bằng WeChat và xác nhận đăng nhập để thêm tài khoản CodeBuddy CN."
+        "devtoolsDesc": "Quét mã QR bằng WeChat và xác nhận đăng nhập để thêm tài khoản WorkBuddy Code CN."
       },
       "refreshAll": "Làm mới tất cả",
       "accountListFailed": "Không thể tải danh sách tài khoản",
@@ -1430,7 +1430,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN",
     "minimaxcode": "MiniMax Code",
     "zed": "Nền tảng Zed",
     "expandSidebar": "Mở rộng thanh bên",
@@ -2181,14 +2181,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "Hãy bật \"Tự động làm mới hạn ngạch\" trước để cấu hình làm mới tài khoản hiện tại.",
       "currentAccountRefreshManagedByQuotaCapsule": "Chỉ báo cập nhật hạn mức trực tiếp. Khi đồng bộ dừng, hệ thống tiếp tục làm mới trong nền.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "Cập nhật trực tiếp đang hoạt động qua chỉ báo hạn mức. Chỉ bật \"Tự động làm mới hạn ngạch\" nếu bạn muốn kiểm tra dự phòng trong nền khi ngắt kết nối.",
-      "codebuddyCnAppPath": "Đường dẫn ứng dụng CodeBuddy CN",
+      "codebuddyCnAppPath": "Đường dẫn ứng dụng WorkBuddy Code CN",
       "codebuddyCnAppPathDesc": "Để trống để sử dụng đường dẫn mặc định",
       "codebuddyCnAppPathPlaceholder": "Đường dẫn mặc định",
-      "codebuddyCnAutoRefresh": "Tự động làm mới hạn ngạch CodeBuddy CN",
+      "codebuddyCnAutoRefresh": "Tự động làm mới hạn ngạch WorkBuddy Code CN",
       "codebuddyCnAutoRefreshDesc": "Tần suất tự động làm mới nền",
       "codebuddyCnPathReset": "Đặt lại mặc định",
       "codebuddyCnPathSelect": "Chọn",
-      "codebuddyCnSettingsTitle": "Cài đặt CodeBuddy CN",
+      "codebuddyCnSettingsTitle": "Cài đặt WorkBuddy Code CN",
       "zcodeAppPath": "Đường dẫn khởi chạy ZCode",
       "zcodeAppPathDesc": "Để trống để dùng đường dẫn mặc định",
       "qoderAppPath": "Đường dẫn ứng dụng Qoder",
@@ -8186,7 +8186,7 @@
       "appPath": "Đường dẫn Trae"
     },
     "codebuddyCn": {
-      "appPath": "Đường dẫn CodeBuddy CN"
+      "appPath": "Đường dẫn WorkBuddy Code CN"
     },
     "workbuddy": {
       "title": "Cài đặt WorkBuddy",
@@ -9117,7 +9117,7 @@
       "cliCheckFailed": "Không thể kiểm tra xem có CodeBuddy CLI hay không.",
       "accountMissing": "Không tìm thấy tài khoản đã lưu.",
       "accountUnreadable": "Không đọc được tài khoản đã lưu.",
-      "credentialMissing": "Tài khoản này thiếu mã truy cập. Hãy cấp quyền lại trong CodeBuddy hoặc CodeBuddy CN.",
+      "credentialMissing": "Tài khoản này thiếu mã truy cập. Hãy cấp quyền lại trong CodeBuddy hoặc WorkBuddy Code CN.",
       "workingDirInvalid": "Chọn một thư mục làm việc hiện có.",
       "nameRequired": "Nhập tên phiên bản.",
       "instanceMissing": "Không tìm thấy phiên bản.",
@@ -9129,25 +9129,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "Quản lý tài khoản CodeBuddy CN",
-    "noAccounts": "Chưa có tài khoản CodeBuddy CN",
-    "addAccount": "Thêm tài khoản CodeBuddy CN",
-    "search": "Tìm kiếm tài khoản CodeBuddy CN...",
-    "oauthDesc": "Bấm nút bên dưới để mở trang ủy quyền CodeBuddy CN trong trình duyệt.",
-    "tokenDesc": "Dán access token của CodeBuddy CN:",
+    "title": "Quản lý tài khoản WorkBuddy Code CN",
+    "noAccounts": "Chưa có tài khoản WorkBuddy Code CN",
+    "addAccount": "Thêm tài khoản WorkBuddy Code CN",
+    "search": "Tìm kiếm tài khoản WorkBuddy Code CN...",
+    "oauthDesc": "Bấm nút bên dưới để mở trang ủy quyền WorkBuddy Code CN trong trình duyệt.",
+    "tokenDesc": "Dán access token của WorkBuddy Code CN:",
     "flowNotice": {
-      "title": "Hướng dẫn quản lý tài khoản CodeBuddy CN (bấm để mở rộng/thu gọn)",
-      "desc": "Khi chuyển tài khoản, ứng dụng cần đọc vùng lưu xác thực cục bộ của CodeBuddy CN và gọi dịch vụ chứng thực hệ thống để giải mã/mã hóa lại. Dữ liệu chỉ được xử lý cục bộ.",
-      "permission": "Phạm vi quyền: đọc cơ sở dữ liệu xác thực CodeBuddy CN (state.vscdb), gọi khả năng chứng thực hệ thống (macOS Keychain / Windows DPAPI / Linux Secret Service) để giải mã và ghi lại.",
+      "title": "Hướng dẫn quản lý tài khoản WorkBuddy Code CN (bấm để mở rộng/thu gọn)",
+      "desc": "Khi chuyển tài khoản, ứng dụng cần đọc vùng lưu xác thực cục bộ của WorkBuddy Code CN và gọi dịch vụ chứng thực hệ thống để giải mã/mã hóa lại. Dữ liệu chỉ được xử lý cục bộ.",
+      "permission": "Phạm vi quyền: đọc cơ sở dữ liệu xác thực WorkBuddy Code CN (state.vscdb), gọi khả năng chứng thực hệ thống (macOS Keychain / Windows DPAPI / Linux Secret Service) để giải mã và ghi lại.",
       "network": "Khi đăng nhập, gia hạn phiên và kiểm tra hạn mức, ứng dụng gửi mã thông báo tài khoản cần thiết đến copilot.tencent.com hoặc codebuddy.cn. Đăng nhập bằng mã QR cũng kết nối với WeChat. Tệp đăng nhập và khóa hệ thống vẫn nằm trên thiết bị này."
     },
     "import": {
-      "localDesc": "Hỗ trợ nhập dữ liệu tài khoản từ ứng dụng CodeBuddy CN cục bộ hoặc từ tệp JSON.",
-      "localClient": "Nhập từ CodeBuddy CN cục bộ"
+      "localDesc": "Hỗ trợ nhập dữ liệu tài khoản từ ứng dụng WorkBuddy Code CN cục bộ hoặc từ tệp JSON.",
+      "localClient": "Nhập từ WorkBuddy Code CN cục bộ"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "Phiên bản đa phiên bản CodeBuddy CN chỉ được hỗ trợ trên macOS, Windows và Linux."
+        "descPlatform": "Phiên bản đa phiên bản WorkBuddy Code CN chỉ được hỗ trợ trên macOS, Windows và Linux."
       }
     },
     "syncFailed": "Đồng bộ thất bại: {{error}}",
@@ -11644,7 +11644,7 @@
       "rpcConnected": "RPC đã kết nối",
       "noPlatformsAvailable": "Không có nền tảng hoặc tài khoản liên kết phù hợp",
       "sharedCodebuddySlot": "Khe CodeBuddy dùng chung",
-      "sharedCodebuddySlotDesc": "Orca dùng chung một khe codebuddy cho CodeBuddy và CodeBuddy CN; bật một bên sẽ chuyển tài khoản mặc định.",
+      "sharedCodebuddySlotDesc": "Orca dùng chung một khe codebuddy cho CodeBuddy và WorkBuddy Code CN; bật một bên sẽ chuyển tài khoản mặc định.",
       "activeTag": "Đang bật",
       "useInOrca": "Dùng trong Orca",
       "removeConfirmDesc": "Gỡ {{name}} khỏi danh sách Orca? Tài khoản gốc trong Cockpit sẽ không bị xóa."

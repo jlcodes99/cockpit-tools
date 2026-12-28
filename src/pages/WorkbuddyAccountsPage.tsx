@@ -82,7 +82,7 @@ const workbuddyPlatformConfig: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAcc
   importLocalClientDefault: '从本机 WorkBuddy 导入',
   accountSync: {
     source: 'WorkBuddy',
-    destination: 'CodeBuddy CN',
+    destination: 'WorkBuddy Code CN',
     run: syncWorkbuddyToCodebuddyCn,
     successMessage: (t, count) => t('common.shared.token.importSuccessMsg', '成功导入 {{count}} 个账号', { count }),
     failedMessage: (t, error) => t('common.shared.token.importFailedMsg', '导入失败: {{error}}', { error }),

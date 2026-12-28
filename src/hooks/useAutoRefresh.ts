@@ -635,7 +635,7 @@ export function useAutoRefresh() {
             },
             {
               key: 'codebuddy_cn',
-              label: 'CodeBuddy CN',
+              label: 'WorkBuddy Code CN',
               intervalMinutes: config.codebuddy_cn_auto_refresh_minutes,
               currentMinutes: resolveCurrentMinutes('codebuddy_cn', currentAccountEmails.codebuddy_cn, currentRefreshMinutesMap),
               fullRefreshingRef: codebuddyCnRefreshingRef,

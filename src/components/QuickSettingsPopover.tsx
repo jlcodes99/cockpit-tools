@@ -1095,7 +1095,7 @@ function StandardQuickSettingsPopover({
   const getSessionSharingPlatformLabel = () => {
     switch (type) {
       case 'codebuddy_cn':
-        return 'CodeBuddy CN';
+        return 'WorkBuddy Code CN';
       case 'trae':
         return 'Trae';
       case 'trae_solo':
@@ -1254,7 +1254,7 @@ function StandardQuickSettingsPopover({
       case 'codebuddy':
         return t('quickSettings.codebuddy.appPath', 'CodeBuddy 路径');
       case 'codebuddy_cn':
-        return t('quickSettings.codebuddyCn.appPath', 'CodeBuddy CN 路径');
+        return t('quickSettings.codebuddyCn.appPath', 'WorkBuddy Code CN 路径');
       case 'qoder':
         return t('appPath.missing.pathLabel', { app: t('qoder.clientTarget.ide') });
       case 'qoder_cn':

@@ -620,7 +620,7 @@ function getQuotaAlertPlatformLabel(
     case 'codebuddy':
       return 'CodeBuddy';
     case 'codebuddy_cn':
-      return t('nav.codebuddyCn', 'CodeBuddy CN');
+      return t('nav.codebuddyCn', 'WorkBuddy Code CN');
     case 'qoder':
       return t('nav.qoder', 'Qoder');
     case 'qoder_cn':
@@ -2979,7 +2979,7 @@ function MainApp() {
       },
       {
         command: 'refresh_all_codebuddy_cn_tokens',
-        errorMessage: 'Failed to refresh CodeBuddy CN:',
+        errorMessage: 'Failed to refresh WorkBuddy Code CN:',
       },
       {
         command: 'refresh_all_qoder_tokens',

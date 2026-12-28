@@ -6,7 +6,7 @@ export const APP_PATH_LABELS = {
   kiro: 'Kiro',
   cursor: 'Cursor',
   codebuddy: 'CodeBuddy',
-  codebuddy_cn: 'CodeBuddy CN',
+  codebuddy_cn: 'WorkBuddy Code CN',
   qoder: 'Qoder',
   qoder_cn: 'Qoder CN',
   trae: 'Trae',

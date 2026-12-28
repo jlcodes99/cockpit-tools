@@ -1116,7 +1116,7 @@
         "manualCallbackLabel": "手动输入回调地址",
         "manualCallbackPlaceholder": "粘贴完整回调地址，例如：http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "微信开发者工具授权登录",
-        "devtoolsDesc": "使用微信扫描二维码并确认登录，即可添加对应的 CodeBuddy CN 账号。"
+        "devtoolsDesc": "使用微信扫描二维码并确认登录，即可添加对应的 WorkBuddy Code CN 账号。"
       },
       "refreshAll": "刷新全部",
       "accountListFailed": "账号列表读取失败",
@@ -1485,7 +1485,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN",
+    "codebuddyCn": "WorkBuddy Code CN",
     "minimaxcode": "MiniMax Code",
     "switchClassicLayoutEntry": "切换到经典布局",
     "switchClassicLayoutTitle": "切换至经典侧边栏布局",
@@ -2444,14 +2444,14 @@
       "ghcpLaunchOnSwitch": "切换 GitHub Copilot 时自动启动 GitHub Copilot App",
       "antigravityDualSwitchNoRestart": "切号时保留窗口",
       "antigravityDualSwitchNoRestartDesc": "共享登录时重载目标客户端的后台服务，独立 IDE 使用扩展切号。更换代理时可能需要重启客户端。",
-      "codebuddyCnAppPath": "CodeBuddy CN 启动路径",
+      "codebuddyCnAppPath": "WorkBuddy Code CN 启动路径",
       "codebuddyCnAppPathDesc": "留空则使用默认路径",
       "codebuddyCnAppPathPlaceholder": "默认路径",
-      "codebuddyCnAutoRefresh": "CodeBuddy CN 自动刷新配额",
+      "codebuddyCnAutoRefresh": "WorkBuddy Code CN 自动刷新配额",
       "codebuddyCnAutoRefreshDesc": "后台自动更新频率",
       "codebuddyCnPathReset": "重置默认",
       "codebuddyCnPathSelect": "选择",
-      "codebuddyCnSettingsTitle": "CodeBuddy CN 设置",
+      "codebuddyCnSettingsTitle": "WorkBuddy Code CN 设置",
       "zcodeAppPath": "ZCode 启动路径",
       "zcodeAppPathDesc": "留空则使用默认路径",
       "t3codeTitle": "T3 Code 设置",
@@ -8582,7 +8582,7 @@
       "appPath": "Trae 路径"
     },
     "codebuddyCn": {
-      "appPath": "CodeBuddy CN 路径"
+      "appPath": "WorkBuddy Code CN 路径"
     },
     "workbuddy": {
       "title": "WorkBuddy 设置",
@@ -9805,7 +9805,7 @@
       "cliCheckFailed": "无法检测 CodeBuddy CLI。",
       "accountMissing": "找不到已保存的账号。",
       "accountUnreadable": "无法读取已保存的账号。",
-      "credentialMissing": "该账号缺少访问令牌，请在 CodeBuddy 或 CodeBuddy CN 中重新授权。",
+      "credentialMissing": "该账号缺少访问令牌，请在 CodeBuddy 或 WorkBuddy Code CN 中重新授权。",
       "workingDirInvalid": "请选择已存在的工作目录。",
       "nameRequired": "请输入实例名称。",
       "instanceMissing": "找不到该实例。",
@@ -9823,25 +9823,25 @@
     "followDisabled": "终端跟随未开启"
   },
   "codebuddyCn": {
-    "title": "CodeBuddy CN 账号管理",
-    "noAccounts": "暂无 CodeBuddy CN 账号",
-    "addAccount": "添加 CodeBuddy CN 账号",
-    "search": "搜索 CodeBuddy CN 账号...",
-    "oauthDesc": "点击下方按钮将在浏览器中打开 CodeBuddy CN 授权页面。",
-    "tokenDesc": "粘贴 CodeBuddy CN 的 access token：",
+    "title": "WorkBuddy Code CN 账号管理",
+    "noAccounts": "暂无 WorkBuddy Code CN 账号",
+    "addAccount": "添加 WorkBuddy Code CN 账号",
+    "search": "搜索 WorkBuddy Code CN 账号...",
+    "oauthDesc": "点击下方按钮将在浏览器中打开 WorkBuddy Code CN 授权页面。",
+    "tokenDesc": "粘贴 WorkBuddy Code CN 的 access token：",
     "flowNotice": {
-      "title": "CodeBuddy CN 账号管理说明（点击展开/收起）",
-      "desc": "切换账号需读取 CodeBuddy CN 本地认证存储并调用系统凭据服务进行加解密，数据仅在本地处理。",
-      "permission": "权限范围：读取 CodeBuddy CN 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。",
+      "title": "WorkBuddy Code CN 账号管理说明（点击展开/收起）",
+      "desc": "切换账号需读取 WorkBuddy Code CN 本地认证存储并调用系统凭据服务进行加解密，数据仅在本地处理。",
+      "permission": "权限范围：读取 WorkBuddy Code CN 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。",
       "network": "登录、续期和查询额度时，会向 copilot.tencent.com 或 codebuddy.cn 发送所需的账号令牌。扫码登录还会访问微信服务。登录文件和系统密钥保留在本机。"
     },
     "import": {
-      "localDesc": "支持从本机 CodeBuddy CN 客户端或 JSON 文件导入账号数据。",
-      "localClient": "从本机 CodeBuddy CN 导入"
+      "localDesc": "支持从本机 WorkBuddy Code CN 客户端或 JSON 文件导入账号数据。",
+      "localClient": "从本机 WorkBuddy Code CN 导入"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "CodeBuddy CN 应用多开仅支持 macOS、Windows 和 Linux。"
+        "descPlatform": "WorkBuddy Code CN 应用多开仅支持 macOS、Windows 和 Linux。"
       }
     },
     "syncFailed": "同步失败: {{error}}",

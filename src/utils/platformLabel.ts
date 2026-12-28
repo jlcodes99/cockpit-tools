@@ -30,7 +30,7 @@ export function getPlatformLabel(platformId: PlatformId, _t: TFunction): string 
     case 'codebuddy':
       return 'CodeBuddy';
     case 'codebuddy_cn':
-      return _t('nav.codebuddyCn', 'CodeBuddy CN');
+      return _t('nav.codebuddyCn', 'WorkBuddy Code CN');
     case 'qoder_cn':
       return _t('nav.qoderCn', 'Qoder CN');
     case 'qoder':

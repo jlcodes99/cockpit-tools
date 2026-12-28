@@ -1109,7 +1109,7 @@
         "manualCallbackLabel": "手動輸入回呼網址",
         "manualCallbackPlaceholder": "貼上完整回呼網址，例如：http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "微信開發者工具授權登入",
-        "devtoolsDesc": "使用 WeChat 掃描 QR 碼並確認登入，即可新增對應的 CodeBuddy CN 帳號。"
+        "devtoolsDesc": "使用 WeChat 掃描 QR 碼並確認登入，即可新增對應的 WorkBuddy Code CN 帳號。"
       },
       "refreshAll": "全部刷新",
       "accountListFailed": "讀取帳號清單失敗",
@@ -1430,7 +1430,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN",
+    "codebuddyCn": "WorkBuddy Code CN",
     "minimaxcode": "MiniMax Code",
     "zed": "Zed 平台",
     "expandSidebar": "展開側邊欄",
@@ -2181,14 +2181,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "請先啟用「配額自動刷新」，才能設定目前帳號刷新。",
       "currentAccountRefreshManagedByQuotaCapsule": "配額膠囊即時更新中。同步停止後恢復背景重新整理。",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "目前正透過「配額膠囊」即時更新。僅當需要在未連線時進行背景輪詢備援時，才需要啟用「配額自動刷新」。",
-      "codebuddyCnAppPath": "CodeBuddy CN 應用程式路徑",
+      "codebuddyCnAppPath": "WorkBuddy Code CN 應用程式路徑",
       "codebuddyCnAppPathDesc": "留白則使用預設路徑",
       "codebuddyCnAppPathPlaceholder": "預設路徑",
-      "codebuddyCnAutoRefresh": "CodeBuddy CN 自動刷新配額",
+      "codebuddyCnAutoRefresh": "WorkBuddy Code CN 自動刷新配額",
       "codebuddyCnAutoRefreshDesc": "背景自動更新頻率",
       "codebuddyCnPathReset": "重設為預設",
       "codebuddyCnPathSelect": "選擇",
-      "codebuddyCnSettingsTitle": "CodeBuddy CN 設定",
+      "codebuddyCnSettingsTitle": "WorkBuddy Code CN 設定",
       "zcodeAppPath": "ZCode 啟動路徑",
       "zcodeAppPathDesc": "留空則使用預設路徑",
       "qoderAppPath": "Qoder 應用程式路徑",
@@ -8186,7 +8186,7 @@
       "appPath": "Trae 路徑"
     },
     "codebuddyCn": {
-      "appPath": "CodeBuddy CN 路徑"
+      "appPath": "WorkBuddy Code CN 路徑"
     },
     "workbuddy": {
       "title": "WorkBuddy 設定",
@@ -9111,7 +9111,7 @@
       "cliCheckFailed": "無法偵測 CodeBuddy CLI。",
       "accountMissing": "找不到已儲存的帳號。",
       "accountUnreadable": "無法讀取已儲存的帳號。",
-      "credentialMissing": "此帳號沒有存取權杖，請在 CodeBuddy 或 CodeBuddy CN 重新授權。",
+      "credentialMissing": "此帳號沒有存取權杖，請在 CodeBuddy 或 WorkBuddy Code CN 重新授權。",
       "workingDirInvalid": "請選擇現有的工作目錄。",
       "nameRequired": "請輸入執行個體名稱。",
       "instanceMissing": "找不到此執行個體。",
@@ -9129,25 +9129,25 @@
     "followDisabled": "終端跟隨未開啟"
   },
   "codebuddyCn": {
-    "title": "CodeBuddy CN 帳號管理",
-    "noAccounts": "暫無 CodeBuddy CN 帳號",
-    "addAccount": "新增 CodeBuddy CN 帳號",
-    "search": "搜尋 CodeBuddy CN 帳號...",
-    "oauthDesc": "點擊下方按鈕將在瀏覽器中開啟 CodeBuddy CN 授權頁面。",
-    "tokenDesc": "貼上 CodeBuddy CN 的 access token：",
+    "title": "WorkBuddy Code CN 帳號管理",
+    "noAccounts": "暫無 WorkBuddy Code CN 帳號",
+    "addAccount": "新增 WorkBuddy Code CN 帳號",
+    "search": "搜尋 WorkBuddy Code CN 帳號...",
+    "oauthDesc": "點擊下方按鈕將在瀏覽器中開啟 WorkBuddy Code CN 授權頁面。",
+    "tokenDesc": "貼上 WorkBuddy Code CN 的 access token：",
     "flowNotice": {
-      "title": "CodeBuddy CN 帳號管理說明（點擊展開/收起）",
-      "desc": "切換帳號需讀取 CodeBuddy CN 本地認證儲存並呼叫系統憑證服務進行解密與重新加密，資料僅在本地處理。",
-      "permission": "權限範圍：讀取 CodeBuddy CN 認證資料庫（state.vscdb），呼叫系統憑證能力（macOS Keychain / Windows DPAPI / Linux Secret Service）進行解密與回寫。",
+      "title": "WorkBuddy Code CN 帳號管理說明（點擊展開/收起）",
+      "desc": "切換帳號需讀取 WorkBuddy Code CN 本地認證儲存並呼叫系統憑證服務進行解密與重新加密，資料僅在本地處理。",
+      "permission": "權限範圍：讀取 WorkBuddy Code CN 認證資料庫（state.vscdb），呼叫系統憑證能力（macOS Keychain / Windows DPAPI / Linux Secret Service）進行解密與回寫。",
       "network": "登入、更新授權及查詢額度時，會將必要的帳號權杖傳送至 copilot.tencent.com 或 codebuddy.cn。掃碼登入也會連線至微信服務。登入檔案和系統金鑰保留在本機。"
     },
     "import": {
-      "localDesc": "支援從本機 CodeBuddy CN 用戶端或 JSON 檔案匯入帳號資料。",
-      "localClient": "從本機 CodeBuddy CN 匯入"
+      "localDesc": "支援從本機 WorkBuddy Code CN 用戶端或 JSON 檔案匯入帳號資料。",
+      "localClient": "從本機 WorkBuddy Code CN 匯入"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "CodeBuddy CN 多執行個體僅在 macOS、Windows 和 Linux 上支援。"
+        "descPlatform": "WorkBuddy Code CN 多執行個體僅在 macOS、Windows 和 Linux 上支援。"
       }
     },
     "syncFailed": "同步失敗：{{error}}",

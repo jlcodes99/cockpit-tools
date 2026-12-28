@@ -1104,7 +1104,7 @@
         "manualCallbackLabel": "Ručně zadat callback URL",
         "manualCallbackPlaceholder": "Vložte celý callback URL, např.: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Přihlášení přes vývojářské nástroje WeChat",
-        "devtoolsDesc": "Naskenujte QR kód ve WeChatu a potvrďte přihlášení. Tím přidáte účet CodeBuddy CN."
+        "devtoolsDesc": "Naskenujte QR kód ve WeChatu a potvrďte přihlášení. Tím přidáte účet WorkBuddy Code CN."
       },
       "refreshAll": "Obnovit vše",
       "accountListFailed": "Seznam účtů se nepodařilo načíst",
@@ -1430,7 +1430,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN",
     "minimaxcode": "MiniMax Code",
     "zed": "Platforma Zed",
     "expandSidebar": "Rozbalit postranní panel",
@@ -2181,14 +2181,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "Pro nastavení obnovení aktuálního účtu nejprve zapněte „Automatické obnovení kvóty“.",
       "currentAccountRefreshManagedByQuotaCapsule": "Ukazatel kvóty aktualizuje živě. Při přerušení se obnoví aktualizace na pozadí.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "Živé aktualizace jsou aktivní přes ukazatel kvóty. Zapněte „Automatické obnovení kvóty“ jen tehdy, chcete-li záložní kontrolu na pozadí při odpojení.",
-      "codebuddyCnAppPath": "Cesta k aplikaci CodeBuddy CN",
+      "codebuddyCnAppPath": "Cesta k aplikaci WorkBuddy Code CN",
       "codebuddyCnAppPathDesc": "Pokud je prázdné, použije se výchozí cesta",
       "codebuddyCnAppPathPlaceholder": "Výchozí cesta",
-      "codebuddyCnAutoRefresh": "Automatické obnovení kvóty CodeBuddy CN",
+      "codebuddyCnAutoRefresh": "Automatické obnovení kvóty WorkBuddy Code CN",
       "codebuddyCnAutoRefreshDesc": "Frekvence automatického obnovení na pozadí",
       "codebuddyCnPathReset": "Obnovit výchozí",
       "codebuddyCnPathSelect": "Vybrat",
-      "codebuddyCnSettingsTitle": "Nastavení CodeBuddy CN",
+      "codebuddyCnSettingsTitle": "Nastavení WorkBuddy Code CN",
       "zcodeAppPath": "Spouštěcí cesta ZCode",
       "zcodeAppPathDesc": "Ponechte prázdné pro výchozí cestu",
       "qoderAppPath": "Cesta k aplikaci Qoder",
@@ -8186,7 +8186,7 @@
       "appPath": "Cesta Trae"
     },
     "codebuddyCn": {
-      "appPath": "Cesta CodeBuddy CN"
+      "appPath": "Cesta WorkBuddy Code CN"
     },
     "workbuddy": {
       "title": "Nastavení WorkBuddy",
@@ -9117,7 +9117,7 @@
       "cliCheckFailed": "Nepodařilo se ověřit dostupnost CodeBuddy CLI.",
       "accountMissing": "Uložený účet nebyl nalezen.",
       "accountUnreadable": "Uložený účet se nepodařilo načíst.",
-      "credentialMissing": "Účet nemá přístupový token. Znovu jej autorizujte v CodeBuddy nebo CodeBuddy CN.",
+      "credentialMissing": "Účet nemá přístupový token. Znovu jej autorizujte v CodeBuddy nebo WorkBuddy Code CN.",
       "workingDirInvalid": "Vyberte existující pracovní složku.",
       "nameRequired": "Zadejte název instance.",
       "instanceMissing": "Instance nebyla nalezena.",
@@ -9129,25 +9129,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "Správa účtů CodeBuddy CN",
-    "noAccounts": "Žádné účty CodeBuddy CN",
-    "addAccount": "Přidat účet CodeBuddy CN",
-    "search": "Hledat účty CodeBuddy CN...",
-    "oauthDesc": "Klikněte na tlačítko níže a otevřete autorizační stránku CodeBuddy CN v prohlížeči.",
-    "tokenDesc": "Vložte přístupový token CodeBuddy CN:",
+    "title": "Správa účtů WorkBuddy Code CN",
+    "noAccounts": "Žádné účty WorkBuddy Code CN",
+    "addAccount": "Přidat účet WorkBuddy Code CN",
+    "search": "Hledat účty WorkBuddy Code CN...",
+    "oauthDesc": "Klikněte na tlačítko níže a otevřete autorizační stránku WorkBuddy Code CN v prohlížeči.",
+    "tokenDesc": "Vložte přístupový token WorkBuddy Code CN:",
     "flowNotice": {
-      "title": "Informace o správě účtů CodeBuddy CN (kliknutím rozbalíte/sbalíte)",
-      "desc": "Přepínání účtů vyžaduje čtení místního úložiště autentizace CodeBuddy CN a volání systémových služeb přihlašovacích údajů pro dešifrování/opětovné zašifrování. Data se zpracovávají pouze lokálně.",
-      "permission": "Rozsah oprávnění: čtení databáze autentizace CodeBuddy CN (state.vscdb), volání systémových schopností pro přihlašovací údaje (macOS Keychain / Windows DPAPI / Linux Secret Service) pro dešifrování/zápis zpět.",
+      "title": "Informace o správě účtů WorkBuddy Code CN (kliknutím rozbalíte/sbalíte)",
+      "desc": "Přepínání účtů vyžaduje čtení místního úložiště autentizace WorkBuddy Code CN a volání systémových služeb přihlašovacích údajů pro dešifrování/opětovné zašifrování. Data se zpracovávají pouze lokálně.",
+      "permission": "Rozsah oprávnění: čtení databáze autentizace WorkBuddy Code CN (state.vscdb), volání systémových schopností pro přihlašovací údaje (macOS Keychain / Windows DPAPI / Linux Secret Service) pro dešifrování/zápis zpět.",
       "network": "Při přihlášení, obnovení relace a kontrole kvóty se potřebné tokeny účtu odesílají na copilot.tencent.com nebo codebuddy.cn. Přihlášení pomocí QR kódu využívá také WeChat. Přihlašovací soubory a systémové klíče zůstávají v zařízení."
     },
     "import": {
-      "localDesc": "Importujte data účtu z místního klienta CodeBuddy CN nebo ze souboru JSON.",
-      "localClient": "Importovat z místního CodeBuddy CN"
+      "localDesc": "Importujte data účtu z místního klienta WorkBuddy Code CN nebo ze souboru JSON.",
+      "localClient": "Importovat z místního WorkBuddy Code CN"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "Více instancí CodeBuddy CN je podporováno pouze na macOS, Windows a Linuxu."
+        "descPlatform": "Více instancí WorkBuddy Code CN je podporováno pouze na macOS, Windows a Linuxu."
       }
     },
     "syncFailed": "Synchronizace selhala: {{error}}",
@@ -11644,7 +11644,7 @@
       "rpcConnected": "RPC aktivní",
       "noPlatformsAvailable": "Žádné odpovídající platformy ani propojené účty",
       "sharedCodebuddySlot": "Sdílený slot CodeBuddy",
-      "sharedCodebuddySlotDesc": "Orca sdílí jeden slot codebuddy pro CodeBuddy i CodeBuddy CN; aktivace jednoho přepne výchozí účet.",
+      "sharedCodebuddySlotDesc": "Orca sdílí jeden slot codebuddy pro CodeBuddy i WorkBuddy Code CN; aktivace jednoho přepne výchozí účet.",
       "activeTag": "Aktivní",
       "useInOrca": "Použít v Orca",
       "removeConfirmDesc": "Odebrat {{name}} ze seznamu Orca? Původní účet v Cockpitu zůstane zachován."

@@ -617,7 +617,7 @@ function normalizeGroupName(raw: unknown, fallbackPlatform: PlatformId): string 
     return 'Antigravity IDE';
   }
   if (fallbackPlatform === 'codebuddy_cn') {
-    return 'CodeBuddy CN';
+    return 'WorkBuddy Code CN';
   }
   if (fallbackPlatform === 'qoder_cn') {
     return 'Qoder CN';

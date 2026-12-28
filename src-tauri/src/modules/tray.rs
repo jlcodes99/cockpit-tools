@@ -377,7 +377,7 @@ impl PlatformId {
             Self::Cursor => "Cursor",
             Self::Grok => "Grok CLI",
             Self::Codebuddy => "CodeBuddy",
-            Self::CodebuddyCn => "CodeBuddy CN",
+            Self::CodebuddyCn => "WorkBuddy Code CN",
             Self::Qoder => "Qoder",
             Self::QoderCn => "Qoder CN",
             Self::Zcode => "ZCode",
