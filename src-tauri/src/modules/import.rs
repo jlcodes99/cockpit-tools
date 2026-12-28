@@ -857,6 +857,7 @@ async fn import_json_account(
             });
         let input = ImportEntry {
             hint: import_grant(&entry),
+            project_id: import_project_id(&entry),
             email: simple.email,
             refresh_token: if simple.pending_oauth || pending {
                 None
@@ -871,6 +872,7 @@ async fn import_json_account(
         return import_account_entry(input, failed).await;
     }
     let hint = import_grant(&entry);
+    let project_id = import_project_id(&entry);
     let old = serde_json::from_value::<models::Account>(entry)
         .map_err(|error| import_json_error(&modules::config::get_user_config().language, error))?;
     let note_update = modules::account::AccountNoteUpdate {
@@ -881,7 +883,8 @@ async fn import_json_account(
         mail_url: old.mail_url,
         aux_email: old.aux_email,
     };
-    let (token, email) = import_token(old.token.refresh_token, Some(&old.email), hint).await?;
+    let (mut token, email) = import_token(old.token.refresh_token, Some(&old.email), hint).await?;
+    keep_import_project(&mut token, project_id);
     save_imported_account(email, old.name, token, old.tags, note_update, failed).await
 }
 
@@ -926,14 +929,36 @@ pub(crate) fn import_grant(entry: &serde_json::Value) -> Option<LoginMode> {
     if client.is_some() || entry["unified"] == false || token["unified"] == false {
         return Some(LoginMode::Legacy);
     }
-    None
+    [token, entry].into_iter().find_map(|source| {
+        ["oauth_client", "oauthClient"].into_iter().find_map(|key| {
+            match source[key].as_str()?.trim().to_ascii_lowercase().as_str() {
+                "unified" => Some(LoginMode::Unified),
+                "consumer" | "legacy" => Some(LoginMode::Legacy),
+                _ => None,
+            }
+        })
+    })
+}
+
+fn import_project_id(entry: &serde_json::Value) -> Option<String> {
+    [&entry["token"], entry].into_iter().find_map(|source| {
+        ["project_id", "projectId"].into_iter().find_map(|key| {
+            source[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+        })
+    })
+}
+
+fn keep_import_project(token: &mut models::TokenData, project_id: Option<String>) {
+    if token.project_id.as_deref().is_none_or(|id| id.trim().is_empty()) {
+        token.project_id = project_id;
+    }
 }
 
 async fn import_account_entry(
     input: ImportEntry,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
-    let ImportEntry { hint, email, refresh_token, tags, note_update } = input;
+    let ImportEntry { hint, project_id, email, refresh_token, tags, note_update } = input;
     let Some(refresh_token) = refresh_token else {
         return tokio::task::spawn_blocking(move || {
             modules::account::create_pending_oauth_account_with_tags(
@@ -941,7 +966,8 @@ async fn import_account_entry(
             )
         }).await.map_err(|error| error.to_string())?;
     };
-    let (token, email) = import_token(refresh_token, email.as_deref(), hint).await?;
+    let (mut token, email) = import_token(refresh_token, email.as_deref(), hint).await?;
+    keep_import_project(&mut token, project_id);
     save_imported_account(email, None, token, tags, note_update, failed).await
 }
 
@@ -1183,6 +1209,30 @@ mod import_json_tests {
     }
 
     #[test]
+    fn cpa_grant_aliases_and_project_hints_are_fallbacks() {
+        use serde_json::json;
+        for (row, mode) in [
+            (json!({"oauth_client":"consumer"}), Some(LoginMode::Legacy)),
+            (json!({"oauthClient":" legacy "}), Some(LoginMode::Legacy)),
+            (json!({"token":{"oauthClient":"Unified"}}), Some(LoginMode::Unified)),
+            (json!({"oauth_client":"other"}), None),
+            (json!({"oauth_client_key":"antigravity_unified","oauthClient":"legacy"}), Some(LoginMode::Unified)),
+            (json!({"oauthClientKey":"legacy_client","token":{"oauth_client":"unified"}}), Some(LoginMode::Legacy)),
+        ] {
+            assert_eq!(import_grant(&row), mode);
+        }
+        let row = json!({"projectId":"outer","token":{"project_id":" inner ","refresh_token":"fixture"}});
+        let input = extract_import_entry(&row, &None).unwrap();
+        assert_eq!(input.project_id.as_deref(), Some("inner"));
+        let mut token = models::TokenData::new(String::new(), String::new(), 0, None, None, None);
+        keep_import_project(&mut token, input.project_id);
+        assert_eq!(token.project_id.as_deref(), Some("inner"));
+        token.project_id = Some("verified".into());
+        keep_import_project(&mut token, import_project_id(&json!({"projectId":"other"})));
+        assert_eq!(token.project_id.as_deref(), Some("verified"));
+    }
+
+    #[test]
     fn compact_import_uses_cli_verification_without_assuming_legacy_or_unified_login() {
         use serde_json::json;
         for row in [
@@ -1349,10 +1399,13 @@ pub async fn import_from_files_logic(
                 "email": entry.email.as_deref().unwrap_or(""),
             }));
         }
-        let email = entry.email.clone().unwrap_or(label);
+        let email = entry.email.clone().unwrap_or_else(|| label.clone());
         match import_account_entry(entry, &mut result.failed).await {
             Ok(account) => result.imported.push(account),
-            Err(error) => result.failed.push(FileImportFailure { email, error }),
+            Err(error) => {
+                modules::logger::log_error(&format!("导入账号失败 {label}: 授权或保存失败"));
+                result.failed.push(FileImportFailure { email, error });
+            }
         }
     }
     if !result.imported.is_empty() {
@@ -1377,6 +1430,7 @@ fn read_import_file(path: &str) -> Result<(Vec<serde_json::Value>, Option<String
 }
 
 struct ImportEntry {
+    project_id: Option<String>,
     hint: Option<LoginMode>,
     email: Option<String>,
     refresh_token: Option<String>,
@@ -1461,6 +1515,7 @@ fn extract_import_entry(
 
     Some(ImportEntry {
         hint: import_grant(value),
+        project_id: import_project_id(value),
         email,
         refresh_token,
         tags,
