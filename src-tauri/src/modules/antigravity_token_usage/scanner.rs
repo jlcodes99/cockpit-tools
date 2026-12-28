@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use super::audit::build_conversation_context_audit;
 use super::models::{
-    canonicalize_model_id, format_model_display_name, is_builtin_enum_u64, resolve_model_info,
+    canonicalize_model_id, format_model_display_name, lookup_response_model, resolve_model_info,
     ModelResolutionInput, ResolvedModelInfo,
 };
 use super::pricing::estimate_exact_cost_usd_at;
@@ -68,6 +68,10 @@ pub struct DecodedWorkspace {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileFingerprint {
+    // Old cached SQLite rows lack generation display names. Refresh on the
+    // normal background scan without discarding the last good totals.
+    #[serde(default)]
+    pub generation_model_version: u8,
     pub db_size: u64,
     pub db_mtime_ms: u64,
     pub wal_size: u64,
@@ -1145,35 +1149,23 @@ fn extract_from_sqlite_db_groups(
         ));
     }
 
-    let need_gen_meta = step_rows.iter().any(|(_, _, sm)| match &sm.usage {
-        None => true,
-        Some(u) => !u.model_enum.is_some_and(is_builtin_enum_u64),
-    });
+    // Even known numeric IDs can be reassigned. Read f19/f21 on a cache miss.
     let need_gen_usage = step_rows
         .iter()
         .any(|(_, step_type, sm)| *step_type == 15 && sm.usage.is_none());
 
     let mut gen_by_step: HashMap<usize, SlimGenMetadataProto> = HashMap::new();
-    if need_gen_meta {
-        if let Ok(mut gen_stmt) = conn.prepare("SELECT data FROM gen_metadata") {
-            if let Ok(rows) = gen_stmt.query_map([], |row| {
-                let parsed = match row.get_ref(0)? {
-                    ValueRef::Blob(b) if !b.is_empty() => {
-                        Some(parse_gen_metadata_slim(b, need_gen_usage))
-                    }
-                    _ => None,
-                };
-                Ok(parsed)
-            }) {
-                for parsed in rows.flatten().flatten() {
-                    if parsed.step_indices.len() == 1 {
-                        let s_idx = parsed.step_indices[0];
-                        gen_by_step.insert(s_idx, parsed);
-                    } else {
-                        for &s_idx in &parsed.step_indices {
-                            gen_by_step.insert(s_idx, parsed.clone());
-                        }
-                    }
+    if let Ok(mut gen_stmt) = conn.prepare("SELECT data FROM gen_metadata") {
+        if let Ok(rows) = gen_stmt.query_map([], |row| {
+            Ok(match row.get_ref(0)? {
+                ValueRef::Blob(b) if !b.is_empty() => Some(parse_gen_metadata_slim(b, need_gen_usage)),
+                _ => None,
+            })
+        }) {
+            for mut parsed in rows.flatten().flatten() {
+                let indices = std::mem::take(&mut parsed.step_indices);
+                for idx in indices {
+                    gen_by_step.insert(idx, parsed.clone());
                 }
             }
         }
@@ -1192,11 +1184,11 @@ fn extract_from_sqlite_db_groups(
             created_at_ms = step_meta.timestamp_ms;
         }
 
-        let gen_meta = if need_gen_meta {
-            gen_by_step.get(&idx)
-        } else {
-            None
-        };
+        let gen_meta = gen_by_step.get(&idx);
+        // Only recognized display labels can override an enum. A generic
+        // UI caption must never replace a stable model ID.
+        let generation_name = || gen_meta.and_then(|g| g.friendly_model.as_deref())
+            .and_then(lookup_response_model).map(str::to_owned);
 
         let proto_usage = step_meta.usage.as_ref().or_else(|| {
             (step_type == 15)
@@ -1219,7 +1211,7 @@ fn extract_from_sqlite_db_groups(
             let response_model = gen_meta.and_then(|g| g.response_model.clone());
             let raw_api_provider = usage.api_provider.map(u64_enum_to_string);
             let model_key = RawModelKey {
-                friendly_model: None,
+                friendly_model: generation_name(),
                 raw_model_enum,
                 response_model,
                 raw_api_provider,
@@ -1337,7 +1329,7 @@ fn extract_from_sqlite_db_groups(
             groups.push_exact(
                 ts_ms,
                 RawModelKey {
-                    friendly_model: tr_turn.friendly_model.clone(),
+                    friendly_model: tr_turn.friendly_model.clone().or_else(generation_name),
                     raw_model_enum,
                     response_model,
                     raw_api_provider: tr_turn.raw_api_provider.clone(),
@@ -1379,7 +1371,7 @@ fn extract_from_sqlite_db_groups(
         groups.push_estimated(
             step_meta.timestamp_ms,
             RawModelKey {
-                friendly_model: None,
+                friendly_model: generation_name(),
                 raw_model_enum,
                 response_model: gen_meta.and_then(|g| g.response_model.clone()),
                 raw_api_provider: None,
@@ -1419,8 +1411,8 @@ fn extract_from_sqlite_db_full_turns(
             };
             Ok(parsed)
         }) {
-            for parsed in rows.flatten().flatten() {
-                for &s_idx in &parsed.step_indices {
+            for mut parsed in rows.flatten().flatten() {
+                for s_idx in std::mem::take(&mut parsed.step_indices) {
                     gen_by_step.insert(s_idx, parsed.clone());
                 }
             }
@@ -1454,6 +1446,10 @@ fn extract_from_sqlite_db_full_turns(
             continue;
         }
         let gen_meta = gen_by_step.get(&idx);
+        // Only recognized display labels can override an enum. A generic
+        // UI caption must never replace a stable model ID.
+        let generation_name = || gen_meta.and_then(|g| g.friendly_model.as_deref())
+            .and_then(lookup_response_model).map(str::to_owned);
 
         let proto_usage = step_meta.usage.as_ref().or_else(|| {
             (step_type == 15)
@@ -1476,7 +1472,7 @@ fn extract_from_sqlite_db_full_turns(
             turns.push(CachedRawTurn {
                 step_index: idx,
                 timestamp: step_meta.timestamp,
-                friendly_model: None,
+                friendly_model: generation_name(),
                 raw_model_enum,
                 response_model: gen_meta.and_then(|g| g.response_model.clone()),
                 raw_api_provider: usage.api_provider.map(u64_enum_to_string),
@@ -1553,6 +1549,9 @@ fn extract_from_sqlite_db_full_turns(
                     })
                     .or_else(|| step_meta.fallback_model_enum.map(u64_enum_to_string));
             }
+            if tr_turn.friendly_model.is_none() {
+                tr_turn.friendly_model = generation_name();
+            }
             if tr_turn.response_model.is_none() {
                 tr_turn.response_model = gen_meta.and_then(|g| g.response_model.clone());
             }
@@ -1593,7 +1592,7 @@ fn extract_from_sqlite_db_full_turns(
         turns.push(CachedRawTurn {
             step_index: idx,
             timestamp: step_meta.timestamp,
-            friendly_model: None,
+            friendly_model: generation_name(),
             raw_model_enum,
             response_model: gen_meta.and_then(|g| g.response_model.clone()),
             raw_api_provider: None,
@@ -2729,6 +2728,7 @@ impl AntigravityScanner {
             };
 
             let mut fp = FileFingerprint {
+                generation_model_version: u8::from(has_db),
                 db_size,
                 db_mtime_ms,
                 wal_size,
