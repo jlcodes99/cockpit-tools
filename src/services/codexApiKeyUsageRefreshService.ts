@@ -113,9 +113,28 @@ export async function syncImportedCodexApiKeys(accounts: CodexAccount[]): Promis
     });
 }
 
+// Arrival order is not request order. A dashboard retry can finish before
+// an earlier import or batch publishes its results for the same account.
+const latestBalanceQuery = new Map<string, symbol>();
+
 export async function refreshCodexApiKeyUsageForAccounts(
   accounts: CodexAccount[],
   options?: { force?: boolean; fromImport?: boolean },
+): Promise<Record<string, CodexApiKeyUsageState>> {
+  const batch = Symbol();
+  try {
+    return await refreshBalanceBatch(accounts, options, batch);
+  } finally {
+    for (const { id } of accounts) {
+      if (latestBalanceQuery.get(id) === batch) latestBalanceQuery.delete(id);
+    }
+  }
+}
+
+async function refreshBalanceBatch(
+  accounts: CodexAccount[],
+  options: { force?: boolean; fromImport?: boolean } | undefined,
+  batch: symbol,
 ): Promise<Record<string, CodexApiKeyUsageState>> {
   const initialCache = readCodexApiKeyUsageCache();
   const candidates = accounts.filter((account) => {
@@ -148,6 +167,7 @@ export async function refreshCodexApiKeyUsageForAccounts(
         !isDeepSeekAccount(account) && !isOpenAIOfficialUsageAccount(account) && !isApiKeyFunUsageAccount(account) &&
         !isMoonshotBalanceUrl(baseUrl)) return;
 
+    latestBalanceQuery.set(account.id, batch);
     try {
       const summary = await queryCodexModelProviderUsage({
         baseUrl,
@@ -188,6 +208,7 @@ export async function refreshCodexApiKeyUsageForAccounts(
   const byId = new Map(candidates.map(account => [account.id, account]));
   const detected = new Map<string, { baseUrl: string; apiKey: string; mode: 'new_api' | 'sub2api' }>();
   for (const [accountId, update] of Object.entries(updates)) {
+    if (latestBalanceQuery.get(accountId) !== batch) continue;
     const account = byId.get(accountId);
     if (!account || (options?.fromImport && importedUsagePending.get(accountId) !== account)) continue;
     const latest = latestCache[accountId];
