@@ -66,6 +66,8 @@ import { useCodexQuotaSync } from './hooks/useCodexQuotaSync';
 import { useCodebuddyCnAccountSync } from './hooks/useCodebuddyCnAccountSync';
 import { useEasterEggTrigger } from './hooks/useEasterEggTrigger';
 import { useGlobalModal } from './hooks/useGlobalModal';
+import { useGlobalModalStore } from './stores/useGlobalModalStore';
+import { isRecentCodexSwitch } from './utils/codexDesktopLogin';
 import { changeLanguage, getCurrentLanguage, localizedVersionJump, normalizeLanguage, syncLanguage } from './i18n';
 import { refreshAfterAntigravityDeletion, useAccountStore } from './stores/useAccountStore';
 import { useCodexAccountStore } from './stores/useCodexAccountStore';
@@ -2707,6 +2709,19 @@ function MainApp() {
       window.dispatchEvent(new CustomEvent('general-language-updated', { detail: { language: nextLanguage } }));
     });
   }, []);
+
+  useEffect(() => {
+    return subscribeTauriEvent<string>('codex:desktop-login-mismatch', ({ payload }) => {
+      if (useGlobalModalStore.getState().visible ||
+          !isRecentCodexSwitch(useCodexAccountStore.getState().currentAccount, payload)) return;
+      showModal({
+        title: t('codex.switchProgress.desktopMismatch'),
+        description: t('codex.switchProgress.desktopMismatchHint'),
+        width: 'sm',
+        actions: [{ id: 'close', label: t('common.close'), variant: 'primary' }],
+      });
+    });
+  }, [showModal, t]);
 
   useEffect(() => {
     return subscribeTauriEvent<QuotaAlertPayload>('quota:alert', (event) => {

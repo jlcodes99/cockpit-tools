@@ -4376,6 +4376,8 @@
       "apiTokenUsableDescription": "Some sign-in credentials require reauthorization. The current access token can still be used by the API Service."
     },
     "switchProgress": {
+      "desktopMismatch": "Codex desktop login mismatch",
+      "desktopMismatchHint": "Settings were saved, but two checks found a different account or workspace in Codex desktop. Check your login in the app before continuing.",
       "completed": "Switch complete",
       "needsAttention": "Action required",
       "steps": {

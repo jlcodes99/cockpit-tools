@@ -5987,6 +5987,8 @@
       "accessTokenOnlyUsableDetail": "Rozhraní předplatného je omezené, ale kvóta a používání Codexu fungují normálně"
     },
     "switchProgress": {
+      "desktopMismatch": "Přihlášení v aplikaci Codex nesouhlasí",
+      "desktopMismatchHint": "Nastavení bylo uloženo, ale dvě kontroly v aplikaci Codex zjistily jiný účet nebo pracovní prostor. Před pokračováním ověřte přihlášení v aplikaci.",
       "completed": "Přepnutí dokončeno",
       "needsAttention": "Vyžaduje zásah",
       "steps": {

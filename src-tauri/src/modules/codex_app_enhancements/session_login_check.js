@@ -12,5 +12,5 @@
     if (login?.account?.type === "chatgpt" && valid(workspace) && workspace === observed &&
         valid(user) && user === login.userId) return "matched";
     return "unknown";
-  });
+  }, { coalesce: false });
 })

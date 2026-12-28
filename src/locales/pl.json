@@ -5987,6 +5987,8 @@
       "accessTokenOnlyUsableDetail": "Endpoint subskrypcji jest ograniczony, ale limit i użycie Codex działają normalnie"
     },
     "switchProgress": {
+      "desktopMismatch": "Niezgodne logowanie w aplikacji Codex",
+      "desktopMismatchHint": "Ustawienia zapisano, ale dwie kontrole wykryły inne konto lub obszar roboczy w aplikacji Codex. Zanim przejdziesz dalej, sprawdź dane logowania w aplikacji.",
       "completed": "Przełączanie zakończone",
       "needsAttention": "Wymagane działanie",
       "steps": {

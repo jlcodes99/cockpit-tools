@@ -6035,6 +6035,8 @@
       "accessTokenOnlyUsableDetail": "Endpoint langganan dibatasi, tetapi kuota dan penggunaan Codex berjalan normal"
     },
     "switchProgress": {
+      "desktopMismatch": "Login Codex desktop tidak cocok",
+      "desktopMismatchHint": "Pengaturan disimpan, tetapi dua pemeriksaan mendeteksi akun atau ruang kerja lain di Codex desktop. Periksa login di aplikasi sebelum melanjutkan.",
       "completed": "Pengalihan selesai",
       "needsAttention": "Perlu tindakan",
       "steps": {
