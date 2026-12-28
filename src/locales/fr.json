@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "L'interface d'abonnement est limitée, mais le quota et l'utilisation de Codex fonctionnent normalement"
     },
     "switchProgress": {
+      "desktopMismatch": "Connexion différente dans Codex pour ordinateur",
+      "desktopMismatchHint": "Les paramètres ont été enregistrés, mais deux vérifications ont détecté un autre compte ou espace de travail dans Codex. Vérifiez votre connexion dans l’application avant de continuer.",
       "completed": "Changement terminé",
       "needsAttention": "Action requise",
       "steps": {

@@ -4377,6 +4377,8 @@
       "apiTokenUsableDescription": "部分登录凭据需要重新授权。当前 access_token 仍可用于 API 服务。"
     },
     "switchProgress": {
+      "desktopMismatch": "Codex 桌面端登录不一致",
+      "desktopMismatchHint": "配置已保存，但两次检查都发现 Codex 桌面端使用了其他账号或工作区。请在客户端核对登录信息后再继续任务。",
       "completed": "切换完成",
       "needsAttention": "需要处理",
       "steps": {

@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "訂閱資訊介面受限，但配額與 Codex 使用正常"
     },
     "switchProgress": {
+      "desktopMismatch": "Codex 桌面版登入不一致",
+      "desktopMismatchHint": "設定已儲存，但兩次檢查都發現 Codex 桌面版使用其他帳號或工作區。請在用戶端確認登入資訊後再繼續工作。",
       "completed": "切換完成",
       "needsAttention": "需要處理",
       "steps": {

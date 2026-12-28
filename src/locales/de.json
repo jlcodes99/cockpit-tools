@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "Die Abo-Schnittstelle ist eingeschränkt, aber Kontingent und Codex-Nutzung funktionieren normal"
     },
     "switchProgress": {
+      "desktopMismatch": "Abweichende Anmeldung in Codex Desktop",
+      "desktopMismatchHint": "Die Einstellungen wurden gespeichert. Zwei Prüfungen ergaben ein anderes Konto oder einen anderen Arbeitsbereich in Codex Desktop. Prüfe vor dem Fortfahren die Anmeldung in der App.",
       "completed": "Wechsel abgeschlossen",
       "needsAttention": "Aktion erforderlich",
       "steps": {

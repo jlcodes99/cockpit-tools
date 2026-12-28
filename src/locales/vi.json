@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "Điểm cuối thuê bao bị giới hạn, nhưng hạn ngạch và việc dùng Codex vẫn bình thường"
     },
     "switchProgress": {
+      "desktopMismatch": "Phiên đăng nhập Codex không khớp",
+      "desktopMismatchHint": "Đã lưu cài đặt nhưng cả hai lần kiểm tra đều phát hiện tài khoản hoặc không gian làm việc khác trong ứng dụng Codex. Hãy kiểm tra thông tin đăng nhập trước khi tiếp tục.",
       "completed": "Chuyển đổi hoàn tất",
       "needsAttention": "Cần xử lý",
       "steps": {

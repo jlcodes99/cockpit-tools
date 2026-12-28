@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "サブスクリプション情報の取得は制限されていますが、クォータと Codex の利用は正常です"
     },
     "switchProgress": {
+      "desktopMismatch": "Codex デスクトップのログイン情報が一致しません",
+      "desktopMismatchHint": "設定は保存されましたが、2 回の確認で Codex デスクトップが別のアカウントまたはワークスペースを使用していました。続行する前にアプリでログイン情報を確認してください。",
       "completed": "切替完了",
       "needsAttention": "対応が必要",
       "steps": {

@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "El endpoint de suscripción está limitado, pero la cuota y el uso de Codex funcionan normalmente"
     },
     "switchProgress": {
+      "desktopMismatch": "La sesión de Codex no coincide",
+      "desktopMismatchHint": "Se guardaron los ajustes, pero dos comprobaciones detectaron otra cuenta o espacio de trabajo en Codex para escritorio. Verifica la sesión en la aplicación antes de continuar.",
       "completed": "Cambio completado",
       "needsAttention": "Requiere atención",
       "steps": {

@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "L'endpoint dell'abbonamento è limitato, ma quota e uso di Codex funzionano normalmente"
     },
     "switchProgress": {
+      "desktopMismatch": "Accesso diverso in Codex desktop",
+      "desktopMismatchHint": "Le impostazioni sono state salvate, ma due verifiche hanno rilevato un altro account o spazio di lavoro in Codex desktop. Controlla l’accesso nell’app prima di continuare.",
       "completed": "Cambio completato",
       "needsAttention": "Azione richiesta",
       "steps": {

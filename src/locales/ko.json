@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "구독 정보 엔드포인트는 제한되지만 할당량과 Codex 사용은 정상입니다"
     },
     "switchProgress": {
+      "desktopMismatch": "Codex 데스크톱 로그인 불일치",
+      "desktopMismatchHint": "설정은 저장되었지만 두 번의 확인 결과 Codex 데스크톱이 다른 계정이나 작업 공간을 사용하고 있습니다. 계속하기 전에 앱에서 로그인 정보를 확인하세요.",
       "completed": "전환 완료",
       "needsAttention": "조치 필요",
       "steps": {

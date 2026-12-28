@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "O endpoint de assinatura está limitado, mas a cota e o uso do Codex funcionam normalmente"
     },
     "switchProgress": {
+      "desktopMismatch": "A sessão do Codex não corresponde",
+      "desktopMismatchHint": "As configurações foram salvas, mas duas verificações detectaram outra conta ou espaço de trabalho no Codex para desktop. Confira a sessão no aplicativo antes de continuar.",
       "completed": "Troca concluída",
       "needsAttention": "Ação necessária",
       "steps": {

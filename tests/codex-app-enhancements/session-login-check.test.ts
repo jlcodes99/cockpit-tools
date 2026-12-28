@@ -7,11 +7,14 @@ const source = readFileSync(new URL('../../src-tauri/src/modules/codex_app_enhan
 
 test('desktop switch diagnostics distinguish workspace, login and missing evidence without returning identifiers', async () => {
   const check = runInNewContext(source, { location: new URL('app://-/index.html') });
-  const compare = (result: unknown) => check(async (_: string, run: Function) => run(async (name: string, args: unknown) => {
-    assert.equal(name, 'account/read');
-    assert.deepEqual(JSON.parse(JSON.stringify(args)), { refreshToken: false });
-    return { result };
-  }), 'alice', 'workspace');
+  const compare = (result: unknown) => check(async (_: string, run: Function, options: { coalesce: boolean }) => {
+    assert.equal(options.coalesce, false);
+    return run(async (name: string, args: unknown) => {
+      assert.equal(name, 'account/read');
+      assert.deepEqual(JSON.parse(JSON.stringify(args)), { refreshToken: false });
+      return { result };
+    });
+  }, 'alice', 'workspace');
   const matched = { account: { type: 'chatgpt' }, userId: 'alice', workspaceRouting: { chatgptAccountId: 'workspace' } };
   assert.equal(await compare(matched), 'matched');
   assert.equal(await compare({ ...matched, userId: 'bob' }), 'user_mismatch');

@@ -6036,6 +6036,8 @@
       "accessTokenOnlyUsableDetail": "واجهة الاشتراك محدودة، لكن الحصة واستخدام Codex يعملان بشكل طبيعي"
     },
     "switchProgress": {
+      "desktopMismatch": "عدم تطابق تسجيل الدخول في تطبيق Codex",
+      "desktopMismatchHint": "حُفظت الإعدادات، لكن فحصين أظهرا حسابًا أو مساحة عمل مختلفة في تطبيق Codex لسطح المكتب. تحقّق من تسجيل الدخول في التطبيق قبل المتابعة.",
       "completed": "اكتمل التبديل",
       "needsAttention": "يلزم إجراء",
       "steps": {

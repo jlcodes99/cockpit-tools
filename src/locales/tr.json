@@ -5988,6 +5988,8 @@
       "accessTokenOnlyUsableDetail": "Abonelik uç noktası sınırlı, ancak kota ve Codex kullanımı normal çalışıyor"
     },
     "switchProgress": {
+      "desktopMismatch": "Codex masaüstü oturumu eşleşmiyor",
+      "desktopMismatchHint": "Ayarlar kaydedildi ancak her iki kontrolde de Codex masaüstünde farklı bir hesap veya çalışma alanı bulundu. Devam etmeden önce uygulamadaki oturumu kontrol edin.",
       "completed": "Geçiş tamamlandı",
       "needsAttention": "İşlem gerekli",
       "steps": {
