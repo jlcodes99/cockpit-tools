@@ -626,7 +626,7 @@ function getQuotaAlertPlatformLabel(
     case 'trae':
       return t('nav.trae', 'Trae');
     case 'workbuddy':
-      return t('nav.workbuddy', 'WorkBuddy');
+      return 'WorkBuddy';
     case 'workbuddy_ai':
       return t('nav.workbuddyAi', 'WorkBuddy AI');
     case 'minimaxcode':
