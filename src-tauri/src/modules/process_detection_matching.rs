@@ -237,6 +237,8 @@ fn filter_entries_by_expected_launch_path_with_options(
         .map(|root| normalize_path_for_compare(&root))
         .filter(|root| !root.is_empty());
     let mut result = Vec::new();
+    #[cfg(target_os = "linux")]
+    let appimage = allow_linux_antigravity_layout && linux_is_appimage_launch_path(Path::new(&expected));
     let mut missing_exe = 0usize;
     let mut path_mismatch = 0usize;
     #[cfg(target_os = "macos")]
@@ -247,7 +249,13 @@ fn filter_entries_by_expected_launch_path_with_options(
             Some(actual) => {
                 #[cfg(target_os = "linux")]
                 if allow_linux_antigravity_layout
-                    && antigravity_executable_paths_match(&expected, actual)
+                    && linux_process_matches_expected_launch(
+                        &PathBuf::from(format!("/proc/{pid}")),
+                        Path::new("/proc"),
+                        actual,
+                        &expected,
+                        appimage,
+                    )
                 {
                     result.push((pid, dir));
                     continue;
@@ -745,141 +753,6 @@ fn collect_antigravity_process_entries_from_sysinfo(
     result.entries.sort_by_key(|(pid, _)| *pid);
     result.entries.dedup_by(|a, b| a.0 == b.0);
     result
-}
-
-#[cfg(target_os = "linux")]
-fn collect_antigravity_process_entries_from_proc(
-    proc_root: &Path,
-    expected_launch: &str,
-) -> Vec<(u32, Option<String>)> {
-    let mut result = Vec::new();
-    let entries = match std::fs::read_dir(proc_root) {
-        Ok(value) => value,
-        Err(_) => return result,
-    };
-    for entry in entries.flatten() {
-        let file_name = entry.file_name();
-        let pid_str = file_name.to_string_lossy();
-        if !pid_str.chars().all(|ch| ch.is_ascii_digit()) {
-            continue;
-        }
-        let pid = match pid_str.parse::<u32>() {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
-        let process_dir = entry.path();
-        let cmdline = match std::fs::read(process_dir.join("cmdline")) {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
-        let args = linux_proc_cmdline_args(&cmdline);
-        if args.is_empty() {
-            continue;
-        }
-        let exe_path = std::fs::read_link(process_dir.join("exe"))
-            .ok()
-            .and_then(|path| path.to_str().map(str::to_string))
-            .unwrap_or_default();
-        let exe_path_lower = exe_path.to_lowercase();
-        let expected_executable_match =
-            !exe_path.is_empty() && antigravity_executable_paths_match(expected_launch, &exe_path);
-        if !is_linux_antigravity_process_candidate_from_tokens(
-            &args,
-            &exe_path_lower,
-            expected_executable_match,
-        ) {
-            continue;
-        }
-        if !expected_executable_match
-            && !linux_antigravity_external_runtime_matches_expected_launch(&args, expected_launch)
-        {
-            continue;
-        }
-        let dir = extract_user_data_dir_from_tokens(&args);
-        result.push((pid, dir));
-    }
-    result
-}
-
-#[cfg(target_os = "linux")]
-fn read_linux_process_entry(
-    pid: u32,
-    expected_launch: &str,
-    allowed_user_data_dirs: &HashSet<String>,
-    allow_missing_user_data_dir: bool,
-) -> Option<(u32, Option<String>)> {
-    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-    let args = linux_proc_cmdline_args(&cmdline);
-    if args.is_empty() {
-        return None;
-    }
-    let exe_path = std::fs::read_link(format!("/proc/{pid}/exe"))
-        .ok()?
-        .to_str()?
-        .to_string();
-    if exe_path.is_empty() {
-        return None;
-    }
-    let expected_executable_match = antigravity_executable_paths_match(expected_launch, &exe_path);
-    if !is_linux_antigravity_process_candidate_from_tokens(
-        &args,
-        &exe_path.to_ascii_lowercase(),
-        expected_executable_match,
-    ) {
-        return None;
-    }
-    if !expected_executable_match
-        && !linux_antigravity_external_runtime_matches_expected_launch(&args, expected_launch)
-    {
-        return None;
-    }
-    let user_data_dir = extract_user_data_dir_from_tokens(&args);
-    if !persisted_linux_antigravity_identity_matches(
-        expected_launch,
-        &exe_path,
-        user_data_dir.as_deref(),
-        allowed_user_data_dirs,
-        allow_missing_user_data_dir,
-    ) {
-        return None;
-    }
-    Some((pid, user_data_dir))
-}
-
-#[cfg(target_os = "linux")]
-fn linux_antigravity_external_runtime_pid_matches_expected_launch(
-    pid: u32,
-    expected_launch: &str,
-) -> bool {
-    let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
-        return false;
-    };
-    let args = linux_proc_cmdline_args(&cmdline);
-    linux_antigravity_external_runtime_matches_expected_launch(&args, expected_launch)
-}
-
-#[cfg(target_os = "linux")]
-fn append_persisted_linux_antigravity_pid(
-    entries: &mut Vec<(u32, Option<String>)>,
-    last_pid: Option<u32>,
-    expected_launch: Option<&str>,
-    allowed_user_data_dirs: &HashSet<String>,
-    allow_missing_user_data_dir: bool,
-) {
-    let (Some(pid), Some(expected_launch)) = (last_pid, expected_launch) else {
-        return;
-    };
-    if entries.iter().any(|(entry_pid, _)| *entry_pid == pid) {
-        return;
-    }
-    if let Some(entry) = read_linux_process_entry(
-        pid,
-        expected_launch,
-        allowed_user_data_dirs,
-        allow_missing_user_data_dir,
-    ) {
-        entries.push(entry);
-    }
 }
 
 pub fn collect_antigravity_process_entries() -> Vec<(u32, Option<String>)> {

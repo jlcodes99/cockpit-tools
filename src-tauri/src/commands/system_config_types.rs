@@ -580,7 +580,7 @@ fn read_macos_plist_string(path: &Path, key: &str) -> Option<String> {
 }
 
 #[path = "antigravity_linux_asar.rs"]
-mod antigravity_linux_asar;
+pub(crate) mod antigravity_linux_asar;
 
 fn antigravity_asar_candidates(root: &Path) -> Vec<PathBuf> {
     vec![
@@ -593,7 +593,18 @@ fn antigravity_asar_candidates(root: &Path) -> Vec<PathBuf> {
 /// 1.x can leave a stale unpacked `resources/app/product.json` behind, so the packed
 /// archive (what Electron actually runs) must win over it.
 fn read_antigravity_desktop_asar_metadata(root: &Path) -> Option<AntigravityInstalledVersionInfo> {
-    antigravity_asar_candidates(root).into_iter().find_map(|archive| {
+    #[cfg(target_os = "linux")]
+    if root.is_file() {
+        let version = antigravity_linux_asar::desktop_version_from_appimage(root)?;
+        return Some(AntigravityInstalledVersionInfo {
+            product_name: "Antigravity".to_string(),
+            version,
+            app_path: root.to_string_lossy().to_string(),
+            source: "appimage:app.asar/package.json".to_string(),
+        });
+    }
+
+    if let Some(info) = antigravity_asar_candidates(root).into_iter().find_map(|archive| {
         let version = antigravity_linux_asar::desktop_version_from_asar(&archive)?;
         Some(AntigravityInstalledVersionInfo {
             product_name: "Antigravity".to_string(),
@@ -601,7 +612,23 @@ fn read_antigravity_desktop_asar_metadata(root: &Path) -> Option<AntigravityInst
             app_path: root.to_string_lossy().to_string(),
             source: "app.asar/package.json".to_string(),
         })
-    })
+    }) {
+        return Some(info);
+    }
+
+    #[cfg(target_os = "linux")]
+    if root.is_dir() {
+        let appimage = root.join("Antigravity.AppImage");
+        let version = antigravity_linux_asar::desktop_version_from_appimage(&appimage)?;
+        return Some(AntigravityInstalledVersionInfo {
+            product_name: "Antigravity".to_string(),
+            version,
+            app_path: appimage.to_string_lossy().to_string(),
+            source: "appimage:app.asar/package.json".to_string(),
+        });
+    }
+
+    None
 }
 
 fn read_antigravity_root_file_metadata(
@@ -889,6 +916,10 @@ fn normalize_antigravity_metadata_root(path: &Path) -> Option<PathBuf> {
     let normalized = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     #[cfg(not(unix))]
     let normalized = path.to_path_buf();
+    #[cfg(target_os = "linux")]
+    if antigravity_linux_asar::is_appimage_file(&normalized) {
+        return Some(normalized);
+    }
     crate::modules::process::antigravity_install_root_from_path(&normalized)
 }
 
@@ -999,9 +1030,17 @@ fn antigravity_metadata_root_matches_target_with_product_metadata(
             value.contains("antigravity.app")
                 || value.ends_with("antigravity")
                 || value.ends_with("antigravity.exe")
+                || value.ends_with("antigravity-app")
+                || ((value.contains("antigravity-x64") || value.contains("antigravity-arm64"))
+                    && !value.contains("antigravity-ide"))
+                || (value.ends_with(".appimage")
+                    && value.contains("antigravity")
+                    && !value.contains("antigravity-ide"))
                 || (root.is_dir()
                     && (root.join("Antigravity.exe").exists()
-                        || root.join("antigravity.exe").exists()))
+                        || root.join("antigravity.exe").exists()
+                        || root.join("antigravity-app").exists()
+                        || root.join("Antigravity.AppImage").exists()))
         }
         "antigravity_ide" => {
             value.contains("antigravity ide.app")
@@ -1202,7 +1241,7 @@ pub(crate) fn antigravity_desktop_version_at(root: &Path) -> Option<String> {
     #[cfg(target_os = "windows")]
     return read_antigravity_windows_exe_metadata(root).map(|info| info.version);
     #[cfg(target_os = "linux")]
-    return antigravity_linux_asar::desktop_version_from_asar(&root.join("resources/app.asar"));
+    return read_antigravity_desktop_asar_metadata(root).map(|info| info.version);
 }
 
 fn resolve_antigravity_installed_version_info_for_target_with_mode(
