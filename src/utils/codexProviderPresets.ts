@@ -294,8 +294,8 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
   {
     id: "volcengine_agentplan",
     name: "火山Agentplan",
-    baseUrls: ["https://ark.cn-beijing.volces.com/api/coding/v3"],
-    modelCatalog: defaultModels["https://ark.cn-beijing.volces.com/api/coding/v3"],
+    baseUrls: ["https://ark.cn-beijing.volces.com/api/plan/v3", "https://ark.cn-beijing.volces.com/api/coding/v3"],
+    modelCatalog: defaultModels["https://ark.cn-beijing.volces.com/api/plan/v3"],
     website: "https://www.volcengine.com/product/ark",
   },
   {

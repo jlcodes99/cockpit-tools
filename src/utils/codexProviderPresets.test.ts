@@ -1,3 +1,5 @@
+import { findClaudeApiProviderPresetById } from "./claudeProviderPresets";
+import { findClaudeDesktopGatewayProviderPresetById } from "./claudeDesktopProviderPresets";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -307,4 +309,20 @@ test("presets without a declared vision catalog report no image support", () => 
   assert.ok(preset);
   assert.deepEqual(codexApiProviderPresetVisionSupport(preset), {});
   assert.deepEqual(codexApiProviderPresetVisionSupport(null), {});
+});
+
+test("Volcengine Agent Plan defaults to plan endpoints and retains older Coding Plan URLs", () => {
+  const id = "volcengine_agentplan";
+  const ark = "https://ark.cn-beijing.volces.com/api";
+  const codex = findCodexApiProviderPresetById(id);
+  assert.equal(codex?.baseUrls[0], `${ark}/plan/v3`);
+  for (const path of ["plan/v3", "coding/v3"]) {
+    const preset = findCodexApiProviderPresetByBaseUrl(`${ark}/${path}`);
+    assert.equal(preset?.id, id);
+    assert.equal(preset?.modelCatalog?.[0], "ark-code-latest");
+  }
+  for (const preset of [findClaudeApiProviderPresetById(id), findClaudeDesktopGatewayProviderPresetById(id)]) {
+    assert.equal(preset?.baseUrls[0], `${ark}/plan`);
+    assert.ok(preset?.baseUrls.includes(`${ark}/coding`));
+  }
 });

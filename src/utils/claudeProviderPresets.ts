@@ -755,7 +755,7 @@ export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [
   {
     id: 'volcengine_agentplan',
     name: '火山Agentplan',
-    baseUrls: ['https://ark.cn-beijing.volces.com/api/coding'],
+    baseUrls: ['https://ark.cn-beijing.volces.com/api/plan', 'https://ark.cn-beijing.volces.com/api/coding'],
     apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
     website: 'https://www.volcengine.com/product/ark',
     isPartner: true,
