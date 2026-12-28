@@ -32,6 +32,8 @@ export const WORKBUDDY_AI_AUTO_CHECKIN_CONFIG_CHANGED_EVENT =
   'workbuddy-ai-auto-checkin-config-changed';
 export const WORKBUDDY_AI_AUTO_CHECKIN_LOGS_CHANGED_EVENT =
   'workbuddy-ai-auto-checkin-logs-changed';
+export const WORKBUDDY_AI_AUTO_CHECKIN_STATUS_CHANGED_EVENT =
+  'workbuddy-ai-auto-checkin-status-changed';
 
 export type WorkbuddyAiAutoCheckinCycleResult =
   | 'disabled'

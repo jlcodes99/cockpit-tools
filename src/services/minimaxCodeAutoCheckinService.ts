@@ -31,6 +31,8 @@ export const DEFAULT_MINIMAX_CODE_AUTO_CHECKIN_CONFIG: MinimaxCodeAutoCheckinCon
 const CONFIG_KEY = 'agtools.minimaxcode.auto_checkin_config';
 export const MINIMAX_CODE_AUTO_CHECKIN_CONFIG_CHANGED_EVENT =
   'minimax-code-auto-checkin-config-changed';
+export const MINIMAX_CODE_AUTO_CHECKIN_STATUS_CHANGED_EVENT =
+  'minimax-code-auto-checkin-status-changed';
 const AUTO_CHECKIN_RETRY_DELAY_MS = 5 * 60 * 1000;
 const AUTO_CHECKIN_IDLE_RECHECK_DELAY_MS = 60 * 60 * 1000;
 

@@ -41,6 +41,7 @@ import {
   getWorkbuddyAutoCheckinConfigAsync,
   saveWorkbuddyAutoCheckinConfigAsync,
   WORKBUDDY_AUTO_CHECKIN_CONFIG_CHANGED_EVENT,
+  WORKBUDDY_AUTO_CHECKIN_STATUS_CHANGED_EVENT,
   WorkbuddyAutoCheckinConfig,
 } from '../../services/workbuddyAutoCheckinService';
 
@@ -60,6 +61,8 @@ export interface CheckinAutoCheckinBinding {
   getConfigAsync: () => Promise<CheckinAutoCheckinConfig>;
   saveConfigAsync: (config: CheckinAutoCheckinConfig) => Promise<void>;
   changedEvent: string;
+  /** 后台自动签到确认状态事件（payload: Record<accountId, CheckinStatusResponse>） */
+  statusChangedEvent: string;
   ConfigModal: ComponentType<any>;
 }
 
@@ -96,6 +99,7 @@ const WORKBUDDY_AUTO_CHECKIN_BINDING: CheckinAutoCheckinBinding = {
   saveConfigAsync: (config) =>
     saveWorkbuddyAutoCheckinConfigAsync(config as WorkbuddyAutoCheckinConfig),
   changedEvent: WORKBUDDY_AUTO_CHECKIN_CONFIG_CHANGED_EVENT,
+  statusChangedEvent: WORKBUDDY_AUTO_CHECKIN_STATUS_CHANGED_EVENT,
   ConfigModal: WorkbuddyAutoCheckinConfigModal,
 };
 
@@ -160,6 +164,18 @@ export function CodebuddySuiteCheckinModal<TAccount extends CodebuddySuiteAccoun
   const [autoCheckinConfig, setAutoCheckinConfig] = useState<CheckinAutoCheckinConfig>(() =>
     autoCheckinBinding.getConfig(),
   );
+  // 后台自动签到已确认的今日状态（带 revision）：只拦事件之前发起的旧查询，
+  // 事件之后的新查询（包括跨午夜的次日刷新）照常生效，与 Trae 弹窗同构。
+  const confirmedRevisionRef = useRef(0);
+  const confirmedStatusesRef = useRef<
+    Record<string, { status: CheckinStatusResponse; revision: number }>
+  >({});
+  const confirmedFor = (accountId: string, readRevision: number) => {
+    const confirmed = confirmedStatusesRef.current[accountId];
+    return confirmed && confirmed.revision > readRevision
+      ? confirmed.status
+      : undefined;
+  };
 
   useEffect(() => {
     let disposed = false;
@@ -218,7 +234,53 @@ export function CodebuddySuiteCheckinModal<TAccount extends CodebuddySuiteAccoun
     [],
   );
 
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<Record<string, CheckinStatusResponse>>(
+      autoCheckinBinding.statusChangedEvent,
+      (event) => {
+        if (disposed || !event.payload) {
+          return;
+        }
+        const visibleIds = new Set(accounts.map((account) => account.id));
+        for (const [accountId, status] of Object.entries(event.payload)) {
+          if (!status?.today_checked_in || !visibleIds.has(accountId)) {
+            continue;
+          }
+          confirmedStatusesRef.current[accountId] = {
+            status,
+            revision: ++confirmedRevisionRef.current,
+          };
+          updateAccountState(accountId, {
+            status,
+            uiState: 'claimed',
+            error: null,
+            checkingIn: false,
+          });
+        }
+      },
+    )
+      .then((stopListening) => {
+        if (disposed) {
+          stopListening();
+        } else {
+          unlisten = stopListening;
+        }
+      })
+      .catch((err) => {
+        console.warn('[CheckinAutoCheckin] 监听后台签到状态事件失败:', err);
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+    // updateAccountState 是稳定 useCallback；绑定引用由调用方保持稳定
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoCheckinBinding, accounts, updateAccountState]);
+
   const fetchAllStatus = useCallback(async () => {
+    const readRevision = confirmedRevisionRef.current;
     setRefreshLoading(true);
     const newStates: Record<string, AccountCheckinState> = {};
 
@@ -232,14 +294,28 @@ export function CodebuddySuiteCheckinModal<TAccount extends CodebuddySuiteAccoun
       accounts.map(async (account) => {
         try {
           const status = await getCheckinStatus(account.id);
+          const confirmed = confirmedFor(account.id, readRevision);
+          const effective =
+            confirmed && !status.today_checked_in ? confirmed : status;
           newStates[account.id] = {
-            status,
-            uiState: resolveUiState(status),
+            status: effective,
+            uiState: resolveUiState(effective),
             checkingIn: false,
             error: null,
             checkinResult: null,
           };
         } catch (err: unknown) {
+          const confirmed = confirmedFor(account.id, readRevision);
+          if (confirmed) {
+            newStates[account.id] = {
+              status: confirmed,
+              uiState: 'claimed',
+              checkingIn: false,
+              error: null,
+              checkinResult: null,
+            };
+            return;
+          }
           const message = err instanceof Error ? err.message : String(err);
           newStates[account.id] = {
             status: null,
@@ -252,23 +328,50 @@ export function CodebuddySuiteCheckinModal<TAccount extends CodebuddySuiteAccoun
       }),
     );
 
+    for (const accountId of Object.keys(newStates)) {
+      const confirmed = confirmedFor(accountId, readRevision);
+      if (confirmed && !newStates[accountId].status?.today_checked_in) {
+        newStates[accountId] = {
+          status: confirmed,
+          uiState: 'claimed',
+          checkingIn: false,
+          error: null,
+          checkinResult: newStates[accountId].checkinResult,
+        };
+      }
+    }
     setAccountStates({ ...newStates });
     setRefreshLoading(false);
   }, [accounts, getCheckinStatus]);
 
   const refreshOneStatus = useCallback(
     async (accountId: string, keepResult?: CheckinResponse | null) => {
+      const readRevision = confirmedRevisionRef.current;
       try {
         const status = await getCheckinStatus(accountId);
+        const confirmed = confirmedFor(accountId, readRevision);
+        const effective =
+          confirmed && !status.today_checked_in ? confirmed : status;
         updateAccountState(accountId, {
-          status,
-          uiState: resolveUiState(status),
+          status: effective,
+          uiState: resolveUiState(effective),
           error: null,
           checkinResult: keepResult ?? null,
           checkingIn: false,
         });
         return status;
       } catch (err: unknown) {
+        const confirmed = confirmedFor(accountId, readRevision);
+        if (confirmed) {
+          updateAccountState(accountId, {
+            status: confirmed,
+            uiState: 'claimed',
+            error: null,
+            checkinResult: keepResult ?? null,
+            checkingIn: false,
+          });
+          return confirmed;
+        }
         const message = err instanceof Error ? err.message : String(err);
         updateAccountState(accountId, {
           checkingIn: false,
@@ -800,6 +903,8 @@ export function WorkbuddyAiCheckinModal({
         workbuddyAiAutoCheckinService.saveWorkbuddyAiAutoCheckinConfigAsync,
       changedEvent:
         workbuddyAiAutoCheckinService.WORKBUDDY_AI_AUTO_CHECKIN_CONFIG_CHANGED_EVENT,
+      statusChangedEvent:
+        workbuddyAiAutoCheckinService.WORKBUDDY_AI_AUTO_CHECKIN_STATUS_CHANGED_EVENT,
       ConfigModal: WorkbuddyAiAutoCheckinConfigModal,
     }),
     [],
@@ -838,6 +943,8 @@ export function MinimaxCodeCheckinModal({
       saveConfigAsync: minimaxCodeAutoCheckinService.saveMinimaxCodeAutoCheckinConfigAsync,
       changedEvent:
         minimaxCodeAutoCheckinService.MINIMAX_CODE_AUTO_CHECKIN_CONFIG_CHANGED_EVENT,
+      statusChangedEvent:
+        minimaxCodeAutoCheckinService.MINIMAX_CODE_AUTO_CHECKIN_STATUS_CHANGED_EVENT,
       ConfigModal: MinimaxCodeAutoCheckinConfigModal,
     }),
     [],

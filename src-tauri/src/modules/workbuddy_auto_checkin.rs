@@ -428,6 +428,9 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
     let mut retry_needed = false;
     let mut details = Vec::new();
     let mut did_checkin_any = false;
+    // Server-confirmed checked-in statuses, broadcast so an open check-in
+    // dialog does not keep showing the pre-cycle state (cf. Trae, #4030).
+    let mut confirmed_statuses: HashMap<String, serde_json::Value> = HashMap::new();
     let mut new_schedules = config.account_schedules.clone().unwrap_or_default();
     let target_account_count = target_accounts.len();
 
@@ -449,6 +452,9 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
         {
             Ok(status) if status.today_checked_in => {
                 already_checked_count += 1;
+                if let Ok(value) = serde_json::to_value(&status) {
+                    confirmed_statuses.insert(account.id.clone(), value);
+                }
                 details.push(WorkbuddyAutoCheckinAccountDetail {
                     account_id: account.id.clone(),
                     email: email_display,
@@ -485,6 +491,16 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
                 Ok(res) if res.success => {
                     success_count += 1;
                     did_checkin_any = true;
+                    confirmed_statuses.insert(
+                        account.id.clone(),
+                        serde_json::json!({
+                            "today_checked_in": true,
+                            "active": true,
+                            "streak_days": res.streak_days.unwrap_or(0),
+                            "daily_credit": res.credit.unwrap_or(0),
+                            "today_credit": res.credit,
+                        }),
+                    );
                     let streak = res
                         .streak_days
                         .and_then(|v| i32::try_from(v).ok())
@@ -527,6 +543,9 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
                     {
                         Ok(latest_status) if latest_status.today_checked_in => {
                             already_checked_count += 1;
+                            if let Ok(value) = serde_json::to_value(&latest_status) {
+                                confirmed_statuses.insert(account.id.clone(), value);
+                            }
                             details.push(WorkbuddyAutoCheckinAccountDetail {
                                 account_id: account.id.clone(),
                                 email: email_display,
@@ -596,6 +615,9 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
         }
     }
 
+    if !confirmed_statuses.is_empty() {
+        let _ = app.emit("workbuddy-auto-checkin-status-changed", confirmed_statuses);
+    }
     save_schedules(config.account_schedules, Some(new_schedules)).await?;
 
     let duration_ms = start_instant.elapsed().as_millis() as u64;
