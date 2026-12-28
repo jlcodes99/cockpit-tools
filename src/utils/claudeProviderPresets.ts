@@ -626,6 +626,17 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
     }),
   }),
   createClaudeApiProviderPreset({
+    id: 'fluence',
+    name: 'Fluence',
+    baseUrl: 'https://api.fluence.cloud',
+    website: 'https://inference.fluence.cloud',
+    apiKeyUrl: 'https://inference.fluence.cloud/app/keys',
+    extraEnv: modelEnv('deepseek/deepseek-v4-pro', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek/deepseek-v4.1-flash',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'qwen/qwen3.8-max',
+    }),
+  }),
+  createClaudeApiProviderPreset({
     id: 'morse',
     name: 'Morse',
     baseUrl: 'https://inference.trymorse.ai',
