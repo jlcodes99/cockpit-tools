@@ -96,6 +96,23 @@ export function hasRequestFirstResponse(value: number | null | undefined): value
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+// A 429 alone does not identify a local rejection. Never attribute a retry
+// with previous upstream attempts or incomplete diagnostics to an unsent request.
+export function accountQueueTimeout(
+  event: { success: boolean; httpStatus?: number | null; errorCategory: string; errorMessage: string },
+  detail: Pick<CodexLocalAccessRequestDetail, 'failurePhase' | 'attempts' | 'truncated'> | null,
+): { seconds?: number; limit?: number; inherited?: boolean } | null {
+  if (event.success || event.httpStatus !== 429 || event.errorCategory !== 'account_busy'
+    || detail?.failurePhase !== 'routing' || detail.truncated || detail.attempts.length !== 0) return null;
+  if (event.errorMessage === 'Account concurrency wait timed out') return {};
+  const match = event.errorMessage.match(
+    /^Local account concurrency wait timed out \(wait_ms=(\d+), (?:limit=(\d+), source=(global|override)|candidates=\d+)\)\. This routing attempt was not sent upstream\.$/,
+  );
+  if (!match) return null;
+  const seconds = Number(match[1]) / 1000;
+  return match[2] ? { seconds, limit: Number(match[2]), inherited: match[3] === 'global' } : { seconds };
+}
+
 export type RequestTimeoutKind = 'open' | 'idle' | 'canceled' | 'gateway';
 export type RequestTimeoutField = 'sidecarStreamOpenTimeoutMs' | 'sidecarStreamIdleTimeoutMs'
   | 'sidecarImageStreamOpenTimeoutMs' | 'sidecarImageStreamIdleTimeoutMs';

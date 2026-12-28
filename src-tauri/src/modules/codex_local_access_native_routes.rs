@@ -2348,9 +2348,31 @@ async fn native_acquire_account_concurrency_permit(
             gate.map(|gate| async move { (index, gate.acquire_owned().await) })
         })
         .collect();
-    let (index, acquired) = timeout(native_account_concurrency_wait(collection), waiting.next())
+    let wait = native_account_concurrency_wait(collection);
+    let (index, acquired) = timeout(wait, waiting.next())
         .await
-        .map_err(|_| native_error(429, "account_busy", "Account concurrency wait timed out"))?
+        .map_err(|_| {
+            // Snapshot the actual admission policy. The user can edit it before
+            // opening the log, and a pool can contain different overrides.
+            let scope = if let [account] = accounts {
+                let source = if collection.account_concurrency_limits.contains_key(&account.id) {
+                    "override"
+                } else {
+                    "global"
+                };
+                format!("limit={}, source={source}", limits[0])
+            } else {
+                format!("candidates={}", accounts.len())
+            };
+            native_contract::ServiceError::new(
+                429,
+                "account_busy",
+                format!(
+                    "Local account concurrency wait timed out (wait_ms={}, {scope}). This routing attempt was not sent upstream.",
+                    wait.as_millis()
+                ),
+            )
+        })?
         .ok_or_else(|| native_error(503, "service_unavailable", "Account limiter stopped"))?;
     let permit = acquired
         .map_err(|_| native_error(503, "service_unavailable", "Account limiter stopped"))?;

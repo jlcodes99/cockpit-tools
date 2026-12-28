@@ -7650,6 +7650,7 @@
       "firstResponseHint": "新的 Responses 串流請求在閘道處理完請求本文後開始計首響，直至首個有效上游事件，略過保活與限額通知。",
       "unavailable": "此請求暫無診斷詳情，可稍後重新整理。舊請求不會補記。",
       "attempts": "嘗試軌跡",
+      "accountQueueTimeout": "本機帳號並行數已達上限，排隊逾時。本次請求未傳送至上游。",
       "noAttempts": "未記錄嘗試軌跡。",
       "detailTruncated": "診斷超出容量限制，部分記錄已省略。",
       "payloads": "請求快照",

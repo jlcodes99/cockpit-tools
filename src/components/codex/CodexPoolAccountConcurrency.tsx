@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next';
 
 interface Props {
   value: number | null;
+  globalLimit: number;
   disabled?: boolean;
   onSave: (value: number | null) => Promise<void>;
 }
 
-export function CodexPoolAccountConcurrency({ value, disabled, onSave }: Props) {
+export function CodexPoolAccountConcurrency({ value, globalLimit, disabled, onSave }: Props) {
   const { t } = useTranslation();
   const name = t('codex.apiService.routing.accountConcurrencyLimit');
   const hintId = useId();
@@ -41,12 +42,11 @@ export function CodexPoolAccountConcurrency({ value, disabled, onSave }: Props) 
     }
   }
 
-  const summarySuffix =
-    value === null
-      ? ''
-      : value === 0
-        ? ` · ${t('codex.apiService.routing.accountConcurrencyUnlimited')}`
-        : ` · ${value}`;
+  const limit = value ?? globalLimit;
+  const displayLimit = limit === 0 ? t('codex.apiService.routing.accountConcurrencyUnlimited') : limit;
+  const summarySuffix = value === null
+    ? ` · ${t('codex.switchOrder.global')} ${displayLimit}`
+    : ` · ${displayLimit}`;
 
   return (
     <details ref={details} className="codex-pool-quota-floor">

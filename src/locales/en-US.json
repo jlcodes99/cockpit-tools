@@ -7904,6 +7904,7 @@
       "firstResponseHint": "For new streaming Responses requests, timing starts after the gateway processes the request body and ends at the first upstream response event, skipping keepalives and rate-limit notices.",
       "unavailable": "No diagnostics yet. Try refreshing later. Older requests are not backfilled.",
       "attempts": "Attempts",
+      "accountQueueTimeout": "The local account concurrency queue timed out. The request was not sent upstream.",
       "noAttempts": "No attempt trace was recorded.",
       "detailTruncated": "Some diagnostics were omitted because the size limit was reached.",
       "payloads": "Request snapshots",

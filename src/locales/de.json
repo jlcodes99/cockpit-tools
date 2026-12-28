@@ -7650,6 +7650,7 @@
       "firstResponseHint": "Bei neuen Responses-Streaming-Anfragen läuft die Messung von der Verarbeitung des Anfrageinhalts durch das Gateway bis zum ersten Antwortereignis des Upstreams. Keepalive- und Ratenlimit-Meldungen werden übersprungen.",
       "unavailable": "Noch keine Diagnosedaten. Später aktualisieren. Ältere Anfragen werden nicht nachgetragen.",
       "attempts": "Versuche",
+      "accountQueueTimeout": "Die Wartezeit für parallele Anfragen des Kontos ist lokal abgelaufen. Die Anfrage wurde nicht an den Anbieter gesendet.",
       "noAttempts": "Keine Versuchsfolge aufgezeichnet.",
       "detailTruncated": "Wegen des Größenlimits wurden einige Diagnosedaten ausgelassen.",
       "payloads": "Anfragekopien",

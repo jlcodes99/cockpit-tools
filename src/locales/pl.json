@@ -7650,6 +7650,7 @@
       "firstResponseHint": "W nowych żądaniach strumieniowych Responses czas jest mierzony od przetworzenia treści żądania przez bramę do pierwszego zdarzenia odpowiedzi serwera nadrzędnego. Sygnały podtrzymania połączenia i powiadomienia o limitach są pomijane.",
       "unavailable": "Brak danych diagnostycznych. Odśwież później. Starsze żądania nie są uzupełniane.",
       "attempts": "Próby",
+      "accountQueueTimeout": "Upłynął czas oczekiwania w lokalnej kolejce równoległych żądań konta. Żądanie nie zostało wysłane do dostawcy.",
       "noAttempts": "Nie zapisano historii prób.",
       "detailTruncated": "Część diagnostyki pominięto z powodu limitu rozmiaru.",
       "payloads": "Kopie żądań",

@@ -7698,6 +7698,7 @@
       "firstResponseHint": "Untuk permintaan streaming Responses baru, pengukuran dimulai setelah gateway memproses isi permintaan dan berakhir pada peristiwa respons pertama dari server hulu. Sinyal penjaga koneksi dan pemberitahuan batas laju dilewati.",
       "unavailable": "Belum ada diagnostik. Segarkan nanti. Permintaan lama tidak dilengkapi.",
       "attempts": "Percobaan",
+      "accountQueueTimeout": "Waktu tunggu antrean konkurensi akun lokal habis. Permintaan tidak dikirim ke penyedia.",
       "noAttempts": "Riwayat percobaan tidak direkam.",
       "detailTruncated": "Sebagian diagnostik dihilangkan karena batas ukuran.",
       "payloads": "Snapshot permintaan",

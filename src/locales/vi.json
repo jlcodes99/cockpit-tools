@@ -7650,6 +7650,7 @@
       "firstResponseHint": "Với yêu cầu Responses phát trực tuyến mới, thời gian được tính từ khi cổng xử lý xong nội dung yêu cầu đến sự kiện phản hồi đầu tiên từ máy chủ nguồn, bỏ qua tín hiệu duy trì kết nối và thông báo giới hạn tốc độ.",
       "unavailable": "Chưa có chẩn đoán. Hãy làm mới sau. Yêu cầu cũ không được ghi bổ sung.",
       "attempts": "Các lần thử",
+      "accountQueueTimeout": "Đã hết thời gian chờ trong hàng đợi yêu cầu đồng thời của tài khoản trên máy. Yêu cầu chưa được gửi đến nhà cung cấp.",
       "noAttempts": "Không có lịch sử thử được ghi lại.",
       "detailTruncated": "Một số chẩn đoán đã bị bỏ qua do giới hạn kích thước.",
       "payloads": "Bản chụp yêu cầu",

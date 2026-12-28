@@ -116,7 +116,7 @@ type Props = Pick<CodexApiServiceViewProps,
   "setRequestLogStatusFilter" |
   "t" |
   "truncateRequestLogErrorDetail"
->;
+> & { onOpenRouting: () => void };
 
 export function CodexApiRequestLogs(props: Props) {
   const {
@@ -636,7 +636,7 @@ export function CodexApiRequestLogs(props: Props) {
                     )
                   }
                 />
-                {selectedRequest && <CodexRequestDetailModal accounts={props.localAccessAccounts} onOpenTimeoutSettings={(field) => { setSelectedRequest(null); props.openTimeoutSettings(field); }} accountDisplayNames={accountDisplayNames} event={selectedRequest} maskAccountText={maskAccountText} onClose={() => setSelectedRequest(null)} />}
+                {selectedRequest && <CodexRequestDetailModal onOpenRouting={() => { setSelectedRequest(null); props.onOpenRouting(); }} accounts={props.localAccessAccounts} onOpenTimeoutSettings={(field) => { setSelectedRequest(null); props.openTimeoutSettings(field); }} accountDisplayNames={accountDisplayNames} event={selectedRequest} maskAccountText={maskAccountText} onClose={() => setSelectedRequest(null)} />}
               </>
   );
 }
