@@ -2547,15 +2547,20 @@ mod workbuddy_desktop_executable_tests {
         let vendor = std::path::Path::new(
             r"C:\Apps\WorkBuddyAI\versions\5.12.5\resources\app.asar.unpacked\cli\vendor\sandbox\5.12.11\betterleaks.exe",
         );
-        let desktop = std::path::Path::new(
-            r"C:\Program Files\WorkBuddy\versions\5.13.2\WorkBuddy-app.exe",
-        );
-        let ai = std::path::Path::new(
-            r"C:\Apps\WorkBuddyAI\versions\5.12.5\WorkBuddyAI.exe",
-        );
+        let desktop =
+            std::path::Path::new(r"C:\Program Files\WorkBuddy\versions\5.13.2\WorkBuddy-app.exe");
+        let ai = std::path::Path::new(r"C:\Apps\WorkBuddyAI\versions\5.12.5\WorkBuddyAI.exe");
 
-        assert!(!running_app_candidate_matches("workbuddy", vendor, signature));
-        assert!(running_app_candidate_matches("workbuddy", desktop, signature));
+        assert!(!running_app_candidate_matches(
+            "workbuddy",
+            vendor,
+            signature
+        ));
+        assert!(running_app_candidate_matches(
+            "workbuddy",
+            desktop,
+            signature
+        ));
         assert!(!running_app_candidate_matches("workbuddy", ai, signature));
     }
 }

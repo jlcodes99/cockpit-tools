@@ -768,8 +768,7 @@ mod quota_refresh_tests {
         );
 
         // An unrelated query failure must not block a switch.
-        account.quota_query_last_error =
-            Some("BUDDY_RESOURCE_HTTP: get-user-resource 503".into());
+        account.quota_query_last_error = Some("BUDDY_RESOURCE_HTTP: get-user-resource 503".into());
         assert!(ensure_switch_credentials_usable(&account).is_ok());
 
         account.status = Some("reauth_required".into());
