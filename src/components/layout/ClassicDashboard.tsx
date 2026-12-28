@@ -4,6 +4,7 @@ import { EyeOff, Users } from 'lucide-react';
 import { AnnouncementCenter } from '../AnnouncementCenter';
 import { ManualHelpIconButton } from '../ManualHelpIconButton';
 import { WorkspacePreviewPlatform } from '../workspace/WorkspaceAccountSummary';
+import { workspaceReadSource } from '../workspace/workspaceAccountModel';
 import type { WorkspaceHomeProps } from '../workspace/WorkspaceHome';
 import { API_RELAY_LAYOUT_ENTRY_ID, usePlatformLayoutStore } from '../../stores/usePlatformLayoutStore';
 import { isAccountPlatform, PLATFORM_PAGE_MAP, type PlatformId } from '../../types/platform';
@@ -85,7 +86,7 @@ export function ClassicDashboard(props: WorkspaceHomeProps) {
                 <span className="classic-stat-info">
                   <small className="workspace-truncate">{entry.label}</small>
                   <b>{!id ? 1 : id === 'codex_api_service' && ids.size === 1
-                    ? props.codexService?.overview?.memberCount ?? '—' : [...ids].some(key => incomplete.has(key)) ? '—' : count}</b>
+                    ? props.codexService?.overview?.memberCount ?? '—' : [...ids].some(key => incomplete.has(workspaceReadSource(key))) ? '—' : count}</b>
                 </span>
                 {ids.size > 1 && <span className="classic-stat-extra">+{ids.size - 1}</span>}
               </button>
