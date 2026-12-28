@@ -508,19 +508,28 @@ pub fn parse_timestamp_ms(raw: &str) -> Option<i64> {
     }
 
     if without_utc.len() >= 19 && without_utc.as_bytes()[10] == b' ' {
+        let (Some(date_part), Some(rest_part)) = (without_utc.get(..10), without_utc.get(11..))
+        else {
+            return None;
+        };
         let mut iso = String::with_capacity(without_utc.len() + 4);
-        iso.push_str(&without_utc[..10]);
+        iso.push_str(date_part);
         iso.push('T');
-        let rest = without_utc[11..].trim();
+        let rest = rest_part.trim();
 
         let normalized_rest = if let Some((time_part, tz_part)) = rest.split_once(' ') {
             let tz = tz_part.trim();
-            if (tz.starts_with('+') || tz.starts_with('-')) && tz.len() == 5 && !tz.contains(':') {
+            if (tz.starts_with('+') || tz.starts_with('-'))
+                && tz.len() == 5
+                && tz.is_ascii()
+                && !tz.contains(':')
+            {
                 format!("{}{}:{}", time_part, &tz[..3], &tz[3..])
             } else {
                 format!("{}{}", time_part, tz)
             }
         } else if (rest.len() > 5)
+            && rest.is_ascii()
             && (rest.as_bytes()[rest.len() - 5] == b'+' || rest.as_bytes()[rest.len() - 5] == b'-')
             && rest[rest.len() - 4..].bytes().all(|b| b.is_ascii_digit())
         {

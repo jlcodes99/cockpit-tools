@@ -832,10 +832,11 @@ pub fn payload_from_local_record(id: &str, region: &str, rec: &Value, auth_file:
     let refresh = rec.get("refreshToken").and_then(|v| v.as_str()).map(|s| s.to_string());
     let token_type = rec.get("tokenType").and_then(|v| v.as_str()).map(|s| s.to_string());
     let expires_at = rec.get("expiresAtMs").and_then(|v| v.as_i64());
+    let id_prefix: String = id.chars().take(12).collect();
     MinimaxCodeOAuthCompletePayload {
         // The record key's account component is `base64url(sha256("<dataDir>/auth\0mcode-public"))`
         // — a stable per-data-dir identifier, so use it as the identity seed.
-        email: format!("MiniMax Code 本机账号 ({})", &id[..id.len().min(12)]),
+        email: format!("MiniMax Code 本机账号 ({id_prefix})"),
         id: Some(id.to_string()),
         uid: None,
         nickname: None,

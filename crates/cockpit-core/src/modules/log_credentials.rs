@@ -6,7 +6,7 @@ pub(super) fn redact(message: &str) -> Cow<'_, str> {
     static FIELD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r#"(?ix)(?P<label>"#,
-            r#"(?:\b(?:access[-_]?token|refresh[-_]?token|id[-_]?token|api[-_]?key|token|password|passwd|(?:client[-_]?)?secret|code[-_]?verifier|authorization|authorization[-_]?code)["']?\s*[:=]\s*|[?&\#](?:state|code|key)=)"#,
+            r#"(?:\b(?:access[-_]?token|refresh[-_]?token|id[-_]?token|auth1(?:[-_]?token)?|api[-_]?key|token|password|passwd|(?:client[-_]?)?secret|code[-_]?verifier|authorization|authorization[-_]?code)["']?\s*[:=]\s*|[?&\#](?:state|code|key)=)"#,
             r#"(?:(?:bearer|basic)\s+)?|\b(?:bearer|basic)\s+)"#,
             // Quoted credentials may contain spaces, punctuation or escaped quotes.
             r#"(?:(?P<dq>")(?:[^"\\\r\n]|\\.)*(?:"|$)|(?P<sq>')(?:[^'\\\r\n]|\\.)*(?:'|$)|[^\s"'\[\]\{\},;&<>]+)"#
@@ -54,5 +54,14 @@ mod tests {
             redact(r#"{"Authorization":"Bearer with spaces"}"#),
             r#"{"Authorization":"[REDACTED]"}"#
         );
+    }
+
+    #[test]
+    fn auth1_tokens_are_redacted() {
+        let safe = redact("attempt 1/3, auth1=auth1_secret_value_123 x-devin-auth1-token: auth1_hdr_456 auth1_token=auth1_kv_789");
+        assert!(!safe.contains("auth1_secret_value_123"), "{safe}");
+        assert!(!safe.contains("auth1_hdr_456"), "{safe}");
+        assert!(!safe.contains("auth1_kv_789"), "{safe}");
+        assert!(safe.contains("[REDACTED]"), "{safe}");
     }
 }

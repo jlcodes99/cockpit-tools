@@ -331,16 +331,24 @@ fn spawn_listener(listener: TcpListener, login_id: String, port: u16, private_ke
             match listener.accept() {
                 Ok((stream, _addr)) => {
                     match handle_callback_stream(stream, &login_id, port, &private_key_der_b64) {
-                        Ok(()) => logger::log_info(&format!(
-                            "[Zed OAuth] 已接收浏览器回调: login_id={}",
-                            login_id
-                        )),
-                        Err(err) => logger::log_warn(&format!(
-                            "[Zed OAuth] 处理浏览器回调失败: login_id={}, err={}",
-                            login_id, err
-                        )),
+                        Ok(()) => {
+                            logger::log_info(&format!(
+                                "[Zed OAuth] 已接收浏览器回调: login_id={}",
+                                login_id
+                            ));
+                            break;
+                        }
+                        Err(err) => {
+                            let is_oauth_error = err.starts_with("授权失败:");
+                            logger::log_warn(&format!(
+                                "[Zed OAuth] 处理浏览器回调失败: login_id={}, err={}",
+                                login_id, err
+                            ));
+                            if is_oauth_error {
+                                break;
+                            }
+                        }
                     }
-                    break;
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(200));

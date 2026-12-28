@@ -159,10 +159,8 @@ fn parse_sort_direction(raw: Option<&str>) -> SortDirection {
 
 fn parse_ymd_date(raw: Option<&str>) -> Option<NaiveDate> {
     let s = raw?.trim();
-    if s.len() < 10 {
-        return None;
-    }
-    NaiveDate::parse_from_str(&s[..10], "%Y-%m-%d").ok()
+    let prefix = s.get(..10)?;
+    NaiveDate::parse_from_str(prefix, "%Y-%m-%d").ok()
 }
 
 #[inline]

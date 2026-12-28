@@ -306,9 +306,9 @@ async fn windsurf_post_auth(
     let mut last_err = String::new();
     for attempt in 1..=3u32 {
         logger::log_info(&format!(
-            "[Windsurf Devin] WindsurfPostAuth (attempt {}/3, auth1={}...)",
+            "[Windsurf Devin] WindsurfPostAuth (attempt {}/3, auth1_len={})",
             attempt,
-            &auth1_token[..auth1_token.len().min(20)]
+            auth1_token.len()
         ));
         let resp = client
             .post(POST_AUTH_URL)
@@ -615,11 +615,17 @@ pub async fn full_refresh_from_auth1(auth1_token: &str) -> Result<DevinFullRefre
 // ========== 工具 ==========
 
 fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        s.to_string()
-    } else {
-        format!("{}...({} more chars)", &s[..max], s.len() - max)
+    let mut end = 0;
+    let mut count = 0;
+    for (idx, ch) in s.char_indices() {
+        if count == max {
+            let remaining = s[idx..].chars().count();
+            return format!("{}...({} more chars)", &s[..end], remaining);
+        }
+        end = idx + ch.len_utf8();
+        count += 1;
     }
+    s.to_string()
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -627,4 +633,17 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         return None;
     }
     haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+#[cfg(test)]
+mod truncate_tests {
+    use super::truncate;
+
+    #[test]
+    fn truncate_handles_multibyte_utf8_safely() {
+        let s = "你好世界测试🚀abc";
+        assert_eq!(truncate(s, 3), "你好世...(7 more chars)");
+        assert_eq!(truncate(s, 100), s);
+        assert_eq!(truncate(s, 0), "...(10 more chars)");
+    }
 }

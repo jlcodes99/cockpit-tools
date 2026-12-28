@@ -240,7 +240,10 @@ pub fn calculate_next_run_at(task: &codex_wakeup::CodexWakeupTask) -> Option<i64
             let minutes = parse_time_to_minutes(task.schedule.daily_time.as_deref()?)?;
             for offset in 0..7 {
                 let date = now.date_naive() + chrono::Duration::days(offset);
-                let candidate = build_local_datetime(date, minutes)?.timestamp();
+                let Some(candidate) = build_local_datetime(date, minutes).map(|dt| dt.timestamp())
+                else {
+                    continue;
+                };
                 if candidate > now.timestamp() {
                     return Some(candidate);
                 }
@@ -255,7 +258,10 @@ pub fn calculate_next_run_at(task: &codex_wakeup::CodexWakeupTask) -> Option<i64
                 if !task.schedule.weekly_days.contains(&weekday) {
                     continue;
                 }
-                let candidate = build_local_datetime(date, minutes)?.timestamp();
+                let Some(candidate) = build_local_datetime(date, minutes).map(|dt| dt.timestamp())
+                else {
+                    continue;
+                };
                 if candidate > now.timestamp() {
                     return Some(candidate);
                 }

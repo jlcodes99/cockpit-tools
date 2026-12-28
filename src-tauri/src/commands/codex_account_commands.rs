@@ -326,19 +326,19 @@ fn remove_codex_batch_delete_job_snapshot(job_id: &str) {
 
 fn ensure_codex_batch_delete_job_loaded(job_id: &str) -> Result<(), String> {
     {
-        let jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+        let jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
         if jobs.contains_key(job_id) {
             return Ok(());
         }
     }
-    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap();
-    if CODEX_BATCH_DELETE_JOBS.lock().unwrap().contains_key(job_id) {
+    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner()).contains_key(job_id) {
         return Ok(());
     }
     let Some(job) = load_codex_batch_delete_job_snapshot(job_id)? else {
         return Err("批量删除任务不存在".to_string());
     };
-    let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+    let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
     jobs.entry(job_id.to_string()).or_insert(job);
     Ok(())
 }
@@ -356,7 +356,7 @@ fn codex_batch_delete_status(job_id: &str, job: &CodexBatchDeleteJob) -> CodexBa
 
 fn get_codex_batch_delete_job_status(job_id: &str) -> Result<CodexBatchDeleteJobStatus, String> {
     ensure_codex_batch_delete_job_loaded(job_id)?;
-    let jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+    let jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
     let job = jobs
         .get(job_id)
         .ok_or_else(|| "批量删除任务不存在".to_string())?;
@@ -417,7 +417,7 @@ async fn run_codex_batch_delete_job(job_id: String) {
     let antigravity = job_id.starts_with(ANTIGRAVITY_BATCH_DELETE_PREFIX);
     loop {
         let (next_account_id, cleanup_ids, notify) = {
-            let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+            let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
             let Some(job) = jobs.get_mut(&job_id) else {
                 return;
             };
@@ -493,7 +493,7 @@ async fn run_codex_batch_delete_job(job_id: String) {
         }
 
         {
-            let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+            let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
             let Some(job) = jobs.get_mut(&job_id) else {
                 return;
             };
@@ -516,8 +516,8 @@ async fn run_codex_batch_delete_job(job_id: String) {
 fn persist_current_batch_delete_job(job_id: &str) {
     // Serialize snapshot writes with removal and read the latest state after
     // acquiring the disk lock, so a queued writer cannot undo pause or clear.
-    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap();
-    let snapshot = CODEX_BATCH_DELETE_JOBS.lock().unwrap().get(job_id).cloned();
+    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let snapshot = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner()).get(job_id).cloned();
     if let Some(snapshot) = snapshot {
         save_codex_batch_delete_job_snapshot_best_effort(job_id, &snapshot);
     }
@@ -568,7 +568,7 @@ pub(super) fn start_account_batch_delete_job(
     // 任务快照用于崩溃恢复，但不能阻断实际删除。某些 Windows 数据目录位于
     // junction/reparse point 下时，创建新目录可能返回 ERROR_UNTRUSTED_MOUNT_POINT。
     {
-        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
         jobs.insert(job_id.clone(), job);
     }
     persist_current_batch_delete_job(&job_id);
@@ -583,7 +583,7 @@ pub(super) fn start_account_batch_delete_job(
 fn resume_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJobStatus, String> {
     ensure_codex_batch_delete_job_loaded(job_id)?;
     let should_spawn = {
-        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
         let job = jobs
             .get_mut(job_id)
             .ok_or_else(|| "批量删除任务不存在".to_string())?;
@@ -609,7 +609,7 @@ fn resume_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJobStat
 fn pause_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJobStatus, String> {
     ensure_codex_batch_delete_job_loaded(job_id)?;
     let snapshot = {
-        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
         let job = jobs
             .get_mut(job_id)
             .ok_or_else(|| "批量删除任务不存在".to_string())?;
@@ -626,7 +626,7 @@ fn pause_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJobStatu
 fn retry_failed_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJobStatus, String> {
     ensure_codex_batch_delete_job_loaded(job_id)?;
     let should_spawn = {
-        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
         let job = jobs
             .get_mut(job_id)
             .ok_or_else(|| "批量删除任务不存在".to_string())?;
@@ -662,9 +662,9 @@ fn retry_failed_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJ
 }
 
 fn clear_codex_batch_delete_job(job_id: &str) {
-    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap();
+    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     {
-        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
+        let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap_or_else(|e| e.into_inner());
         jobs.remove(job_id);
     }
     remove_codex_batch_delete_job_snapshot(job_id);

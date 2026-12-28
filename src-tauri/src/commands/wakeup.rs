@@ -208,3 +208,13 @@ pub async fn cancel_wakeup_task(task_id: String) -> Result<(), String> {
 pub async fn check_wakeup_timeouts(app: AppHandle) -> Result<(), String> {
     modules::wakeup_scheduler::check_and_handle_timeouts(&app).await
 }
+
+#[tauri::command]
+pub fn wakeup_cancel_scope(cancel_scope_id: String) -> Result<(), String> {
+    modules::wakeup::cancel_wakeup_scope(&cancel_scope_id)
+}
+
+#[tauri::command]
+pub fn wakeup_release_scope(cancel_scope_id: String) -> Result<(), String> {
+    modules::wakeup::release_wakeup_scope(&cancel_scope_id)
+}

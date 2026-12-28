@@ -68,19 +68,35 @@ pub fn skip_field(data: &[u8], offset: usize, wire_type: u8) -> Result<usize, St
         }
         1 => {
             // 64-bit
-            Ok(offset + 8)
+            let end = offset
+                .checked_add(8)
+                .ok_or_else(|| "Protobuf 字段长度超出范围".to_string())?;
+            if end > data.len() {
+                return Err("Protobuf 字段数据不完整".to_string());
+            }
+            Ok(end)
         }
         2 => {
             // Length-delimited
             let (length, content_offset) = read_varint(data, offset)?;
-            usize::try_from(length)
+            let end = usize::try_from(length)
                 .ok()
                 .and_then(|length| content_offset.checked_add(length))
-                .ok_or_else(|| "Protobuf 字段长度超出范围".to_string())
+                .ok_or_else(|| "Protobuf 字段长度超出范围".to_string())?;
+            if end > data.len() {
+                return Err("Protobuf 字段数据不完整".to_string());
+            }
+            Ok(end)
         }
         5 => {
             // 32-bit
-            Ok(offset + 4)
+            let end = offset
+                .checked_add(4)
+                .ok_or_else(|| "Protobuf 字段长度超出范围".to_string())?;
+            if end > data.len() {
+                return Err("Protobuf 字段数据不完整".to_string());
+            }
+            Ok(end)
         }
         _ => Err(format!("未知 wire_type: {}", wire_type)),
     }
@@ -168,11 +184,13 @@ pub fn remove_unified_topic_entry(data: &[u8], target_key: &str) -> Result<Vec<u
 
         let should_remove = if field_num == 1 && wire_type == 2 {
             let (length, content_offset) = read_varint(data, new_offset)?;
-            let length = length as usize;
-            if content_offset + length > data.len() {
-                return Err("Topic.data entry 数据不完整".to_string());
-            }
-            let entry = &data[content_offset..content_offset + length];
+            let end = usize::try_from(length)
+                .ok()
+                .and_then(|length| content_offset.checked_add(length))
+                .ok_or_else(|| "Topic.data entry 长度超出范围".to_string())?;
+            let entry = data
+                .get(content_offset..end)
+                .ok_or_else(|| "Topic.data entry 数据不完整".to_string())?;
             unified_topic_entry_key(entry) == Some(target_key)
         } else {
             false
@@ -196,11 +214,9 @@ fn unified_topic_entry_key(data: &[u8]) -> Option<&str> {
 
         if field_num == 1 && wire_type == 2 {
             let (length, content_offset) = read_varint(data, new_offset).ok()?;
-            let length = length as usize;
-            if content_offset + length > data.len() {
-                return None;
-            }
-            return std::str::from_utf8(&data[content_offset..content_offset + length]).ok();
+            let end = content_offset.checked_add(usize::try_from(length).ok()?)?;
+            let slice = data.get(content_offset..end)?;
+            return std::str::from_utf8(slice).ok();
         }
 
         offset = skip_field(data, new_offset, wire_type).ok()?;
@@ -220,11 +236,8 @@ pub fn extract_refresh_token_from_unified_oauth_token(data: &[u8]) -> Option<Str
 
         if field_num == 1 && wire_type == 2 {
             let (length, content_offset) = read_varint(data, new_offset).ok()?;
-            let length = length as usize;
-            if content_offset + length > data.len() {
-                return None;
-            }
-            let entry = &data[content_offset..content_offset + length];
+            let end = content_offset.checked_add(usize::try_from(length).ok()?)?;
+            let entry = data.get(content_offset..end)?;
             if let Some(refresh_token) = extract_refresh_token_from_unified_entry(entry) {
                 return Some(refresh_token);
             }
@@ -248,11 +261,8 @@ fn extract_refresh_token_from_unified_entry(data: &[u8]) -> Option<String> {
 
         if wire_type == 2 {
             let (length, content_offset) = read_varint(data, new_offset).ok()?;
-            let length = length as usize;
-            if content_offset + length > data.len() {
-                return None;
-            }
-            let value = &data[content_offset..content_offset + length];
+            let end = content_offset.checked_add(usize::try_from(length).ok()?)?;
+            let value = data.get(content_offset..end)?;
             if field_num == 1 {
                 sentinel_matched = std::str::from_utf8(value).ok()? == "oauthTokenInfoSentinelKey";
             } else if field_num == 2 {
@@ -351,5 +361,46 @@ fn extract_string_field(data: &[u8], target_field: u32) -> Option<String> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skip_field_rejects_truncated_and_overflowing_fields() {
+        assert!(skip_field(&[0, 1, 2], 0, 1).is_err());
+        assert!(skip_field(&[0, 1], 0, 5).is_err());
+        assert!(skip_field(&[10, 1, 2, 3], 0, 2).is_err());
+        let mut overflow = encode_varint(u64::MAX);
+        overflow.push(0);
+        assert!(skip_field(&overflow, 0, 2).is_err());
+    }
+
+    #[test]
+    fn extractors_handle_truncated_and_overflowing_inputs_without_panic() {
+        let mut bad = encode_varint((1 << 3) | 2);
+        bad.extend(encode_varint(u64::MAX));
+        assert!(remove_unified_topic_entry(&bad, "k").is_err());
+        assert_eq!(extract_refresh_token_from_unified_oauth_token(&bad), None);
+        assert_eq!(extract_email_from_unified_user_status(&bad), None);
+        assert_eq!(unified_topic_entry_key(&bad), None);
+
+        let truncated_64 = [((1 << 3) | 1) as u8, 0, 1, 2];
+        assert!(remove_unified_topic_entry(&truncated_64, "k").is_err());
+        assert_eq!(
+            extract_refresh_token_from_unified_oauth_token(&truncated_64),
+            None
+        );
+
+        let oauth = create_oauth_info("at", "rt-123", 1_700_000_000);
+        let entry = create_unified_topic_entry("oauthTokenInfoSentinelKey", &oauth);
+        assert_eq!(
+            extract_refresh_token_from_unified_oauth_token(&entry).as_deref(),
+            Some("rt-123")
+        );
+        let removed = remove_unified_topic_entry(&entry, "oauthTokenInfoSentinelKey").unwrap();
+        assert!(removed.is_empty());
+    }
 }
 
