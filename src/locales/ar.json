@@ -1104,7 +1104,7 @@
         "manualCallbackLabel": "إدخال رابط رد النداء يدويًا",
         "manualCallbackPlaceholder": "الصق رابط رد النداء الكامل، مثل: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "تسجيل الدخول عبر أدوات مطوّري WeChat",
-        "devtoolsDesc": "امسح رمز QR باستخدام WeChat وأكّد تسجيل الدخول لإضافة حساب CodeBuddy CN."
+        "devtoolsDesc": "امسح رمز QR باستخدام WeChat وأكّد تسجيل الدخول لإضافة حساب WorkBuddy Code CN."
       },
       "refreshAll": "تحديث الكل",
       "accountListFailed": "تعذر تحميل قائمة الحسابات",
@@ -1477,7 +1477,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN​",
     "minimaxcode": "MiniMax Code",
     "zed": "منصة Zed",
     "expandSidebar": "توسيع الشريط الجانبي",
@@ -2228,14 +2228,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "فعّل أولاً \"التحديث التلقائي للحصة\" حتى تتمكن من إعداد تحديث الحساب الحالي.",
       "currentAccountRefreshManagedByQuotaCapsule": "مؤشر الحصة يحدّثها مباشرةً. يُستأنف التحديث في الخلفية عند توقف المزامنة.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "التحديث المباشر نشط عبر مؤشر الحصة. فعّل \"التحديث التلقائي للحصة\" فقط إذا أردت استطلاعاً احتياطياً في الخلفية عند الانفصال.",
-      "codebuddyCnAppPath": "مسار تطبيق CodeBuddy CN",
+      "codebuddyCnAppPath": "مسار تطبيق WorkBuddy Code CN",
       "codebuddyCnAppPathDesc": "يُستخدم المسار الافتراضي إذا تُرك فارغًا",
       "codebuddyCnAppPathPlaceholder": "المسار الافتراضي",
-      "codebuddyCnAutoRefresh": "تحديث تلقائي لحصة CodeBuddy CN",
+      "codebuddyCnAutoRefresh": "تحديث تلقائي لحصة WorkBuddy Code CN",
       "codebuddyCnAutoRefreshDesc": "تكرار التحديث التلقائي في الخلفية",
       "codebuddyCnPathReset": "إعادة تعيين إلى الافتراضي",
       "codebuddyCnPathSelect": "اختر",
-      "codebuddyCnSettingsTitle": "إعدادات CodeBuddy CN",
+      "codebuddyCnSettingsTitle": "إعدادات WorkBuddy Code CN",
       "zcodeAppPath": "مسار تشغيل ZCode",
       "zcodeAppPathDesc": "اتركه فارغًا لاستخدام المسار الافتراضي",
       "qoderAppPath": "مسار تطبيق Qoder",
@@ -8230,7 +8230,7 @@
       "appPath": "مسار Trae"
     },
     "codebuddyCn": {
-      "appPath": "مسار CodeBuddy CN"
+      "appPath": "مسار WorkBuddy Code CN"
     },
     "workbuddy": {
       "title": "إعدادات WorkBuddy",
@@ -9161,7 +9161,7 @@
       "cliCheckFailed": "تعذّر التحقّق من توفر CodeBuddy CLI.",
       "accountMissing": "تعذّر العثور على الحساب المحفوظ.",
       "accountUnreadable": "تعذّرت قراءة الحساب المحفوظ.",
-      "credentialMissing": "لا يحتوي هذا الحساب على رمز وصول. أعد تفويضه في CodeBuddy أو CodeBuddy CN.",
+      "credentialMissing": "لا يحتوي هذا الحساب على رمز وصول. أعد تفويضه في CodeBuddy أو WorkBuddy Code CN.",
       "workingDirInvalid": "اختر مجلد عمل موجودًا.",
       "nameRequired": "أدخل اسمًا للمثيل.",
       "instanceMissing": "تعذّر العثور على المثيل.",
@@ -9173,25 +9173,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "إدارة حسابات CodeBuddy CN",
-    "noAccounts": "لا توجد حسابات CodeBuddy CN",
-    "addAccount": "إضافة حساب CodeBuddy CN",
-    "search": "ابحث في حسابات CodeBuddy CN...",
-    "oauthDesc": "انقر الزر أدناه لفتح صفحة تفويض CodeBuddy CN في متصفحك.",
-    "tokenDesc": "ألصق رمز الوصول الخاص بـ CodeBuddy CN:",
+    "title": "إدارة حسابات WorkBuddy Code CN",
+    "noAccounts": "لا توجد حسابات WorkBuddy Code CN",
+    "addAccount": "إضافة حساب WorkBuddy Code CN",
+    "search": "ابحث في حسابات WorkBuddy Code CN...",
+    "oauthDesc": "انقر الزر أدناه لفتح صفحة تفويض WorkBuddy Code CN في متصفحك.",
+    "tokenDesc": "ألصق رمز الوصول الخاص بـ WorkBuddy Code CN:",
     "flowNotice": {
-      "title": "معلومات إدارة حسابات CodeBuddy CN (انقر للتوسيع/الطي)",
-      "desc": "يتطلب تبديل الحسابات قراءة تخزين مصادقة CodeBuddy CN المحلي واستدعاء خدمات بيانات الاعتماد في النظام لفك التشفير/إعادة التشفير. تتم معالجة البيانات محليًا فقط.",
-      "permission": "نطاق الأذونات: قراءة قاعدة بيانات مصادقة CodeBuddy CN (state.vscdb)، واستدعاء قدرات بيانات الاعتماد بالنظام (macOS Keychain / Windows DPAPI / Linux Secret Service) لفك التشفير/إعادة الكتابة.",
+      "title": "معلومات إدارة حسابات WorkBuddy Code CN (انقر للتوسيع/الطي)",
+      "desc": "يتطلب تبديل الحسابات قراءة تخزين مصادقة WorkBuddy Code CN المحلي واستدعاء خدمات بيانات الاعتماد في النظام لفك التشفير/إعادة التشفير. تتم معالجة البيانات محليًا فقط.",
+      "permission": "نطاق الأذونات: قراءة قاعدة بيانات مصادقة WorkBuddy Code CN (state.vscdb)، واستدعاء قدرات بيانات الاعتماد بالنظام (macOS Keychain / Windows DPAPI / Linux Secret Service) لفك التشفير/إعادة الكتابة.",
       "network": "عند تسجيل الدخول وتجديد الجلسة والتحقق من الحصة، تُرسل رموز الحساب اللازمة إلى copilot.tencent.com أو codebuddy.cn. يتصل تسجيل الدخول برمز QR أيضًا بخدمة WeChat. تبقى ملفات تسجيل الدخول ومفاتيح النظام على هذا الجهاز."
     },
     "import": {
-      "localDesc": "استيراد بيانات الحساب من عميل CodeBuddy CN المحلي أو من ملف JSON.",
-      "localClient": "استيراد من CodeBuddy CN المحلي"
+      "localDesc": "استيراد بيانات الحساب من عميل WorkBuddy Code CN المحلي أو من ملف JSON.",
+      "localClient": "استيراد من WorkBuddy Code CN المحلي"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "تعدد مثيلات CodeBuddy CN مدعوم فقط على macOS وWindows وLinux."
+        "descPlatform": "تعدد مثيلات WorkBuddy Code CN مدعوم فقط على macOS وWindows وLinux."
       }
     },
     "syncFailed": "فشل المزامنة: {{error}}",
@@ -11640,7 +11640,7 @@
       "rpcConnected": "RPC متصل",
       "noPlatformsAvailable": "لا توجد منصات أو حسابات مرتبطة مطابقة",
       "sharedCodebuddySlot": "خانة CodeBuddy مشتركة",
-      "sharedCodebuddySlotDesc": "يتشارك CodeBuddy وCodeBuddy CN خانة codebuddy واحدة داخل Orca؛ تفعيل أحدهما يبدّل الحساب النشط.",
+      "sharedCodebuddySlotDesc": "يتشارك CodeBuddy وWorkBuddy Code CN خانة codebuddy واحدة داخل Orca؛ تفعيل أحدهما يبدّل الحساب النشط.",
       "activeTag": "نشط",
       "useInOrca": "تفعيل في Orca",
       "removeConfirmDesc": "هل تريد إزالة {{name}} من قائمة Orca؟ لن يُحذف الحساب الأصلي من Cockpit."

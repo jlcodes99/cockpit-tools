@@ -1109,7 +1109,7 @@
         "manualCallbackLabel": "手動でコールバックURLを入力",
         "manualCallbackPlaceholder": "完全なコールバックURLを貼り付けてください。例: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "WeChat 開発者ツールでログイン",
-        "devtoolsDesc": "WeChat で QR コードを読み取り、ログインを確認すると CodeBuddy CN アカウントが追加されます。"
+        "devtoolsDesc": "WeChat で QR コードを読み取り、ログインを確認すると WorkBuddy Code CN アカウントが追加されます。"
       },
       "refreshAll": "すべて更新",
       "accountListFailed": "アカウント一覧を読み込めませんでした",
@@ -1429,7 +1429,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN​",
     "minimaxcode": "MiniMax Code",
     "zed": "Zed プラットフォーム",
     "expandSidebar": "サイドバーを展開",
@@ -2180,14 +2180,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "現在のアカウントの更新を設定するには、先に「クォータ自動更新」を有効にしてください。",
       "currentAccountRefreshManagedByQuotaCapsule": "クォータ表示でリアルタイム更新中です。同期が停止すると、バックグラウンド更新が再開します。",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "クォータ表示によるリアルタイム更新が有効です。未接続時のバックグラウンド補助更新が必要な場合のみ「クォータ自動更新」を有効にしてください。",
-      "codebuddyCnAppPath": "CodeBuddy CN 起動パス",
+      "codebuddyCnAppPath": "WorkBuddy Code CN 起動パス",
       "codebuddyCnAppPathDesc": "空欄の場合はデフォルトパスを使用",
       "codebuddyCnAppPathPlaceholder": "デフォルトパス",
-      "codebuddyCnAutoRefresh": "CodeBuddy CN 自動配額更新",
+      "codebuddyCnAutoRefresh": "WorkBuddy Code CN 自動配額更新",
       "codebuddyCnAutoRefreshDesc": "バックグラウンド自動更新頻度",
       "codebuddyCnPathReset": "デフォルトにリセット",
       "codebuddyCnPathSelect": "選択",
-      "codebuddyCnSettingsTitle": "CodeBuddy CN 設定",
+      "codebuddyCnSettingsTitle": "WorkBuddy Code CN 設定",
       "zcodeAppPath": "ZCode 起動パス",
       "zcodeAppPathDesc": "空欄の場合は既定のパスを使用します",
       "qoderAppPath": "Qoder 起動パス",
@@ -8182,7 +8182,7 @@
       "appPath": "Trae パス"
     },
     "codebuddyCn": {
-      "appPath": "CodeBuddy CN パス"
+      "appPath": "WorkBuddy Code CN パス"
     },
     "workbuddy": {
       "title": "WorkBuddy 設定",
@@ -9113,7 +9113,7 @@
       "cliCheckFailed": "CodeBuddy CLI の有無を確認できませんでした。",
       "accountMissing": "保存済みのアカウントが見つかりません。",
       "accountUnreadable": "保存済みのアカウントを読み込めません。",
-      "credentialMissing": "アクセストークンがありません。CodeBuddy または CodeBuddy CN で再認証してください。",
+      "credentialMissing": "アクセストークンがありません。CodeBuddy または WorkBuddy Code CN で再認証してください。",
       "workingDirInvalid": "既存の作業ディレクトリを選択してください。",
       "nameRequired": "インスタンス名を入力してください。",
       "instanceMissing": "インスタンスが見つかりません。",
@@ -9125,25 +9125,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "CodeBuddy CNアカウント管理",
-    "noAccounts": "CodeBuddy CN アカウントがありません",
-    "addAccount": "CodeBuddy CN アカウントを追加",
-    "search": "CodeBuddy CN アカウントを検索...",
-    "oauthDesc": "下のボタンをクリックすると、ブラウザで CodeBuddy CN の認証ページを開きます。",
-    "tokenDesc": "CodeBuddy CN の access token を貼り付けてください：",
+    "title": "WorkBuddy Code CNアカウント管理",
+    "noAccounts": "WorkBuddy Code CN アカウントがありません",
+    "addAccount": "WorkBuddy Code CN アカウントを追加",
+    "search": "WorkBuddy Code CN アカウントを検索...",
+    "oauthDesc": "下のボタンをクリックすると、ブラウザで WorkBuddy Code CN の認証ページを開きます。",
+    "tokenDesc": "WorkBuddy Code CN の access token を貼り付けてください：",
     "flowNotice": {
-      "title": "CodeBuddy CN アカウント管理ガイド（クリックで展開/折りたたみ）",
-      "desc": "アカウント切り替えには、CodeBuddy CN のローカル認証ストレージを読み取り、システム資格情報サービスで復号・再暗号化する必要があります。データはローカルでのみ処理されます。",
-      "permission": "権限範囲：CodeBuddy CN 認証データベース（state.vscdb）を読み取り、システム資格情報機能（macOS Keychain / Windows DPAPI / Linux Secret Service）を呼び出して復号・書き戻しを行います。",
+      "title": "WorkBuddy Code CN アカウント管理ガイド（クリックで展開/折りたたみ）",
+      "desc": "アカウント切り替えには、WorkBuddy Code CN のローカル認証ストレージを読み取り、システム資格情報サービスで復号・再暗号化する必要があります。データはローカルでのみ処理されます。",
+      "permission": "権限範囲：WorkBuddy Code CN 認証データベース（state.vscdb）を読み取り、システム資格情報機能（macOS Keychain / Windows DPAPI / Linux Secret Service）を呼び出して復号・書き戻しを行います。",
       "network": "ログイン、認証の更新、利用枠の確認時に、必要なアカウントトークンを copilot.tencent.com または codebuddy.cn に送信します。QR コードでのログインでは WeChat にも接続します。ログインファイルとシステムキーは端末内に残ります。"
     },
     "import": {
-      "localDesc": "ローカルの CodeBuddy CN クライアントまたは JSON ファイルからアカウントデータを取り込めます。",
-      "localClient": "ローカルの CodeBuddy CN から取り込む"
+      "localDesc": "ローカルの WorkBuddy Code CN クライアントまたは JSON ファイルからアカウントデータを取り込めます。",
+      "localClient": "ローカルの WorkBuddy Code CN から取り込む"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "CodeBuddy CN のマルチインスタンスは macOS、Windows、Linux のみ対応しています。"
+        "descPlatform": "WorkBuddy Code CN のマルチインスタンスは macOS、Windows、Linux のみ対応しています。"
       }
     },
     "syncFailed": "同期に失敗: {{error}}",

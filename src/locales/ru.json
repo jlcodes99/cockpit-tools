@@ -1109,7 +1109,7 @@
         "manualCallbackLabel": "Ввести URL callback вручную",
         "manualCallbackPlaceholder": "Вставьте полный URL callback, например: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Войти через инструменты разработчика WeChat",
-        "devtoolsDesc": "Отсканируйте QR-код в WeChat и подтвердите вход, чтобы добавить аккаунт CodeBuddy CN."
+        "devtoolsDesc": "Отсканируйте QR-код в WeChat и подтвердите вход, чтобы добавить аккаунт WorkBuddy Code CN."
       },
       "refreshAll": "Обновить все",
       "accountListFailed": "Не удалось загрузить список аккаунтов",
@@ -1429,7 +1429,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN​",
     "minimaxcode": "MiniMax Code",
     "zed": "Платформа Zed",
     "expandSidebar": "Развернуть боковую панель",
@@ -2180,14 +2180,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "Сначала включите «Автообновление квоты», чтобы настроить обновление текущего аккаунта.",
       "currentAccountRefreshManagedByQuotaCapsule": "Индикатор обновляет квоту в реальном времени. Если синхронизация остановится, возобновится фоновое обновление.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "Обновления в реальном времени активны через индикатор квоты. Включайте «Автообновление квоты» только если нужен фоновый опрос при отключении.",
-      "codebuddyCnAppPath": "Путь приложения CodeBuddy CN",
+      "codebuddyCnAppPath": "Путь приложения WorkBuddy Code CN",
       "codebuddyCnAppPathDesc": "Оставьте пустым для использования пути по умолчанию",
       "codebuddyCnAppPathPlaceholder": "Путь по умолчанию",
-      "codebuddyCnAutoRefresh": "Автообновление квоты CodeBuddy CN",
+      "codebuddyCnAutoRefresh": "Автообновление квоты WorkBuddy Code CN",
       "codebuddyCnAutoRefreshDesc": "Частота автоматического обновления в фоне",
       "codebuddyCnPathReset": "Сбросить по умолчанию",
       "codebuddyCnPathSelect": "Выбрать",
-      "codebuddyCnSettingsTitle": "Настройки CodeBuddy CN",
+      "codebuddyCnSettingsTitle": "Настройки WorkBuddy Code CN",
       "zcodeAppPath": "Путь запуска ZCode",
       "zcodeAppPathDesc": "Оставьте пустым для пути по умолчанию",
       "qoderAppPath": "Путь приложения Qoder",
@@ -8182,7 +8182,7 @@
       "appPath": "Путь Trae"
     },
     "codebuddyCn": {
-      "appPath": "Путь CodeBuddy CN"
+      "appPath": "Путь WorkBuddy Code CN"
     },
     "workbuddy": {
       "title": "Настройки WorkBuddy",
@@ -9113,7 +9113,7 @@
       "cliCheckFailed": "Не удалось проверить наличие CodeBuddy CLI.",
       "accountMissing": "Сохранённая учётная запись не найдена.",
       "accountUnreadable": "Не удалось прочитать сохранённую учётную запись.",
-      "credentialMissing": "У учётной записи нет токена доступа. Авторизуйте её повторно в CodeBuddy или CodeBuddy CN.",
+      "credentialMissing": "У учётной записи нет токена доступа. Авторизуйте её повторно в CodeBuddy или WorkBuddy Code CN.",
       "workingDirInvalid": "Выберите существующую рабочую папку.",
       "nameRequired": "Введите имя экземпляра.",
       "instanceMissing": "Экземпляр не найден.",
@@ -9125,25 +9125,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "Управление аккаунтами CodeBuddy CN",
-    "noAccounts": "Нет аккаунтов CodeBuddy CN",
-    "addAccount": "Добавить аккаунт CodeBuddy CN",
-    "search": "Поиск аккаунтов CodeBuddy CN...",
-    "oauthDesc": "Нажмите кнопку ниже, чтобы открыть страницу авторизации CodeBuddy CN в браузере.",
-    "tokenDesc": "Вставьте токен доступа CodeBuddy CN:",
+    "title": "Управление аккаунтами WorkBuddy Code CN",
+    "noAccounts": "Нет аккаунтов WorkBuddy Code CN",
+    "addAccount": "Добавить аккаунт WorkBuddy Code CN",
+    "search": "Поиск аккаунтов WorkBuddy Code CN...",
+    "oauthDesc": "Нажмите кнопку ниже, чтобы открыть страницу авторизации WorkBuddy Code CN в браузере.",
+    "tokenDesc": "Вставьте токен доступа WorkBuddy Code CN:",
     "flowNotice": {
-      "title": "Информация об управлении аккаунтами CodeBuddy CN (нажмите, чтобы развернуть/свернуть)",
-      "desc": "Переключение аккаунтов требует чтения локального хранилища аутентификации CodeBuddy CN и вызова системных сервисов учетных данных для расшифровки и повторного шифрования. Данные обрабатываются только локально.",
-      "permission": "Область доступа: чтение базы аутентификации CodeBuddy CN (state.vscdb), вызов системных возможностей хранения учетных данных (macOS Keychain / Windows DPAPI / Linux Secret Service) для расшифровки и обратной записи.",
+      "title": "Информация об управлении аккаунтами WorkBuddy Code CN (нажмите, чтобы развернуть/свернуть)",
+      "desc": "Переключение аккаунтов требует чтения локального хранилища аутентификации WorkBuddy Code CN и вызова системных сервисов учетных данных для расшифровки и повторного шифрования. Данные обрабатываются только локально.",
+      "permission": "Область доступа: чтение базы аутентификации WorkBuddy Code CN (state.vscdb), вызов системных возможностей хранения учетных данных (macOS Keychain / Windows DPAPI / Linux Secret Service) для расшифровки и обратной записи.",
       "network": "При входе, продлении сеанса и проверке квоты необходимые токены отправляются на copilot.tencent.com или codebuddy.cn. Для входа по QR-коду также используется WeChat. Файлы входа и системные ключи остаются на устройстве."
     },
     "import": {
-      "localDesc": "Импортируйте данные аккаунта из локального клиента CodeBuddy CN или из JSON-файла.",
-      "localClient": "Импорт из локального CodeBuddy CN"
+      "localDesc": "Импортируйте данные аккаунта из локального клиента WorkBuddy Code CN или из JSON-файла.",
+      "localClient": "Импорт из локального WorkBuddy Code CN"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "Мультиэкземпляр CodeBuddy CN поддерживается только в macOS, Windows и Linux."
+        "descPlatform": "Мультиэкземпляр WorkBuddy Code CN поддерживается только в macOS, Windows и Linux."
       }
     },
     "syncFailed": "Ошибка синхронизации: {{error}}",
@@ -11640,7 +11640,7 @@
       "rpcConnected": "RPC активен",
       "noPlatformsAvailable": "Нет подходящих платформ или привязанных аккаунтов",
       "sharedCodebuddySlot": "Общий слот CodeBuddy",
-      "sharedCodebuddySlotDesc": "Orca использует единый слот codebuddy для CodeBuddy и CodeBuddy CN; активация одного переключает активный профиль.",
+      "sharedCodebuddySlotDesc": "Orca использует единый слот codebuddy для CodeBuddy и WorkBuddy Code CN; активация одного переключает активный профиль.",
       "activeTag": "Активен",
       "useInOrca": "Активировать",
       "removeConfirmDesc": "Удалить {{name}} из списка Orca? Исходный аккаунт в Cockpit удалён не будет."

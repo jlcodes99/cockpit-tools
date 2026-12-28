@@ -1109,7 +1109,7 @@
         "manualCallbackLabel": "Saisir l'URL de callback manuellement",
         "manualCallbackPlaceholder": "Collez l'URL de callback complète, par ex. http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Se connecter avec les outils de développement WeChat",
-        "devtoolsDesc": "Scannez le code QR avec WeChat et confirmez la connexion pour ajouter le compte CodeBuddy CN."
+        "devtoolsDesc": "Scannez le code QR avec WeChat et confirmez la connexion pour ajouter le compte WorkBuddy Code CN."
       },
       "refreshAll": "Tout rafraîchir",
       "accountListFailed": "Impossible de charger la liste des comptes",
@@ -1429,7 +1429,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN​",
     "minimaxcode": "MiniMax Code",
     "zed": "Plateforme Zed",
     "expandSidebar": "Développer la barre latérale",
@@ -2180,14 +2180,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "Activez d'abord « Actualisation automatique du quota » pour configurer l'actualisation du compte actuel.",
       "currentAccountRefreshManagedByQuotaCapsule": "L’indicateur actualise le quota en direct. En cas d’interruption, l’actualisation en arrière-plan reprend.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "Les mises à jour en direct sont actives via l’indicateur de quota. Activez « Actualisation automatique du quota » uniquement si vous souhaitez un sondage de secours en arrière-plan lors d’une déconnexion.",
-      "codebuddyCnAppPath": "Chemin de l'application CodeBuddy CN",
+      "codebuddyCnAppPath": "Chemin de l'application WorkBuddy Code CN",
       "codebuddyCnAppPathDesc": "Laisser vide pour utiliser le chemin par défaut",
       "codebuddyCnAppPathPlaceholder": "Chemin par défaut",
-      "codebuddyCnAutoRefresh": "Actualisation automatique du quota CodeBuddy CN",
+      "codebuddyCnAutoRefresh": "Actualisation automatique du quota WorkBuddy Code CN",
       "codebuddyCnAutoRefreshDesc": "Fréquence de l'actualisation automatique en arrière-plan",
       "codebuddyCnPathReset": "Réinitialiser par défaut",
       "codebuddyCnPathSelect": "Sélectionner",
-      "codebuddyCnSettingsTitle": "Paramètres CodeBuddy CN",
+      "codebuddyCnSettingsTitle": "Paramètres WorkBuddy Code CN",
       "zcodeAppPath": "Chemin de lancement ZCode",
       "zcodeAppPathDesc": "Laissez vide pour utiliser le chemin par défaut",
       "qoderAppPath": "Chemin de l'application Qoder",
@@ -8182,7 +8182,7 @@
       "appPath": "Chemin Trae"
     },
     "codebuddyCn": {
-      "appPath": "Chemin CodeBuddy CN"
+      "appPath": "Chemin WorkBuddy Code CN"
     },
     "workbuddy": {
       "title": "Parametres WorkBuddy",
@@ -9113,7 +9113,7 @@
       "cliCheckFailed": "Impossible de vérifier la disponibilité de CodeBuddy CLI.",
       "accountMissing": "Le compte enregistré est introuvable.",
       "accountUnreadable": "Impossible de lire le compte enregistré.",
-      "credentialMissing": "Ce compte ne possède pas de jeton d’accès. Autorisez-le de nouveau dans CodeBuddy ou CodeBuddy CN.",
+      "credentialMissing": "Ce compte ne possède pas de jeton d’accès. Autorisez-le de nouveau dans CodeBuddy ou WorkBuddy Code CN.",
       "workingDirInvalid": "Choisissez un dossier de travail existant.",
       "nameRequired": "Saisissez un nom d’instance.",
       "instanceMissing": "L’instance est introuvable.",
@@ -9125,25 +9125,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "Gestion des comptes CodeBuddy CN",
-    "noAccounts": "Aucun compte CodeBuddy CN",
-    "addAccount": "Ajouter un compte CodeBuddy CN",
-    "search": "Rechercher des comptes CodeBuddy CN...",
-    "oauthDesc": "Cliquez sur le bouton ci-dessous pour ouvrir la page d'autorisation CodeBuddy CN dans votre navigateur.",
-    "tokenDesc": "Collez votre jeton d'acces CodeBuddy CN :",
+    "title": "Gestion des comptes WorkBuddy Code CN",
+    "noAccounts": "Aucun compte WorkBuddy Code CN",
+    "addAccount": "Ajouter un compte WorkBuddy Code CN",
+    "search": "Rechercher des comptes WorkBuddy Code CN...",
+    "oauthDesc": "Cliquez sur le bouton ci-dessous pour ouvrir la page d'autorisation WorkBuddy Code CN dans votre navigateur.",
+    "tokenDesc": "Collez votre jeton d'acces WorkBuddy Code CN :",
     "flowNotice": {
-      "title": "Informations sur la gestion des comptes CodeBuddy CN (cliquer pour developper/reduire)",
-      "desc": "Le changement de compte necessite la lecture du stockage d'authentification local de CodeBuddy CN et l'appel aux services d'identifiants du systeme pour dechiffrer/rechiffrer. Les donnees sont traitees uniquement en local.",
-      "permission": "Portee des autorisations : lire la base d'authentification CodeBuddy CN (state.vscdb), appeler les capacites d'identifiants du systeme (Trousseau macOS / DPAPI Windows / Secret Service Linux) pour le dechiffrement et la reecriture.",
+      "title": "Informations sur la gestion des comptes WorkBuddy Code CN (cliquer pour developper/reduire)",
+      "desc": "Le changement de compte necessite la lecture du stockage d'authentification local de WorkBuddy Code CN et l'appel aux services d'identifiants du systeme pour dechiffrer/rechiffrer. Les donnees sont traitees uniquement en local.",
+      "permission": "Portee des autorisations : lire la base d'authentification WorkBuddy Code CN (state.vscdb), appeler les capacites d'identifiants du systeme (Trousseau macOS / DPAPI Windows / Secret Service Linux) pour le dechiffrement et la reecriture.",
       "network": "La connexion, le renouvellement et la vérification du quota envoient les jetons nécessaires à copilot.tencent.com ou codebuddy.cn. La connexion par code QR utilise aussi WeChat. Les fichiers de connexion et les clés système restent sur cet appareil."
     },
     "import": {
-      "localDesc": "Importez les donnees de compte depuis le client CodeBuddy CN local ou depuis un fichier JSON.",
-      "localClient": "Importer depuis CodeBuddy CN local"
+      "localDesc": "Importez les donnees de compte depuis le client WorkBuddy Code CN local ou depuis un fichier JSON.",
+      "localClient": "Importer depuis WorkBuddy Code CN local"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "Le mode multi-instances CodeBuddy CN est pris en charge uniquement sur macOS, Windows et Linux."
+        "descPlatform": "Le mode multi-instances WorkBuddy Code CN est pris en charge uniquement sur macOS, Windows et Linux."
       }
     },
     "syncFailed": "Échec de la synchronisation: {{error}}",
@@ -11640,7 +11640,7 @@
       "rpcConnected": "RPC actif",
       "noPlatformsAvailable": "Aucune plateforme ou compte lié correspondant",
       "sharedCodebuddySlot": "Emplacement CodeBuddy partagé",
-      "sharedCodebuddySlotDesc": "Orca partage un seul emplacement codebuddy entre CodeBuddy et CodeBuddy CN ; activer l’un bascule l’agent actif.",
+      "sharedCodebuddySlotDesc": "Orca partage un seul emplacement codebuddy entre CodeBuddy et WorkBuddy Code CN ; activer l’un bascule l’agent actif.",
       "activeTag": "Actif",
       "useInOrca": "Activer",
       "removeConfirmDesc": "Retirer {{name}} de la liste Orca ? Le compte d’origine dans Cockpit sera conservé."

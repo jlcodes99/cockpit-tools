@@ -1109,7 +1109,7 @@
         "manualCallbackLabel": "수동으로 콜백 URL 입력",
         "manualCallbackPlaceholder": "전체 콜백 URL을 붙여넣으세요. 예: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "WeChat 개발자 도구로 로그인",
-        "devtoolsDesc": "WeChat으로 QR 코드를 스캔하고 로그인을 확인하면 CodeBuddy CN 계정이 추가됩니다."
+        "devtoolsDesc": "WeChat으로 QR 코드를 스캔하고 로그인을 확인하면 WorkBuddy Code CN 계정이 추가됩니다."
       },
       "refreshAll": "전체 새로고침",
       "accountListFailed": "계정 목록을 불러올 수 없습니다",
@@ -1429,7 +1429,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN​",
     "minimaxcode": "MiniMax Code",
     "zed": "Zed 플랫폼",
     "expandSidebar": "사이드바 확장",
@@ -2180,14 +2180,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "현재 계정 새로 고침을 설정하려면 먼저 \"할당량 자동 새로 고침\"을 활성화하세요.",
       "currentAccountRefreshManagedByQuotaCapsule": "할당량 표시가 실시간으로 업데이트 중입니다. 동기화가 중단되면 백그라운드 새로 고침이 재개됩니다.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "할당량 표시를 통해 실시간 업데이트가 활성화되어 있습니다. 연결이 끊겼을 때 백그라운드 폴백 폴링이 필요한 경우에만 \"할당량 자동 새로 고침\"을 활성화하세요.",
-      "codebuddyCnAppPath": "CodeBuddy CN 앱 경로",
+      "codebuddyCnAppPath": "WorkBuddy Code CN 앱 경로",
       "codebuddyCnAppPathDesc": "비워두면 기본 경로를 사용합니다",
       "codebuddyCnAppPathPlaceholder": "기본 경로",
-      "codebuddyCnAutoRefresh": "CodeBuddy CN 자동 할당량 갱신",
+      "codebuddyCnAutoRefresh": "WorkBuddy Code CN 자동 할당량 갱신",
       "codebuddyCnAutoRefreshDesc": "백그라운드 자동 갱신 빈도",
       "codebuddyCnPathReset": "기본값으로 초기화",
       "codebuddyCnPathSelect": "선택",
-      "codebuddyCnSettingsTitle": "CodeBuddy CN 설정",
+      "codebuddyCnSettingsTitle": "WorkBuddy Code CN 설정",
       "zcodeAppPath": "ZCode 실행 경로",
       "zcodeAppPathDesc": "비워 두면 기본 경로를 사용합니다",
       "qoderAppPath": "Qoder 앱 경로",
@@ -8182,7 +8182,7 @@
       "appPath": "Trae 경로"
     },
     "codebuddyCn": {
-      "appPath": "CodeBuddy CN 경로"
+      "appPath": "WorkBuddy Code CN 경로"
     },
     "workbuddy": {
       "title": "WorkBuddy 설정",
@@ -9113,7 +9113,7 @@
       "cliCheckFailed": "CodeBuddy CLI의 설치 여부를 확인하지 못했습니다.",
       "accountMissing": "저장된 계정을 찾을 수 없습니다.",
       "accountUnreadable": "저장된 계정을 읽을 수 없습니다.",
-      "credentialMissing": "이 계정에 액세스 토큰이 없습니다. CodeBuddy 또는 CodeBuddy CN에서 다시 인증하세요.",
+      "credentialMissing": "이 계정에 액세스 토큰이 없습니다. CodeBuddy 또는 WorkBuddy Code CN에서 다시 인증하세요.",
       "workingDirInvalid": "기존 작업 폴더를 선택하세요.",
       "nameRequired": "인스턴스 이름을 입력하세요.",
       "instanceMissing": "인스턴스를 찾을 수 없습니다.",
@@ -9125,25 +9125,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "CodeBuddy CN 계정 관리",
-    "noAccounts": "CodeBuddy CN 계정이 없습니다",
-    "addAccount": "CodeBuddy CN 계정 추가",
-    "search": "CodeBuddy CN 계정 검색...",
-    "oauthDesc": "아래 버튼을 클릭하면 브라우저에서 CodeBuddy CN 인증 페이지를 엽니다.",
-    "tokenDesc": "CodeBuddy CN access token을 붙여 넣으세요:",
+    "title": "WorkBuddy Code CN 계정 관리",
+    "noAccounts": "WorkBuddy Code CN 계정이 없습니다",
+    "addAccount": "WorkBuddy Code CN 계정 추가",
+    "search": "WorkBuddy Code CN 계정 검색...",
+    "oauthDesc": "아래 버튼을 클릭하면 브라우저에서 WorkBuddy Code CN 인증 페이지를 엽니다.",
+    "tokenDesc": "WorkBuddy Code CN access token을 붙여 넣으세요:",
     "flowNotice": {
-      "title": "CodeBuddy CN 계정 관리 안내 (클릭하여 펼치기/접기)",
-      "desc": "계정 전환 시 CodeBuddy CN 로컬 인증 저장소를 읽고 시스템 자격 증명 서비스를 호출해 복호화 및 재암호화를 수행해야 합니다. 데이터는 로컬에서만 처리됩니다.",
-      "permission": "권한 범위: CodeBuddy CN 인증 데이터베이스(state.vscdb)를 읽고, 시스템 자격 증명 기능(macOS Keychain / Windows DPAPI / Linux Secret Service)을 호출하여 복호화 및 다시 쓰기를 수행합니다.",
+      "title": "WorkBuddy Code CN 계정 관리 안내 (클릭하여 펼치기/접기)",
+      "desc": "계정 전환 시 WorkBuddy Code CN 로컬 인증 저장소를 읽고 시스템 자격 증명 서비스를 호출해 복호화 및 재암호화를 수행해야 합니다. 데이터는 로컬에서만 처리됩니다.",
+      "permission": "권한 범위: WorkBuddy Code CN 인증 데이터베이스(state.vscdb)를 읽고, 시스템 자격 증명 기능(macOS Keychain / Windows DPAPI / Linux Secret Service)을 호출하여 복호화 및 다시 쓰기를 수행합니다.",
       "network": "로그인, 인증 갱신 및 할당량 확인 시 필요한 계정 토큰을 copilot.tencent.com 또는 codebuddy.cn으로 전송합니다. QR 코드로 로그인할 때는 WeChat에도 연결합니다. 로그인 파일과 시스템 키는 이 기기에 보관됩니다."
     },
     "import": {
-      "localDesc": "로컬 CodeBuddy CN 클라이언트 또는 JSON 파일에서 계정 데이터를 가져올 수 있습니다.",
-      "localClient": "로컬 CodeBuddy CN에서 가져오기"
+      "localDesc": "로컬 WorkBuddy Code CN 클라이언트 또는 JSON 파일에서 계정 데이터를 가져올 수 있습니다.",
+      "localClient": "로컬 WorkBuddy Code CN에서 가져오기"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "CodeBuddy CN 다중 인스턴스는 macOS, Windows, Linux에서만 지원됩니다."
+        "descPlatform": "WorkBuddy Code CN 다중 인스턴스는 macOS, Windows, Linux에서만 지원됩니다."
       }
     },
     "syncFailed": "동기화 실패: {{error}}",

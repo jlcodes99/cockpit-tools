@@ -1429,7 +1429,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN​",
     "minimaxcode": "MiniMax Code",
     "zed": "Zed-Plattform",
     "expandSidebar": "Seitenleiste erweitern",
@@ -2180,14 +2180,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "Aktivieren Sie zuerst „Automatische Kontingent-Aktualisierung“, um die Aktualisierung des aktuellen Kontos zu konfigurieren.",
       "currentAccountRefreshManagedByQuotaCapsule": "Die Kontingentanzeige aktualisiert live. Fällt die Synchronisierung aus, übernimmt die automatische Aktualisierung.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "Live-Updates sind über die Kontingentanzeige aktiv. Aktivieren Sie „Automatische Kontingent-Aktualisierung“ nur, wenn Sie bei getrennter Verbindung eine Hintergrund-Abfrage wünschen.",
-      "codebuddyCnAppPath": "CodeBuddy CN App-Pfad",
+      "codebuddyCnAppPath": "WorkBuddy Code CN App-Pfad",
       "codebuddyCnAppPathDesc": "Wenn leer, wird der Standardpfad verwendet",
       "codebuddyCnAppPathPlaceholder": "Standardpfad",
-      "codebuddyCnAutoRefresh": "CodeBuddy CN Auto-Aktualisierung",
+      "codebuddyCnAutoRefresh": "WorkBuddy Code CN Auto-Aktualisierung",
       "codebuddyCnAutoRefreshDesc": "Häufigkeit der automatischen Aktualisierung im Hintergrund",
       "codebuddyCnPathReset": "Auf Standard zurücksetzen",
       "codebuddyCnPathSelect": "Auswählen",
-      "codebuddyCnSettingsTitle": "CodeBuddy CN Einstellungen",
+      "codebuddyCnSettingsTitle": "WorkBuddy Code CN Einstellungen",
       "zcodeAppPath": "ZCode-Startpfad",
       "zcodeAppPathDesc": "Leer lassen, um den Standardpfad zu verwenden",
       "qoderAppPath": "Qoder App-Pfad",
@@ -8182,7 +8182,7 @@
       "appPath": "Trae-Pfad"
     },
     "codebuddyCn": {
-      "appPath": "CodeBuddy CN-Pfad"
+      "appPath": "WorkBuddy Code CN-Pfad"
     },
     "workbuddy": {
       "title": "WorkBuddy-Einstellungen",
@@ -9113,7 +9113,7 @@
       "cliCheckFailed": "Die Verfügbarkeit von CodeBuddy CLI konnte nicht geprüft werden.",
       "accountMissing": "Das gespeicherte Konto wurde nicht gefunden.",
       "accountUnreadable": "Das gespeicherte Konto konnte nicht gelesen werden.",
-      "credentialMissing": "Dem Konto fehlt ein Zugriffstoken. Autorisiere es erneut in CodeBuddy oder CodeBuddy CN.",
+      "credentialMissing": "Dem Konto fehlt ein Zugriffstoken. Autorisiere es erneut in CodeBuddy oder WorkBuddy Code CN.",
       "workingDirInvalid": "Wähle einen vorhandenen Arbeitsordner.",
       "nameRequired": "Gib einen Instanznamen ein.",
       "instanceMissing": "Die Instanz wurde nicht gefunden.",
@@ -9125,25 +9125,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "CodeBuddy CN-Kontenverwaltung",
-    "noAccounts": "Keine CodeBuddy CN-Konten",
-    "addAccount": "CodeBuddy CN-Konto hinzufügen",
-    "search": "CodeBuddy CN-Konten durchsuchen...",
-    "oauthDesc": "Klicken Sie auf die Schaltfläche unten, um die CodeBuddy CN-Autorisierungsseite im Browser zu öffnen.",
-    "tokenDesc": "Access Token von CodeBuddy CN einfügen:",
+    "title": "WorkBuddy Code CN-Kontenverwaltung",
+    "noAccounts": "Keine WorkBuddy Code CN-Konten",
+    "addAccount": "WorkBuddy Code CN-Konto hinzufügen",
+    "search": "WorkBuddy Code CN-Konten durchsuchen...",
+    "oauthDesc": "Klicken Sie auf die Schaltfläche unten, um die WorkBuddy Code CN-Autorisierungsseite im Browser zu öffnen.",
+    "tokenDesc": "Access Token von WorkBuddy Code CN einfügen:",
     "flowNotice": {
-      "title": "Hinweise zur CodeBuddy CN-Kontoverwaltung (zum Ein-/Ausklappen klicken)",
-      "desc": "Zum Wechseln von Konten muss der lokale Auth-Speicher von CodeBuddy CN gelesen und der System-Zugangsdienst zum Entschlüsseln/Verschlüsseln verwendet werden. Die Daten werden nur lokal verarbeitet.",
-      "permission": "Berechtigungsumfang: Lesen der CodeBuddy CN-Authentifizierungsdatenbank (state.vscdb) und Nutzung der System-Zugangsdienste (macOS Keychain / Windows DPAPI / Linux Secret Service) zum Entschlüsseln und Zurückschreiben.",
+      "title": "Hinweise zur WorkBuddy Code CN-Kontoverwaltung (zum Ein-/Ausklappen klicken)",
+      "desc": "Zum Wechseln von Konten muss der lokale Auth-Speicher von WorkBuddy Code CN gelesen und der System-Zugangsdienst zum Entschlüsseln/Verschlüsseln verwendet werden. Die Daten werden nur lokal verarbeitet.",
+      "permission": "Berechtigungsumfang: Lesen der WorkBuddy Code CN-Authentifizierungsdatenbank (state.vscdb) und Nutzung der System-Zugangsdienste (macOS Keychain / Windows DPAPI / Linux Secret Service) zum Entschlüsseln und Zurückschreiben.",
       "network": "Bei der Anmeldung, der Erneuerung und der Kontingentabfrage werden die benötigten Kontotoken an copilot.tencent.com oder codebuddy.cn gesendet. Die QR-Anmeldung nutzt auch WeChat. Anmeldedateien und Systemschlüssel bleiben auf diesem Gerät."
     },
     "import": {
-      "localDesc": "Kontodaten können aus dem lokalen CodeBuddy CN-Client oder aus einer JSON-Datei importiert werden.",
-      "localClient": "Aus lokalem CodeBuddy CN importieren"
+      "localDesc": "Kontodaten können aus dem lokalen WorkBuddy Code CN-Client oder aus einer JSON-Datei importiert werden.",
+      "localClient": "Aus lokalem WorkBuddy Code CN importieren"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "CodeBuddy CN-Mehrinstanzen werden nur unter macOS, Windows und Linux unterstützt."
+        "descPlatform": "WorkBuddy Code CN-Mehrinstanzen werden nur unter macOS, Windows und Linux unterstützt."
       }
     },
     "syncFailed": "Synchronisierung fehlgeschlagen: {{error}}",
@@ -11640,7 +11640,7 @@
       "rpcConnected": "RPC verbunden",
       "noPlatformsAvailable": "Keine passenden Plattformen oder verknüpften Konten",
       "sharedCodebuddySlot": "Geteilter CodeBuddy-Slot",
-      "sharedCodebuddySlotDesc": "Orca teilt sich einen codebuddy-Slot für CodeBuddy und CodeBuddy CN; das Aktivieren wechselt den aktiven Standard.",
+      "sharedCodebuddySlotDesc": "Orca teilt sich einen codebuddy-Slot für CodeBuddy und WorkBuddy Code CN; das Aktivieren wechselt den aktiven Standard.",
       "activeTag": "Aktiv",
       "useInOrca": "Aktivieren",
       "removeConfirmDesc": "{{name}} aus der Orca-Liste entfernen? Das Konto in Cockpit bleibt erhalten."
