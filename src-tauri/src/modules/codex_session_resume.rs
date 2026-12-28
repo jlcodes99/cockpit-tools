@@ -6,6 +6,28 @@ use uuid::Uuid;
 
 const REPEAT_INTERVAL_SECONDS: i64 = 60;
 
+// All blocking windows on one account must clear. Unknown reset times
+// cannot authorize a timed refresh. Ordinary quota commits still work.
+pub(crate) fn recovery_reset(blocked: impl Iterator<Item = Option<i64>>, now: i64) -> Option<i64> {
+    let mut latest = None;
+    for reset in blocked {
+        let at = reset?;
+        latest = Some(at.max(latest.unwrap_or(at)));
+    }
+    latest.filter(|at| *at > now && *at <= now.saturating_add(86_400))
+}
+
+#[test]
+fn reset_uses_last_blocked_window_and_ignores_unknown_or_stale_hints() {
+    let plan = |times: &[Option<i64>]| recovery_reset(times.iter().copied(), 100);
+    assert_eq!(plan(&[Some(130), Some(120)]), Some(130));
+    assert_eq!(plan(&[Some(110)]), Some(110));
+    assert_eq!(plan(&[Some(110), None]), None);
+    assert_eq!(plan(&[Some(100)]), None);
+    assert_eq!(plan(&[Some(86_501)]), None);
+    assert_eq!(plan(&[]), None);
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ResumeTarget {
@@ -26,6 +48,7 @@ pub(crate) struct ResumeSettings {
     pub thread_id: Option<Uuid>,
     pub prompt: String,
     pub resume_after_quota_reset: bool,
+    pub resume_after_quota_switch: bool,
     pub wait_seconds: u64,
 }
 
@@ -37,6 +60,7 @@ impl Default for ResumeSettings {
             enabled: false,
             on_quota_reset: false,
             resume_after_quota_reset: false,
+            resume_after_quota_switch: false,
             target: ResumeTarget::default(),
             thread_id: None,
             prompt: String::new(),
@@ -75,6 +99,9 @@ impl ResumeSettings {
         }
         if self.enabled && self.target == ResumeTarget::Specific && self.thread_id.is_none() {
             return Err("CODEX_SESSION_RESUME_THREAD_REQUIRED".into());
+        }
+        if self.resume_after_quota_switch && !self.resume_after_quota_reset {
+            return Err("CODEX_SESSION_RESUME_QUOTA_REQUIRES_SPECIFIC_THREAD".into());
         }
         if self.resume_after_quota_reset && (self.on_quota_reset || !self.enabled || self.target != ResumeTarget::Specific)
         {
@@ -576,6 +603,31 @@ fn observed_quota_failure_waits_for_the_original_account_even_across_switches() 
 }
 
 #[test]
+fn switching_requires_consent_and_shares_the_original_turn_receipt() {
+    let (mut db, mut settings, previous) = quota_fixture();
+    settings.resume_after_quota_switch = true;
+    settings.resume_after_quota_reset = false;
+    assert!(settings.validate().is_err());
+    settings.resume_after_quota_reset = true;
+    assert!(settings.validate().is_ok());
+    save_in_db(&mut db, "default", &settings).unwrap();
+    let fresh = read_quota_recovery_state(&db, "default").unwrap().unwrap();
+    assert_ne!(fresh.generation, previous.generation);
+    assert!(fresh.observed.is_none());
+    let turn = previous.observed.clone().unwrap();
+    record_quota_turn_in_db(&mut db, "default", &settings, &fresh, &turn).unwrap();
+    let current = read_quota_recovery_state(&db, "default").unwrap().unwrap();
+    assert!(claim_failure(&mut db, &settings, Some(&previous), 10).is_none());
+    let claim = claim_failure(&mut db, &settings, Some(&current), 11).unwrap();
+    assert!(claim_startup(&mut db, &settings, "failed", 90).is_none());
+    settle_desktop_turn_in_db(&mut db, &claim, "uncertain").unwrap();
+    assert!(claim_failure(&mut db, &settings, Some(&current), 100).is_none());
+    settings.resume_after_quota_switch = false;
+    save_in_db(&mut db, "default", &settings).unwrap();
+    assert!(claim_startup(&mut db, &settings, "failed", 200).is_none());
+}
+
+#[test]
 fn unrelated_legacy_launch_does_not_consume_a_pending_recovery() {
     let (mut db, settings, recovery) = quota_fixture();
     let previous = claim_startup(&mut db, &settings, "previous", 10).unwrap();
@@ -595,6 +647,7 @@ fn legacy_settings_keep_restart_and_switch_behavior_without_quota_records() {
     )
     .unwrap();
     assert!(!settings.resume_after_quota_reset);
+    assert!(!settings.resume_after_quota_switch);
     save_in_db(&mut db, "default", &settings).unwrap();
     let startup = claim_startup(&mut db, &settings, "failed", 10).unwrap();
     settle_desktop_turn_in_db(&mut db, &startup, "started").unwrap();

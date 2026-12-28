@@ -3979,6 +3979,8 @@
         "waitSeconds": "Her oturumun hazır olması için en uzun bekleme süresi (saniye)",
         "quotaRecovery": "Bu hesabın kotası yenilendiğinde devam et",
         "quotaRecoveryHint": "Kota yenilenirken Cockpit bu oturumda devam eden turu izler. Kota tükendiği için tur başarısız olursa aynı hesapla aynı çalışma alanında yeniden çalışmak mümkün olduğunda Cockpit devam istemini yalnızca bir kez gönderir. Masaüstü oturumunun Cockpit üzerinden başlatılmış olması gerekir.",
+        "quotaSwitch": "Otomatik hesap değişiminden sonra da sürdür",
+        "quotaSwitchHint": "Otomatik geçiş ve kota yenileme gerekir. Seçilen konuşma ve bağlamı, geçiş kapsamındaki başka bir hesaba veya çalışma alanına gönderilebilir. Elle geçiş bu seçeneği tetiklemez.",
         "allRunning": "Durdurmadan önce çalışan tüm oturumlar",
         "allRunningHint": "Yalnızca masaüstü örnekleri için. Codex’in görevleri sürdürmesi beklenir, ardından bu durdurma nedeniyle hâlâ kesintide olan her oturuma aşağıdaki istem bir kez gönderilir.",
         "title": "Oturumu sürdür",

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
@@ -95,10 +96,10 @@ function desktop(send: (method: string, params: any) => any, legacy = false, hid
         ...(mode === 'send' ? { expectedTurn: 'one' } : {}),
         model: 'test-model', effort: 'medium', prompt: 'continue', clientUserMessageId, ...options,
       }, mode === 'list' ? null : id, rpc, authorize),
-    quota: (mode: string, observed?: { turn: string, account: string }, permit: unknown = authorize) =>
+    quota: (mode: string, observed?: { turn: string, account: string }, permit: unknown = authorize, extra: Record<string, unknown> = {}, watchResets = false) =>
       runInContext(script('resume'), ctx)(mode, {
-        quota: { enabledAt: 100, observed, expectedUserId: 'same-user', expectedAccountId: 'workspace-a' },
-        expectedTurn: observed?.turn, prompt: 'continue', clientUserMessageId,
+        quota: { enabledAt: 100, observed, expectedUserId: 'same-user', expectedAccountId: 'workspace-a', ...extra },
+        watchResets, expectedTurn: observed?.turn, prompt: 'continue', clientUserMessageId,
       }, id, rpc, permit),
     calls, cleanup: () => ({ closed, old, listeners: listeners.size }),
   };
@@ -138,12 +139,20 @@ test('a quota-failed turn resumes in the background only after its observed acco
   latest = { id: 'one', status: 'failed', completedAt: 118, error: { codexErrorInfo: 'usageLimitExceeded' } };
   assert.equal((await app.quota('quota')).status, 'skipped', 'an unobserved failure is not adopted');
   allowed = false;
-  assert.equal((await app.quota('quota', observed)).status, 'waiting');
+  assert.equal((await app.quota('quota', observed)).exhausted, undefined, 'original-only recovery does not schedule refreshes');
+  pending = [{ id: 'manual' }];
+  assert.equal((await app.quota('quota', observed, undefined, {}, true)).exhausted, undefined);
+  pending = [];
+  const waiting = await app.quota('quota', observed, undefined, {}, true);
+  assert.equal(waiting.status, 'waiting');
+  assert.equal(waiting.exhausted, true, 'only a verified exhausted source may schedule a refresh');
   allowed = undefined;
   assert.equal((await app.quota('quota', observed)).status, 'notReady');
   allowed = true;
   workspace = 'workspace-b';
-  assert.equal((await app.quota('quota', observed)).status, 'waiting');
+  const mismatched = await app.quota('quota', observed, undefined, {}, true);
+  assert.equal(mismatched.status, 'waiting');
+  assert.equal(mismatched.exhausted, undefined, 'a different workspace cannot arm the timer');
   workspace = 'workspace-a';
   assert.equal((await app.quota('quota', observed)).status, 'recovered');
   assert.equal((await app.quota('prepare', observed)).status, 'ready');
@@ -197,7 +206,7 @@ function quotaDesktop(legacy: boolean) {
   const state = {
     status: 'active', latest: { id: 'one', status: 'inProgress' } as Record<string, unknown>,
     identity: login() as Record<string, unknown>, workspace: 'workspace-a', allowed: true,
-    queued: false, queueReads: 0, loseReply: false, receiptId: clientUserMessageId, hang: '',
+    archived: false, queued: false, queueReads: 0, loseReply: false, receiptId: clientUserMessageId, hang: '',
     onRead: (_method: string) => {},
   };
   const sent: string[] = [];
@@ -209,7 +218,7 @@ function quotaDesktop(legacy: boolean) {
     if (method === 'account/rateLimits/read') return {
       accountId: state.workspace, ordinaryUsageAllowed: state.allowed, rateLimits: { limitId: 'codex' },
     };
-    if (method === 'thread/read') return { thread: { ...thread(state.status).thread, ...threadConfig } };
+    if (method === 'thread/read') return { thread: { ...thread(state.status).thread, archived: state.archived, ...threadConfig } };
     if (method === 'thread/turns/list') return { data: [state.latest] };
     if (method === 'thread/queue/list') {
       state.queueReads++;
@@ -279,6 +288,64 @@ test('quota preflight does not reuse pending manager reads from another operatio
 
 for (const legacy of [false, true]) {
   const transport = legacy ? 'bridge' : 'manager';
+  test(transport + ' does not arm a quota timer if the failed turn changes during a quota read', async () => {
+    const { app, state, sent } = quotaDesktop(legacy);
+    const observed = await app.quota('quota');
+    state.status = 'idle';
+    state.latest = limitFailure;
+    state.allowed = false;
+    state.onRead = method => {
+      if (method === 'account/rateLimits/read') state.latest = { ...limitFailure, id: 'newer' };
+    };
+    const result = await app.quota('quota', observed, undefined, {}, true);
+    assert.equal(result.status, 'skipped');
+    assert.equal(result.exhausted, undefined);
+    assert.deepEqual(sent, []);
+  });
+
+  test(transport + ' only hands a tracked quota failure to the verified automatic switch target', async () => {
+    const { app, state, sent } = quotaDesktop(legacy);
+    const observed = await app.quota('quota');
+    state.status = 'idle';
+    state.latest = limitFailure;
+    state.allowed = false;
+    assert.equal((await app.quota('quota', observed, undefined, {}, true)).exhausted, true);
+    assert.deepEqual(sent, []);
+    state.allowed = true;
+    state.identity = login('workspace-b', 'new-user');
+    state.workspace = 'workspace-b';
+    const targetFingerprint = createHash('sha256').update(JSON.stringify(['new-user', 'workspace-b'])).digest('hex');
+    const target = { expectedUserId: 'new-user', expectedAccountId: 'workspace-b' };
+    // A two-hour wait is outside active switching's 120-second capture window.
+    const handoff = { targetFingerprint, switchedAt: limitFailure.completedAt + 7200 };
+    assert.equal((await app.quota('prepare', observed, undefined, { ...target, handoff })).status, 'ready');
+    const send = (change = {}) => app.quota('send', observed, undefined, { ...target, handoff: { ...handoff, ...change } });
+    assert.equal((await app.quota('send', observed, undefined, target)).status, 'notReady', 'manual switch');
+    state.archived = true;
+    assert.equal((await app.quota('prepare', observed, undefined, { ...target, handoff })).status, 'unavailableThread');
+    assert.equal((await send()).status, 'unavailableThread');
+    state.archived = false;
+    assert.equal((await send({ targetFingerprint: 'unrelated' })).status, 'notReady');
+    assert.equal((await send({ switchedAt: 117 })).status, 'skipped', 'failed after switch');
+    assert.equal((await send({ switchedAt: 86519 })).status, 'skipped', 'expired failure');
+    state.allowed = false;
+    assert.equal((await send()).status, 'notReady');
+    state.allowed = true;
+    state.queued = true;
+    assert.equal((await send()).stage, 'queue');
+    state.queued = false;
+    state.latest = { ...limitFailure, status: 'cancelled' };
+    assert.equal((await send()).status, 'skipped');
+    state.latest = { ...limitFailure, id: 'newer' };
+    assert.equal((await send()).status, 'changed');
+    state.latest = limitFailure;
+    assert.equal((await app.quota('send', observed, async () => false, { ...target, handoff })).status, 'cancelled');
+    assert.deepEqual(sent, []);
+    assert.equal((await send()).status, 'started');
+    assert.equal((await send()).status, 'changed');
+    assert.deepEqual(sent, [clientUserMessageId]);
+  });
+
   test(transport + ' ignores an expired quota response or a clock rollback during authorization', async () => {
     for (const shift of [9001, -60000]) {
       const { app, sent, prepare } = quotaDesktop(legacy);

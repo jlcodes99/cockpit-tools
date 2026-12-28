@@ -3979,6 +3979,8 @@
         "waitSeconds": "Maksymalny czas oczekiwania na gotowość każdej sesji (sekundy)",
         "quotaRecovery": "Wznów po odnowieniu limitu tego konta",
         "quotaRecoveryHint": "Podczas odświeżania limitu Cockpit śledzi trwającą turę tej sesji. Jeśli tura zakończy się błędem z powodu wyczerpania limitu, Cockpit wyśle polecenie kontynuacji jeden raz, gdy znów będzie można pracować na tym samym koncie w tym samym obszarze roboczym. Wymagana jest sesja aplikacji komputerowej uruchomiona przez Cockpit.",
+        "quotaSwitch": "Wznów także po automatycznej zmianie konta",
+        "quotaSwitchHint": "Wymaga automatycznej zmiany konta i odświeżania limitów. Wybrana rozmowa i jej kontekst mogą trafić na inne dozwolone konto lub do innego obszaru roboczego. Zmiana ręczna nie aktywuje tej opcji.",
         "allRunning": "Wszystkie sesje aktywne przed zatrzymaniem",
         "allRunningHint": "Tylko dla aplikacji komputerowej. Po odczekaniu na wznowienie przez Codex poniższe polecenie zostanie wysłane raz do każdej sesji nadal przerwanej przez to zatrzymanie.",
         "title": "Wznawianie sesji",

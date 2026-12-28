@@ -1119,6 +1119,70 @@ pub(crate) struct CodexAutoSwitchSelection {
     pub target_id: String,
 }
 
+// A reset is a hint to refresh one account, never permission to switch.
+pub(crate) fn quota_switch_resets(source: &str, now: i64) -> Vec<(i64, String)> {
+    let cfg = crate::modules::config::get_user_config();
+    if !cfg.codex_auto_switch_enabled || !crate::modules::tray_layout::is_platform_enabled("codex")
+    {
+        return vec![];
+    }
+    let accounts = list_accounts();
+    let scope = normalize_auto_switch_account_scope_mode(&cfg.codex_auto_switch_account_scope_mode);
+    let ids = resolve_monitored_auto_switch_account_ids(
+        &scope,
+        &cfg.codex_auto_switch_selected_account_ids,
+        &accounts,
+    );
+    if !ids.contains(source) || resolve_current_account_id(&accounts).as_deref() != Some(source) {
+        return vec![];
+    }
+    let global = (
+        normalize_auto_switch_threshold(cfg.codex_auto_switch_primary_threshold),
+        normalize_auto_switch_threshold(cfg.codex_auto_switch_secondary_threshold),
+    );
+    let policy = quota_sync_refresh_allowed_ids(cfg.codex_auto_refresh_minutes > 0);
+    let mut resets: Vec<_> = accounts
+        .iter()
+        .filter(|a| {
+            ids.contains(&a.id) && crate::modules::codex_quota_sync::eligible(a, &cfg, &policy)
+        })
+        .filter_map(|a| switch_order::recovery_reset(a, global, now).map(|at| (at, a.id.clone())))
+        .collect();
+    resets.sort_unstable_by_key(|(at, id)| (*at, id != source));
+    resets
+}
+
+// A selection can become stale while the desktop is restarting. Recheck
+// scope and thresholds without choosing or switching to another account.
+pub(crate) fn quota_switch_target_allowed(source: &str, target: &str) -> bool {
+    let cfg = crate::modules::config::get_user_config();
+    if !cfg.codex_auto_switch_enabled
+        || !crate::modules::tray_layout::is_platform_enabled("codex")
+        || source == target
+    {
+        return false;
+    }
+    let scope = normalize_auto_switch_account_scope_mode(&cfg.codex_auto_switch_account_scope_mode);
+    let accounts = list_accounts();
+    let ids = resolve_monitored_auto_switch_account_ids(
+        &scope,
+        &cfg.codex_auto_switch_selected_account_ids,
+        &accounts,
+    );
+    let global = (
+        normalize_auto_switch_threshold(cfg.codex_auto_switch_primary_threshold),
+        normalize_auto_switch_threshold(cfg.codex_auto_switch_secondary_threshold),
+    );
+    ids.contains(source)
+        && ids.contains(target)
+        && crate::modules::codex_quota_sync::is_eligible(target)
+        && resolve_current_account_id(&accounts).as_deref() == Some(target)
+        && accounts
+            .iter()
+            .find(|a| a.id == target)
+            .is_some_and(|a| a.quota_error.is_none() && switch_order::eligible(a, global).is_some())
+}
+
 pub(crate) fn pick_auto_switch_target_if_needed() -> Result<Option<CodexAutoSwitchSelection>, String> {
     // 平台在「平台布局」中被禁用时不自动切号
     if !crate::modules::tray_layout::is_platform_enabled("codex") {

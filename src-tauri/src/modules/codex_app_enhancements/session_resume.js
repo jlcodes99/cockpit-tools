@@ -31,7 +31,7 @@
         stop.start <= 0 || stop.end < stop.start)) return { status: "turnNotReady" };
     function blockedStatus(thread) {
       const status = thread.status;
-      if ((wakeup || stop?.quotaSince) && thread.archived) return "unavailableThread";
+      if ((wakeup || quota?.handoff || stop?.quotaSince) && thread.archived) return "unavailableThread";
       if (wakeup && (thread.parentThreadId || thread.source?.subAgent)) return "unavailableThread";
       if (status?.activeFlags?.some((flag) => flag === "waitingOnApproval" || flag === "waitingOnUserInput")) {
         return "approval";
@@ -72,6 +72,12 @@
         if (anchor.turn !== settings.expectedTurn || anchor.turn !== quota.observed?.turn) return "changed";
         if (!anchor.quotaFailed) return "skipped";
         if (!Number.isSafeInteger(anchor.latest.completedAt)) return "turnNotReady";
+        if (quota.handoff) {
+          const { switchedAt, targetFingerprint } = quota.handoff;
+          const age = switchedAt - anchor.latest.completedAt;
+          if (!Number.isSafeInteger(switchedAt) || age < 0 || age > 86400 ||
+              !targetFingerprint || targetFingerprint === quota.observed.account) return "skipped";
+        }
         return anchor.latest.completedAt >= quota.enabledAt ? null : "skipped";
       }
       return stop ? interruptionStatus(anchor) : null;
@@ -195,11 +201,22 @@
             !await matchesLogin()) return { status: "notReady" };
         return { status: "observed", turn: anchor.turn, account: usage.account };
       }
-      return { status: usage.allowed && usage.account === quota.observed.account ? "recovered" : "waiting" };
+      if (usage.account !== quota.observed.account) return { status: "waiting" };
+      if (usage.allowed) return { status: "recovered" };
+      // A quota read can outlive the turn. A stale failure must not arm a
+      // scheduled refresh for a new turn or a pending human request.
+      if (!settings.watchResets || thread.archived || blockedStatus(thread) === "approval" || !await emptyQueue()) {
+        return { status: "waiting" };
+      }
+      const current = await latestTurn(threadId);
+      if (current?.turn !== anchor.turn || !current?.quotaFailed || !await matchesLogin()) {
+        return { status: "skipped" };
+      }
+      return { status: "waiting", exhausted: true };
     }
 
     if (mode === "prepare") {
-      if (wakeup && blockedStatus(thread) === "unavailableThread") return { status: "unavailableThread" };
+      if ((wakeup || quota?.handoff) && blockedStatus(thread) === "unavailableThread") return { status: "unavailableThread" };
       if (thread.status?.type === "notLoaded") {
         if (background) {
           const status = recoveryStatus(await latestTurn(threadId));
@@ -267,7 +284,8 @@
         if (changed) return { status: changed };
         if (quota || wakeup) {
           const usage = quota ? await quotaState() : null;
-          if ((quota && (!usage?.allowed || usage.account !== quota.observed.account)) ||
+          const expectedAccount = quota?.handoff ? quota.handoff.targetFingerprint : quota?.observed?.account;
+          if ((quota && (!usage?.allowed || usage.account !== expectedAccount)) ||
               !validId(settings.clientUserMessageId)) return { status: "notReady" };
           if (invalidated || typeof authorize !== "function" || !await authorize()) return { status: "cancelled" };
           // Re-read after the slow operations. Manager connections may not

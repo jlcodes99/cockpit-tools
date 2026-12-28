@@ -67,9 +67,13 @@ function ResumeForm({ instanceId, cli, defaultInstance, onSaving, onClose, child
   }, [instanceId]);
 
   function edit(next: CodexSessionResumeSettings) {
-    setSettings(next.onQuotaReset || !next.enabled || next.target !== "specific"
-      ? { ...next, resumeAfterQuotaReset: false }
-      : next);
+    if (next.onQuotaReset || !next.enabled || next.target !== "specific") {
+      next = { ...next, resumeAfterQuotaReset: false };
+    }
+    if (!next.resumeAfterQuotaReset || next.threadId !== settings?.threadId) {
+      next = { ...next, resumeAfterQuotaSwitch: false };
+    }
+    setSettings(next);
     setSaved(false);
     setError(undefined);
     setInvalid(undefined);
@@ -98,6 +102,8 @@ function ResumeForm({ instanceId, cli, defaultInstance, onSaving, onClose, child
     try {
       const next = {
         ...settings, threadId: hasValidThread ? threadId : null,
+        resumeAfterQuotaSwitch: Boolean(defaultInstance && !cli && settings.enabled &&
+          settings.target === "specific" && settings.resumeAfterQuotaReset && settings.resumeAfterQuotaSwitch),
         resumeAfterQuotaReset: Boolean(defaultInstance && !cli && settings.enabled &&
           settings.target === "specific" && settings.resumeAfterQuotaReset),
       };
@@ -178,6 +184,15 @@ function ResumeForm({ instanceId, cli, defaultInstance, onSaving, onClose, child
                         onChange={(event) => edit({ ...settings, resumeAfterQuotaReset: event.target.checked })} />
                     </div>
                     <p>{t("codex.instances.sessionResume.quotaRecoveryHint")}</p>
+                    {settings.resumeAfterQuotaReset && <>
+                      <div className="codex-resume-option">
+                        <label htmlFor={`${field}-handoff`}>{t("codex.instances.sessionResume.quotaSwitch")}</label>
+                        <Switch id={`${field}-handoff`} checked={!!settings.resumeAfterQuotaSwitch}
+                          disabled={saving}
+                          onChange={(event) => edit({ ...settings, resumeAfterQuotaSwitch: event.target.checked })} />
+                      </div>
+                      <p>{t("codex.instances.sessionResume.quotaSwitchHint")}</p>
+                    </>}
                   </div>
                 )}
               </>

@@ -3979,6 +3979,8 @@
         "waitSeconds": "Délai maximal avant que chaque session soit prête (secondes)",
         "quotaRecovery": "Reprendre dès que ce compte dispose à nouveau d’un quota",
         "quotaRecoveryHint": "Lors de l’actualisation du quota, Cockpit suit le tour en cours dans cette session. Si ce tour échoue parce que le quota est épuisé, Cockpit envoie l’instruction de reprise une seule fois dès que le même compte peut à nouveau travailler dans le même espace de travail. La session de bureau doit avoir été lancée par Cockpit.",
+        "quotaSwitch": "Reprendre aussi après un changement automatique de compte",
+        "quotaSwitchHint": "Nécessite le changement automatique et l’actualisation des quotas. La conversation choisie et son contexte peuvent être envoyés à un autre compte ou espace de travail autorisé. Sans effet lors d’un changement manuel.",
         "allRunning": "Toutes les sessions en cours avant l’arrêt",
         "allRunningHint": "Sur ordinateur uniquement. Après la reprise automatique par Codex, la consigne ci-dessous est envoyée une fois à chaque session encore interrompue par cet arrêt.",
         "title": "Reprendre une session",

@@ -2114,6 +2114,11 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
             }
             Ok(recovery_since) => {
                 let target_id = selection.target_id.clone();
+                let source = selection.current_id.clone();
+                let target = target_id.clone();
+                let observation = tauri::async_runtime::spawn_blocking(move || {
+                    crate::modules::codex_app_injection::capture_quota_switch(&source, &target)
+                }).await.ok().flatten();
                 // Keep the large switch state machine out of the post-refresh Future.
                 match Box::pin(switch_codex_account_with_path_recovery(
                     app.clone(),
@@ -2132,6 +2137,9 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
                 .await
                 {
                     Ok(switched_account) => {
+                        if let Some(observation) = observation {
+                            crate::modules::codex_app_injection::finish_quota_switch(observation, &switched_account.id);
+                        }
                         active_switch::clear();
                         clear_codex_auto_switch_defer_log();
                         logger::log_info(&format!(

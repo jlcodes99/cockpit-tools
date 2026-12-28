@@ -619,6 +619,7 @@ export interface CodexSessionResumeSettings {
   threadId: string | null;
   prompt: string;
   resumeAfterQuotaReset: boolean;
+  resumeAfterQuotaSwitch?: boolean;
 }
 
 export function getCodexSessionResumeSettings(instanceId: string) {
