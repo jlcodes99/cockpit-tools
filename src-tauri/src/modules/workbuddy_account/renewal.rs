@@ -278,7 +278,7 @@ pub(crate) fn keeper_accounts() -> Result<(Vec<WorkbuddyAccount>, bool), String>
     };
     let account = &accounts[position];
     let owned = desktop_owns_session(account, &local, || {
-        crate::modules::process::resolve_workbuddy_pid(None, None).is_some()
+        crate::modules::process::workbuddy_desktop_is_running()
     });
     let mut changed = false;
     if newer_client_session(account, &local) {
@@ -319,7 +319,7 @@ fn reconcile(before: WorkbuddyAccount) -> Result<(WorkbuddyAccount, bool), Strin
         return adopt(&before, local).map(|saved| (saved, false));
     }
     let owned = desktop_owns_session(&before, &local, || {
-        crate::modules::process::resolve_workbuddy_pid(None, None).is_some()
+        crate::modules::process::workbuddy_desktop_is_running()
     });
     Ok((before, owned))
 }

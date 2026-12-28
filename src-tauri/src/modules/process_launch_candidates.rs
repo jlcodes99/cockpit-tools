@@ -941,7 +941,7 @@ fn windows_app_launch_signature(app: &str) -> Option<WindowsAppLaunchSignature> 
         }),
         "workbuddy" => Some(WindowsAppLaunchSignature {
             label: "WorkBuddy",
-            exe_names: &["WorkBuddy.exe"],
+            exe_names: &["WorkBuddy.exe", "WorkBuddy-app.exe"],
             command_names: &["workbuddy"],
             protocol_names: &["workbuddy"],
             display_keywords: &["workbuddy"],
@@ -1173,6 +1173,21 @@ fn is_qoder_cn_signature(exe_names_lower: &HashSet<String>) -> bool {
     exe_names_lower.contains("qoder cn.exe")
 }
 
+/// The desktop shell of the WorkBuddy client.
+///
+/// The installation tree ships vendored helpers (CLI wrappers, sandbox
+/// binaries, ripgrep, upgraders) whose paths contain the product keyword.
+/// None of them can host a desktop session, so they must never be offered as
+/// the launch path nor counted as the running client.
+fn is_workbuddy_desktop_executable(path: &std::path::Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            let name = name.to_ascii_lowercase();
+            name == "workbuddy" || name == "workbuddy.exe" || name == "workbuddy-app.exe"
+        })
+}
+
 #[cfg(target_os = "windows")]
 fn running_app_candidate_matches(
     app: &str,
@@ -1187,6 +1202,10 @@ fn running_app_candidate_matches(
     }
 
     if app == "workbuddy" && is_workbuddy_node_runtime(path) {
+        return false;
+    }
+
+    if app == "workbuddy" && !is_workbuddy_desktop_executable(path) {
         return false;
     }
 
@@ -2484,5 +2503,59 @@ mod workbuddy_ai_proxy_env_tests {
             assert_eq!(pairs, configured);
             assert!(pairs.contains(&("https_proxy", url.to_string())));
         }
+    }
+}
+
+#[cfg(test)]
+mod workbuddy_desktop_executable_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_desktop_shell_counts_as_a_workbuddy_client() {
+        assert!(is_workbuddy_desktop_executable(std::path::Path::new(
+            r"C:\Program Files\WorkBuddy\WorkBuddy.exe"
+        )));
+        assert!(is_workbuddy_desktop_executable(std::path::Path::new(
+            r"C:\Program Files\WorkBuddy\versions\5.13.2\WorkBuddy-app.exe"
+        )));
+        assert!(is_workbuddy_desktop_executable(std::path::Path::new(
+            "/Applications/WorkBuddy.app/Contents/MacOS/WorkBuddy"
+        )));
+    }
+
+    #[test]
+    fn vendored_helpers_and_the_ai_build_are_not_workbuddy_clients() {
+        for path in [
+            r"C:\Apps\WorkBuddyAI\versions\5.12.5\resources\app.asar.unpacked\cli\vendor\sandbox\5.12.11\betterleaks.exe",
+            r"C:\Program Files\WorkBuddy\versions\5.13.2\resources\app.asar.unpacked\cli\vendor\sandbox\5.13.15\sandbox-cli.exe",
+            r"C:\Program Files\WorkBuddy\versions\5.13.2\resources\app.asar.unpacked\cli\vendor\ripgrep\x64-win32\rg.exe",
+            r"C:\Apps\WorkBuddyAI\versions\5.12.5\WorkBuddyAI.exe",
+            r"C:\Apps\WorkBuddyAI\versions\5.12.5\WorkBuddyAI-app.exe",
+            r"C:\Program Files\WorkBuddy\versions\5.13.2\node.exe",
+        ] {
+            assert!(
+                !is_workbuddy_desktop_executable(std::path::Path::new(path)),
+                "must not be treated as the WorkBuddy client: {path}"
+            );
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn running_app_candidates_never_offer_a_vendored_helper() {
+        let signature = windows_app_launch_signature("workbuddy").expect("workbuddy signature");
+        let vendor = std::path::Path::new(
+            r"C:\Apps\WorkBuddyAI\versions\5.12.5\resources\app.asar.unpacked\cli\vendor\sandbox\5.12.11\betterleaks.exe",
+        );
+        let desktop = std::path::Path::new(
+            r"C:\Program Files\WorkBuddy\versions\5.13.2\WorkBuddy-app.exe",
+        );
+        let ai = std::path::Path::new(
+            r"C:\Apps\WorkBuddyAI\versions\5.12.5\WorkBuddyAI.exe",
+        );
+
+        assert!(!running_app_candidate_matches("workbuddy", vendor, signature));
+        assert!(running_app_candidate_matches("workbuddy", desktop, signature));
+        assert!(!running_app_candidate_matches("workbuddy", ai, signature));
     }
 }
