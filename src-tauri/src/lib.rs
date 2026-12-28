@@ -6,6 +6,7 @@
 #[path = "../../crates/cockpit-core/src/modules/codex_cua_proxy.rs"]
 mod codex_cua_proxy;
 mod commands;
+mod custom_css;
 pub mod error;
 mod models;
 mod modules;
@@ -505,6 +506,7 @@ pub fn run() {
                 logger::log_warn(&format!("[Window] 单实例唤起恢复主窗口失败: {}", err));
             }
         }))
+        .on_page_load(custom_css::apply)
         .setup(move |app| {
             modules::qoder_oauth::set_account_proxy_resolver(modules::platform_account_proxy::qoder_request_proxy);
             info!("Cockpit Tools 启动...");
