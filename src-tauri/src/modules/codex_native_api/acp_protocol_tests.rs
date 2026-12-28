@@ -41,6 +41,32 @@ fn acp_same_turn_agent_steering_requires_a_verified_append() {
         continuation::appended_agent_message(saved, &items, body, &source)
     };
     assert!(!accepts(&saved, &body));
+
+    // A restored tool result can already be part of the interrupted history.
+    let mut after_tool = body.clone();
+    after_tool["input"].as_array_mut().unwrap().extend([
+        json!({"type":"function_call","call_id":"b","name":"view_image","arguments":"{}"}),
+        json!({"type":"function_call_output","call_id":"b","output":"image result"}),
+        json!({"type":"reasoning","summary":[]}),
+        agent("steer"),
+    ]);
+    let receipt_items = protocol::input_items(&after_tool).unwrap();
+    let mut restored = saved.clone();
+    assert!(!accepts(&restored, &after_tool));
+    restored
+        .history
+        .extend(receipt_items[5..7].iter().map(|v| history_item(&semantic(v))));
+    assert!(!continuation::independent_message(&receipt_items));
+    assert!(accepts(&restored, &after_tool));
+    let (_, prompt) = protocol::recovery_turn(&receipt_items).unwrap();
+    assert_eq!(protocol::user_prompt(prompt).unwrap(), "steer");
+    assert!(protocol::tool_results(prompt).unwrap().is_empty());
+    let mut changed = after_tool.clone();
+    changed["input"][6]["output"] = json!("different");
+    assert!(!accepts(&restored, &changed));
+    after_tool["input"].as_array_mut().unwrap().remove(6);
+    assert!(!accepts(&restored, &after_tool));
+
     body["input"].as_array_mut().unwrap().extend([
         agent("steer"),
         json!({"role":"developer","content":"runtime update"}),
