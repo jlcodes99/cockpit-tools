@@ -906,20 +906,6 @@ pub fn get_default_codebuddy_cn_state_db_path() -> Option<PathBuf> {
 
 use super::buddy_desktop_session::{parse_local_access_token, DesktopFields};
 
-fn normalize_local_codebuddy_cn_token(token: &str) -> Option<String> {
-    let trimmed = token.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Some((_, suffix)) = trimmed.split_once('+') {
-        let suffix = suffix.trim();
-        if !suffix.is_empty() {
-            return Some(suffix.to_string());
-        }
-    }
-    Some(trimmed.to_string())
-}
-
 fn extract_local_codebuddy_cn_token_parts(token: &str) -> Option<(Option<String>, String)> {
     let trimmed = token.trim();
     if trimmed.is_empty() {
@@ -1046,13 +1032,17 @@ fn parse_client_session(secret: &str) -> Result<CodebuddyOAuthCompletePayload, S
         return Err("本地 CodeBuddy 登录信息解析失败: 未找到 access token".to_string());
     };
 
-    let Some((uid_from_token, normalized_token)) =
+    // The nested grant is opaque. Only legacy sessions encode a UID in
+    // front of the token, and the token itself can contain more '+' signs.
+    let (uid_from_token, access_token) = if parsed_json
+        .as_ref()
+        .and_then(super::buddy_desktop_session::nested_access)
+        .is_some()
+    {
+        (None, raw_token)
+    } else {
         extract_local_codebuddy_cn_token_parts(&raw_token)
-    else {
-        return Err("本地 CodeBuddy 登录信息解析失败：access token 无效".to_string());
-    };
-    let Some(access_token) = normalize_local_codebuddy_cn_token(&normalized_token) else {
-        return Err("本地 CodeBuddy 登录信息解析失败: access token 为空".to_string());
+            .ok_or_else(|| "本地 CodeBuddy 登录信息解析失败：access token 无效".to_string())?
     };
 
     let payload = build_local_import_payload(access_token, parsed_json, uid_from_token);
@@ -1375,6 +1365,36 @@ mod cn_session_tests {
             "created_at":1, "last_used":1
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn cn_round_trip_preserves_plus_signs_in_native_and_converted_grants() {
+        for raw in [
+            None,
+            Some(serde_json::json!({
+                "account":{"uid":"user","enterpriseId":"team"},
+                "auth":{"accessToken":"old","refreshToken":"old-refresh"}
+            })),
+        ] {
+            let mut account = fixture();
+            account.auth_raw = raw;
+            account.access_token = "part+middle+end".into();
+            let session = parse_client_session(&build_default_client_session_json(&account)).unwrap();
+            assert_eq!(session.uid, account.uid);
+            assert_eq!(session.enterprise_id, account.enterprise_id);
+            assert_eq!(session.access_token, account.access_token);
+            assert_eq!(session.refresh_token, account.refresh_token);
+        }
+    }
+
+    #[test]
+    fn cn_legacy_uid_prefix_is_removed_only_once() {
+        for secret in ["user+part+middle+end", r#"{"accessToken":"user+part+middle+end"}"#] {
+            let session = parse_client_session(secret).unwrap();
+            assert_eq!(session.uid.as_deref(), Some("user"));
+            assert_eq!(session.access_token, "part+middle+end");
+        }
+        assert!(parse_client_session("user+").is_err());
     }
 
     #[test]

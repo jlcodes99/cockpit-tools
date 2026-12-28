@@ -11,7 +11,7 @@ fn field<'a>(obj: &'a Value, keys: &[&str]) -> Option<&'a str> {
     })
 }
 
-fn nested_access(obj: &Value) -> Option<&str> {
+pub(super) fn nested_access(obj: &Value) -> Option<&str> {
     field(obj.get("auth")?, &["accessToken", "access_token"])
 }
 
