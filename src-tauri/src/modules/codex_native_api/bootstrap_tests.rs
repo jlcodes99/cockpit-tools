@@ -646,15 +646,30 @@ async fn gpt_handoff_after_acp_compaction_never_forwards_tool_data_or_live_refer
 #[tokio::test]
 async fn reasoning_only_http_preserves_usage_and_never_replays() {
     for stream in [false, true] {
-        for chat in [false, true] {
+        for endpoint in ["responses", "chat/completions", "messages"] {
             let event = json!({"type":"response.completed","response":{
                 "id":"resp_empty","status":"completed","output":[{"type":"reasoning","summary":[]}],
-                "usage":{"input_tokens":3,"output_tokens":14,"total_tokens":17}
+                "usage":{"input_tokens":3,"output_tokens":14,"total_tokens":17,
+                    "output_tokens_details":{"reasoning_tokens":12}}
             }});
-            let (host, status, body) = run_request(2, vec![created(),event],1,false,stream,0,chat).await;
-            assert_eq!(status, if stream { 200 } else { 502 }, "{body}");
-            assert!(body.contains("empty_response_output") || body.contains("without a visible answer"), "{body}");
-            assert!(!body.contains("response.completed") && !body.contains("\"finish_reason\":\"stop\""), "{body}");
+            let request = match endpoint {
+                "responses" => json!({"model":"model","input":[],"stream":stream}),
+                _ => json!({"model":"model","messages":[{"role":"user","content":"test"}],
+                    "max_tokens":128,"stream":stream}),
+            };
+            let (host, status, body) = run_endpoint(2, vec![created(),event],1,false,0,endpoint,request).await;
+            assert_eq!(status, if stream { 200 } else { 502 }, "{endpoint}: {body}");
+            assert!(body.contains("empty_response_output") || body.contains("without a visible answer"), "{endpoint}: {body}");
+            // Only the upstream diagnostic may mention completion. The downstream
+            // response must still fail and must never carry a successful stop.
+            assert!(!body.contains(r#""type":"response.completed""#)
+                && !body.contains("event: response.completed")
+                && !body.contains(r#""finish_reason":"stop""#)
+                && !body.contains("message_stop"), "{endpoint}: {body}");
+            assert!(body.contains(r#""upstream_event":"response.completed""#)
+                && body.contains(r#""upstream_status":"completed""#)
+                && body.contains(r#""upstream_usage""#)
+                && body.contains(r#""reasoning_tokens":12"#), "{endpoint}: {body}");
             assert_eq!(host.requests.lock().unwrap().len(),1);
             let reports = host.reports.lock().unwrap();
             assert_eq!(reports.len(),1);
