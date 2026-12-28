@@ -642,6 +642,15 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
     }),
   }),
   createClaudeApiProviderPreset({
+    id: 'rawmodels',
+    name: 'RawModels',
+    baseUrl: 'https://www.rawmodels.ai',
+    website: 'https://www.rawmodels.ai/docs/claude-code',
+    apiKeyUrl: 'https://www.rawmodels.ai/settings/api-keys',
+    modelCatalog: ['glm-5.3-raw', 'deepseek-v4.1-flash-uncensored'],
+    extraEnv: modelEnv('glm-5.3-raw'),
+  }),
+  createClaudeApiProviderPreset({
     id: 'impact-relay',
     name: 'Impact Relay',
     baseUrl: 'https://api.impact-relay.com',
