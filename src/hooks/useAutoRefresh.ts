@@ -826,8 +826,15 @@ export function useAutoRefresh() {
             },
           ];
 
+          const toCanonicalPlatformId = (descriptorKey: string): string => {
+            if (descriptorKey === 'claude') return 'claude_manager';
+            if (descriptorKey === 'ghcp') return 'github-copilot';
+            return descriptorKey;
+          };
+
           const tasks: AutoRefreshSchedulerTask[] = [];
           for (const descriptor of descriptors) {
+            const canonicalPlatformId = toCanonicalPlatformId(descriptor.key);
             if (descriptor.intervalMinutes > 0) {
               console.log(`[AutoRefresh] ${descriptor.label} 已启用: 每 ${descriptor.intervalMinutes} 分钟`);
               tasks.push({
@@ -835,7 +842,7 @@ export function useAutoRefresh() {
                 label: `${descriptor.label} 全量刷新`,
                 intervalMs: minutesToMs(descriptor.intervalMinutes),
                 // 平台被禁用时跳过一切活动（隐藏只影响显示）
-                shouldSkip: () => isPlatformDisabled(descriptor.key),
+                shouldSkip: () => isPlatformDisabled(canonicalPlatformId),
                 run: () =>
                   executeWithGuard(
                     descriptor.fullRefreshingRef,
@@ -855,7 +862,7 @@ export function useAutoRefresh() {
                 label: `${descriptor.label} 当前账号刷新`,
                 intervalMs: minutesToMs(descriptor.currentMinutes),
                 shouldSkip: () =>
-                  descriptor.fullRefreshingRef.current || isPlatformDisabled(descriptor.key),
+                  descriptor.fullRefreshingRef.current || isPlatformDisabled(canonicalPlatformId),
                 run: () =>
                   executeWithGuard(
                     descriptor.currentRefreshingRef,

@@ -1251,7 +1251,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
       await store.fetchAccounts();
       setMessage({
         text: t('claude.desktopOAuth.importSuccess', 'Claude 登录态已导入：{{name}}', {
-          name: account.email,
+          name: maskAccountText(getClaudeAccountDisplayEmail(account)),
         }),
       });
       guideAdded('claude_manager', account);
