@@ -53,15 +53,17 @@ fn tool_description<'a>(
     )))
 }
 
-fn limit() -> ServiceError {
-    ServiceError::new(
-        400,
-        "workbuddy_delegate_limit",
-        "WorkBuddy delegate protocol limit exceeded",
-    )
+pub(super) const LIMIT_CODE: &str = "acp_delegate_limit";
+
+fn limit(field: &'static str, actual: impl std::fmt::Display, maximum: impl std::fmt::Display) -> ServiceError {
+    // Only static field names and counters reach logs, never prompts or tool arguments.
+    let message = format!("ACP protocol limit exceeded: {field}={actual} (maximum {maximum})");
+    crate::modules::logger::log_codex_api_warn(&message);
+    ServiceError::new(400, LIMIT_CODE, message)
 }
+
 fn bounded(value: &Value) -> Result<(), ServiceError> {
-    bounded_input(value, MAX_BYTES)
+    bounded_input(value, "tool.bytes", MAX_BYTES)
 }
 
 // Both ACP adapters accept one JSON string around the tool input object.
@@ -79,11 +81,14 @@ fn decode_delegate_input<'a>(params: &'a Value, path: &str) -> Result<Cow<'a, Va
     Ok(Cow::Owned(normalized))
 }
 
-fn bounded_input(value: &Value, bytes: usize) -> Result<(), ServiceError> {
+fn bounded_input(value: &Value, field: &'static str, bytes: usize) -> Result<(), ServiceError> {
     fn walk(v: &Value, depth: usize, nodes: &mut usize) -> Result<(), ServiceError> {
         *nodes += 1;
-        if depth > MAX_DEPTH || *nodes > MAX_NODES {
-            return Err(limit());
+        if depth > MAX_DEPTH {
+            return Err(limit("depth", depth, MAX_DEPTH));
+        }
+        if *nodes > MAX_NODES {
+            return Err(limit("nodes", *nodes, MAX_NODES));
         }
         match v {
             Value::Array(a) => {
@@ -101,8 +106,9 @@ fn bounded_input(value: &Value, bytes: usize) -> Result<(), ServiceError> {
         Ok(())
     }
     walk(value, 0, &mut 0)?;
-    if super::request_metrics::json_bytes(value) > bytes {
-        return Err(limit());
+    let actual = super::request_metrics::json_bytes(value);
+    if actual > bytes {
+        return Err(limit(field, actual, bytes));
     }
     Ok(())
 }
@@ -430,7 +436,7 @@ impl ToolCatalog {
                     only(o, &["type", "syntax", "definition"])?;
                     let grammar = format["definition"].as_str().unwrap_or_default();
                     if grammar.len() > 16_384 {
-                        return Err(limit());
+                        return Err(limit("grammar.bytes", grammar.len(), 16_384));
                     }
                     exec_grammar = name == "exec";
                     if grammar.is_empty() || (exec_grammar && !codex_exec_grammar(grammar)) {
@@ -769,16 +775,16 @@ impl Decimal {
             .ok_or_else(|| invalid("Schema bound must be a number"))?
             .to_string();
         if n.len() > 256 {
-            return Err(limit());
+            return Err(limit("number.bytes", n.len(), 256));
         }
         let negative = n.starts_with('-');
         let unsigned = n.trim_start_matches('-');
         let (mantissa, exp) = match unsigned.split_once(['e', 'E']) {
-            Some((m, e)) => (m, e.parse::<i32>().map_err(|_| limit())?),
+            Some((m, e)) => (m, e.parse::<i32>().map_err(|_| limit("number.absolute_exponent", ">2147483647", 4096))?),
             None => (unsigned, 0),
         };
         if !(-4096..=4096).contains(&exp) {
-            return Err(limit());
+            return Err(limit("number.absolute_exponent", exp.unsigned_abs() as usize, 4096));
         }
         let fraction = mantissa.split_once('.').map_or(0, |(_, f)| f.len());
         let mut digits = mantissa.replace('.', "").trim_start_matches('0').to_owned();
@@ -901,7 +907,7 @@ fn check_schema(root: &Value) -> Result<(), ServiceError> {
 }
 
 fn check_schema_for(root: &Value, tool: Option<&str>) -> Result<(), ServiceError> {
-    bounded(root)?;
+    bounded_input(root, "schema.bytes", MAX_BYTES)?;
     fn check<'a>(
         root: &'a Value,
         value: &'a Value,
@@ -912,8 +918,11 @@ fn check_schema_for(root: &Value, tool: Option<&str>) -> Result<(), ServiceError
         references: &mut BTreeSet<String>,
     ) -> Result<(), ServiceError> {
         *nodes += 1;
-        if depth > MAX_DEPTH || *nodes > MAX_SCHEMA_NODES {
-            return Err(limit());
+        if depth > MAX_DEPTH {
+            return Err(limit("schema.depth", depth, MAX_DEPTH));
+        }
+        if *nodes > MAX_SCHEMA_NODES {
+            return Err(limit("schema.nodes", *nodes, MAX_SCHEMA_NODES));
         }
         if value.is_boolean() {
             return Ok(());
@@ -1074,8 +1083,11 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
         steps: &mut usize,
     ) -> Result<(), ServiceError> {
         *steps += 1;
-        if depth > MAX_DEPTH || *steps > MAX_STEPS {
-            return Err(limit());
+        if depth > MAX_DEPTH {
+            return Err(limit("schema.depth", depth, MAX_DEPTH));
+        }
+        if *steps > MAX_STEPS {
+            return Err(limit("validation.steps", *steps, MAX_STEPS));
         }
         let mismatch = || invalid("Delegate input does not match its declared schema");
         if schema == &Value::Bool(true) {
@@ -1141,7 +1153,7 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
                 for alternative in alternatives {
                     match validate(root, alternative, value, depth + 1, steps) {
                         Ok(()) => matches += 1,
-                        Err(e) if e.code == "workbuddy_delegate_limit" => return Err(e),
+                        Err(e) if e.code == LIMIT_CODE => return Err(e),
                         Err(_) => {}
                     }
                 }
@@ -1156,7 +1168,7 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
         if let Some(negated) = schema.get("not") {
             match validate(root, negated, value, depth + 1, steps) {
                 Ok(()) => return Err(mismatch()),
-                Err(e) if e.code == "workbuddy_delegate_limit" => return Err(e),
+                Err(e) if e.code == LIMIT_CODE => return Err(e),
                 Err(_) => {}
             }
         }
@@ -1204,13 +1216,13 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
             }
             if schema.get("uniqueItems") == Some(&Value::Bool(true)) {
                 if array.len() > 512 {
-                    return Err(limit());
+                    return Err(limit("uniqueItems.length", array.len(), 512));
                 }
                 for i in 0..array.len() {
                     for other in &array[..i] {
                         *steps += 1;
                         if *steps > MAX_STEPS {
-                            return Err(limit());
+                            return Err(limit("validation.steps", *steps, MAX_STEPS));
                         }
                         if same_json(&array[i], other)? {
                             return Err(mismatch());
@@ -1268,12 +1280,13 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
                     if number.exponent < divisor.exponent {
                         return Err(mismatch());
                     }
-                    let denominator = divisor.digits.parse::<u64>().map_err(|_| limit())?;
+                    let denominator = divisor.digits.parse::<u64>()
+                        .map_err(|_| limit("multipleOf.significand", ">18446744073709551615", u64::MAX))?;
                     let mut remainder = 0_u128;
                     for digit in number.digits.bytes() {
                         *steps += 1;
                         if *steps > MAX_STEPS {
-                            return Err(limit());
+                            return Err(limit("validation.steps", *steps, MAX_STEPS));
                         }
                         remainder =
                             (remainder * 10 + u128::from(digit - b'0')) % u128::from(denominator);
@@ -1284,7 +1297,7 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
                         }
                         *steps += 1;
                         if *steps > MAX_STEPS {
-                            return Err(limit());
+                            return Err(limit("validation.steps", *steps, MAX_STEPS));
                         }
                         remainder = remainder * 10 % u128::from(denominator);
                     }
@@ -1430,8 +1443,13 @@ pub(super) fn additional_tools(item: &Value) -> bool {
 pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
     // Tool schemas are checked individually, independent of the size of
     // the chat history. Retain the transport budget for the whole request.
-    if super::request_metrics::json_bytes(body) > ACP_INPUT_BYTES { return Err(limit()); }
-    if let Some(input) = body.get("input") { bounded_input(input, ACP_INPUT_BYTES)?; }
+    let request_bytes = super::request_metrics::json_bytes(body);
+    if request_bytes > ACP_INPUT_BYTES {
+        return Err(limit("request.bytes", request_bytes, ACP_INPUT_BYTES));
+    }
+    if let Some(input) = body.get("input") {
+        bounded_input(input, "input.bytes", ACP_INPUT_BYTES)?;
+    }
     let input = body
         .get("input")
         .ok_or_else(|| invalid("Responses input is required"))?;
@@ -1508,8 +1526,9 @@ pub(super) fn tool_results(items: &[Value]) -> Result<Vec<(String, Value)>, Serv
     }
     Ok(results)
 }
+#[cfg(test)]
 pub(super) fn user_prompt(items: &[Value]) -> Result<String, ServiceError> {
-    bounded(&Value::Array(items.to_vec()))?;
+    bounded_input(&Value::Array(items.to_vec()), "input.bytes", ACP_INPUT_BYTES)?;
     let mut parts = Vec::new();
     for item in items {
         check_item(item)?;
@@ -1672,9 +1691,9 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
         .map(str::len)
         .sum();
     if image_bytes > MAX_IMAGE_BYTES {
-        return Err(limit());
+        return Err(limit("response.image_bytes", image_bytes, MAX_IMAGE_BYTES));
     }
-    bounded_input(document, MAX_BYTES + image_bytes)?;
+    bounded_input(document, "response.bytes", MAX_BYTES + image_bytes)?;
     let wire_limit = MAX_EVENT_TEXT_BYTES + image_bytes * 2;
     let without = |value: &Value, key: &str| Value::Object(
         value.as_object().unwrap().iter()
@@ -1816,7 +1835,7 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
         serde_json::to_writer(&mut output, &frame).map_err(|_| invalid("Invalid response event"))?;
         output.extend_from_slice(b"\n\n");
         if output.len() > wire_limit {
-            return Err(limit());
+            return Err(limit("events.bytes", output.len(), wire_limit));
         }
     }
     String::from_utf8(output).map_err(|_| invalid("Invalid response event"))
@@ -1825,6 +1844,27 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
 #[cfg(test)]
 mod client_input_tests {
     use super::*;
+
+    #[test]
+    fn acp_limits_distinguish_history_from_tools_and_report_only_measurements() {
+        let history = json!({"model":"antigravity/gemini-4-neon","input":[
+            {"type":"function_call_output","call_id":"c","output":"x".repeat(MAX_BYTES + 1)},
+            {"role":"user","content":"next"}
+        ]});
+        let items = input_items(&history).unwrap();
+        assert_eq!(user_prompt(&items).unwrap(), "next");
+        let payload = json!({"private":"x".repeat(MAX_BYTES + 1)});
+        let err = bounded(&payload).unwrap_err();
+        assert_eq!((err.status, err.code), (400, LIMIT_CODE));
+        assert_eq!(err.message, format!("ACP protocol limit exceeded: tool.bytes={} (maximum {MAX_BYTES})",
+            super::super::request_metrics::json_bytes(&payload)));
+        let nodes = Value::Array(vec![Value::Null; MAX_NODES]);
+        let err = bounded(&nodes).unwrap_err();
+        assert!(err.message.contains("nodes=32769 (maximum 32768)"));
+        let schema = json!({"enum":[1,2,3]});
+        let err = bounded_input(&schema, "schema.bytes", 2).unwrap_err();
+        assert_eq!(err.message, "ACP protocol limit exceeded: schema.bytes=16 (maximum 2)");
+    }
 
     fn assert_automation_turn(model: &str) {
         let text = "<heartbeat><instructions>probe</instructions></heartbeat>";

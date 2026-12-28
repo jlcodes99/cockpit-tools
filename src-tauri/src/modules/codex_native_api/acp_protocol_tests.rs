@@ -1151,7 +1151,7 @@ fn acp_image_stream_keeps_the_text_budget_for_other_fields() {
     for items in [vec![message.clone()], vec![image, message]] {
         let document = protocol::response_document("resp_image", "fixture", items);
         let err = protocol::response_events(&document).unwrap_err();
-        assert_eq!(err.code, "workbuddy_delegate_limit");
+        assert_eq!(err.code, protocol::LIMIT_CODE);
     }
 }
 

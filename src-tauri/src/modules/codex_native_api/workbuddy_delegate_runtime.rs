@@ -2069,7 +2069,7 @@ impl Actor {
                             entry.catalog.route_call(&request, &call_id, &core.discovered, mcp)
                         ) {
                             Ok(item) => item,
-                            Err(error) if matches!(error.code, "workbuddy_delegate_invalid" | "workbuddy_delegate_limit") => {
+                            Err(error) if matches!(error.code, "workbuddy_delegate_invalid" | protocol::LIMIT_CODE) => {
                                 self.outgoing.try_send(json!({
                                     "jsonrpc":"2.0","id":rpc_id,
                                     "result":{"status":"error","error":{"message":error.message}}
