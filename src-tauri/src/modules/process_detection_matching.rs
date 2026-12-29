@@ -3322,6 +3322,47 @@ pub fn resolve_workbuddy_pid(last_pid: Option<u32>, user_data_dir: Option<&str>)
     resolve_workbuddy_pid_from_entries(last_pid, user_data_dir, &entries)
 }
 
+/// Whether a WorkBuddy desktop client is running.
+///
+/// The configured launch path is the primary signal, but it is also the most
+/// fragile one: a stale or wrong path in the settings makes the probe return
+/// nothing even though the client is running. Session ownership must not
+/// depend on it — believing that the client is gone lets Cockpit take over
+/// the shared OAuth session, and the next rotation invalidates the token the
+/// client is still using, which makes the client log itself out.
+pub fn workbuddy_desktop_is_running() -> bool {
+    if resolve_workbuddy_pid(None, None).is_some() {
+        return true;
+    }
+    any_workbuddy_desktop_process_running()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn any_workbuddy_desktop_process_running() -> bool {
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+    );
+    system
+        .processes()
+        .values()
+        .any(|process| process.exe().is_some_and(is_workbuddy_desktop_executable))
+}
+
+#[cfg(target_os = "macos")]
+fn any_workbuddy_desktop_process_running() -> bool {
+    let Ok(output) = Command::new("ps").args(["-axo", "pid,command"]).output() else {
+        return false;
+    };
+    String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+        line.split_whitespace()
+            .skip(1)
+            .any(|token| is_workbuddy_desktop_executable(std::path::Path::new(token)))
+    })
+}
+
 /// MiniMax Code 进程探测。
 ///
 /// exe 路径用于识别进程；每个托管实例启动时带独立的 `--user-data-dir`

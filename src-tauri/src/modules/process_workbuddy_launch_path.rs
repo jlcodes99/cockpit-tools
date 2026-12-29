@@ -22,6 +22,27 @@ fn workbuddy_bundle_is_international(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "windows")]
+const WORKBUDDY_PRODUCT_MANIFEST: &str = "resources/app.asar.unpacked/cli/product.json";
+
+/// The product manifest sits at the product root, but the installation tree
+/// also ships vendored helpers (CLI wrappers, sandbox binaries, upgraders)
+/// several directories below that root. Looking only at the executable's
+/// direct parent therefore misses the manifest of every nested helper and
+/// lets the international (AI) build pass as the domestic one.
+#[cfg(target_os = "windows")]
+const WORKBUDDY_PRODUCT_MANIFEST_MAX_DEPTH: usize = 10;
+
+#[cfg(target_os = "windows")]
+fn workbuddy_product_manifest(executable: &Path) -> Option<std::path::PathBuf> {
+    let parent = executable.parent()?;
+    parent
+        .ancestors()
+        .take(WORKBUDDY_PRODUCT_MANIFEST_MAX_DEPTH)
+        .map(|ancestor| ancestor.join(WORKBUDDY_PRODUCT_MANIFEST))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(target_os = "windows")]
 fn workbuddy_product_is_international(executable: &Path) -> bool {
     use std::io::{BufReader, Read};
 
@@ -32,10 +53,9 @@ fn workbuddy_product_is_international(executable: &Path) -> bool {
         product_name: String,
         application_name: String,
     }
-    let Some(parent) = executable.parent() else {
+    let Some(metadata) = workbuddy_product_manifest(executable) else {
         return false;
     };
-    let metadata = parent.join("resources/app.asar.unpacked/cli/product.json");
     let Ok(file) = std::fs::File::open(metadata) else {
         return false;
     };
@@ -102,8 +122,24 @@ fn select_workbuddy_launch_path(
         validate_workbuddy_app_path(Path::new(custom))?;
         let executable = resolve_workbuddy_macos_exec_path(custom)
             .ok_or_else(|| app_path_missing_error("workbuddy"))?;
-        if !workbuddy_install_is_international(&executable) {
+        // Vendored helpers (CLI wrappers, sandbox binaries, upgraders) live in
+        // the same installation tree as the client, but none of them can host a
+        // desktop session. Starting one leaves the real client running with the
+        // previous account, so the account switch never reaches the client.
+        // Only the Windows tree ships such nested helpers; the macOS bundle is
+        // resolved through its own `.app` handling.
+        #[cfg(target_os = "windows")]
+        let is_desktop = is_workbuddy_desktop_executable(&executable);
+        #[cfg(not(target_os = "windows"))]
+        let is_desktop = true;
+        if is_desktop && !workbuddy_install_is_international(&executable) {
             return Ok(executable);
+        }
+        if !is_desktop {
+            crate::modules::logger::log_warn(&format!(
+                "[WorkBuddy Resolve] 配置的启动路径不是 WorkBuddy 客户端，改用自动检测：{}",
+                executable.display()
+            ));
         }
     }
     detect().ok_or_else(|| app_path_missing_error("workbuddy"))
@@ -141,4 +177,85 @@ fn workbuddy_acp_children_are_not_desktop_sessions() {
     assert!(workbuddy_acp_launcher(r#"WorkBuddy.exe "C:\User Data\providers\cockpit\workbuddy\id\launch.cjs""#));
     assert!(workbuddy_acp_launcher("/Applications/WorkBuddy /tmp/profile/launcher.cjs"));
     assert!(!workbuddy_acp_launcher("/Applications/WorkBuddy --user-data-dir=/tmp/desktop"));
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod workbuddy_product_manifest_tests {
+    use super::*;
+
+    fn write_product_manifest(root: &Path, body: &str) {
+        let dir = root.join("resources/app.asar.unpacked/cli");
+        std::fs::create_dir_all(&dir).expect("create product dir");
+        std::fs::write(dir.join("product.json"), body).expect("write product.json");
+    }
+
+    fn write_vendor_binary(root: &Path, name: &str) -> PathBuf {
+        let dir = root.join("resources/app.asar.unpacked/cli/vendor/sandbox/5.12.11");
+        std::fs::create_dir_all(&dir).expect("create vendor dir");
+        let binary = dir.join(name);
+        std::fs::write(&binary, b"").expect("write vendor binary");
+        binary
+    }
+
+    #[test]
+    fn nested_vendor_binary_is_recognized_as_the_international_product() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let root = temp.path().join("versions/5.12.5");
+        std::fs::create_dir_all(&root).expect("create version dir");
+        write_product_manifest(
+            &root,
+            r#"{"productName":"WorkBuddy AI","applicationName":"workbuddy-ai","isOversea":true}"#,
+        );
+        let binary = write_vendor_binary(&root, "betterleaks.exe");
+
+        assert!(workbuddy_product_is_international(&binary));
+        assert!(workbuddy_install_is_international(&binary));
+    }
+
+    #[test]
+    fn nested_vendor_binary_of_the_domestic_product_stays_domestic() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let root = temp.path().join("versions/5.13.2");
+        std::fs::create_dir_all(&root).expect("create version dir");
+        write_product_manifest(
+            &root,
+            r#"{"productName":"WorkBuddy","applicationName":"WorkBuddy"}"#,
+        );
+        let binary = write_vendor_binary(&root, "betterleaks.exe");
+
+        assert!(!workbuddy_product_is_international(&binary));
+        assert!(!workbuddy_install_is_international(&binary));
+    }
+
+    #[test]
+    fn desktop_binary_beside_the_manifest_resolves_to_that_manifest() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let root = temp.path().join("versions/5.13.2");
+        std::fs::create_dir_all(&root).expect("create version dir");
+        write_product_manifest(&root, r#"{"productName":"WorkBuddy"}"#);
+        let binary = root.join("WorkBuddy-app.exe");
+        std::fs::write(&binary, b"").expect("write desktop binary");
+        let expected = root.join("resources/app.asar.unpacked/cli/product.json");
+
+        assert_eq!(
+            workbuddy_product_manifest(&binary).as_deref(),
+            Some(expected.as_path())
+        );
+        assert!(!workbuddy_product_is_international(&binary));
+    }
+
+    #[test]
+    fn manifest_beyond_the_search_depth_is_not_picked_up() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let root = temp.path().join("versions/5.13.2");
+        std::fs::create_dir_all(&root).expect("create version dir");
+        write_product_manifest(&root, r#"{"productName":"WorkBuddy AI","isOversea":true}"#);
+        let deep = root.join(
+            "resources/app.asar.unpacked/cli/vendor/sandbox/5.12.11/nested/deeper/deepest/extra1/extra2/tool.exe",
+        );
+        std::fs::create_dir_all(deep.parent().expect("vendor dir")).expect("create vendor dir");
+        std::fs::write(&deep, b"").expect("write vendor binary");
+
+        assert!(!workbuddy_product_is_international(&deep));
+    }
 }
