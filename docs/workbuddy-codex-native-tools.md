@@ -55,6 +55,33 @@ Cockpit first uses the conversation supplied by the client. A managed loopback c
 
 For other API Service clients, keep the same API key scope and original thread ID or send the latest response ID. The gateway keeps a bounded, locally encrypted transcript per conversation for these clients. It can include prompts, replies, attachments and tool results. The encryption key is local. Native CLI working files can also contain conversation content. If both the available history and the previous session are missing, an ID alone cannot reconstruct the conversation.
 
+### Controlling local ACP capacity
+
+In **API Service → Routing options → ACP sessions**, the local listener shares a
+pool of CLI sessions between WorkBuddy and Antigravity. Ordinary GPT requests
+are not counted here. A resident session can be idle, executing, or waiting for
+a tool result. Keeping a CLI warm uses memory but does not consume an execution
+slot between requests.
+
+- Set **resident** and **executing** limits independently (1–64, both initially
+  8). Execution cannot exceed residency. Reducing a limit lets active work finish.
+- A platform limit of 0 uses the shared execution ceiling. For example, with
+  12 execution slots and a WorkBuddy cap of 10, WorkBuddy alone cannot occupy
+  the last two. A pending tool can still require a resident slot.
+- Per-account concurrency comes from the existing routing setting, with member
+  overrides taking precedence. A blank override inherits; 0 removes only the
+  account cap. Independent requests can use another eligible member when one
+  is busy. An explicit member, an existing conversation or Single Account mode
+  does not move to a different member just to bypass a busy slot.
+- The capacity queue uses the routing wait time (0: no wait) and holds at most
+  100 waiters. This is separate from serialization of turns on the same thread.
+  Local capacity errors do not mean that the provider quota is exhausted.
+- WorkBuddy and Antigravity retain idle sessions for 15 and 60 minutes by
+  default. Zero retires an acknowledged idle session at the next idle check.
+  **Release idle** retires only safe, idle sessions, not pending tool requests
+  or undelivered replies. Process teardown is asynchronous. The next turn may
+  need to reload a checkpoint.
+
 ### Context and storage
 
 When rebuilding a long conversation, Cockpit reserves space for your latest request and sends recent messages with excerpts of tool activity. A missing older attachment does not block a new text question. A single message or tool result too large for the 8 MiB recovery cache keeps a text excerpt when possible. The cache can still lose older records as a conversation grows.

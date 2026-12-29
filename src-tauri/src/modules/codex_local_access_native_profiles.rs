@@ -351,8 +351,8 @@ async fn native_start_profile_listener(
     host.profile_dir = Some(profile.to_path_buf());
     let host = Arc::new(host);
     let source = Arc::downgrade(&host);
-    let handle = native_api::start(
-        address, host, native_profile_identity_path(profile, runtime_id)?, options,
+    let handle = native_api::start_with_acp(
+        address, host, native_profile_identity_path(profile, runtime_id)?, options, Some(collection),
     ).await?;
     Ok((handle, source))
 }

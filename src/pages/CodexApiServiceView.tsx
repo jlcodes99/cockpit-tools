@@ -18,6 +18,7 @@ import { formatAccountPoolHealthDetail, summarizeAccountPoolHealth } from "../co
 import { CodexPoolAccountCard } from "../components/codex/CodexPoolAccountCard";
 import { CodexPoolAccountConcurrency } from "../components/codex/CodexPoolAccountConcurrency";
 import { CodexLargeUploadQueue } from "../components/codex/CodexLargeUploadQueue";
+import { CodexAcpSessions } from "../components/codex/CodexAcpSessions";
 import { CodexPoolQuotaFloor } from "../components/codex/CodexPoolQuotaFloor";
 import { CodexModelPriceEditor } from "../components/codex/CodexModelPriceEditor";
 import { CodexPoolMemberSpeed } from "../components/codex/CodexPoolMemberSpeed";
@@ -1721,15 +1722,20 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                   <Route size={16} />
                   {t("codex.apiService.routing.optionsTitle", "调度选项")}
                 </h2>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => void handleSaveRoutingOptions()}
-                  disabled={busy || routingSaving || !collection}
-                >
-                  <Check size={14} />
-                  {t("codex.apiService.routing.saveOptions", "保存选项")}
-                </button>
+                <div className="codex-api-service-head-actions">
+                  {props.active && routing && collection?.gatewayMode === "native" && (
+                    <CodexAcpSessions disabled={busy || routingSaving} waitMs={collection.accountConcurrencyWaitMs} />
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void handleSaveRoutingOptions()}
+                    disabled={busy || routingSaving || !collection}
+                  >
+                    <Check size={14} />
+                    {t("codex.apiService.routing.saveOptions", "保存选项")}
+                  </button>
+                </div>
               </div>
               <div className="codex-api-service-config-list codex-api-service-routing-form">
                 <label>

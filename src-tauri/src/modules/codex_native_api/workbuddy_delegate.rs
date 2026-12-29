@@ -198,7 +198,44 @@ async fn dispatch_with_retry(
     let mut retry_status = None;
     let antigravity = selection.antigravity_source.is_some();
     let mut stop = state.stop.clone();
+    let (thread, _) = super::identity::acp_ids(&input.headers, &input.body)?;
+    let previous = continuation(state, input, local).await?;
+    let can_balance = selection.shared_model_catalog && !member_required && !compact
+        && previous.is_none() && !has_native_reference(&input.body) && !has_assistant_history(&input.body)
+        && prediction.is_none();
+    let owner = Owner {
+        caller_id: owner_scope(input, local),
+        thread_id: previous.map(|p| p.thread_id).or(thread).unwrap_or_else(|| uuid::Uuid::now_v7().to_string()),
+    };
     loop {
+        let turn = state.workbuddy_delegate.start_pool_turn(&owner, local.is_some(), stop.clone()).await?;
+        // The preceding turn may have selected a peer while we waited. Keep
+        // its owner for deduplication; never override an explicit account.
+        let mut refreshed = false;
+        if turn.waited && !member_required && selection.shared_model_catalog && excluded.is_empty() {
+            if let Some(saved) = continuation(state, input, local).await? {
+                if let Some(member) = saved.preferred.filter(|m| m != &selection.route.account_id) {
+                    selection = Box::pin(refresh_member(state, &input.caller, &model, effort,
+                        &member, antigravity, &excluded)).await?;
+                    refreshed = true;
+                }
+            }
+        }
+        let mut admission = runtime::Admission::new(state.workbuddy_delegate.clone(), owner.clone(), antigravity);
+        let balance = can_balance && !state.workbuddy_delegate.has_owner(&owner);
+        Box::pin(admit_member(state, &mut admission, &mut selection, &input.caller,
+            &model, effort, &excluded, balance)).await?;
+        if admission.waited || (turn.waited && !refreshed) {
+            // A member, key, model or prediction grant may have been revoked
+            // while queued. Revalidate the exact reservation, never redirect it.
+            selection = Box::pin(refresh_member(state, &input.caller, &model, effort,
+                &selection.route.account_id, antigravity, &excluded)).await?;
+        }
+        if admission.waited || turn.waited {
+            if let Some(prediction) = prediction {
+                prediction.check(state, &selection.route).await?;
+            }
+        }
         let current = selection.route.account_id.clone();
         // Restrict just this attempt. A rate-limited pool member must not
         // silently disable capabilities for a subsequent eligible member.
@@ -217,7 +254,8 @@ async fn dispatch_with_retry(
         }
         let shared = selection.shared_model_catalog;
         let retry = retry_status.zip(excluded.first().map(String::as_str));
-        let result = dispatch_inner(state, input, selection, compact, progress, local, retry).await;
+        let result = dispatch_inner(state, input, selection, compact, progress, local, retry, &owner, turn).await;
+        drop(admission);
         let Err(error) = result else { return result };
         if !shared || compact || progress.is_some_and(super::acp_stream::Progress::started)
             || !matches!(error.code, "antigravity_acp_initial_rate_limit" | "acp_pool_member_rejected")
@@ -271,6 +309,82 @@ async fn dispatch_with_retry(
     }
 }
 
+async fn refresh_member(
+    state: &AppState,
+    caller: &super::contract::Caller,
+    model: &str,
+    effort: Option<&str>,
+    member: &str,
+    antigravity: bool,
+    excluded: &[String],
+) -> Result<WorkbuddyDelegateSelection, ServiceError> {
+    let mut stop = state.stop.clone();
+    let lookup = state.host.workbuddy_delegate_route(caller, model, Some(member), true, effort, excluded);
+    let selected = tokio::select! {
+        _ = stop.wait() => return Err(super::lifecycle::stopping_error()),
+        result = tokio::time::timeout(state.options.request_timeout, lookup) => result
+            .map_err(|_| ServiceError::new(504, "workbuddy_grant_timeout", "Timed out checking the queued ACP grant"))??,
+    };
+    selected.filter(|s| s.route.account_id == member && s.antigravity_source.is_some() == antigravity)
+        .ok_or_else(|| ServiceError::new(409, "thread_account_unavailable",
+            "The queued ACP account is no longer available").with_upstream_not_sent(true))
+}
+
+// A busy account is not a failed upstream attempt. Re-run the existing
+// scoped selector only for independent requests; do not modify retry state.
+async fn admit_member(
+    state: &AppState,
+    admission: &mut runtime::Admission,
+    selection: &mut WorkbuddyDelegateSelection,
+    caller: &super::contract::Caller,
+    model: &str,
+    effort: Option<&str>,
+    excluded: &[String],
+    balance: bool,
+) -> Result<(), ServiceError> {
+    let mut stop = state.stop.clone();
+    let mut lookups = 0;
+    while !admission.acquire(&selection.route.account_id, balance, stop.clone()).await? {
+        lookups += 1;
+        if lookups > 64 {
+            return Err(ServiceError::new(429, "account_busy", "Local ACP members are busy")
+                .with_upstream_not_sent(true));
+        }
+        let mut unavailable = admission.busy_members();
+        // A permit may already have been released between the two snapshots.
+        if !unavailable.contains(&selection.route.account_id) {
+            continue;
+        }
+        let busy_count = unavailable.len();
+        // Only exclude accounts that are still saturated or rejected by
+        // the provider. A previously busy member may already be free.
+        unavailable.extend_from_slice(excluded);
+        let lookup = state.host.workbuddy_delegate_route(caller, model, None, false, effort, &unavailable);
+        let peer = tokio::select! {
+            _ = stop.wait() => return Err(super::lifecycle::stopping_error()),
+            result = tokio::time::timeout(admission.lookup_timeout(state.options.request_timeout), lookup) =>
+                result.map_err(|_| ServiceError::new(504, "workbuddy_grant_timeout", "Timed out selecting an available ACP account"))?,
+        };
+        match peer {
+            Ok(Some(next)) if next.shared_model_catalog
+                && next.antigravity_source.is_some() == selection.antigravity_source.is_some()
+                && !unavailable.contains(&next.route.account_id) => {
+                *selection = next;
+                continue;
+            }
+            Err(error) if !matches!(error.code, "workbuddy_acp_model_unavailable"
+                | "antigravity_acp_model_unavailable" | "workbuddy_acp_effort_unavailable"
+                | "antigravity_acp_effort_unavailable" | "workbuddy_delegate_source_unavailable"
+                | "antigravity_acp_source_unavailable") => return Err(error),
+            _ => {}
+        }
+        if admission.acquire_or_wait(&selection.route.account_id, true, Some(&unavailable[..busy_count]), stop.clone()).await? {
+            break;
+        }
+    }
+    Ok(())
+}
+
 async fn dispatch_inner(
     state: &Arc<AppState>,
     input: &mut Input,
@@ -279,6 +393,8 @@ async fn dispatch_inner(
     progress: Option<&super::acp_stream::Progress>,
     local: Option<&LocalProfile>,
     retry: Option<(u16, &str)>,
+    owner: &Owner,
+    turn: runtime::TurnGuard,
 ) -> Result<Response, ServiceError> {
     let expected_base = if selection.antigravity_source.is_some() { "antigravity-acp://native" } else { BASE_URL };
     if selection.route.base_url != expected_base || selection.route.account_id.is_empty() {
@@ -343,7 +459,10 @@ async fn dispatch_inner(
         }
     }
     let mut notice = None;
-    let thread_id = if let Some(previous) = previous {
+    if let Some(previous) = previous {
+        if previous.thread_id != owner.thread_id {
+            return Err(ServiceError::new(409, "workbuddy_continuation_conflict", "The ACP thread changed during admission"));
+        }
         let changed = previous.account_id != selection.route.account_id;
         if (changed && !selection.shared_model_catalog && local.is_none())
             || (!changed && !previous.source_generation.is_empty() && previous.source_generation != selection.source_generation
@@ -361,10 +480,8 @@ async fn dispatch_inner(
                 "acpSwitch.account"
             }));
         }
-        previous.thread_id
-    } else {
-        thread.unwrap_or_else(|| uuid::Uuid::now_v7().to_string())
-    };
+    }
+    let thread_id = owner.thread_id.clone();
     input.tracker.check_quota_before_send()?;
     input.tracker.start_turn()?;
     input.tracker.begin_attempt(if selection.antigravity_source.is_some() {
@@ -403,10 +520,6 @@ async fn dispatch_inner(
     if let Some(progress) = progress {
         progress.queue_notice(notice.clone());
     }
-    let owner = Owner {
-        caller_id: owner_scope(input, local),
-        thread_id,
-    };
     let config = LaunchConfig {
         turn_idle_timeout: super::retry::execution_policy(state).await?.idle_timeout,
         inline_summary,
@@ -424,7 +537,7 @@ async fn dispatch_inner(
     };
     let (document, turn) = state
         .workbuddy_delegate
-        .respond_for_delivery(owner.clone(), config, &input.body, state.stop.clone(), compact, progress,
+        .respond_for_delivery(owner.clone(), turn, config, &input.body, state.stop.clone(), compact, progress,
             &mut |usage| input.tracker.capture_usage(&Some(usage)))
         .await.map_err(|mut error| {
             if let Some(platform) = super::acp_runtime::issue(error.code) {

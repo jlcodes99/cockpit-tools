@@ -6620,6 +6620,26 @@
         "savePolicy": "保存策略",
         "policySaved": "Key 策略已保存"
       },
+      "acpSessions": {
+        "title": "ACP 会话",
+        "scope": "WorkBuddy 与 Antigravity 共用这些名额，不影响普通 GPT 请求。",
+        "resident": "驻留",
+        "executing": "执行中",
+        "waiting": "排队中",
+        "releasable": "可释放",
+        "release": "释放空闲实例",
+        "released": "已释放 {{value}} 个空闲实例",
+        "maxResident": "最大驻留实例数",
+        "maxConcurrent": "总执行并发",
+        "platformMax": "平台并发上限",
+        "idleMinutes": "空闲保留（分钟）",
+        "hint": "平台上限为 0 时沿用总并发；空闲保留为 0 时，完成后立即释放。",
+        "reserve": "例如总并发为 12，WorkBuddy 上限为 10，可为 Antigravity 留出 2 个执行名额。",
+        "tooHigh": "总执行并发不能超过最大驻留实例数。",
+        "loadFailed": "无法读取 ACP 会话状态。",
+        "releaseFailed": "无法释放空闲实例，请刷新后重试。",
+        "stopped": "服务未运行"
+      },
       "largeUpload": {
         "title": "本机大请求队列",
         "thresholdMib": "排队门槛",

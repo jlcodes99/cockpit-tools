@@ -6317,6 +6317,26 @@
         "lastUsed": "Naposledy použito",
         "routingAccounts": "Směrovací účty"
       },
+      "acpSessions": {
+        "title": "Relace ACP",
+        "scope": "WorkBuddy a Antigravity sdílejí tato místa. Běžných požadavků GPT se omezení netýká.",
+        "resident": "V paměti",
+        "executing": "Probíhá",
+        "waiting": "Ve frontě",
+        "releasable": "Lze uvolnit",
+        "release": "Uvolnit nečinné relace",
+        "released": "Uvolněné nečinné relace: {{value}}",
+        "maxResident": "Limit relací v paměti",
+        "maxConcurrent": "Souběžné požadavky",
+        "platformMax": "Limit platformy",
+        "idleMinutes": "Doba nečinnosti (min)",
+        "hint": "Při limitu platformy 0 platí sdílený limit. Při době nečinnosti 0 se relace uvolní ihned po dokončení požadavku.",
+        "reserve": "Pokud z 12 míst povolíte WorkBuddy nejvýše 10, zbydou 2 pro Antigravity.",
+        "tooHigh": "Počet souběžných požadavků nesmí překročit limit relací v paměti.",
+        "loadFailed": "Stav relací ACP se nepodařilo načíst.",
+        "releaseFailed": "Nečinné relace se nepodařilo uvolnit. Obnovte stránku a zkuste to znovu.",
+        "stopped": "Služba je zastavená"
+      },
       "largeUpload": {
         "title": "Místní fronta odesílání",
         "thresholdMib": "Práh fronty",

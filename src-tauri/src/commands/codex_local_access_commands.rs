@@ -393,6 +393,25 @@ pub async fn codex_local_access_update_account_concurrency_limit(
     codex_local_access::update_local_access_account_concurrency_limit(account_id, max_concurrency).await
 }
 
+use crate::models::codex_local_access::{CodexAcpLimits, CodexAcpStatus};
+
+#[tauri::command]
+pub async fn get_codex_local_access_acp_status() -> Result<CodexAcpStatus, String> {
+    codex_local_access::local_access_acp_status(false).await
+}
+
+#[tauri::command]
+pub async fn update_codex_local_access_acp_limits(
+    limits: CodexAcpLimits,
+) -> Result<CodexAcpStatus, String> {
+    codex_local_access::update_local_access_acp_limits(limits).await
+}
+
+#[tauri::command]
+pub async fn release_codex_local_access_acp_idle() -> Result<CodexAcpStatus, String> {
+    codex_local_access::local_access_acp_status(true).await
+}
+
 #[tauri::command]
 pub async fn codex_local_access_update_model_rules(
     model_aliases: Vec<CodexLocalAccessModelAlias>,

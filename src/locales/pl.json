@@ -6317,6 +6317,26 @@
         "lastUsed": "Ostatnie użycie",
         "routingAccounts": "Konta routingu"
       },
+      "acpSessions": {
+        "title": "Sesje ACP",
+        "scope": "WorkBuddy i Antigravity współdzielą te miejsca. Limity nie dotyczą zwykłych żądań GPT.",
+        "resident": "W pamięci",
+        "executing": "W toku",
+        "waiting": "W kolejce",
+        "releasable": "Do zwolnienia",
+        "release": "Zwolnij bezczynne sesje",
+        "released": "Zwolnione bezczynne sesje: {{value}}",
+        "maxResident": "Limit sesji w pamięci",
+        "maxConcurrent": "Równoczesne żądania",
+        "platformMax": "Limit platformy",
+        "idleMinutes": "Czas bezczynności (min)",
+        "hint": "Limit platformy równy 0 oznacza użycie wspólnego limitu. Przy czasie bezczynności 0 sesja jest zwalniana od razu po zakończeniu żądania.",
+        "reserve": "Przy 12 miejscach ograniczenie WorkBuddy do 10 pozostawia 2 miejsca dla Antigravity.",
+        "tooHigh": "Liczba równoczesnych żądań nie może przekraczać limitu sesji w pamięci.",
+        "loadFailed": "Nie udało się pobrać stanu sesji ACP.",
+        "releaseFailed": "Nie udało się zwolnić bezczynnych sesji. Odśwież i spróbuj ponownie.",
+        "stopped": "Usługa zatrzymana"
+      },
       "largeUpload": {
         "title": "Lokalna kolejka wysyłania",
         "thresholdMib": "Próg kolejki",

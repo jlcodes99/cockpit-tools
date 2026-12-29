@@ -4,6 +4,8 @@ use super::*;
 mod tool_recovery;
 #[path = "acp_thread_history_tests.rs"]
 mod thread_history;
+#[path = "acp_admission_tests.rs"]
+mod admission_tests;
 #[path = "acp_protocol_tests.rs"]
 mod protocol_tests;
 #[path = "acp_pool_recovery_tests.rs"]

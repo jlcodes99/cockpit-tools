@@ -88,13 +88,14 @@ async fn ensure_native_gateway_locked(
     });
     native_contract::Host::set_cooling_disabled(host.as_ref(), collection.disable_cooling);
     native_contract::Host::set_session_affinity_enabled(host.as_ref(), collection.session_affinity);
-    let handle = native_api::start(addr, host.clone(), path, options).await?;
+    let handle = native_api::start_with_acp(addr, host.clone(), path, options, Some(collection)).await?;
     let mut runtime = gateway_runtime().lock().await;
     runtime.actual_port = Some(handle.addr.port());
     runtime.actual_bind_host = Some(bind_host.to_string());
     if let Some(latest) = runtime.collection.as_ref() {
         let (body, request, idle) = native_listener_timeouts(&latest.timeouts);
         handle.set_timeouts(body, request, idle);
+        handle.set_acp_limits(latest);
     }
     runtime.native_handle = Some(handle);
     runtime.native_health_source = Some(Arc::downgrade(&host));

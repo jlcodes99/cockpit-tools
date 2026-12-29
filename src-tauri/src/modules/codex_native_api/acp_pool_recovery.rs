@@ -66,6 +66,7 @@ pub(in super::super) struct TurnGuard {
     key: Key,
     local: bool,
     lock: tokio::sync::OwnedMutexGuard<Option<(String, Value)>>,
+    pub(in super::super) waited: bool,
 }
 
 impl TurnGuard {
@@ -184,7 +185,7 @@ impl Registry {
             .await
     }
 
-    pub(super) async fn start_pool_turn(
+    pub(in super::super) async fn start_pool_turn(
         self: &Arc<Self>, owner: &Owner, local: bool, mut stop: StopSignal,
     ) -> Result<TurnGuard, ServiceError> {
         let key = (owner.caller_id.clone(), owner.thread_id.clone());
@@ -195,12 +196,18 @@ impl Registry {
             let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
             gate(index.pool_turns.entry(key.clone()).or_default())
         };
-        let lock = tokio::select! {
-            _ = stop.wait() => return Err(super::super::lifecycle::stopping_error()),
-            acquired = tokio::time::timeout(TURN_QUEUE_TIMEOUT, queue.lock_owned()) => acquired
-                .map_err(|_| error(504, "acp_turn_queue_timeout", "Timed out waiting for the current conversation turn"))?,
+        let (lock, waited) = match queue.clone().try_lock_owned() {
+            Ok(lock) => (lock, false),
+            Err(_) => {
+                let lock = tokio::select! {
+                    _ = stop.wait() => return Err(super::super::lifecycle::stopping_error()),
+                    acquired = tokio::time::timeout(TURN_QUEUE_TIMEOUT, queue.lock_owned()) => acquired
+                        .map_err(|_| error(504, "acp_turn_queue_timeout", "Timed out waiting for the current conversation turn"))?,
+                };
+                (lock, true)
+            }
         };
-        Ok(TurnGuard { registry: self.clone(), key, local, lock })
+        Ok(TurnGuard { registry: self.clone(), key, local, lock, waited })
     }
 
     pub(in super::super) async fn pool_continuation(

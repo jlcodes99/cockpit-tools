@@ -6317,6 +6317,26 @@
         "lastUsed": "Son kullanım",
         "routingAccounts": "Yönlendirme hesapları"
       },
+      "acpSessions": {
+        "title": "ACP oturumları",
+        "scope": "WorkBuddy ve Antigravity bu kontenjanı paylaşır. Normal GPT istekleri etkilenmez.",
+        "resident": "Bellekte",
+        "executing": "Çalışıyor",
+        "waiting": "Sırada",
+        "releasable": "Serbest bırakılabilir",
+        "release": "Boştaki oturumları serbest bırak",
+        "released": "Serbest bırakılan boş oturum sayısı: {{value}}",
+        "maxResident": "Bellekteki oturum sınırı",
+        "maxConcurrent": "Eşzamanlı istekler",
+        "platformMax": "Platform sınırı",
+        "idleMinutes": "Boşta kalma süresi (dk.)",
+        "hint": "Platform sınırı 0 ise ortak sınır geçerlidir. Boşta kalma süresi 0 ise istek tamamlanır tamamlanmaz oturum serbest bırakılır.",
+        "reserve": "Toplam 12 yer varsa WorkBuddy sınırını 10 olarak ayarlamak Antigravity için 2 yer bırakır.",
+        "tooHigh": "Eşzamanlı istek sayısı bellekteki oturum sınırını aşamaz.",
+        "loadFailed": "ACP oturum durumu yüklenemedi.",
+        "releaseFailed": "Boştaki oturumlar serbest bırakılamadı. Yenileyip tekrar deneyin.",
+        "stopped": "Hizmet durduruldu"
+      },
       "largeUpload": {
         "title": "Yerel yükleme kuyruğu",
         "thresholdMib": "Kuyruk eşiği",

@@ -6317,6 +6317,26 @@
         "lastUsed": "最終使用",
         "routingAccounts": "ルーティングアカウント"
       },
+      "acpSessions": {
+        "title": "ACP セッション",
+        "scope": "WorkBuddy と Antigravity で枠を共有します。通常の GPT リクエストには影響しません。",
+        "resident": "常駐",
+        "executing": "実行中",
+        "waiting": "待機中",
+        "releasable": "解放可能",
+        "release": "アイドル状態のセッションを解放",
+        "released": "解放したセッション数：{{value}}",
+        "maxResident": "常駐セッション数の上限",
+        "maxConcurrent": "同時実行数の上限",
+        "platformMax": "プラットフォーム別上限",
+        "idleMinutes": "アイドル保持時間（分）",
+        "hint": "プラットフォーム別上限が 0 の場合は共通上限を使用します。保持時間が 0 の場合は処理完了後すぐに解放します。",
+        "reserve": "共通枠が 12 の場合、WorkBuddy の上限を 10 にすると Antigravity に 2 枠を確保できます。",
+        "tooHigh": "同時実行数は常駐セッション数の上限以下にしてください。",
+        "loadFailed": "ACP セッションの状態を取得できません。",
+        "releaseFailed": "アイドル状態のセッションを解放できません。更新して再試行してください。",
+        "stopped": "サービス停止中"
+      },
       "largeUpload": {
         "title": "ローカルのアップロードキュー",
         "thresholdMib": "キューのしきい値",
