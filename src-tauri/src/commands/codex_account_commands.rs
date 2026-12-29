@@ -10,6 +10,7 @@ static CODEX_POST_REFRESH_STATE: AtomicU8 = AtomicU8::new(0);
 static CODEX_AUTO_SWITCH_RECHECK_SCHEDULED: AtomicBool = AtomicBool::new(false);
 const CODEX_AUTO_SWITCH_RECHECK_INTERVAL: Duration = Duration::from_secs(10);
 const CODEX_AUTO_SWITCH_WAITING_FOR_IDLE: &str = "CODEX_AUTO_SWITCH_WAITING_FOR_IDLE";
+const CODEX_AUTO_SWITCH_PROFILE_BUSY: &str = "CODEX_AUTO_SWITCH_PROFILE_BUSY";
 const CODEX_AUTO_SWITCH_SELECTION_CHANGED: &str = "CODEX_AUTO_SWITCH_SELECTION_CHANGED";
 
 struct CodexPostRefreshRun<'a> {
@@ -1345,6 +1346,34 @@ pub async fn force_refresh_codex_tokens(account_id: String) -> Result<CodexAccou
     codex_account::force_refresh_managed_account(&account_id, "用户手动强制刷新 Token").await
 }
 
+fn acquire_codex_switch_lease(
+    home: &Path,
+    automatic: bool,
+) -> Result<codex_account::CodexProfileMutationLease, String> {
+    const REASON: &str = "oauth-account-switch";
+    if !automatic {
+        return codex_account::try_acquire_profile_mutation_lease(home, REASON);
+    }
+    // Re-evaluate quota and the current account after contention. Never queue a stale target.
+    match codex_account::try_profile_lease(home, REASON)? {
+        codex_account::ProfileLeaseAttempt::Acquired(lease) => Ok(lease),
+        codex_account::ProfileLeaseAttempt::Busy(_) => Err(CODEX_AUTO_SWITCH_PROFILE_BUSY.into()),
+    }
+}
+
+#[test]
+fn auto_switch_profile_contention_defers_only_automatic_switches() {
+    let home = tempfile::tempdir().unwrap();
+    let owner = acquire_codex_switch_lease(home.path(), false).unwrap();
+    let busy = acquire_codex_switch_lease(home.path(), true).err().unwrap();
+    assert_eq!(busy, CODEX_AUTO_SWITCH_PROFILE_BUSY);
+    assert!(is_deferred_auto_switch(&busy));
+    let manual = acquire_codex_switch_lease(home.path(), false).err().unwrap();
+    assert!(!is_deferred_auto_switch(&manual));
+    drop(owner);
+    let _retry = acquire_codex_switch_lease(home.path(), true).unwrap();
+}
+
 /// Credential preparation must finish before the current runtime or routing is changed.
 async fn switch_codex_account_internal(
     app: AppHandle,
@@ -1357,7 +1386,7 @@ async fn switch_codex_account_internal(
     automatic: Option<active_switch::Plan>,
 ) -> Result<CodexAccount, String> {
     let codex_home = codex_account::get_codex_home();
-    let _profile_lease = codex_account::try_acquire_profile_mutation_lease(&codex_home, "oauth-account-switch")?;
+    let _profile_lease = acquire_codex_switch_lease(&codex_home, automatic.is_some())?;
     #[cfg(target_os = "macos")]
     let cli_refresh = crate::modules::codex_cli_daemon::SwitchRefresh::begin(&codex_home);
     if let Some(plan) = automatic.as_ref() {
@@ -2035,7 +2064,12 @@ fn require_current_auto_switch_selection(
 }
 
 fn is_deferred_auto_switch(error: &str) -> bool {
-    matches!(error, CODEX_AUTO_SWITCH_WAITING_FOR_IDLE | CODEX_AUTO_SWITCH_SELECTION_CHANGED)
+    matches!(
+        error,
+        CODEX_AUTO_SWITCH_WAITING_FOR_IDLE
+            | CODEX_AUTO_SWITCH_SELECTION_CHANGED
+            | CODEX_AUTO_SWITCH_PROFILE_BUSY
+    )
 }
 
 async fn default_runtime_auto_switch_block_reason() -> Option<&'static str> {
