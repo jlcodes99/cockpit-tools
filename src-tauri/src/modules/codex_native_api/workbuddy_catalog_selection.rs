@@ -3,7 +3,34 @@
 use super::{antigravity_acp, error, Actor, Duration, Path, ServiceError};
 use serde_json::{json, Value};
 
+pub(super) const FETCH_FAILED: &str = "workbuddy_catalog_fetch_failed";
+
 impl Actor {
+    /// Mark a catalog failure as pre-prompt only after the initializing
+    /// process exits. The registry separately verifies this is a new thread.
+    pub(super) async fn configure_initial_selection(
+        &self,
+        model: &str,
+        effort: &str,
+    ) -> Result<(), ServiceError> {
+        let Err(failure) = self.configure_selection(model, effort).await else {
+            return Ok(());
+        };
+        if failure.code != FETCH_FAILED || self.entry.upgrade().is_none() {
+            return Err(failure);
+        }
+
+        // The failed actor is not published in Entry.actor. Its monitor must
+        // finish closing the CLI before a new process can open this profile.
+        if self.cancel.send_replace(true) || !self.wait_cleanup().await {
+            return Err(failure);
+        }
+        if self.published.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(failure);
+        }
+        Err(failure.with_upstream_not_sent(true))
+    }
+
     pub(super) async fn configure_selection(
         &self,
         model: &str,
@@ -155,15 +182,17 @@ async fn selection_failure(profile: &Path, model: &str, failure: ServiceError) -
             let age = chrono::Utc::now()
                 .timestamp_millis()
                 .checked_sub(value["failedAt"].as_i64()?)?;
-            (0..15_000)
-                .contains(&age)
-                .then(|| Duration::from_secs(((15_000 - age) as u64).div_ceil(1000)))
+            (0..15_000).contains(&age).then_some(age)
         }),
     )
     .await;
-    let Ok(Ok(Some(delay))) = recent else {
+    let Ok(Ok(Some(age_ms))) = recent else {
         return failure;
     };
+    let delay = Duration::from_secs(((15_000 - age_ms) as u64).div_ceil(1000));
+    // The CLI exposes a timestamp, not the remote HTTP status or cause.
+    tracing::info!(target: "codex_api", selection = failure.code, age_ms,
+        "[NativeAPI][workbuddy] catalog=fetch_failed");
     let reason = match failure.code {
         "workbuddy_model_unavailable" => "the model is missing from the temporary catalog",
         "workbuddy_model_not_active" | "acp_model_unavailable" => "the model was not activated",
@@ -171,7 +200,7 @@ async fn selection_failure(profile: &Path, model: &str, failure: ServiceError) -
     };
     ServiceError::new(
         503,
-        "workbuddy_catalog_fetch_failed",
+        FETCH_FAILED,
         format!(
             "WorkBuddy could not fetch its configuration and {reason}. Retry in {}s.",
             delay.as_secs()
