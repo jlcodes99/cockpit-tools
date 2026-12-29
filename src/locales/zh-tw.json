@@ -6317,6 +6317,26 @@
         "lastUsed": "最近使用",
         "routingAccounts": "路由帳號"
       },
+      "acpSessions": {
+        "title": "ACP 工作階段",
+        "scope": "WorkBuddy 與 Antigravity 共用這些名額，不影響一般 GPT 請求。",
+        "resident": "常駐",
+        "executing": "執行中",
+        "waiting": "排隊中",
+        "releasable": "可釋放",
+        "release": "釋放閒置執行個體",
+        "released": "已釋放 {{value}} 個閒置執行個體",
+        "maxResident": "常駐執行個體上限",
+        "maxConcurrent": "同時執行的請求數",
+        "platformMax": "平台並行上限",
+        "idleMinutes": "閒置保留時間（分鐘）",
+        "hint": "平台上限設為 0 時沿用共用上限；閒置保留時間設為 0 時，請求完成後立即釋放。",
+        "reserve": "例如共用上限為 12，將 WorkBuddy 上限設為 10，就能為 Antigravity 留出 2 個名額。",
+        "tooHigh": "同時執行的請求數不能超過常駐執行個體上限。",
+        "loadFailed": "無法讀取 ACP 工作階段狀態。",
+        "releaseFailed": "無法釋放閒置執行個體，請重新整理後再試。",
+        "stopped": "服務未執行"
+      },
       "largeUpload": {
         "title": "本機大型請求佇列",
         "thresholdMib": "排隊門檻",

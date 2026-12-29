@@ -6317,6 +6317,26 @@
         "lastUsed": "Dùng gần nhất",
         "routingAccounts": "Tài khoản định tuyến"
       },
+      "acpSessions": {
+        "title": "Phiên ACP",
+        "scope": "WorkBuddy và Antigravity dùng chung các suất này. Các yêu cầu GPT thông thường không bị ảnh hưởng.",
+        "resident": "Trong bộ nhớ",
+        "executing": "Đang chạy",
+        "waiting": "Đang chờ",
+        "releasable": "Có thể giải phóng",
+        "release": "Giải phóng phiên nhàn rỗi",
+        "released": "Đã giải phóng {{value}} phiên nhàn rỗi",
+        "maxResident": "Giới hạn phiên trong bộ nhớ",
+        "maxConcurrent": "Yêu cầu đồng thời",
+        "platformMax": "Giới hạn theo nền tảng",
+        "idleMinutes": "Thời gian nhàn rỗi (phút)",
+        "hint": "Giới hạn nền tảng bằng 0 sẽ dùng giới hạn chung. Nếu thời gian nhàn rỗi bằng 0, phiên sẽ được giải phóng ngay khi yêu cầu hoàn tất.",
+        "reserve": "Nếu có tổng cộng 12 suất, giới hạn WorkBuddy ở mức 10 sẽ dành lại 2 suất cho Antigravity.",
+        "tooHigh": "Số yêu cầu đồng thời không được vượt quá giới hạn phiên trong bộ nhớ.",
+        "loadFailed": "Không thể tải trạng thái phiên ACP.",
+        "releaseFailed": "Không thể giải phóng phiên nhàn rỗi. Hãy làm mới rồi thử lại.",
+        "stopped": "Dịch vụ đã dừng"
+      },
       "largeUpload": {
         "title": "Hàng đợi tải lên cục bộ",
         "thresholdMib": "Ngưỡng xếp hàng",

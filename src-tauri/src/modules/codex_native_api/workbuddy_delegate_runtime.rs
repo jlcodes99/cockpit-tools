@@ -29,6 +29,11 @@ use super::{
     workbuddy_delegate_protocol::{self as protocol, ToolCatalog},
 };
 
+#[path = "acp_admission.rs"]
+mod admission;
+use admission::Capacity;
+pub(super) use admission::Admission;
+pub(super) use pool::TurnGuard;
 #[path = "acp_pool_recovery.rs"]
 mod pool;
 #[path = "acp_native_handoff.rs"]
@@ -41,7 +46,6 @@ mod native_tools;
 mod catalog_selection;
 
 const LAUNCHER: &str = include_str!("workbuddy_delegate_launcher.cjs");
-const MAX_ACTORS: usize = 8;
 const MAX_INDEX_ENTRIES: usize = 4096;
 const MAX_PENDING: usize = 8;
 const MAX_FRAME: usize = 1024 * 1024;
@@ -141,6 +145,7 @@ pub(super) fn legacy_workbuddy_scope(saved: &str, current: &str) -> bool {
 #[derive(Default)]
 pub(super) struct Registry {
     index: Mutex<Index>,
+    capacity_changed: Notify,
     antigravity_sessions: PathBuf,
     workbuddy_sessions: PathBuf,
     #[cfg(test)]
@@ -149,6 +154,7 @@ pub(super) struct Registry {
 
 #[derive(Default)]
 struct Index {
+    capacity: Capacity,
     pool_turns: HashMap<(String, String), Weak<pool::TurnGate>>,
     entries: HashMap<String, Arc<Entry>>,
     threads: HashMap<(String, String), String>,
@@ -494,6 +500,7 @@ impl Registry {
             antigravity_sessions,
             workbuddy_sessions,
             index: Mutex::new(Index::default()),
+            capacity_changed: Notify::new(),
             #[cfg(test)]
             antigravity_fixture: false,
         }
@@ -551,16 +558,18 @@ impl Registry {
         self: &Arc<Self>, owner: Owner, config: LaunchConfig, body: &Value,
         stop: StopSignal, compact: bool, progress: Option<&Progress>,
     ) -> Result<Value, ServiceError> {
-        self.respond_for_delivery(owner, config, body, stop, compact, progress, &mut |_| {})
+        let turn = self.start_pool_turn(&owner, config.local.is_some(), stop.clone()).await?;
+        let mut admission = Admission::new(self.clone(), owner.clone(), config.antigravity_source.is_some());
+        admission.acquire(&config.account_id, false, stop.clone()).await?;
+        self.respond_for_delivery(owner, turn, config, body, stop, compact, progress, &mut |_| {})
             .await.map(|(document, _)| document)
     }
 
     pub(super) async fn respond_for_delivery(
-        self: &Arc<Self>, owner: Owner, config: LaunchConfig, body: &Value,
+        self: &Arc<Self>, owner: Owner, mut turn: pool::TurnGuard, config: LaunchConfig, body: &Value,
         stop: StopSignal, compact: bool, progress: Option<&Progress>,
         capture: &mut (dyn FnMut(Value) + Send),
     ) -> Result<(Value, pool::TurnGuard), ServiceError> {
-        let mut turn = self.start_pool_turn(&owner, config.local.is_some(), stop.clone()).await?;
         if let Some(document) = turn.duplicate(&config, body, compact) {
             return Ok((document, turn));
         }
@@ -902,26 +911,8 @@ impl Registry {
                 })) {
                     return Err(expired());
                 }
-                let active: Vec<_> = index
-                    .entries
-                    .values()
-                    .filter(|entry| !*entry.cancel.borrow())
-                    .collect();
-                if active.len() >= MAX_ACTORS {
-                    // A warm, fully acknowledged session can be loaded from
-                    // its checkpoint. Never evict an active prompt or RPC.
-                    let idle = active.iter().filter_map(|entry| {
-                        let gate = entry.gate.try_lock().ok()?;
-                        let actor = entry.actor.get()?.as_ref().ok()?;
-                        let core = actor.core.try_lock().ok()?;
-                        (core.ready && core.delivered.contains(core.latest_response.as_ref()?))
-                            .then_some((core.last_activity, entry, gate))
-                    }).min_by_key(|(last, _, _)| *last);
-                    let Some((_, idle, _gate)) = idle else {
-                        return Err(error(429, "workbuddy_actor_limit", "All ACP sessions have active requests"));
-                    };
-                    idle.cancel.send_replace(true);
-                }
+                // Admission reserves one resident slot for this owner before any
+                // actor is launched; retries and verified rebuilds reuse it.
                 if index.entries.len() >= MAX_INDEX_ENTRIES {
                     return Err(error(429, "workbuddy_actor_limit", "WorkBuddy conversation capacity reached; close or expire an existing conversation"));
                 }
@@ -1144,6 +1135,7 @@ impl Registry {
             index.stopped = true;
             index.entries.values().cloned().collect()
         };
+        self.capacity_changed.notify_waiters();
         for entry in &entries {
             let _ = entry.cancel.send_replace(true);
         }
@@ -1211,6 +1203,10 @@ impl DeliveryGuard {
             }
         }
         self.committed = true;
+        drop(core);
+        if let Some(registry) = self.actor.registry.upgrade() {
+            registry.delivery_completed();
+        }
         Ok(())
     }
 }
@@ -1672,8 +1668,7 @@ impl Actor {
                     Some(pipe) = pipe_closed.recv() => break Some(pipe),
                     _ = observe_owned_leader_exit(&mut child, pid) => break Some("child_exit"),
                     _ = interval.tick() => {
-                        let core = monitor_actor.core.lock().unwrap_or_else(|e| e.into_inner());
-                        if core.expired_at(Instant::now(), monitor_actor.antigravity) { break Some("idle"); }
+                        if monitor_actor.idle_expired(Instant::now()) { break Some("idle"); }
                     }
                 }
             };
@@ -1730,6 +1725,9 @@ impl Actor {
                 pool::detach(&entry);
             }
             monitor_actor.cleanup.notify_waiters();
+            if let Some(registry) = monitor_actor.registry.upgrade() {
+                registry.capacity_changed.notify_waiters();
+            }
         });
         if let Some(p) = progress { p.phase(Phase::Connecting); }
         let init = actor.rpc("initialize", json!({"protocolVersion":1,"clientCapabilities":capabilities,"clientInfo":{"name":"cockpit-codex-native-delegate","version":"1"}})).await?;
@@ -2332,6 +2330,9 @@ impl Actor {
             core.activity("compaction_complete");
         }
         self.save_checkpoint(false, None).await?;
+        // Compact replies bypass DeliveryGuard. The durable checkpoint, not
+        // an acknowledgement that will never arrive, makes this actor idle.
+        self.core.lock().unwrap_or_else(|e| e.into_inner()).delivered.insert(response_id.clone());
         Ok(json!({
             "id":response_id,"object":"response.compaction","model":body["model"],"status":"completed",
             "created_at":chrono::Utc::now().timestamp(),"output":[item],"usage":actual_usage(&result),
@@ -3373,6 +3374,15 @@ struct PreparedProcess {
     mcp: Option<(std::net::TcpListener, String)>,
 }
 
+// The embedded ACP fixture exceeds Windows' command-line length limit.
+// Keep the program in the owned fixture profile, outside the test workspace.
+#[cfg(test)]
+fn fixture_script(root: &Path) -> Result<PathBuf, ServiceError> {
+    let script = root.join("acp-fixture.cjs");
+    std::fs::write(&script, include_str!("antigravity_acp_fixture.cjs")).map_err(|_| expired())?;
+    Ok(script)
+}
+
 #[cfg(test)]
 fn fixture_node() -> Result<PathBuf, ServiceError> {
     let executable = if cfg!(windows) { "node.exe" } else { "node" };
@@ -3457,7 +3467,7 @@ fn prepare_antigravity_process(
     let permissions = "--sandbox";
     #[cfg(test)]
     if fixture {
-        command.args(["-e", include_str!("antigravity_acp_fixture.cjs"), "--", permissions]);
+        command.arg(fixture_script(&root)?).arg(permissions);
     }
     if !fixture {
         command.args(["acp", "--process-per-session", permissions, "--disable-telemetry", "--gemini-dir"])
@@ -3551,7 +3561,7 @@ fn prepare_workbuddy_process(
     let mut command = Command::new(executable);
     #[cfg(test)]
     if fixture {
-        command.args(["-e", include_str!("antigravity_acp_fixture.cjs")]);
+        command.arg(fixture_script(&root)?);
     } else {
         command.arg(&launcher);
     }

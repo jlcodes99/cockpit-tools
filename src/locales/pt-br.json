@@ -6317,6 +6317,26 @@
         "lastUsed": "Último uso",
         "routingAccounts": "Contas de roteamento"
       },
+      "acpSessions": {
+        "title": "Sessões ACP",
+        "scope": "WorkBuddy e Antigravity compartilham essas vagas. As solicitações comuns do GPT não são afetadas.",
+        "resident": "Em memória",
+        "executing": "Em execução",
+        "waiting": "Na fila",
+        "releasable": "Liberáveis",
+        "release": "Liberar sessões ociosas",
+        "released": "Sessões ociosas liberadas: {{value}}",
+        "maxResident": "Máx. de sessões em memória",
+        "maxConcurrent": "Solicitações simultâneas",
+        "platformMax": "Limite por plataforma",
+        "idleMinutes": "Tempo ocioso (min)",
+        "hint": "Com o limite da plataforma em 0, vale o limite compartilhado. Com o tempo ocioso em 0, a sessão é liberada assim que a solicitação termina.",
+        "reserve": "Com 12 vagas no total, limitar o WorkBuddy a 10 deixa 2 vagas para o Antigravity.",
+        "tooHigh": "As solicitações simultâneas não podem exceder o limite de sessões em memória.",
+        "loadFailed": "Não foi possível carregar o status das sessões ACP.",
+        "releaseFailed": "Não foi possível liberar as sessões ociosas. Atualize e tente novamente.",
+        "stopped": "Serviço parado"
+      },
       "largeUpload": {
         "title": "Fila de envio local",
         "thresholdMib": "Limite para entrar na fila",

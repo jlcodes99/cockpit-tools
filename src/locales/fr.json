@@ -6317,6 +6317,26 @@
         "lastUsed": "Dernière utilisation",
         "routingAccounts": "Comptes de routage"
       },
+      "acpSessions": {
+        "title": "Sessions ACP",
+        "scope": "WorkBuddy et Antigravity partagent ces places. Les requêtes GPT classiques ne sont pas concernées.",
+        "resident": "En mémoire",
+        "executing": "En cours",
+        "waiting": "En attente",
+        "releasable": "Libérables",
+        "release": "Libérer les sessions inactives",
+        "released": "Sessions inactives libérées : {{value}}",
+        "maxResident": "Sessions en mémoire max.",
+        "maxConcurrent": "Requêtes simultanées",
+        "platformMax": "Limite par plateforme",
+        "idleMinutes": "Inactivité (min)",
+        "hint": "Une limite de 0 applique la limite commune à la plateforme. Un délai de 0 libère la session dès la fin de la requête.",
+        "reserve": "Sur 12 places, limiter WorkBuddy à 10 en laisse 2 pour Antigravity.",
+        "tooHigh": "Le nombre de requêtes simultanées ne peut pas dépasser la limite de sessions en mémoire.",
+        "loadFailed": "Impossible de charger l’état des sessions ACP.",
+        "releaseFailed": "Impossible de libérer les sessions inactives. Actualisez et réessayez.",
+        "stopped": "Service arrêté"
+      },
       "largeUpload": {
         "title": "File d’envoi locale",
         "thresholdMib": "Seuil de mise en file",

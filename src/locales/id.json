@@ -6365,6 +6365,26 @@
         "lastUsed": "Terakhir dipakai",
         "routingAccounts": "Akun routing"
       },
+      "acpSessions": {
+        "title": "Sesi ACP",
+        "scope": "WorkBuddy dan Antigravity berbagi slot ini. Permintaan GPT biasa tidak terpengaruh.",
+        "resident": "Di memori",
+        "executing": "Berjalan",
+        "waiting": "Dalam antrean",
+        "releasable": "Bisa dilepas",
+        "release": "Lepaskan sesi menganggur",
+        "released": "Sesi menganggur yang dilepas: {{value}}",
+        "maxResident": "Batas sesi di memori",
+        "maxConcurrent": "Permintaan bersamaan",
+        "platformMax": "Batas per platform",
+        "idleMinutes": "Waktu menganggur (menit)",
+        "hint": "Batas platform 0 mengikuti batas bersama. Waktu menganggur 0 langsung melepaskan sesi setelah permintaan selesai.",
+        "reserve": "Jika tersedia 12 slot dan WorkBuddy dibatasi hingga 10, tersisa 2 slot untuk Antigravity.",
+        "tooHigh": "Jumlah permintaan bersamaan tidak boleh melebihi batas sesi di memori.",
+        "loadFailed": "Tidak dapat memuat status sesi ACP.",
+        "releaseFailed": "Tidak dapat melepaskan sesi menganggur. Segarkan dan coba lagi.",
+        "stopped": "Layanan berhenti"
+      },
       "largeUpload": {
         "title": "Antrean unggahan lokal",
         "thresholdMib": "Ambang antrean",

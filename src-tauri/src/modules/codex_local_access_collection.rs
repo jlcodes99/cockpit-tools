@@ -356,6 +356,7 @@ fn save_collection_to_path(
                             .map_err(|_| "MULTI_AGENT_STORAGE".to_string())?;
                         prune_multi_agent_references(&mut next);
                     }
+                    next.acp_limits = CodexAcpLimits::from_stored(&current["acpLimits"]);
                     next.account_quota_floors = current.get("accountQuotaFloors").cloned()
                         .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
                         .unwrap_or_default();
@@ -2294,6 +2295,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 gateway_mode: CodexLocalAccessGatewayMode::default(),
                 capability_fallback: Default::default(),
         multi_agent: Default::default(),
+                acp_limits: Default::default(),
                 native_gateway_default_migrated: true,
                 upstream_proxy_url: None,
                 routing_strategy: CodexLocalAccessRoutingStrategy::default(),

@@ -6620,6 +6620,26 @@
         "savePolicy": "Save Policy",
         "policySaved": "API key policy saved"
       },
+      "acpSessions": {
+        "title": "ACP sessions",
+        "scope": "WorkBuddy and Antigravity share these slots. Regular GPT requests are unaffected.",
+        "resident": "Resident",
+        "executing": "Running",
+        "waiting": "Queued",
+        "releasable": "Releasable",
+        "release": "Release idle sessions",
+        "released": "Idle sessions released: {{value}}",
+        "maxResident": "Resident limit",
+        "maxConcurrent": "Concurrent requests",
+        "platformMax": "Platform limit",
+        "idleMinutes": "Idle time (min)",
+        "hint": "A platform limit of 0 uses the shared limit. An idle time of 0 releases a session as soon as it finishes.",
+        "reserve": "With 12 shared slots, capping WorkBuddy at 10 leaves 2 for Antigravity.",
+        "tooHigh": "Concurrent requests cannot exceed the resident limit.",
+        "loadFailed": "Could not load ACP session status.",
+        "releaseFailed": "Could not release idle sessions. Refresh and try again.",
+        "stopped": "Service stopped"
+      },
       "largeUpload": {
         "title": "Local upload queue",
         "thresholdMib": "Queue threshold",

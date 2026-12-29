@@ -6317,6 +6317,26 @@
         "lastUsed": "Zuletzt genutzt",
         "routingAccounts": "Routing-Konten"
       },
+      "acpSessions": {
+        "title": "ACP-Sitzungen",
+        "scope": "WorkBuddy und Antigravity teilen sich diese Plätze. Normale GPT-Anfragen sind davon unabhängig.",
+        "resident": "Geladen",
+        "executing": "Aktiv",
+        "waiting": "In Warteschlange",
+        "releasable": "Freigabe möglich",
+        "release": "Inaktive Sitzungen freigeben",
+        "released": "Freigegebene inaktive Sitzungen: {{value}}",
+        "maxResident": "Max. geladene Sitzungen",
+        "maxConcurrent": "Parallele Anfragen",
+        "platformMax": "Plattformlimit",
+        "idleMinutes": "Leerlaufzeit (Min.)",
+        "hint": "Beim Plattformlimit bedeutet 0, dass das gemeinsame Limit gilt. Bei 0 Minuten Leerlauf wird die Sitzung sofort nach Abschluss freigegeben.",
+        "reserve": "Bei 12 Plätzen und einem Limit von 10 für WorkBuddy bleiben 2 Plätze für Antigravity frei.",
+        "tooHigh": "Es dürfen nicht mehr Anfragen parallel laufen als Sitzungen geladen werden können.",
+        "loadFailed": "Status der ACP-Sitzungen konnte nicht geladen werden.",
+        "releaseFailed": "Inaktive Sitzungen konnten nicht freigegeben werden. Aktualisiere die Ansicht und versuche es erneut.",
+        "stopped": "Dienst gestoppt"
+      },
       "largeUpload": {
         "title": "Lokale Upload-Warteschlange",
         "thresholdMib": "Schwellenwert",

@@ -34,6 +34,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         gateway_mode: CodexLocalAccessGatewayMode::default(),
         capability_fallback: Default::default(),
         multi_agent: Default::default(),
+        acp_limits: Default::default(),
         native_gateway_default_migrated: true,
         upstream_proxy_url: None,
         routing_strategy: CodexLocalAccessRoutingStrategy::default(),
@@ -499,6 +500,9 @@ pub async fn update_local_access_account_concurrency_limit(
             collection.account_concurrency_limits = published.account_concurrency_limits;
             normalize_account_concurrency_limits(collection);
             collection.updated_at = collection.updated_at.max(published.updated_at);
+        }
+        if let (Some(handle), Some(current)) = (&runtime.native_handle, &runtime.collection) {
+            handle.set_acp_limits(current);
         }
     }
     emit_local_access_state_updated();
