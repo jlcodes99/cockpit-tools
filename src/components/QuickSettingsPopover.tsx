@@ -1248,7 +1248,7 @@ function StandardQuickSettingsPopover({
       case 'kiro':
         return t('quickSettings.kiro.appPath', 'Kiro 路径');
       case 'cursor':
-        return t('quickSettings.cursor.appPath', 'Cursor 路径');
+        return t('quickSettings.cursor.appPath', 'Grok Build 路径');
       case 'grok':
         return t('quickSettings.grok.appPath', 'Grok CLI 路径');
       case 'codebuddy':

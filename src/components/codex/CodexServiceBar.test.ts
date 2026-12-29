@@ -14,8 +14,8 @@ function entry() {
   const hook = loadHookModule(new URL('./CodexServiceBar.tsx', import.meta.url), {
     'react-i18next': i18n,
     '../../presentation/platformPlanBadge': {},
-    '../../utils/codexAccountDisplayName': {},
-    '../../utils/chatgptPlanOverview': {},
+    '../../utils/codexAccountDisplayName': { resolveCodexHealthIssueDisplayName: (_name: string, email: string) => email },
+    '../../utils/chatgptPlanOverview': { getCodexServiceAccountDisplay: (account: unknown) => account },
     '../../utils/codexAccountProxy': { requestCodexAccountProxy: (id: string) => actions.push(id) },
     '../../services/codexProxyTargetService': { apiServiceProxyAccount: () => ({ id: 'api-only' }) },
     '../ResponsiveDisclosure': { ResponsiveDisclosure: 'menu' },
@@ -29,7 +29,9 @@ function entry() {
     state: { collection: { enabled: false }, running: false } as { collection: { enabled: boolean } | null; running: boolean } | null,
     failed: false, gateways: { total: 0, issues: 0 },
     summary: { total: 3, available: 1, abnormal: 1, cooldown: 1, unconfirmed: 0, quotaLimited: 0 },
-    members: [], mask: (s: string) => s,
+    members: ['available', 'abnormal', 'cooldown'].map(state => ({
+      state, sourceId: state, account: { email: state + '@example.test' },
+    })), mask: (s: string) => s,
     ...Object.fromEntries(['diagnostics', 'launch', 'cli', 'toggle', 'manage', 'openGateways', 'hide', 'refresh', 'panel', 'retry', 'add']
       .map(action => [action, () => actions.push(action)])),
     expand: (value: boolean) => { props.expanded = value; },
@@ -144,8 +146,76 @@ test('the grid card exposes the connection without expanding and uses the shared
   props.state = { collection: null, running: false };
   assert.equal(has('connection'), false);
   assert.equal(render().filter(node => node.props.title === 'common.shared.addAccount').length, 1);
+  const setup = render().find(node => node.props.className === 'codex-service-card-setup');
+  assert.ok(nodes(setup).some(node => node.props.title === 'common.shared.addAccount'));
   button('common.shared.addAccount').onClick();
   assert.deepEqual(actions.slice(-2), ['retry', 'add']);
+});
+
+test('grid members reuse header filters and footer add while the list retains its own tabs', t => {
+  const { props, render, actions, unmount } = entry();
+  t.after(unmount);
+  const metric = (key: string) => render().find(node => node.props['data-state'] === key).props;
+  const panel = () => {
+    const members = render().find(node => node.props.members === props.members);
+    return nodes(members.type(members.props));
+  };
+  props.card = true;
+  metric('all').onClick();
+  assert.equal(panel().filter(node => node.type === 'button').length, 2);
+  assert.equal(panel().filter(node => node.type === 'badge').length, 3);
+  metric('abnormal').onClick();
+  assert.deepEqual(panel().filter(node => node.type === 'badge').map(node => node.props.account.email), ['abnormal@example.test']);
+  const [diagnose, collapse] = panel().filter(node => node.type === 'button');
+  diagnose.props.onClick();
+  assert.deepEqual(actions, ['diagnostics']);
+  props.summary.abnormal = 0;
+  assert.equal(metric('abnormal')['aria-pressed'], true);
+  collapse.props.onClick();
+  assert.ok(render().some(node => node.type === 'connection'));
+  props.card = false;
+  metric('all').onClick();
+  assert.equal(panel().filter(node => node.props['aria-pressed'] != null).length, 4);
+  assert.ok(panel().some(node => node.props['aria-label'] === 'common.close'));
+});
+
+test('the service card uses one proxy entry for each display mode and keeps the service target', t => {
+  const account = { id: '__api_service__', auth_mode: 'apikey' };
+  const opened: string[] = [];
+  let display = 'compact';
+  const hook = loadHookModule(new URL('./CodexAccountProxyCard.tsx', import.meta.url), {
+    'react-i18next': i18n,
+    '../../hooks/useCodexProxyDisplay': { useCodexProxyDisplay: () => display },
+    '../../services/codexProxyTargetService': {},
+    '../../utils/codexAccountProxy': {
+      canUseCodexAccountProxy: () => true,
+      requestCodexAccountProxy: (id: string) => opened.push(id),
+    },
+    '../../utils/codexProxyDisplay': { codexProxyCardPresentation: () => ({ modeKey: 'mode', nodes: [], rows: [] }) },
+    '../../utils/codexProxyPresentation': {},
+    '../../utils/codexProxyPreview': {},
+    './CodexAccountProxyButton': { CodexAccountProxyButton: 'compact-proxy' },
+    './useCodexProxyTargets': { useCodexProxyTargets: (targets: unknown[]) => targets },
+    './useCodexProxyCardData': { useCodexProxyCardData: () => ({ status: {} }) },
+  });
+  t.after(hook.unmount);
+  const view = (placement: string) => hook.render(() => hook.exports.CodexAccountProxyCard({ account, placement }));
+  const compact = view('service');
+  assert.equal(compact.type, 'compact-proxy');
+  assert.equal(compact.props.account, account);
+  assert.equal(view('summary'), null);
+  assert.equal(view('detailed'), null);
+  for (const mode of ['summary', 'detailed']) {
+    display = mode;
+    const card = view('service');
+    const tree = card.type(card.props);
+    assert.equal(tree.props.className, 'codex-account-proxy-card is-' + display);
+    const buttons = nodes(tree).filter(node => node.type === 'button');
+    assert.equal(buttons.length, 1);
+    buttons[0].props.onClick({ stopPropagation() {} });
+    assert.equal(view(display === 'summary' ? 'detailed' : 'summary'), null);
+  }
+  assert.deepEqual(opened, [account.id, account.id]);
 });
 
 test('classic grid controls are direct actions with the same busy and current-service rules', t => {

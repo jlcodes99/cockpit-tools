@@ -269,7 +269,7 @@ async fn read(platform: Platform, refresh: bool) -> anyhow::Result<Vec<Reading>>
                         {
                             return None;
                         }
-                        let result = quota::fetch_quota_for_token(&a.token, &a.email, true)
+                        let result = quota::fetch_quota_for_cli(&a.token, &a.email)
                             .await
                             .ok()?;
                         if result.error.is_some()

@@ -374,7 +374,7 @@ impl PlatformId {
             Self::GitHubCopilot => "GitHub Copilot",
             Self::Windsurf => "Windsurf",
             Self::Kiro => "Kiro",
-            Self::Cursor => "Cursor",
+            Self::Cursor => "Grok Build",
             Self::Grok => "Grok CLI",
             Self::Codebuddy => "CodeBuddy",
             Self::CodebuddyCn => "WorkBuddy Code CN",

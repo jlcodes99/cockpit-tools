@@ -113,23 +113,19 @@
     "transport": "WebSocket transport",
     "hint": "If replies often arrive only after Reconnecting 1/5 through 5/5, try turning this off to use HTTP streaming.",
     "target": "Applies to {{name}}",
-    "title": "Reset configuration",
-    "description": "Reset config.toml and keep sign-in data and chats. Only the latest local backup is kept.",
-    "backup": "Last reset {{time}}",
-    "undo": "Undo reset",
-    "reset": "Reset",
-    "enable": "Enable WebSocket",
-    "disable": "Disable WebSocket",
-    "resetConfirm": "This removes custom settings for this instance, including MCP and model settings. Startup will recreate connection settings for bound services. Save your work first.",
-    "undoConfirm": "The last backup will replace config.toml. Changes since the reset will be lost. Save your work first.",
-    "enableConfirm": "Allow WebSocket for the active provider. Official connections changed here will return to the built-in provider. Save your work first.",
-    "disableConfirm": "Disable WebSocket for the active provider. Official accounts will use a separate HTTPS provider, which may affect chat visibility. Save your work first.",
-    "restart": "Apply and restart",
-    "prepare": "Apply and prepare CLI",
-    "saved": "Configuration applied.",
+    "delete": "Delete config",
+    "deleteTitle": "Delete configuration?",
+    "description": "Back up and delete config.toml. Sign-in data and chats stay intact. Only the latest backup is kept.",
+    "backup": "Last deleted {{time}}",
+    "undo": "Undo deletion",
+    "deleteConfirm": "This removes model, MCP and WebSocket settings. Codex initializes its own configuration on next launch. API services or custom providers that rely on these settings may be temporarily unavailable.",
+    "undoConfirm": "The backup will overwrite config.toml. New settings will be lost and the backup removed after restoration.",
+    "deletedNotice": "Configuration deleted. Choose “{{action}}” to let Codex initialize its configuration.",
+    "invalid": "Cannot identify connection settings. Check config.toml.",
+    "restartNotice": "WebSocket settings take effect after Codex restarts. Choose “{{action}}” when you’re ready.",
+    "configNotice": "Configuration updated. Restart Codex for the changes to take effect. Choose “{{action}}” when you’re ready.",
     "changed": "Configuration changed. Review it and try again.",
-    "conflict": "The HTTP provider name is already in use. Existing settings were preserved.",
-    "invalid": "Cannot identify the connection settings. Check config.toml or reset the configuration."
+    "conflict": "The HTTP provider name is already in use. Existing settings were preserved."
   },
   "switchNotice": {
     "label": "Switch notices",
@@ -1453,6 +1449,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE",
     "accounts": "Accounts",
@@ -2554,6 +2551,8 @@
         "quotaCompatDesc": "Text sending stays available in API Service and OAuth-linked API Key instances switched by Cockpit. Upstream usage and image limits remain in effect. This switch applies to manually configured OAuth + external API setups.",
         "configFailed": "Could not load or save settings: {{error}}",
         "predictions": {
+          "ssh": "SSH projects",
+          "sshHint": "Allow the API channel to use this option. Suggestions use the remote conversation’s context and model and count toward usage.",
           "subscription": "ChatGPT subscriptions",
           "api": "API providers",
           "member": "Tab predictions",
@@ -2831,12 +2830,14 @@
       "saveFailed": "Save failed: {{error}}",
       "reportTitle": "Web Query Service",
       "reportService": "HTTP Report Service",
+      "reportAllowLan": "Allow LAN access",
+      "reportAllowLanDesc": "Only this device can connect by default. When enabled, the service listens on all IPv4 interfaces over unencrypted HTTP.",
       "reportServiceDesc": "The service starts when saved and on future app launches. Access requires a token.",
       "reportPort": "Report Port",
       "reportPortDesc": "Default port is {{port}}. Changes take effect when saved.",
       "reportToken": "Access Token",
       "reportTokenDesc": "Required when requesting /report, keep it private",
-      "reportTokenRequired": "Access token cannot be empty when report service is enabled.",
+      "reportTokenRequired": "Enter an access token other than the old default.",
       "reportApplyFailed": "Settings saved, but the report service could not start. {{error}}",
       "generateToken": "Generate",
       "reportUrlPreview": "Endpoint Preview",
@@ -6620,6 +6621,26 @@
         "savePolicy": "Save Policy",
         "policySaved": "API key policy saved"
       },
+      "acpSessions": {
+        "title": "ACP sessions",
+        "scope": "WorkBuddy and Antigravity share these slots. Regular GPT requests are unaffected.",
+        "resident": "Resident",
+        "executing": "Running",
+        "waiting": "Queued",
+        "releasable": "Releasable",
+        "release": "Release idle sessions",
+        "released": "Idle sessions released: {{value}}",
+        "maxResident": "Resident limit",
+        "maxConcurrent": "Concurrent requests",
+        "platformMax": "Platform limit",
+        "idleMinutes": "Idle time (min)",
+        "hint": "A platform limit of 0 uses the total concurrency limit. With 0 idle minutes, instances are released at the next idle check after delivery.",
+        "reserve": "With 12 shared slots, capping WorkBuddy at 10 leaves 2 for Antigravity.",
+        "tooHigh": "Concurrent requests cannot exceed the resident limit.",
+        "loadFailed": "Could not load ACP session status.",
+        "releaseFailed": "Could not release idle sessions. Refresh and try again.",
+        "stopped": "Service stopped"
+      },
       "largeUpload": {
         "title": "Local upload queue",
         "thresholdMib": "Queue threshold",
@@ -7417,7 +7438,7 @@
         "failed": "Installation failed. Check available disk space and directory permissions, then retry.",
         "statusUnavailable": "Cannot read engine status. The previous result is kept; refresh to try again.",
         "checking": "Checking first launch",
-        "startTimeout": "Engine startup check timed out, possibly while waiting for a system security check. Retry; consult the app logs if it persists.",
+        "startTimeout": "The engine startup check timed out. Try again. If it keeps timing out, check the app logs.",
         "startFailed": "The engine could not start. Check system security notices and execution permissions; see the app logs for details.",
         "versionMismatch": "Engine version mismatch. Reinstall the supported official version.",
         "verificationFailed": "Engine verification failed. Reinstall; consult the app logs if it persists.",
@@ -8538,8 +8559,8 @@
     },
     "kiroRefreshInterval": "Auto refresh quota",
     "cursor": {
-      "title": "Cursor Settings",
-      "appPath": "Cursor Path"
+      "title": "Grok Build Settings",
+      "appPath": "Grok Build Path"
     },
     "cursorRefreshInterval": "Quota Auto Refresh",
     "codebuddy": {
@@ -8836,10 +8857,10 @@
     "injectToVSCode": "Switch to Kiro"
   },
   "cursor": {
-    "deviceBoundLogin": "This sign-in uses a device key. Complete sign-in in the official Cursor app and use the session there.",
+    "deviceBoundLogin": "This sign-in uses a device key. Complete sign-in in the official Grok Build app and use the session there.",
     "subscription": "Subscription",
     "authId": "Auth ID · {{id}}",
-    "injectToCursor": "Switch to Cursor",
+    "injectToCursor": "Switch to Grok Build",
     "quota": {
       "weeklyUsage": "Weekly usage",
       "monthlyUsage": "Monthly usage",
@@ -8852,27 +8873,27 @@
       "usedPercent": "{{percent}}% used",
       "details": "Usage details",
       "sandUsage": "Grok Bot usage",
-      "cursorModels": "Cursor Models",
+      "cursorModels": "Grok Build Models",
       "otherModels": "Other Models",
       "onDemand": "On-Demand"
     },
-    "title": "Cursor Account",
+    "title": "Grok Build Account",
     "instances": {
       "unsupported": {
-        "descPlatform": "Cursor multi-instance is supported on macOS, Windows, and Linux only."
+        "descPlatform": "Grok Build multi-instance is supported on macOS, Windows, and Linux only."
       }
     },
     "empty": {
-      "description": "Click \"Add Account\" to start managing your Cursor accounts"
+      "description": "Click \"Add Account\" to start managing your Grok Build accounts"
     },
     "addModal": {
-      "title": "Add Cursor Account"
+      "title": "Add Grok Build Account"
     },
     "oauth": {
-      "desc": "Click the button below and complete Cursor authorization in your browser."
+      "desc": "Click the button below and complete Grok Build authorization in your browser."
     },
     "token": {
-      "desc": "Paste a Cursor JWT, browser session token, or exported JSON.",
+      "desc": "Paste a Grok Build JWT, browser session token, or exported JSON.",
       "formatHint": "Required fields & examples (click to expand)",
       "formatRequired": "Use a JWT or browser session token for one account. Use a JSON array for multiple accounts.",
       "singleExample": "Single example (JWT)",
@@ -8880,13 +8901,13 @@
       "invalidBrowserToken": "The browser session token is malformed or its user ID does not match the JWT."
     },
     "import": {
-      "localDesc": "Import account data from local Cursor client or a JSON file.",
-      "localClient": "Import from local Cursor"
+      "localDesc": "Import account data from local Grok Build client or a JSON file.",
+      "localClient": "Import from local Grok Build"
     },
     "flowNotice": {
-      "title": "Cursor account guide (click to expand/collapse)",
-      "desc": "Manage Cursor accounts by importing from local Cursor installation, pasting a JWT token, or signing in via OAuth.",
-      "reason": "Permission scope: read and write Cursor local auth storage (state.vscdb) for account import and token injection (account switching).",
+      "title": "Grok Build account guide (click to expand/collapse)",
+      "desc": "Manage Grok Build accounts by importing from local Grok Build installation, pasting a JWT token, or signing in via OAuth.",
+      "reason": "Permission scope: read and write Grok Build local auth storage (state.vscdb) for account import and token injection (account switching).",
       "storage": "Network scope: when refreshing quota, the JWT is sent to cursor.com official APIs to fetch usage, user info, and subscription data. No data is sent to any third-party server."
     },
     "filters": {
@@ -10450,6 +10471,7 @@
     "btnExportTitle": "Export Saved as JSON"
   },
   "grok": {
+    "cursorSession": "Grok CLI manages this Cursor sign-in. Check usage or sign in again in the CLI.",
     "emptyBillingQuota": "Grok billing returned no quota data. Try again later.",
     "search": "Search Grok CLI accounts...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "New requests using this key will be rejected. Other gateway keys are unchanged."
     },
     "ssh": {
-      "description": "Sync the account to selected, connected SSH hosts when switching Antigravity accounts.",
+      "description": "Sync account switches only to selected, connected Linux x64 hosts.",
       "configured": "Configured hosts: {{count}}",
-      "modalHint": "Choose the SSH hosts that should follow your Antigravity account switches.",
+      "modalHint": "Choose Linux x64 hosts running Antigravity. For VS Code Remote-SSH, sign in separately in the remote window.",
       "hosts": "SSH hosts",
       "selected": "Selected: {{count}}",
       "noHosts": "No active Antigravity SSH hosts found.",
@@ -11948,6 +11970,7 @@
     "enterEnv": "Enter",
     "testing": "Testing...",
     "testConn": "Test",
+    "windowsShell": "Connected to {{system}}. Antigravity cannot sync VS Code Remote-SSH sign-ins on Windows. Sign in separately in the remote extension.",
     "connectionOk": "Connected",
     "saved": "SSH server saved",
     "deleted": "SSH server deleted",

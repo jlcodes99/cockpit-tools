@@ -24,6 +24,7 @@ pub(crate) mod provider_identity_maintenance;
 pub(crate) mod query_identity;
 pub(crate) mod provider_index_maintenance;
 pub(crate) mod provider_json_import;
+mod checkin_schedule;
 pub(crate) mod checkin_state_store;
 pub(crate) mod usage_rollup;
 pub mod announcement;

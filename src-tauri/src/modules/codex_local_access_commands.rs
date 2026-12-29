@@ -34,6 +34,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         gateway_mode: CodexLocalAccessGatewayMode::default(),
         capability_fallback: Default::default(),
         multi_agent: Default::default(),
+        acp_limits: Default::default(),
         native_gateway_default_migrated: true,
         upstream_proxy_url: None,
         routing_strategy: CodexLocalAccessRoutingStrategy::default(),
@@ -444,6 +445,9 @@ pub async fn update_local_access_account_quota_floor(
         if let Some(collection) = &mut runtime.collection {
             collection.account_quota_floors = published.account_quota_floors;
             prune_account_quota_floors(collection);
+            if let Ok(mut coordinator) = quota_reserve_coordinator().lock() {
+                coordinator.sync_pool_floors(collection);
+            }
             collection.updated_at = collection.updated_at.max(published.updated_at);
         }
         if let Some(account) = account {
@@ -499,6 +503,9 @@ pub async fn update_local_access_account_concurrency_limit(
             collection.account_concurrency_limits = published.account_concurrency_limits;
             normalize_account_concurrency_limits(collection);
             collection.updated_at = collection.updated_at.max(published.updated_at);
+        }
+        if let (Some(handle), Some(current)) = (&runtime.native_handle, &runtime.collection) {
+            handle.set_acp_limits(current);
         }
     }
     emit_local_access_state_updated();

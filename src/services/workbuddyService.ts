@@ -127,7 +127,7 @@ export async function getWorkbuddyAccountsIndexPath(): Promise<string> {
 }
 
 export async function injectWorkbuddyToVSCode(accountId: string): Promise<string> {
-  return await invoke('inject_workbuddy_to_vscode', { accountId });
+  return invoke<string>('inject_workbuddy_to_vscode', { accountId }).catch(workbuddyAuthError);
 }
 
 export async function checkinWorkbuddy(accountId: string): Promise<CheckinResponse> {

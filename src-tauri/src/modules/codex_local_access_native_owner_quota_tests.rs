@@ -2492,3 +2492,6 @@ async fn astra_audio_rejected_candidate_keeps_cursor_and_session_until_accepted(
     assert_eq!(host.bindings.lock().await.entries[key.as_str()].account, "pool-b");
     assert_eq!(host.routing_cursors.lock().unwrap().len(), 1);
 }
+
+#[path = "codex_pool_quota_floor_tests.rs"]
+mod floor_tests;

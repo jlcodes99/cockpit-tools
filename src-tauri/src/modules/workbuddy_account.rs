@@ -755,6 +755,27 @@ mod quota_refresh_tests {
         payload.uid = account.uid.clone();
         assert!(matches_reauthorization_target(&account, &payload));
     }
+
+    #[test]
+    fn revoked_credentials_are_refused_before_the_client_is_written() {
+        let (mut account, _) = fixture();
+        assert!(ensure_switch_credentials_usable(&account).is_ok());
+
+        account.quota_query_last_error = Some(workbuddy_oauth::REAUTH_REQUIRED.into());
+        assert_eq!(
+            ensure_switch_credentials_usable(&account).unwrap_err(),
+            workbuddy_oauth::REAUTH_REQUIRED
+        );
+
+        // An unrelated query failure must not block a switch.
+        account.quota_query_last_error = Some("BUDDY_RESOURCE_HTTP: get-user-resource 503".into());
+        assert!(ensure_switch_credentials_usable(&account).is_ok());
+
+        // The remote status is advisory. Only a failed credential refresh
+        // marks the stored session itself as needing reauthorization.
+        account.status = Some("reauth_required".into());
+        assert!(ensure_switch_credentials_usable(&account).is_ok());
+    }
 }
 
 #[cfg(test)]
@@ -1925,6 +1946,7 @@ fn parse_local_auth_secret(
 }
 
 pub fn write_account_to_default_client(account: &WorkbuddyAccount) -> Result<(), String> {
+    ensure_switch_credentials_usable(account)?;
     write_account_to_auth_file(account, &workbuddy_auth_file(None)?)
 }
 
@@ -1956,6 +1978,23 @@ pub(super) struct PreparedLogin {
     refresh_token: Option<String>,
 }
 
+/// A revoked refresh token must never be written into the desktop client.
+///
+/// The client refreshes the session on its own schedule. Receiving a revoked
+/// refresh token makes it fail with HTTP 401, log itself out and revoke the
+/// server session, so the user has to sign in again by hand instead of
+/// switching accounts.
+pub(crate) fn ensure_switch_credentials_usable(account: &WorkbuddyAccount) -> Result<(), String> {
+    if account.quota_query_last_error.as_deref() == Some(workbuddy_oauth::REAUTH_REQUIRED) {
+        logger::log_warn(&format!(
+            "[WorkBuddy] 目标账号授权已失效，拒绝写入客户端：{}",
+            account.id
+        ));
+        return Err(workbuddy_oauth::REAUTH_REQUIRED.into());
+    }
+    Ok(())
+}
+
 pub(super) fn switch_target(target: &WorkbuddyAccount) -> Result<WorkbuddyAccount, String> {
     let current = load_account(&target.id).ok_or("账号不存在")?;
     if current.id != target.id
@@ -1964,6 +2003,7 @@ pub(super) fn switch_target(target: &WorkbuddyAccount) -> Result<WorkbuddyAccoun
     {
         return Err("WORKBUDDY_REAUTH_ACCOUNT_MISMATCH".into());
     }
+    ensure_switch_credentials_usable(&current)?;
     Ok(current)
 }
 

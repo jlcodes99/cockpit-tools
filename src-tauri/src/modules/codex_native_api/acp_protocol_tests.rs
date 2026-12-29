@@ -189,7 +189,7 @@ async fn antigravity_accepts_one_appended_agent_message_after_cancellation() {
     service.shutdown().await;
 }
 
-fn tools() -> Value {
+pub(super) fn tools() -> Value {
     json!([
         {"type":"function","name":"update_plan","parameters":{"type":"object","properties":{"plan":{"type":"array"}},"required":["plan"]}},
         {"type":"function","name":"exec_command","parameters":{"type":"object","properties":{"cmd":{"type":"string"}},"required":["cmd"]}},
@@ -429,7 +429,7 @@ async fn acp_profile_pressure_evicts_only_a_committed_idle_thread() {
     let pending = json!({"model":"workbuddy/fixture-model","input":"use a tool","tools":tools()});
     let call = exchange(&reg, &source, &pending, &stop).await;
     let mut first = None;
-    for i in 0..MAX_ACTORS {
+    for i in 0..reg.capacity_status(false).limits.max_resident {
         let owner = Owner { caller_id:"key".into(), thread_id:format!("thread-{i}") };
         let doc = reg.respond(owner.clone(), source.clone(), &json!({
             "input":"work", "model":"workbuddy/fixture-model",

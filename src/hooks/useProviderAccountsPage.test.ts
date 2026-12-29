@@ -71,7 +71,7 @@ function setup(external = false, importer?: (
     platformKey: 'workbuddy',
     isAuthExpiredError: isWorkbuddyAuthError,
     store: {
-      accounts: [],
+      accounts: [] as { id: string }[],
       fetchAccounts: async () => { if (++reads > 1) await gate.promise; },
       switchAccount: async (id: string) => { events.push('activate ' + id); await activation.promise; },
       refreshToken: async () => { events.push('quota'); await gate.promise; },
@@ -96,7 +96,7 @@ function setup(external = false, importer?: (
   };
   h.render(() => h.exports.useProviderAccountsPage(config));
   const nextImport = () => { queued = true; requestImport(); };
-  return { h, events, guided, gate, activation, sync, reads: () => reads, scheduled, nextImport };
+  return { h, store: config.store, events, guided, gate, activation, sync, reads: () => reads, scheduled, nextImport };
 }
 
 test('provider import and OAuth finish after save even when the list read is pending', async () => {
@@ -415,4 +415,18 @@ test('a failed browser launch confirms a copy only after the clipboard accepts t
   assert.equal(h.flush().addStatus, 'idle');
   h.unmount();
   gate.resolve();
+});
+
+test('batch delete excludes accounts removed after selection and preserves remaining selections', () => {
+  const { h, store } = setup();
+  store.accounts = [{ id: 'a' }, { id: 'b' }];
+  h.flush().setSelected(new Set(['a', 'b']));
+  store.accounts = [{ id: 'b' }, { id: 'c' }];
+  assert.deepEqual(Array.from(h.flush().selected), ['b']);
+  h.flush().setSelected(new Set(['a', 'b']));
+  h.flush().handleBatchDelete();
+  assert.deepEqual(Array.from(h.flush().deleteConfirm.ids), ['b']);
+  store.accounts = [{ id: 'c' }];
+  assert.equal(h.flush().selected.size, 0);
+  h.unmount();
 });

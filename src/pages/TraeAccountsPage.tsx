@@ -321,6 +321,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
     sortDirection,
     setSortDirection,
     selected,
+    setSelected,
     toggleSelect,
     toggleSelectAll,
     tagFilter,
@@ -414,7 +415,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
   } = page;
   const platformLabel = getPlatformLabel(platformId, t);
 
-  const grouping = usePlatformAccountGroups(platformId, () => toggleSelectAll(Array.from(selected)));
+  const grouping = usePlatformAccountGroups(platformId, () => setSelected(new Set()));
 
   const toggleFilterTypeValue = useCallback((value: string) => {
     setFilterTypes((prev) => {
@@ -1575,7 +1576,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
               disabled={paginatedIds.length === 0}
               onToggleSelectAll={() => toggleSelectAll(paginatedIds)}
-              onClearSelection={() => toggleSelectAll(Array.from(selected))}
+              onClearSelection={() => setSelected(new Set())}
               grouping={grouping}
               accounts={accounts}
               selectedIds={Array.from(selected)}

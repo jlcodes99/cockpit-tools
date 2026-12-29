@@ -53,13 +53,16 @@ const STATE_SCRIPT: &str = r#";(() => {
   const sameOwnerAndConfig = previous?.owner === next.owner
     && previous.nativeFast === next.nativeFast
     && previous.nativePredictions === next.nativePredictions
+    && previous.localPredictions === next.localPredictions
+    && previous.sshPredictions === next.sshPredictions
     && previous.quotaCompat === next.quotaCompat
     && Boolean(previous.managedApiQuota) === Boolean(next.managedApiQuota)
     && previous.apiKeyAuthVerified === next.apiKeyAuthVerified
     && previous.apiService === next.apiService;
   const preserveLoadingState = sameOwnerAndConfig
     && ['preloading', 'unsupported'].includes(previous.nativePatchState);
-  if (previous && (previous.owner !== next.owner || previous.nativePredictions !== next.nativePredictions)) {
+  if (previous && (previous.owner !== next.owner || previous.nativePredictions !== next.nativePredictions
+      || previous.sshPredictions !== next.sshPredictions || previous.localPredictions !== next.localPredictions)) {
     try { window.__cockpitNativePredictions?.runtime?.dispose?.(); } catch {}
   }
   window.__cockpitEnhancements = {
@@ -117,7 +120,7 @@ fn guard_document_install(source: &str, skipped: &str) -> String {
 /// the app's first document. No transform runs on an already-started document.
 pub(super) fn browser_preload_source(
     native_fast: bool,
-    native_predictions: bool,
+    predictions: super::PredictionAccess,
     quota_compat: bool,
     api_key_auth_verified: bool,
     api_service: bool,
@@ -130,7 +133,7 @@ pub(super) fn browser_preload_source(
             "{}\n{PRELOAD_SCRIPT}",
             bootstrap(
                 native_fast,
-                native_predictions,
+                predictions,
                 quota_compat,
                 api_key_auth_verified,
                 api_service,
@@ -578,7 +581,7 @@ fn command_reason(error: &str) -> String {
 
 fn bootstrap(
     native_fast: bool,
-    native_predictions: bool,
+    predictions: super::PredictionAccess,
     quota_compat: bool,
     api_key_auth_verified: bool,
     api_service: bool,
@@ -586,7 +589,7 @@ fn bootstrap(
     owner: &str,
     speed_assets: Option<&Assets>,
 ) -> String {
-    let options = json!({"nativeFast":native_fast,"nativePredictions":native_predictions,"quotaCompat":quota_compat,"apiKeyAuthVerified":api_key_auth_verified,"apiService":api_service,"managedApiQuota":managed_api_quota,"owner":owner,"rspackSpeedAssets":speed_assets});
+    let options = json!({"nativeFast":native_fast,"nativePredictions":predictions.enabled(),"localPredictions":predictions.local,"sshPredictions":predictions.ssh,"quotaCompat":quota_compat,"apiKeyAuthVerified":api_key_auth_verified,"apiService":api_service,"managedApiQuota":managed_api_quota,"owner":owner,"rspackSpeedAssets":speed_assets});
     let state = STATE_SCRIPT.replace("__COCKPIT_STATE_OPTIONS__", &options.to_string());
     format!("{state}\n{GUARD_SCRIPT}\n{SCRIPT}\n{PREDICTIONS_SCRIPT}\n{PREDICTIONS_RSPACK_SCRIPT}\n{LIVE_PREDICTIONS_SCRIPT}\n{SERVICE_RSPACK_SCRIPT}\n{QUOTA_SCRIPT}\n{QUOTA_CURRENT_SCRIPT}\n{QUOTA_STATE_SCRIPT}\n{QUOTA_START_SCRIPT}true;")
 }
@@ -1246,6 +1249,8 @@ async fn maintain(registration: &mut Registration) -> Result<(), String> {
                 let retryable = matches!(
                     reason.as_str(),
                     "prediction-editor-pending"
+                        | "prediction-auth-unknown"
+                        | "prediction-auth-mismatch"
                         | "unsupported-entry"
                         | "asset-unavailable"
                         | "context-changed"
@@ -1298,7 +1303,7 @@ pub(super) async fn run(
     websocket_url: String,
     profile_dir: PathBuf,
     native_fast: bool,
-    native_predictions: bool,
+    predictions: super::PredictionAccess,
     quota_compat: bool,
     api_key_auth_verified: bool,
     api_service: bool,
@@ -1313,8 +1318,8 @@ pub(super) async fn run(
     // a launch transaction's single fresh-document permission.
     // The profile reader has already verified the API route for predictions.
     let verified_api_route =
-        (native_fast && api_key_auth_verified) || native_predictions || quota_compat;
-    let startup = if managed_api_quota || api_service && (!verified_api_route || !native_fast && !native_predictions) {
+        (native_fast && api_key_auth_verified) || predictions.enabled() || quota_compat;
+    let startup = if managed_api_quota || api_service && (!verified_api_route || !native_fast && !predictions.enabled()) {
         None
     } else {
         startup
@@ -1330,7 +1335,7 @@ pub(super) async fn run(
         websocket_url,
         profile_dir,
         native_fast,
-        native_predictions,
+        predictions,
         quota_compat,
         api_key_auth_verified,
         api_service,
@@ -1348,7 +1353,7 @@ async fn run_with_live_quota(
     websocket_url: String,
     profile_dir: PathBuf,
     native_fast: bool,
-    native_predictions: bool,
+    predictions: super::PredictionAccess,
     quota_compat: bool,
     api_key_auth_verified: bool,
     api_service: bool,
@@ -1359,7 +1364,7 @@ async fn run_with_live_quota(
     live_quota: bool,
     speed_assets: Option<&Assets>,
 ) -> Result<(), String> {
-    if !(native_fast || native_predictions || quota_compat || api_service || managed_api_quota)
+    if !(native_fast || predictions.enabled() || quota_compat || api_service || managed_api_quota)
         || *stop.borrow() {
         return Ok(());
     }
@@ -1388,7 +1393,7 @@ async fn run_with_live_quota(
     );
     let runtime = bootstrap(
         native_fast,
-        native_predictions,
+        predictions,
         quota_compat,
         api_key_auth_verified,
         api_service,
@@ -1398,7 +1403,7 @@ async fn run_with_live_quota(
     );
     let startup_runtime = guard_document_install(&format!("{runtime}\n{PRELOAD_SCRIPT}"), "");
     let browser_snapshot = json!({"owner":format!("preload-{browser_port}"),
-        "nativeFast":native_fast,"nativePredictions":native_predictions,"quotaCompat":quota_compat,
+        "nativeFast":native_fast,"nativePredictions":predictions.enabled(),"localPredictions":predictions.local,"sshPredictions":predictions.ssh,"quotaCompat":quota_compat,
         "apiKeyAuthVerified":api_key_auth_verified,"apiService":api_service,"managedApiQuota":managed_api_quota});
     let runtime_probe = RUNTIME_PROBE_SCRIPT
         .replace(

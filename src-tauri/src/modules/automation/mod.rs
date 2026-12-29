@@ -699,6 +699,48 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
             }
             Ok(json!({"accounts": updated_accounts}))
         }
+        Operation::CodexAccountPinUpdate {
+            account_ids,
+            pinned,
+        } => {
+            check_ids(&account_ids)?;
+            let result = tokio::task::spawn_blocking(move || {
+                // Validate every target before the first write without retaining a batch of credentials.
+                let mut seen = HashSet::new();
+                let mut ids = Vec::new();
+                for id in &account_ids {
+                    if seen.insert(id) {
+                        codex_account::load_account_checked(id)
+                            .map_err(Failure::host)?
+                            .filter(|account| account.id == *id)
+                            .ok_or_else(codex_account_not_found)?;
+                        ids.push(id);
+                    }
+                }
+                let mut updated_accounts = Vec::with_capacity(ids.len());
+                for id in ids {
+                    let updated = codex_account::update_account_pinned(id, pinned)
+                        .map_err(Failure::host)?;
+                    updated_accounts.push(json!({
+                        "id": updated.id, "email": updated.email, "pinned": updated.pinned,
+                    }));
+                }
+                Ok(json!({"accounts": updated_accounts}))
+            })
+            .await
+            .map_err(|error| Failure::host(error.to_string()))?;
+            if result.is_ok() {
+                if let Some(app) = crate::get_app_handle() {
+                    if let Err(error) = app.emit(
+                        "accounts:changed",
+                        json!({"platformId": "codex", "reason": "account-pins"}),
+                    ) {
+                        logger::log_warn(&format!("[Automation] account pin notification: {error}"));
+                    }
+                }
+            }
+            result
+        }
         Operation::CodexAccountGroupsList => {
             let store = account_groups_store::store(account_groups_store::CODEX)
                 .map_err(Failure::host)?;

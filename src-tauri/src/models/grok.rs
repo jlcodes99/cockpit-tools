@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 pub enum GrokAuthMode {
     #[default]
     Oauth,
+    /// The unified Grok CLI owns this session and its refresh lifecycle.
+    Cursor,
     ApiKey,
 }
 
@@ -12,6 +14,7 @@ impl GrokAuthMode {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Oauth => "oauth",
+            Self::Cursor => "cursor",
             Self::ApiKey => "api_key",
         }
     }
@@ -158,6 +161,10 @@ pub struct GrokAccount {
 }
 
 impl GrokAccount {
+    pub fn is_cursor_session(&self) -> bool {
+        self.auth_mode == GrokAuthMode::Cursor
+    }
+
     pub fn is_api_key_auth(&self) -> bool {
         self.auth_mode == GrokAuthMode::ApiKey
     }

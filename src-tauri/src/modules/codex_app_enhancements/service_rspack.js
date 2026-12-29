@@ -78,7 +78,7 @@
 
   function wantsPredictions(state) {
     return state?.nativePredictions === true
-      && (state.apiKeyAuthVerified === true || state.apiService === true);
+      && (state.apiKeyAuthVerified === true || state.apiService === true || state.sshPredictions === true);
   }
 
   function allowsBlobScripts(document) {

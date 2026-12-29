@@ -4,7 +4,7 @@ export const APP_PATH_LABELS = {
   vscode: 'VS Code',
   windsurf: 'Devin',
   kiro: 'Kiro',
-  cursor: 'Cursor',
+  cursor: 'Grok Build',
   codebuddy: 'CodeBuddy',
   codebuddy_cn: 'WorkBuddy Code CN',
   qoder: 'Qoder',

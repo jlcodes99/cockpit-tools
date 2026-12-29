@@ -236,13 +236,43 @@ pub(crate) async fn run_ssh(
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+// A Windows OpenSSH login can be healthy while the POSIX agent helpers
+// cannot run. Probe only that case, never retry an SSH/authentication failure.
+fn missing_remote_sh(error: &str) -> bool {
+    let Some(stderr) = error.strip_prefix("ssh_connection_failed: ") else { return false };
+    let lower = stderr.trim().to_ascii_lowercase();
+    lower.starts_with("'sh' ") || lower.starts_with("\"sh\" ")
+        || (lower.starts_with("sh :") && lower.contains("commandnotfoundexception"))
+}
+
+fn windows_shell_result(output: &str) -> Option<RemoteConnectionTestResult> {
+    let version = output.lines().map(str::trim).find(|line| {
+        line.starts_with("Microsoft Windows [") && line.ends_with(']')
+            && line.contains(|c: char| c.is_ascii_digit())
+    })?;
+    Some(RemoteConnectionTestResult {
+        ok: true,
+        hostname: None,
+        os: Some("Windows".to_string()),
+        arch: None,
+        message: version.to_string(),
+    })
+}
+
 pub(crate) async fn test_connection(
     env: &RemoteEnvironment,
 ) -> Result<RemoteConnectionTestResult, String> {
     let script = r#"set -eu
 printf 'OK\t%s\t%s\t%s\n' "$(hostname 2>/dev/null || echo unknown)" "$(uname -s 2>/dev/null || echo unknown)" "$(uname -m 2>/dev/null || echo unknown)"
 "#;
-    let output = run_ssh(env, TEST_TIMEOUT_SECS, &["sh", "-s"], Some(script.to_string())).await?;
+    let output = match run_ssh(env, TEST_TIMEOUT_SECS, &["sh", "-s"], Some(script.to_string())).await {
+        Ok(output) => output,
+        Err(error) if missing_remote_sh(&error) => {
+            let version = run_ssh(env, CONNECTION_TIMEOUT_SECS, &["cmd.exe", "/d", "/c", "ver"], None).await?;
+            return windows_shell_result(&version).ok_or(error);
+        }
+        Err(error) => return Err(error),
+    };
     let line = output
         .lines()
         .find(|line| line.starts_with("OK\t"))
@@ -387,6 +417,20 @@ mod upload_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_connection_test_distinguishes_the_remote_shell_from_authentication() {
+        assert!(missing_remote_sh("ssh_connection_failed: 'sh' is not recognized as an internal or external command"));
+        assert!(missing_remote_sh("ssh_connection_failed: 'sh' 不是内部或外部命令"));
+        assert!(missing_remote_sh("ssh_connection_failed: sh : missing\nCommandNotFoundException"));
+        assert!(!missing_remote_sh("ssh_auth_failed: Permission denied"));
+        assert!(!missing_remote_sh("ssh_connection_failed: SSH command timed out"));
+        assert!(!missing_remote_sh("ssh_connection_failed: host key verification failed"));
+        assert!(windows_shell_result("Windows SSH welcome").is_none());
+        let result = windows_shell_result("\r\nMicrosoft Windows [Version 10.0.26100.1]\r\n").unwrap();
+        assert_eq!(result.os.as_deref(), Some("Windows"));
+        assert!(result.ok && result.arch.is_none());
+    }
 
     #[test]
     fn normalizes_crlf_remote_shell_scripts() {

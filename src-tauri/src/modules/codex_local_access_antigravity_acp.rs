@@ -292,9 +292,14 @@ async fn native_acp_pool_selection(
     }
     let mut candidates: Vec<_> = acp_pool_models(collection, key).into_iter()
         .filter(|(exposed, member, _)| exposed == public_model
-            && (!member_required || Some(*member) == pinned_member)
-            && !excluded_members.iter().any(|id| id == member))
+            && (!member_required || Some(*member) == pinned_member))
         .collect();
+    // A busy or rejected member does not change the model's effort contract.
+    let requested_effort = acp_requested_effort(
+        requested_effort,
+        candidates.iter().any(|(_, _, model)| !model.reasoning_efforts.is_empty()),
+    );
+    candidates.retain(|(_, member, _)| !excluded_members.iter().any(|id| id == member));
     let namespace = native_routing_namespace(caller, public_model, &native_scoped_account_ids(collection, key), None);
     let metrics = match acp_member_metrics(collection, &candidates, pinned_member).await {
         Ok(metrics) => metrics,
@@ -306,11 +311,6 @@ async fn native_acp_pool_selection(
         403,
         if workbuddy { "workbuddy_acp_model_unavailable" } else { "antigravity_acp_model_unavailable" },
         "This model has no active account in this API key's pool",
-    );
-    // Only discard a previous model's effort when no eligible member offers a selector.
-    let requested_effort = acp_requested_effort(
-        requested_effort,
-        candidates.iter().any(|(_, _, model)| !model.reasoning_efforts.is_empty()),
     );
     for (_, member, model) in candidates {
         if requested_effort

@@ -1101,6 +1101,32 @@ pub async fn fetch_quota_with_context(
     skip_cache: bool,
     ctx: &QuotaCloudCodeContext,
 ) -> crate::error::AppResult<QuotaFetchResult> {
+    let cache = if skip_cache { CacheMode::Refresh } else { CacheMode::ReadWrite };
+    query_quota(access_token, email, cache, ctx).await
+}
+
+/// A CLI query must not read or replace the desktop account's cached response.
+pub async fn fetch_quota_for_cli(
+    token: &TokenData,
+    email: &str,
+) -> crate::error::AppResult<QuotaFetchResult> {
+    let ctx = QuotaCloudCodeContext::from_token(token);
+    query_quota(&token.access_token, email, CacheMode::Bypass, &ctx).await
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum CacheMode {
+    ReadWrite,
+    Refresh,
+    Bypass,
+}
+
+async fn query_quota(
+    access_token: &str,
+    email: &str,
+    cache: CacheMode,
+    ctx: &QuotaCloudCodeContext,
+) -> crate::error::AppResult<QuotaFetchResult> {
     use crate::error::AppError;
 
     let base_url = resolve_cloud_code_base_url(ctx);
@@ -1111,7 +1137,7 @@ pub async fn fetch_quota_with_context(
         .or_else(|| ctx.preferred_project_id.clone());
 
     // 保留缓存，但缓存命中前仍先执行与 Antigravity IDE.app 对齐的项目识别流程。
-    if !skip_cache {
+    if cache == CacheMode::ReadWrite {
         if let Some(record) = read_api_cache("authorized", email) {
             if is_api_cache_valid(&record) {
                 crate::modules::logger::log_info(&format!(
@@ -1278,7 +1304,7 @@ pub async fn fetch_quota_with_context(
                     }
                 }
 
-                if models_error.is_none() {
+                if cache != CacheMode::Bypass && models_error.is_none() {
                     write_api_cache(
                         "authorized",
                         "desktop",

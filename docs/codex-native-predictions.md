@@ -1,36 +1,59 @@
-# Native composer predictions for local API connections
+# Native composer predictions for API connections
 
-Cockpit can optionally connect a local API-backed Codex conversation to Codex's
-native next-message prediction editor. Configure **Native next-step predictions
-(Tab completion)** in the Codex enhancement settings, then restart the target
-Codex instance through Cockpit. The option is enabled by default.
+In the Codex enhancement settings, enable **Native next-step predictions
+(Tab completion)** and restart the target Codex instance through Cockpit.
+The main switch is on by default. Codex’s own **Show predictions** preference
+still controls whether suggestions appear. Press Tab to put a suggestion in
+the editor as an editable draft. Sending it is a separate action.
 
-Predictions use the conversation's current model and provider. They make
-additional API requests. Pressing Tab puts a prediction into the editor as
-a draft. You can edit it before sending.
+Each prediction makes an additional request using the conversation’s context,
+model and provider. It can consume quota.
 
 ## Compatibility boundary
 
-The adapter uses the existing Cockpit document-start module loader. It does not
-rewrite Codex installation files, create an additional suggestion overlay, or
-send model requests from an independent HTTP client. The Codex app-server owns
-native `thread/sample` inference from the loaded source conversation; the existing Codex editor owns
-the gray suggestion and Tab behavior. A small compatibility controller connects
-those existing interfaces for verified local API connections. It is not a copy
-of the official main-process prediction controller or its remote configuration.
+The existing document-start loader connects Codex’s native composer to the
+app-server’s `thread/sample` method. The editor owns the gray suggestion and
+Tab behavior. Cockpit leaves the installation files intact and uses the
+existing renderer transport. If the loader missed the initial page load,
+Cockpit can attach to a recognized editor after it mounts. Unsupported
+module layouts leave ordinary chat and other supported enhancements available.
 
-The sampling method is also used by the official prediction controller. Cockpit
-calls it through the app's existing renderer IPC; this does not convert that IPC
-into the main process's private internal-request channel. Unlike the previous
-renderer fork implementation, it creates no ordinary temporary conversation or
-prediction turn for the renderer to treat as user work.
+Local conversations can use a verified API key or the API Service with its
+bound OAuth login. A direct custom API connection can also return a null
+login method. Both editor attachment and sampling require a verified local
+API configuration and an explicit `account/read` snapshot with
+`account: null` and `requiresOpenaiAuth: false` in this case. An unavailable
+snapshot leaves prediction access unconfirmed.
 
-Verified Cockpit API Service profiles with bound OAuth can also use the adapter
-for local conversations that use the service provider. Direct ChatGPT,
-remote, SSH, and cloud connections retain their original behavior.
-The original **Show predictions** preference is respected. Unknown
-module layouts leave prediction compatibility disabled while preserving normal
-chat and independently supported Cockpit enhancements.
+### SSH projects
+
+**SSH projects** is off by default. Enable it in either Codex settings
+entry while the main switch and **API providers** channel allow predictions.
+Restart the instance through Cockpit. The setting covers Codex SSH projects
+using an API provider. Local account exceptions and local credentials do
+not identify a remote account. Other remote transports, cloud projects and
+direct ChatGPT sign-ins retain their original behavior.
+
+The adapter checks the target SSH manager’s host ID and authentication
+state. It uses that manager to resume and sample the active thread. A remote
+API login can report an API key, or a null method with the same explicit
+no-OpenAI-login snapshot described above. There is no retry on the local
+host. A hidden or detached editor, a host or turn change, or a provider
+mismatch invalidates the result. The remote app-server must support
+`thread/sample` on the current connection.
+
+Look up the attachment status in `window.__cockpitEnhancements.nativePredictionPatchReason`.
+After attachment, check the most recent request result in
+`window.__cockpitNativePredictions.runtime.status().reason`.
+
+| Reason | Meaning |
+| --- | --- |
+| `prediction-editor-pending` | The editor or its services have not mounted yet. |
+| `prediction-auth-unknown`, `ssh-auth-unknown` | The manager could not confirm the login state. |
+| `prediction-auth-mismatch`, `ssh-auth-mismatch` | The reported login or host does not match the eligible connection. |
+| `ssh-manager-unavailable` | The remote manager is unavailable, for example during a reconnect. |
+| `ssh-editor-inactive`, `ssh-provider-changed` | The visible editor or current provider no longer matches the target. |
+| `ssh-resume-unsupported`, `ssh-sampling-unsupported` | The remote connection lacks the required resume or sampling RPC. |
 
 ## Checking usage and billing
 
@@ -48,31 +71,27 @@ are separate operations. Enabling predictions does not grant tool approval.
 
 ## Request lifecycle
 
-The source thread is resumed and its latest turn checked before calling
-`thread/sample` with its `threadId` and `expectedTurnId`. The native sampler
-inherits the source model, provider, and conversation context; the adapter does
-not replay history or override the model/provider. A short prediction instruction asks
-for JSON containing one `suggestion` string or `null` and explicitly forbids
-acting on the source conversation or calling tools.
+The adapter resumes the source thread and checks its latest turn before
+calling `thread/sample` with `threadId` and `expectedTurnId`. The sampler
+inherits the source model, provider and history. The instruction asks for
+one JSON field named `suggestion` containing a short string or `null` and
+explicitly forbids acting on the conversation or calling tools.
 
-Requests are deduplicated by source turn, with one active prediction per thread,
-a 45-second deadline, and no automatic retry. New turns, account/provider
-changes, disabling the option, and runtime disposal cancel pending work. Late
-results are discarded. The response must contain the matching `sourceTurnId`
-and a real `responseId`; no prediction thread or turn IDs are fabricated.
+Each host and thread has at most one prediction in flight. Requests share a
+45-second deadline and have no automatic retry. New turns, account updates,
+disabling predictions and disposal cancel pending work. Late results are
+discarded. Each result must match the source turn and include a response ID.
+Remote refocus does not replay a previous suggestion.
 
-Each sample owns its JSON-RPC ID. Cancellation releases local listeners and
-ends the local request first, then abandons the queued IPC request and sends
-`thread/sample/cancel` for that same ID. The existing 45-second wall-clock timer
-is independent of IPC queue expiration. Network cancellation never blocks local
-result delivery, and the source turn is never interrupted. An old task can
-remove only its own active-job entry. Unsupported sampling does not fall back
-to the previous renderer fork path.
+On unified desktop builds the manager owns request IDs. The adapter releases
+the individual request handle when done. On the older IPC transport it
+abandons queued work and sends `thread/sample/cancel` for the matching
+request ID. Neither path interrupts the user’s turn or waits for network
+cleanup before releasing the local request.
 
-The native `disableMcp` option applies where the inherited incremental-tool
-window supports it; it is not a universal server-side tool prohibition. The
-sampling response uses `text: null` when a tool call was attempted or no text
-was produced, and an empty response is not published as a suggestion.
+The native `disableMcp` flag applies only to supported tool windows. Other
+tool declarations may still be present. A tool attempt or empty response
+does not produce a visible suggestion.
 
 ## Normal task notifications
 

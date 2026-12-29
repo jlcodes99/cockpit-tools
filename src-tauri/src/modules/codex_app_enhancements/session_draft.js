@@ -26,8 +26,16 @@
       return "draft";
     }
     for (const input of root.matches?.(editor) ? [root] : root.querySelectorAll(editor)) {
-      if (String(input.value ?? input.textContent ?? "").trim()
-        || input.querySelector('[contenteditable="false"], img, audio, video, pre')) return "draft";
+      // ProseMirror can render inert hint text and a separator image even in
+      // an empty background composer. Never modify the live editor.
+      const decoration = 'span.ProseMirror-widget[data-cumberbatch][inert][aria-hidden="true"][contenteditable="false"], img.ProseMirror-separator';
+      let content = input;
+      if (input.matches?.('.ProseMirror') && input.querySelector(decoration)) {
+        content = input.cloneNode(true);
+        content.querySelectorAll(decoration).forEach(node => node.remove());
+      }
+      if (String(input.value ?? content.textContent ?? "").trim()
+        || content.querySelector('[contenteditable="false"], img, audio, video, pre')) return "draft";
     }
   }
   return "clear";

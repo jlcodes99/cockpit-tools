@@ -254,6 +254,7 @@ export function ZedAccountsPage() {
     sortDirection,
     setSortDirection,
     selected,
+    setSelected,
     toggleSelect,
     toggleSelectAll,
     tagFilter,
@@ -348,7 +349,7 @@ export function ZedAccountsPage() {
     normalizeTag,
   } = page;
 
-  const grouping = usePlatformAccountGroups('zed', () => toggleSelectAll(Array.from(selected)));
+  const grouping = usePlatformAccountGroups('zed', () => setSelected(new Set()));
 
   const accounts = store.accounts;
   const loading = store.loading;
@@ -1238,7 +1239,7 @@ export function ZedAccountsPage() {
           hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
           disabled={paginatedIds.length === 0}
           onToggleSelectAll={() => toggleSelectAll(paginatedIds)}
-          onClearSelection={() => toggleSelectAll(Array.from(selected))}
+          onClearSelection={() => setSelected(new Set())}
           grouping={grouping}
           accounts={accounts}
           selectedIds={Array.from(selected)}

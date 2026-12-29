@@ -145,3 +145,58 @@ test('clamps every cubic control point within each unequal segment and skips deg
   assert.equal(singleMarkup.includes('codex-usage-trend__point'), true);
   singleChart.unmount();
 });
+
+test('sparse hours keep time and value together without crowding the last bucket on resize', (t) => {
+  const wrap = { clientWidth: 960 };
+  let resize: () => void = () => {};
+  const chart = loadHookModule(new URL('./CodexUsageTrend.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
+    '../usage/usageMonotoneMath': usageMonotoneMath,
+    '../../utils/codexSessionUsageFormat': usageFormat,
+  }, {
+    ResizeObserver: class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    },
+  });
+  t.after(chart.unmount);
+  const hours = [0, 8, 9, 10, 11, 13, 14, 15, 16];
+  const points = hours.map(hour => ({
+    bucketStart: Date.UTC(2026, 11, 28, hour),
+    usage: { totalTokens: 31957600 + hour * 100, requestCount: 1, estimatedCostUsd: 0 },
+  }));
+  function attachWrap(node: ReactNode) {
+    if (Array.isArray(node)) return node.forEach(attachWrap);
+    if (!isValidElement<{ className?: string; ref?: { current: unknown }; children?: ReactNode }>(node)) return;
+    if (node.props.className === 'codex-usage-trend__chart-wrap' && node.props.ref) node.props.ref.current = wrap;
+    else attachWrap(node.props.children);
+  }
+  for (const selectedMetric of ['totalTokens', undefined]) {
+    chart.render(() => {
+      const tree = chart.exports.CodexUsageTrend({ points, hourly: true, timeZone: 'UTC', selectedMetric });
+      attachWrap(tree);
+      return tree;
+    });
+    for (const width of [960, 540, 300]) {
+      wrap.clientWidth = width;
+      resize();
+      const markup = renderToStaticMarkup(chart.flush());
+      const ticks = Array.from(markup.matchAll(/class="codex-usage-trend__axis-(label|value)" x="([^"]+)"[^>]*>([^<]+)/g));
+      const times = ticks.filter(m => m[1] === 'label');
+      const values = ticks.filter(m => m[1] === 'value');
+      assert.equal(times[0][3], '00:00');
+      assert.equal(times[times.length - 1][3], '16:00');
+      assert.equal(times.length, values.length);
+      if (width === 960) assert.ok(times.length >= 4);
+      for (const [i, time] of times.entries()) {
+        const hour = Number(time[3].slice(0, 2));
+        assert.equal(time[2], values[i][2]);
+        assert.equal(values[i][3], (3195.76 + hour / 100).toFixed(2) + ' 万');
+        if (i) assert.ok(Number(time[2]) - Number(times[i - 1][2]) >= 88, 'adjacent amounts overlap');
+        assert.ok(Number(time[2]) >= 40 && Number(time[2]) <= width - 40, 'amount outside chart');
+      }
+      assert.equal((markup.match(/<circle /g) ?? []).length, hours.length);
+    }
+  }
+});

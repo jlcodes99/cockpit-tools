@@ -113,23 +113,19 @@
     "transport": "WebSocket bağlantısı",
     "hint": "Yanıtlar ancak 1/5 ile 5/5 arasındaki yeniden bağlanma denemelerinden sonra geliyorsa kapatıp HTTP akışını deneyin.",
     "target": "Hedef {{name}}",
-    "title": "Varsayılan ayarlar",
-    "description": "Oturumu ve sohbetleri koruyarak config.toml dosyasını sıfırlar. Yalnızca son yerel yedek saklanır.",
-    "backup": "Son sıfırlama {{time}}",
-    "undo": "Geri al",
-    "reset": "Sıfırla",
-    "enable": "WebSocket aç",
-    "disable": "WebSocket kapat",
-    "resetConfirm": "MCP ve modeller dahil özel ayarlar silinir. Bağlı hizmetler başlangıçta yeniden ayarlanır. Çalışmanızı kaydedin.",
-    "undoConfirm": "Son yedek config.toml dosyasının yerini alır. Sonraki değişiklikler kaybolur.",
-    "enableConfirm": "WebSocket kullanımına izin verir ve resmi hesaplarda yerleşik bağlantıyı geri getirir. Çalışmanızı kaydedin.",
-    "disableConfirm": "Resmi hesaplar ayrı HTTPS profili kullanır. Bazı sohbetler görünmeyebilir. Çalışmanızı kaydedin.",
-    "restart": "Uygula ve yeniden başlat",
-    "prepare": "CLI hazırla",
-    "saved": "Ayarlar uygulandı.",
+    "delete": "Yapılandırmayı sil",
+    "deleteTitle": "Yapılandırma silinsin mi?",
+    "description": "config.toml dosyasını yedekleyip siler. Oturum bilgileri ve sohbetler korunur. Yalnızca son yedek saklanır.",
+    "backup": "Son silme {{time}}",
+    "undo": "Silmeyi geri al",
+    "deleteConfirm": "Model, MCP ve WebSocket ayarları silinir. Bir sonraki açılışta Codex ayarları kendisi oluşturur. API hizmetleri ve özel sağlayıcılar geçici olarak kullanılamayabilir.",
+    "undoConfirm": "Yedek config.toml dosyasının üzerine yazılır. Yeni ayarlar kaybolur ve geri yüklemeden sonra yedek silinir.",
+    "deletedNotice": "Yapılandırma silindi. Codex’in ayarları oluşturması için “{{action}}” seçeneğini seçin.",
+    "invalid": "Bağlantı ayarları tanınmadı. config.toml dosyasını kontrol edin.",
+    "restartNotice": "WebSocket ayarı Codex yeniden başlatıldığında geçerli olur. Hazır olduğunuzda “{{action}}” seçeneğini seçin.",
+    "configNotice": "Yapılandırma güncellendi. Değişiklikler Codex yeniden başlatıldığında geçerli olur. Hazır olduğunuzda “{{action}}” seçeneğini seçin.",
     "changed": "Ayarlar değişti. Kontrol edip tekrar deneyin.",
-    "conflict": "HTTP sağlayıcı adı kullanımda.",
-    "invalid": "Bağlantı tanınmadı. config.toml dosyasını kontrol edin veya sıfırlayın."
+    "conflict": "HTTP sağlayıcı adı kullanımda."
   },
   "switchNotice": {
     "label": "Hesap değişimi bildirimi",
@@ -1405,6 +1401,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Hesaplar",
@@ -2299,6 +2296,8 @@
         "quotaCompatDesc": "API hizmetinde ve Cockpit ile geçiş yapılan OAuth bağlantılı API anahtarı örneklerinde metin gönderilebilir. Sağlayıcı ve görsel sınırları geçerliliğini korur. Bu anahtar, OAuth ile harici API'nin elle yapılandırıldığı kurulumlar için geçerlidir.",
         "configFailed": "Ayarlar okunamadı veya kaydedilemedi: {{error}}",
         "predictions": {
+          "ssh": "SSH projeleri",
+          "sshHint": "API kanalına izin verilmelidir. Öneriler uzak görüşmenin bağlamını ve modelini kullanır ve ek kota tüketir.",
           "subscription": "ChatGPT abonelikleri",
           "api": "API sağlayıcıları",
           "member": "Tab tahminleri",
@@ -2352,12 +2351,14 @@
       "saveFailed": "Kaydetme hatası: {{error}}",
       "reportTitle": "Web sorgu servisi",
       "reportService": "HTTP rapor servisi",
+      "reportAllowLan": "LAN erişimine izin ver",
+      "reportAllowLanDesc": "Kapalıyken yalnızca bu cihazdan erişilir. Açıkken tüm IPv4 arabirimlerinde şifresiz HTTP kullanılır.",
       "reportServiceDesc": "Hizmet kaydedildiğinde ve uygulama yeniden açıldığında başlar. Erişim için belirteç gerekir.",
       "reportPort": "Rapor portu",
       "reportPortDesc": "Varsayılan bağlantı noktası {{port}}. Değişiklikler kaydedilince uygulanır.",
       "reportToken": "Erişim tokeni",
       "reportTokenDesc": "/report isteğinde zorunludur, gizli tutun",
-      "reportTokenRequired": "Web sorgu servisi etkin olduğunda erişim tokeni boş olamaz.",
+      "reportTokenRequired": "Eski varsayılan değerden farklı bir erişim belirteci girin.",
       "reportApplyFailed": "Ayarlar kaydedildi ancak rapor hizmeti başlatılamadı. {{error}}",
       "generateToken": "Oluştur",
       "reportUrlPreview": "Uç nokta önizlemesi",
@@ -6317,6 +6318,26 @@
         "lastUsed": "Son kullanım",
         "routingAccounts": "Yönlendirme hesapları"
       },
+      "acpSessions": {
+        "title": "ACP oturumları",
+        "scope": "WorkBuddy ve Antigravity bu kontenjanı paylaşır. Normal GPT istekleri etkilenmez.",
+        "resident": "Bellekte",
+        "executing": "Çalışıyor",
+        "waiting": "Sırada",
+        "releasable": "Serbest bırakılabilir",
+        "release": "Boştaki oturumları serbest bırak",
+        "released": "Serbest bırakılan boş oturum sayısı: {{value}}",
+        "maxResident": "Bellekteki oturum sınırı",
+        "maxConcurrent": "Eşzamanlı istekler",
+        "platformMax": "Platform sınırı",
+        "idleMinutes": "Boşta kalma süresi (dk.)",
+        "hint": "Platform sınırı 0 ise toplam eşzamanlılık sınırı geçerlidir. Boşta bekleme süresi 0 dakika ise sonuç teslim edildikten sonraki ilk boşta kalma denetiminde örnekler serbest bırakılır.",
+        "reserve": "Toplam 12 yer varsa WorkBuddy sınırını 10 olarak ayarlamak Antigravity için 2 yer bırakır.",
+        "tooHigh": "Eşzamanlı istek sayısı bellekteki oturum sınırını aşamaz.",
+        "loadFailed": "ACP oturum durumu yüklenemedi.",
+        "releaseFailed": "Boştaki oturumlar serbest bırakılamadı. Yenileyip tekrar deneyin.",
+        "stopped": "Hizmet durduruldu"
+      },
       "largeUpload": {
         "title": "Yerel yükleme kuyruğu",
         "thresholdMib": "Kuyruk eşiği",
@@ -7163,7 +7184,7 @@
         "failed": "Kurulum başarısız. Disk alanını ve klasör izinlerini kontrol edip tekrar deneyin.",
         "statusUnavailable": "Motor durumu okunamıyor. Önceki sonuç korunuyor; tekrar denemek için yenileyin.",
         "checking": "İlk başlatma denetleniyor",
-        "startTimeout": "Başlatma denetimi, sistem güvenlik denetimini beklerken zaman aşımına uğramış olabilir. Yeniden deneyin; sorun sürerse uygulama günlüklerine bakın.",
+        "startTimeout": "Motor başlatma denetimi zaman aşımına uğradı. Tekrar deneyin. Sorun sürerse uygulama günlüklerini inceleyin.",
         "startFailed": "Motor başlatılamadı. Sistem güvenlik bildirimlerini ve çalıştırma izinlerini kontrol edin; ayrıntılar için uygulama günlüklerine bakın.",
         "versionMismatch": "Motor sürümü eşleşmiyor. Desteklenen resmî sürümü yeniden yükleyin.",
         "verificationFailed": "Motor doğrulanamadı. Yeniden yükleyin; sorun sürerse uygulama günlüklerine bakın.",
@@ -8154,8 +8175,8 @@
     },
     "kiroRefreshInterval": "Otomatik yenileme kotası",
     "cursor": {
-      "title": "Cursor Ayarları",
-      "appPath": "Cursor Yolu"
+      "title": "Grok Build Ayarları",
+      "appPath": "Grok Build Yolu"
     },
     "cursorRefreshInterval": "Kota otomatik yenileme",
     "grok": {
@@ -8457,10 +8478,10 @@
     "injectToVSCode": "Kiro'ya geç"
   },
   "cursor": {
-    "deviceBoundLogin": "Bu oturum bir cihaz anahtarı kullanır. Resmî Cursor uygulamasında oturum açıp oturumu orada kullanın.",
+    "deviceBoundLogin": "Bu oturum bir cihaz anahtarı kullanır. Resmî Grok Build uygulamasında oturum açıp oturumu orada kullanın.",
     "subscription": "Abonelik",
     "authId": "Kimlik doğrulama ID’si · {{id}}",
-    "injectToCursor": "Cursor'a geç",
+    "injectToCursor": "Grok Build'a geç",
     "quota": {
       "weeklyUsage": "Haftalık kullanım",
       "monthlyUsage": "Aylık kullanım",
@@ -8473,24 +8494,24 @@
       "usedPercent": "%{{percent}} kullanıldı",
       "details": "Kullanım ayrıntıları",
       "sandUsage": "Grok Bot kullanımı",
-      "cursorModels": "Cursor modelleri",
+      "cursorModels": "Grok Build modelleri",
       "otherModels": "Diğer modeller",
       "onDemand": "İsteğe bağlı"
     },
-    "title": "Cursor Hesap Yönetimi",
+    "title": "Grok Build Hesap Yönetimi",
     "instances": {
       "unsupported": {
-        "descPlatform": "Cursor çoklu örnek yalnızca macOS, Windows ve Linux'ta desteklenir."
+        "descPlatform": "Grok Build çoklu örnek yalnızca macOS, Windows ve Linux'ta desteklenir."
       }
     },
     "empty": {
-      "description": "Cursor hesaplarınızı yönetmeye başlamak için \"Hesap Ekle\"ye tıklayın"
+      "description": "Grok Build hesaplarınızı yönetmeye başlamak için \"Hesap Ekle\"ye tıklayın"
     },
     "addModal": {
-      "title": "Cursor Hesabı Ekle"
+      "title": "Grok Build Hesabı Ekle"
     },
     "token": {
-      "desc": "Cursor JWT’sini, tarayıcı oturum belirtecini veya dışa aktarılan JSON verisini yapıştırın.",
+      "desc": "Grok Build JWT’sini, tarayıcı oturum belirtecini veya dışa aktarılan JSON verisini yapıştırın.",
       "formatHint": "Gerekli alanlar ve örnekler (genişletmek için tıklayın)",
       "formatRequired": "Tek hesap için JWT veya tarayıcı oturum belirteci, birden çok hesap için JSON dizisi kullanın.",
       "singleExample": "Tekli örnek (JWT)",
@@ -8498,17 +8519,17 @@
       "invalidBrowserToken": "Tarayıcı oturum belirteci hatalı veya kullanıcı kimliği JWT ile eşleşmiyor."
     },
     "import": {
-      "localDesc": "Yerel Cursor istemcisinden veya bir JSON dosyasından hesap verilerini içe aktarın.",
-      "localClient": "Yerel Cursor'dan içe aktar"
+      "localDesc": "Yerel Grok Build istemcisinden veya bir JSON dosyasından hesap verilerini içe aktarın.",
+      "localClient": "Yerel Grok Build'dan içe aktar"
     },
     "flowNotice": {
-      "title": "Cursor hesap kılavuzu (genişletmek/daraltmak için tıklayın)",
-      "desc": "Yerel Cursor kurulumundan içe aktararak veya JWT jetonları yapıştırarak Cursor hesaplarını yönetin. Veriler yalnızca yerel olarak işlenir.",
-      "reason": "İzin kapsamı: Hesap içe aktarma ve jeton enjeksiyonu için Cursor yerel kimlik doğrulama deposunu okuma.",
-      "storage": "Veri kapsamı: Yalnızca Cursor kimlik doğrulama oturumu ile ilgili kayıtlar okunur/güncellenir; hiçbir anahtar/jeton yüklenmez."
+      "title": "Grok Build hesap kılavuzu (genişletmek/daraltmak için tıklayın)",
+      "desc": "Yerel Grok Build kurulumundan içe aktararak veya JWT jetonları yapıştırarak Grok Build hesaplarını yönetin. Veriler yalnızca yerel olarak işlenir.",
+      "reason": "İzin kapsamı: Hesap içe aktarma ve jeton enjeksiyonu için Grok Build yerel kimlik doğrulama deposunu okuma.",
+      "storage": "Veri kapsamı: Yalnızca Grok Build kimlik doğrulama oturumu ile ilgili kayıtlar okunur/güncellenir; hiçbir anahtar/jeton yüklenmez."
     },
     "oauth": {
-      "desc": "Aşağıdaki düğmeye tıklayın ve tarayıcıda Cursor yetkilendirmesini tamamlayın."
+      "desc": "Aşağıdaki düğmeye tıklayın ve tarayıcıda Grok Build yetkilendirmesini tamamlayın."
     },
     "filters": {
       "quotaFailed": "Kota sorgusu başarısız ({{count}})",
@@ -10144,6 +10165,7 @@
     }
   },
   "grok": {
+    "cursorSession": "Cursor oturumunu Grok CLI yönetir. Kullanımı CLI üzerinden kontrol edin veya tekrar oturum açın.",
     "emptyBillingQuota": "Grok faturalandırma hizmeti kota verisi döndürmedi. Daha sonra tekrar deneyin.",
     "search": "Grok CLI hesaplarını ara...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "Bu anahtarla yapılan yeni istekler reddedilecek. Diğer ağ geçidi anahtarları değişmeyecek."
     },
     "ssh": {
-      "description": "Antigravity hesabı değiştirilirken hesabı seçili ve bağlı SSH ana makinelerine eşitle.",
+      "description": "Hesap değişikliğini yalnızca seçili ve bağlı Linux x64 makineleriyle eşitle.",
       "configured": "Yapılandırılan ana makine: {{count}}",
-      "modalHint": "Antigravity hesabı değiştirildiğinde eşitlenecek SSH ana makinelerini seçin.",
+      "modalHint": "Antigravity çalıştıran Linux x64 makinelerini seçin. VS Code Remote-SSH için uzak pencerede ayrıca oturum açın.",
       "hosts": "SSH ana makineleri",
       "selected": "Seçilen: {{count}}",
       "noHosts": "Bağlı Antigravity SSH ana makinesi bulunamadı.",
@@ -11948,6 +11970,7 @@
     "enterEnv": "Gir",
     "testing": "Test ediliyor...",
     "testConn": "Test Et",
+    "windowsShell": "{{system}} bağlantısı kuruldu. Antigravity, Windows üzerinde VS Code Remote-SSH oturumunu eşitleyemez. Uzak uzantıda ayrıca oturum açın.",
     "connectionOk": "Bağlandı",
     "saved": "SSH sunucusu kaydedildi",
     "deleted": "SSH sunucusu silindi",

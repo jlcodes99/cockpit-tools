@@ -419,6 +419,8 @@ pub async fn prepare_account_for_quota_query(account_id: &str) -> Result<CodexAc
     prepare_account_for_quota_query_with_runtime_snapshot(account_id, &runtime_snapshot).await
 }
 
+pub(crate) const PENDING_OAUTH_QUOTA_ERROR: &str = "CODEX_OAUTH_PENDING";
+
 pub(crate) async fn prepare_account_for_quota_query_with_runtime_snapshot(
     account_id: &str,
     runtime_snapshot: &CodexQuotaRuntimeSnapshot,
@@ -428,6 +430,9 @@ pub(crate) async fn prepare_account_for_quota_query_with_runtime_snapshot(
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
 
+    if is_pending_oauth_account(&account) {
+        return Err(PENDING_OAUTH_QUOTA_ERROR.into());
+    }
     if account.is_api_key_auth()
         || account.is_agent_identity_auth()
         || account.is_web_session_auth()

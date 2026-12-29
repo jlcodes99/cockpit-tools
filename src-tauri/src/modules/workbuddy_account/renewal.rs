@@ -224,10 +224,11 @@ fn store_tokens(
         crate::modules::t3code_provider_bindings::schedule_workbuddy_sync();
     }
     if sync {
-        if let Err(e) = workbuddy_auth_file(None)
+        if workbuddy_auth_file(None)
             .and_then(|path| write_auth_if_current(&saved, &path, Some(before)))
+            .is_err()
         {
-            logger::log_warn(&format!("[WorkBuddy] 同步当前客户端失败: {e}"));
+            logger::log_warn("[WorkBuddy] stage=desktop_sync result=write_failed");
         }
     }
     Ok(saved)
@@ -278,7 +279,7 @@ pub(crate) fn keeper_accounts() -> Result<(Vec<WorkbuddyAccount>, bool), String>
     };
     let account = &accounts[position];
     let owned = desktop_owns_session(account, &local, || {
-        crate::modules::process::resolve_workbuddy_pid(None, None).is_some()
+        crate::modules::process::workbuddy_desktop_is_running()
     });
     let mut changed = false;
     if newer_client_session(account, &local) {
@@ -310,8 +311,8 @@ fn reconcile(before: WorkbuddyAccount) -> Result<(WorkbuddyAccount, bool), Strin
     let local = match import_payload_from_local_prepared() {
         Ok(Some(local)) => local,
         Ok(None) => return Ok((before, false)),
-        Err(e) => {
-            logger::log_warn(&format!("[WorkBuddy] 无法核对本机登录信息: {e}"));
+        Err(_) => {
+            logger::log_warn("[WorkBuddy] stage=desktop_sync result=read_failed");
             return Ok((before, false));
         }
     };
@@ -319,7 +320,7 @@ fn reconcile(before: WorkbuddyAccount) -> Result<(WorkbuddyAccount, bool), Strin
         return adopt(&before, local).map(|saved| (saved, false));
     }
     let owned = desktop_owns_session(&before, &local, || {
-        crate::modules::process::resolve_workbuddy_pid(None, None).is_some()
+        crate::modules::process::workbuddy_desktop_is_running()
     });
     Ok((before, owned))
 }
@@ -360,7 +361,11 @@ fn adopt(
     next.auth_raw = local.auth_raw;
     next.token_type = local.token_type;
     next.domain = local.domain;
-    store_tokens(before, next, false)
+    let saved = store_tokens(before, next, false)?;
+    if !same_credentials(before, &saved) {
+        logger::log_info("[WorkBuddy] stage=desktop_sync result=updated");
+    }
+    Ok(saved)
 }
 
 static ATTEMPTS: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
@@ -381,6 +386,9 @@ pub(super) async fn renew(account: &mut WorkbuddyAccount) -> Result<Option<Strin
         .await
         .map_err(|e| e.to_string())??;
     if owned || !same_credentials(account, &local) {
+        if owned {
+            logger::log_info("[WorkBuddy] stage=renewal result=desktop_owned");
+        }
         *account = local;
         return Ok(None);
     }
@@ -413,9 +421,14 @@ pub(super) async fn renew(account: &mut WorkbuddyAccount) -> Result<Option<Strin
             *account = local;
             return Ok(None);
         }
-        logger::log_warn("[WorkBuddy] 续期失败，保留当前凭据并核对积分查询结果");
+        logger::log_warn(if workbuddy_oauth::refresh_revoked(&e) {
+            "[WorkBuddy] stage=renewal result=revoked"
+        } else {
+            "[WorkBuddy] stage=renewal result=failed"
+        });
         return Ok(Some(e));
     }
+    logger::log_info("[WorkBuddy] stage=renewal result=accepted");
     *account = tokio::task::spawn_blocking(move || store_tokens(&before, next, true))
         .await
         .map_err(|e| e.to_string())??;

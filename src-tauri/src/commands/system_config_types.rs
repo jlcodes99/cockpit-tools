@@ -46,6 +46,7 @@ pub struct NetworkConfig {
     pub default_port: u16,
     /// 网页查询服务是否启用
     pub report_enabled: bool,
+    pub report_allow_lan: bool,
     /// 网页查询服务配置端口
     pub report_port: u16,
     /// 网页查询服务实际运行端口（可能与配置不同）
@@ -100,6 +101,7 @@ pub struct GeneralConfig {
     pub codex_app_ui_injection_enabled: bool,
     pub codex_app_api_quota_compat_enabled: bool,
     pub codex_app_native_predictions_enabled: bool,
+    pub codex_app_ssh_predictions_enabled: bool,
     /// Codex WSL 配置目录 (Windows Only)
     pub codex_wsl_config_dir: String,
     /// Gemini 桌面端自动刷新间隔（分钟），-1 表示禁用
@@ -1361,6 +1363,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "codex_app_ui_injection_enabled"
             | "codex_app_api_quota_compat_enabled"
             | "codex_app_native_predictions_enabled"
+            | "codex_app_ssh_predictions_enabled"
             | "codex_wsl_config_dir"
             | "gemini_desktop_auto_refresh_minutes"
             | "zed_auto_refresh_minutes"

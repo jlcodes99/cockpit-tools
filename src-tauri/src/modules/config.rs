@@ -134,6 +134,8 @@ pub struct UserConfig {
     /// 网页查询服务是否启用
     #[serde(default = "default_report_enabled")]
     pub report_enabled: bool,
+    #[serde(default)]
+    pub report_allow_lan: bool,
     /// 网页查询服务首选端口
     #[serde(default = "default_report_port")]
     pub report_port: u16,
@@ -207,6 +209,9 @@ pub struct UserConfig {
     /// 本地 API 模式下的原生下一步预测；额外消耗供应商额度，默认开启。
     #[serde(default = "default_codex_app_native_predictions_enabled")]
     pub codex_app_native_predictions_enabled: bool,
+    /// Only verified SSH API routes may opt into next-message suggestions.
+    #[serde(default)]
+    pub codex_app_ssh_predictions_enabled: bool,
     #[serde(default)]
     pub(crate) codex_pool_predictions: prediction::Policy,
     /// 旧配置首次升级后开启预测，之后保留用户偏好。
@@ -875,7 +880,19 @@ fn default_report_port() -> u16 {
     DEFAULT_REPORT_PORT
 }
 fn default_report_token() -> String {
-    "change-this-token".to_string()
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+pub(crate) fn valid_report_token(token: &str) -> bool {
+    !matches!(token.trim(), "" | "change-this-token")
+}
+
+pub(crate) fn replace_legacy_report_token(config: &mut UserConfig) -> bool {
+    if config.report_token.trim() != "change-this-token" {
+        return false;
+    }
+    config.report_token = default_report_token();
+    true
 }
 fn default_global_proxy_enabled() -> bool {
     false
@@ -1505,6 +1522,7 @@ impl Default for UserConfig {
             ws_enabled: true,
             ws_port: DEFAULT_WS_PORT,
             report_enabled: default_report_enabled(),
+            report_allow_lan: false,
             report_port: default_report_port(),
             report_token: default_report_token(),
             global_proxy_enabled: default_global_proxy_enabled(),
@@ -1530,6 +1548,7 @@ impl Default for UserConfig {
             codex_app_ui_injection_enabled: default_codex_app_ui_injection_enabled(),
             codex_app_api_quota_compat_enabled: default_codex_app_enhancements_enabled(),
             codex_app_native_predictions_enabled: default_codex_app_native_predictions_enabled(),
+            codex_app_ssh_predictions_enabled: false,
             codex_pool_predictions: Default::default(),
             codex_app_native_predictions_default_on_migrated: true,
             codex_wsl_config_dir: default_codex_wsl_config_dir(),
@@ -1994,6 +2013,7 @@ pub fn load_user_config() -> Result<UserConfig, String> {
     };
 
     // 兼容旧配置：平台独立预警字段不存在时，继承历史全局预警配置
+    let missing_report_token = value.get("report_token").is_none();
     if let Some(obj) = value.as_object_mut() {
         split_legacy_antigravity_app_path(obj);
         if !obj.contains_key("kiro_auto_refresh_minutes") {
@@ -2792,10 +2812,11 @@ pub fn load_user_config() -> Result<UserConfig, String> {
         }
     });
 
-    if startup_minimized_migrated {
+    let rotated = replace_legacy_report_token(&mut config);
+    if startup_minimized_migrated || rotated || missing_report_token {
         if let Err(error) = persist_user_config(&config) {
             crate::modules::logger::log_warn(&format!(
-                "关闭启动后自动最小化失败，已在本次运行生效，下次启动将重试: {}",
+                "保存配置升级结果失败，已在本次运行生效，下次启动将重试: {}",
                 error
             ));
         }
@@ -3059,6 +3080,7 @@ pub fn init_server_status(actual_port: u16, auth_token: String) -> Result<(), St
             super::automation_protocol::PELICAN_TESTS_FEATURE.into(),
             super::automation_protocol::PELICAN_FINGERPRINT_FEATURE.into(),
             super::automation_protocol::CODEX_ACCOUNT_ORGANIZATION_FEATURE.into(),
+            super::automation_protocol::CODEX_ACCOUNT_PIN_FEATURE.into(),
         ],
     };
 

@@ -400,6 +400,13 @@ export function createCodexOverviewAccountComparator({
   });
 
   return (left, right) => {
+    // Pinned accounts stay at the top under every sort mode; filtering still applies
+    // to account overview lists so a filter never shows unrelated accounts.
+    const pinnedDifference = Number(Boolean(right.pinned)) - Number(Boolean(left.pinned));
+    if (pinnedDifference !== 0) {
+      return pinnedDifference;
+    }
+
     if (sortBy === "custom") {
       const leftIndex =
         customSortOrderIndex.get(left.id) ?? Number.MAX_SAFE_INTEGER;

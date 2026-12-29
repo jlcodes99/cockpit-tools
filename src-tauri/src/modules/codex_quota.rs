@@ -1508,7 +1508,8 @@ pub(crate) fn account_relay_balance_disabled(account: &CodexAccount) -> bool {
 }
 
 pub fn supports_quota_refresh(account: &CodexAccount) -> bool {
-    !account.is_api_key_auth() || (is_new_api_account(account) && !relay_balance_disabled())
+    !codex_account::is_pending_oauth_account(account)
+        && (!account.is_api_key_auth() || (is_new_api_account(account) && !relay_balance_disabled()))
 }
 
 fn supports_quota_refresh_for_priority(
@@ -2345,6 +2346,7 @@ async fn refresh_account_quota_once(
     .await
     {
         Ok(account) => account,
+        Err(error) if error == codex_account::PENDING_OAUTH_QUOTA_ERROR => return Err(error),
         Err(error) => {
             if codex_account::is_refresh_ownership_deferred_error(&error) {
                 logger::log_warn(&format!(

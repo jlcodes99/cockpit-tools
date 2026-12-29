@@ -768,7 +768,7 @@ export function CodexLocalAccessModal({
 
   // Grok 平台账号：仅 OAuth(订阅) 账号可作为 API 服务上游，API Key 账号不在此处展示。
   const grokMemberCandidates = useMemo(
-    () => grokMemberAccounts?.filter((account) => !isGrokApiKeyAccount(account)) ?? [],
+    () => grokMemberAccounts?.filter((account) => !isGrokApiKeyAccount(account) && account.auth_mode !== "cursor") ?? [],
     [grokMemberAccounts],
   );
   const legacyGrokBindings = useMemo(

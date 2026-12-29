@@ -15,7 +15,7 @@ export interface AcpQuotaPool {
   count: number;
   credits: number | null;
   reported: number;
-  windows: { key: string; label: string; average: number; count: number }[];
+  windows: { key: string; label: string; percentage: number; aggregate: 'total' | 'average'; count: number }[];
 }
 
 export function serviceQuotaPools(
@@ -72,9 +72,14 @@ export function acpQuotaPools(
     results.push({
       platform, count, reported: credits.length,
       credits: credits.length ? credits.reduce((sum, n) => sum + n, 0) : null,
-      windows: [...windows].map(([key, item]) => ({
-        key, label: item.label, average: Math.round(item.sum / item.count), count: item.count,
-      })),
+      windows: [...windows].map(([key, item]) => {
+        const fiveHour = key.endsWith(':5h');
+        return {
+          key, label: item.label, count: item.count,
+          aggregate: fiveHour ? 'total' : 'average',
+          percentage: Math.round(fiveHour ? item.sum : item.sum / item.count),
+        };
+      }),
     });
   }
   return results;

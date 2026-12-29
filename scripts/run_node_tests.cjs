@@ -45,7 +45,14 @@ if (files.length === 0) {
 console.log(`Running ${files.length} ${suite} test files.`);
 const tsxCli = path.join(__dirname, "..", "node_modules", "tsx", "dist", "cli.mjs");
 const runner = release ? [] : [tsxCli];
-const result = spawnSync(process.execPath, [...runner, "--test", ...files], {
+// Keep absolute paths for discovery and deduplication. Repeating a long
+// checkout path for every file can exceed the Windows command-line limit.
+const cwd = process.cwd();
+const testArgs = files.map((file) => {
+  const name = path.relative(cwd, file);
+  return name.startsWith("-") ? "." + path.sep + name : name;
+});
+const result = spawnSync(process.execPath, [...runner, "--test", ...testArgs], {
   stdio: "inherit",
 });
 

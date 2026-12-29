@@ -1,4 +1,5 @@
-import { isCodexApiKeyAccount, isCodexNewApiAccount, type CodexAccount } from '../types/codex';
+import { supportsCodexQuotaRefresh } from './codexAutoRefreshPlanScope';
+import type { CodexAccount } from '../types/codex';
 import { codexApiServiceAcpSource } from './codexApiServiceAccountView';
 
 export async function refreshCodexApiServiceQuotas(
@@ -21,7 +22,7 @@ export async function refreshCodexApiServiceQuotas(
       continue;
     }
     const account = byId.get(id);
-    if (account && (!isCodexApiKeyAccount(account) || isCodexNewApiAccount(account))) codexIds.push(id);
+    if (account && supportsCodexQuotaRefresh(account)) codexIds.push(id);
   }
 
   const total = codexIds.length + sources.length;

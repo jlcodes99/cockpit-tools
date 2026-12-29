@@ -12,7 +12,6 @@ const prerequisiteKeys: Record<string, string> = {
   ENGINE_INSTALL_TIMEOUT: 'codex.proxy.engine.timeout',
   PROXY_ENGINE_VERSION: 'codex.proxy.engine.versionMismatch',
   PROXY_ENGINE_START_FAILED: 'codex.proxy.engine.startFailed',
-  PROXY_ENGINE_TIMEOUT: 'codex.proxy.engine.startTimeout',
 };
 
 export function proxyEnginePrerequisiteCode(error: unknown): string | null {
@@ -21,6 +20,9 @@ export function proxyEnginePrerequisiteCode(error: unknown): string | null {
 }
 
 export function proxyEnginePrerequisiteKey(error: unknown): string | null {
+  // Both the node worker and preflight can time out with a healthy engine.
+  // Localize the error for the caller without opening the installer.
+  if (String(error).replace(/^Error:\s*/, '') === 'PROXY_ENGINE_TIMEOUT') return 'codex.proxy.operationTimeout';
   const code = proxyEnginePrerequisiteCode(error);
   return code ? prerequisiteKeys[code] : null;
 }

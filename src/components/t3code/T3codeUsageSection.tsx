@@ -65,7 +65,7 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   antigravity: 'Antigravity',
   claude: 'Claude',
   grok: 'Grok Build',
-  cursor: 'Cursor',
+  cursor: 'Grok Build',
   opencode: 'OpenCode',
   pi: 'Pi',
   muse: 'Muse',

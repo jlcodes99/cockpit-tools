@@ -8,11 +8,13 @@ import './CodexAppEnhancementSettings.css';
 interface EnhancementConfig {
   codex_app_api_quota_compat_enabled: boolean;
   codex_app_native_predictions_enabled: boolean;
+  codex_app_ssh_predictions_enabled: boolean;
 }
 
 const DEFAULTS: EnhancementConfig = {
   codex_app_api_quota_compat_enabled: true,
   codex_app_native_predictions_enabled: true,
+  codex_app_ssh_predictions_enabled: false,
 };
 const KEY = 'settings.general.codexEnhancements.';
 const SWITCHES = [
@@ -271,6 +273,8 @@ export function CodexAppEnhancementSettings({ variant = 'settings', onError }: {
   };
 
   const disabled = !loaded || loading || saving;
+  const sshAllowed = config.codex_app_native_predictions_enabled && !!predictions.settings
+    && predictions.settings.policy.api !== 'deny';
 
   return (
     <div className={`codex-app-enhancements codex-app-enhancements--${variant}`}>
@@ -295,6 +299,19 @@ export function CodexAppEnhancementSettings({ variant = 'settings', onError }: {
           {field === 'codex_app_native_predictions_enabled' && (
             <div className="codex-tab-settings" role="group" aria-label={t(KEY + label)}>
               <CodexPredictionDefaults rules={predictions} disabled={disabled || !config[field]} onError={onError} />
+              <div className="codex-ssh-predictions">
+                <div>
+                  <div id={descriptionId + '-ssh-title'}>{t(KEY + 'predictions.ssh')}</div>
+                  <p id={descriptionId + '-ssh-hint'}>{t(KEY + 'predictions.sshHint')}</p>
+                </div>
+                <label className={quick ? 'qs-switch' : 'switch'}>
+                  <input type="checkbox" checked={sshAllowed && config.codex_app_ssh_predictions_enabled}
+                    disabled={disabled || predictions.pending || !sshAllowed}
+                    aria-labelledby={descriptionId + '-ssh-title'} aria-describedby={descriptionId + '-ssh-hint'}
+                    onChange={event => void save({ codex_app_ssh_predictions_enabled: event.target.checked })} />
+                  <span className={quick ? 'qs-switch-slider' : 'slider'} />
+                </label>
+              </div>
             </div>
           )}
         </div>

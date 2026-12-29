@@ -117,6 +117,9 @@ pub struct CodexAccount {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_updated_at: Option<i64>,
     pub tags: Option<Vec<String>>,
+    /// Pin only for display ordering; never affects routing or priority.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
     pub created_at: i64,
     pub last_used: i64,
 }
@@ -339,6 +342,7 @@ impl CodexAccount {
             quota_error: None,
             usage_updated_at: None,
             tags: None,
+            pinned: false,
             created_at: now,
             last_used: now,
         }
@@ -382,5 +386,36 @@ impl CodexAccount {
 
     pub fn update_last_used(&mut self) {
         self.last_used = chrono::Utc::now().timestamp();
+    }
+}
+
+#[cfg(test)]
+mod pinned_tests {
+    use super::*;
+
+    #[test]
+    fn pinned_defaults_false_and_round_trips_true() {
+        let mut account = CodexAccount::new(
+            "account-1".into(),
+            "one@example.com".into(),
+            CodexTokens {
+                id_token: String::new(),
+                access_token: String::new(),
+                refresh_token: None,
+            },
+        );
+        let default_value = serde_json::to_value(&account).unwrap();
+        assert!(default_value.get("pinned").is_none());
+
+        account.pinned = true;
+        let pinned_value = serde_json::to_value(&account).unwrap();
+        assert_eq!(pinned_value["pinned"], true);
+        let decoded: CodexAccount = serde_json::from_value(pinned_value).unwrap();
+        assert!(decoded.pinned);
+
+        let mut unpinned = serde_json::to_value(&account).unwrap();
+        unpinned.as_object_mut().unwrap().remove("pinned");
+        let decoded: CodexAccount = serde_json::from_value(unpinned).unwrap();
+        assert!(!decoded.pinned);
     }
 }

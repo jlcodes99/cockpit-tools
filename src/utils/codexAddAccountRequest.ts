@@ -45,7 +45,7 @@ export function takePendingCodexOpenAddAccountRequest(): CodexOpenAddAccountDeta
   return request;
 }
 
-/** Ask Codex suite pages to stay mounted and open the shared add-account modal. */
+/** Mount the Codex account dialog host and open the shared add-account modal. */
 export function requestCodexOpenAddAccount(detail: CodexOpenAddAccountDetail = {}): void {
   const autoJoinApiService = detail.autoJoinApiService === true;
   const targetAccountId = detail.targetAccountId?.trim() || undefined;

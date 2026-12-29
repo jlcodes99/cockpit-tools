@@ -73,6 +73,8 @@ pub struct UserConfig {
     /// 网页查询服务是否启用
     #[serde(default = "default_report_enabled")]
     pub report_enabled: bool,
+    #[serde(default)]
+    pub report_allow_lan: bool,
     /// 网页查询服务首选端口
     #[serde(default = "default_report_port")]
     pub report_port: u16,
@@ -506,7 +508,7 @@ fn default_report_port() -> u16 {
     DEFAULT_REPORT_PORT
 }
 fn default_report_token() -> String {
-    "change-this-token".to_string()
+    uuid::Uuid::new_v4().simple().to_string()
 }
 fn default_global_proxy_enabled() -> bool {
     false
@@ -844,6 +846,7 @@ impl Default for UserConfig {
             ws_enabled: true,
             ws_port: DEFAULT_WS_PORT,
             report_enabled: default_report_enabled(),
+            report_allow_lan: false,
             report_port: default_report_port(),
             report_token: default_report_token(),
             global_proxy_enabled: default_global_proxy_enabled(),

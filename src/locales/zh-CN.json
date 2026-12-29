@@ -113,23 +113,19 @@
     "transport": "WebSocket 传输",
     "hint": "若经常从 Reconnecting 1/5 重连到 5/5 才收到回复，可尝试关闭，改用 HTTP 流式传输。",
     "target": "作用于 {{name}}",
-    "title": "恢复默认配置",
-    "description": "重置 config.toml，保留登录信息和聊天记录。只保留最近一次本地备份。",
-    "backup": "上次恢复时间 {{time}}",
-    "undo": "撤销恢复",
-    "reset": "恢复配置",
-    "enable": "开启 WebSocket",
-    "disable": "关闭 WebSocket",
-    "resetConfirm": "将移除本实例的自定义设置，包括 MCP 和模型配置。启动时会重新写入已绑定服务所需的连接设置。请先保存正在进行的工作。",
-    "undoConfirm": "上次备份将覆盖当前 config.toml，恢复后做的修改会丢失。请先保存正在进行的工作。",
-    "enableConfirm": "将允许当前供应商使用 WebSocket。通过本工具关闭的官方连接将切回内置配置。请先保存正在进行的工作。",
-    "disableConfirm": "将关闭当前供应商的 WebSocket。官方账号会改用独立的 HTTPS 配置，历史会话的可见性可能变化。请先保存正在进行的工作。",
-    "restart": "应用并重启",
-    "prepare": "应用并准备 CLI",
-    "saved": "已应用配置。",
+    "delete": "删除配置",
+    "deleteTitle": "确认删除配置？",
+    "description": "备份并删除 config.toml，保留登录信息和聊天记录。仅保留最近一次备份。",
+    "backup": "上次删除 {{time}}",
+    "undo": "撤销删除",
+    "deleteConfirm": "文件中的模型、MCP 和 WebSocket 等设置将被移除。下次启动由 Codex 自行初始化配置，依赖这些设置的 API 服务或自定义供应商可能暂时不可用。",
+    "undoConfirm": "将用备份覆盖 config.toml。删除后新增的配置会丢失，撤销成功后会移除备份。",
+    "deletedNotice": "配置已删除。请自行点击「{{action}}」，让 Codex 初始化配置。",
+    "invalid": "无法识别连接设置，请检查 config.toml。",
+    "restartNotice": "WebSocket 传输设置将在 Codex 重启后生效。准备好后，请点击「{{action}}」。",
+    "configNotice": "配置已更新，重启 Codex 后生效。准备好后，请点击「{{action}}」。",
     "changed": "配置已变化，请核对后重试。",
-    "conflict": "HTTP 供应商名称已被占用，未覆盖现有配置。",
-    "invalid": "无法识别当前连接配置，请检查 config.toml 或恢复默认配置。"
+    "conflict": "HTTP 供应商名称已被占用，未覆盖现有配置。"
   },
   "switchNotice": {
     "label": "换号提示",
@@ -1453,6 +1449,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE",
     "accounts": "账号管理",
@@ -2554,6 +2551,8 @@
         "quotaCompatDesc": "API 服务和通过 Cockpit 切换的 OAuth 绑定 API Key 实例始终允许提交文本。上游真实额度和生图限制仍然生效。此开关适用于手动配置的 OAuth 与外部 API 混合模式。",
         "configFailed": "设置读取或保存失败：{{error}}",
         "predictions": {
+          "ssh": "SSH 远程项目",
+          "sshHint": "需允许 API 渠道。远端使用当前会话的上下文和模型生成建议，会额外消耗额度。",
           "subscription": "ChatGPT 订阅",
           "api": "API 渠道",
           "member": "账号预测",
@@ -2831,12 +2830,14 @@
       "saveFailed": "保存失败: {{error}}",
       "reportTitle": "网页查询服务",
       "reportService": "HTTP 报表服务",
+      "reportAllowLan": "允许局域网访问",
+      "reportAllowLanDesc": "关闭时仅本机可用。开启后监听所有 IPv4 网卡，HTTP 未加密。",
       "reportServiceDesc": "启用并保存后立即启动，以后随应用启动。访问需要 Token。",
       "reportPort": "报表端口",
       "reportPortDesc": "默认端口为 {{port}}，保存后生效。",
       "reportToken": "访问 Token",
       "reportTokenDesc": "访问 /report 时必须携带，请妥善保管",
-      "reportTokenRequired": "启用网页查询服务时，访问 Token 不能为空。",
+      "reportTokenRequired": "请设置访问 Token，不能使用旧版默认值。",
       "reportApplyFailed": "设置已保存，但网页查询服务未能启动。{{error}}",
       "generateToken": "生成",
       "reportUrlPreview": "地址预览",
@@ -6620,6 +6621,26 @@
         "savePolicy": "保存策略",
         "policySaved": "Key 策略已保存"
       },
+      "acpSessions": {
+        "title": "ACP 会话",
+        "scope": "WorkBuddy 与 Antigravity 共用这些名额，不影响普通 GPT 请求。",
+        "resident": "驻留",
+        "executing": "执行中",
+        "waiting": "排队中",
+        "releasable": "可释放",
+        "release": "释放空闲实例",
+        "released": "已释放 {{value}} 个空闲实例",
+        "maxResident": "最大驻留实例数",
+        "maxConcurrent": "总执行并发",
+        "platformMax": "平台并发上限",
+        "idleMinutes": "空闲保留（分钟）",
+        "hint": "平台并发上限为 0 时沿用总并发上限。空闲保留为 0 时，结果交付后会在下次空闲检查时释放实例。",
+        "reserve": "例如总并发为 12，WorkBuddy 上限为 10，可为 Antigravity 留出 2 个执行名额。",
+        "tooHigh": "总执行并发不能超过最大驻留实例数。",
+        "loadFailed": "无法读取 ACP 会话状态。",
+        "releaseFailed": "无法释放空闲实例，请刷新后重试。",
+        "stopped": "服务未运行"
+      },
       "largeUpload": {
         "title": "本机大请求队列",
         "thresholdMib": "排队门槛",
@@ -7417,7 +7438,7 @@
         "failed": "安装失败，请检查磁盘空间和目录权限后重试。",
         "statusUnavailable": "无法读取内核状态，保留上次结果，请刷新重试。",
         "checking": "首次启动检查",
-        "startTimeout": "内核启动检查超时，可能仍在等待系统安全检查。请重试；持续失败时查看应用日志。",
+        "startTimeout": "内核启动检查超时。请重试，持续超时可查看应用日志。",
         "startFailed": "内核无法启动。请检查系统安全提示与执行权限，详情见应用日志。",
         "versionMismatch": "内核版本不匹配，请重新安装支持的官方版本。",
         "verificationFailed": "内核验证失败，请重新安装；持续失败时查看应用日志。",
@@ -8538,8 +8559,8 @@
     },
     "kiroRefreshInterval": "配额自动刷新",
     "cursor": {
-      "title": "Cursor 设置",
-      "appPath": "Cursor 路径"
+      "title": "Grok Build 设置",
+      "appPath": "Grok Build 路径"
     },
     "cursorRefreshInterval": "配额自动刷新",
     "codebuddy": {
@@ -8836,10 +8857,10 @@
     "injectToVSCode": "切换到 Kiro"
   },
   "cursor": {
-    "deviceBoundLogin": "这次授权绑定了设备密钥。请在官方 Cursor 中完成登录，并在那里使用该会话。",
+    "deviceBoundLogin": "这次授权绑定了设备密钥。请在官方 Grok Build 中完成登录，并在那里使用该会话。",
     "subscription": "订阅状态",
     "authId": "认证 ID · {{id}}",
-    "injectToCursor": "切换到 Cursor",
+    "injectToCursor": "切换到 Grok Build",
     "quota": {
       "weeklyUsage": "周用量",
       "monthlyUsage": "月用量",
@@ -8852,27 +8873,27 @@
       "usedPercent": "已用 {{percent}}%",
       "details": "用量详情",
       "sandUsage": "Grok Bot 用量",
-      "cursorModels": "Cursor 模型",
+      "cursorModels": "Grok Build 模型",
       "otherModels": "其他模型",
       "onDemand": "按需使用"
     },
-    "title": "Cursor 账号管理",
+    "title": "Grok Build 账号管理",
     "instances": {
       "unsupported": {
-        "descPlatform": "Cursor 应用多开仅支持 macOS、Windows 和 Linux。"
+        "descPlatform": "Grok Build 应用多开仅支持 macOS、Windows 和 Linux。"
       }
     },
     "empty": {
-      "description": "点击\"添加账号\"开始管理您的 Cursor 账号"
+      "description": "点击\"添加账号\"开始管理您的 Grok Build 账号"
     },
     "addModal": {
-      "title": "添加 Cursor 账号"
+      "title": "添加 Grok Build 账号"
     },
     "oauth": {
-      "desc": "点击下方按钮，在浏览器中完成 Cursor 授权登录。"
+      "desc": "点击下方按钮，在浏览器中完成 Grok Build 授权登录。"
     },
     "token": {
-      "desc": "粘贴 Cursor JWT、浏览器会话令牌或导出的 JSON 数据。",
+      "desc": "粘贴 Grok Build JWT、浏览器会话令牌或导出的 JSON 数据。",
       "formatHint": "必填字段与示例（点击展开）",
       "formatRequired": "单条可用 JWT 或浏览器会话令牌。批量导入使用 JSON 数组。",
       "singleExample": "单条示例（JWT）",
@@ -8880,13 +8901,13 @@
       "invalidBrowserToken": "浏览器会话令牌格式错误，或用户 ID 与 JWT 不一致。"
     },
     "import": {
-      "localDesc": "支持从本机 Cursor 客户端或 JSON 文件导入账号数据。",
-      "localClient": "从本机 Cursor 导入"
+      "localDesc": "支持从本机 Grok Build 客户端或 JSON 文件导入账号数据。",
+      "localClient": "从本机 Grok Build 导入"
     },
     "flowNotice": {
-      "title": "Cursor 账号管理说明（点击展开/收起）",
-      "desc": "支持从本地 Cursor 安装导入、粘贴 JWT 令牌或 OAuth 授权登录来管理 Cursor 账号。",
-      "reason": "权限范围：读取并写入 Cursor 本地认证存储（state.vscdb），用于账号导入与令牌注入（切号）。",
+      "title": "Grok Build 账号管理说明（点击展开/收起）",
+      "desc": "支持从本地 Grok Build 安装导入、粘贴 JWT 令牌或 OAuth 授权登录来管理 Grok Build 账号。",
+      "reason": "权限范围：读取并写入 Grok Build 本地认证存储（state.vscdb），用于账号导入与令牌注入（切号）。",
       "storage": "网络请求范围：刷新配额时携带 JWT 向 cursor.com 官方接口请求使用量、用户信息及订阅信息；不向任何第三方服务器上传数据。"
     },
     "filters": {
@@ -10450,6 +10471,7 @@
     "btnExportTitle": "导出已保存为 JSON"
   },
   "grok": {
+    "cursorSession": "Cursor 登录由 Grok CLI 管理。请在 CLI 查看额度或重新登录。",
     "emptyBillingQuota": "Grok 账单接口未返回额度数据，请稍后重试。",
     "search": "搜索 Grok CLI 账号...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "使用此密钥的新请求将被拒绝，网关其他密钥不受影响。"
     },
     "ssh": {
-      "description": "切换 Antigravity 账号时，自动同步到选中的已连接 SSH 主机。",
+      "description": "切号时只同步选中且已连接的 Linux x64 主机。",
       "configured": "已配置 {{count}} 台 SSH 主机",
-      "modalHint": "选择需要跟随 Antigravity 自动切号的 SSH 主机。",
+      "modalHint": "选择使用 Antigravity 的 Linux x64 主机。VS Code Remote-SSH 需在远端窗口单独登录。",
       "hosts": "SSH 主机",
       "selected": "已选择 {{count}} 台",
       "noHosts": "未发现已连接的 Antigravity SSH 主机。",
@@ -11948,6 +11970,7 @@
     "enterEnv": "进入环境",
     "testing": "测试中...",
     "testConn": "测连",
+    "windowsShell": "已连接 {{system}}。Antigravity 无法自动同步 Windows 上的 VS Code Remote-SSH 登录。请在远端插件中单独登录。",
     "connectionOk": "连接成功",
     "saved": "SSH 服务器配置已保存",
     "deleted": "已删除 SSH 服务器",

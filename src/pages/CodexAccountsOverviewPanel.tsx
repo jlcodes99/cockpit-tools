@@ -936,7 +936,8 @@ export function CodexAccountsOverviewPanel(
                 </div>
               </div>
             )}
-          {!overviewAccounts.length || !filteredAccounts.length ? (
+          {/* The shared dialogs below must still work when another page requested them. */}
+          {!props.active ? null : !overviewAccounts.length || !filteredAccounts.length ? (
             <div className={serviceEntry && overviewLayoutMode === 'grid' ? 'codex-accounts-grid codex-grid-feedback' : undefined}>
               {overviewLayoutMode === 'grid' && serviceEntry}
               {loading && overviewAccounts.length === 0 ? (

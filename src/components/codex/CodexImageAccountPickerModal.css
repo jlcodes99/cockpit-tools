@@ -134,3 +134,57 @@
   width: 12px;
   height: 12px;
 }
+
+.codex-image-account-picker .codex-image-source-tags {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding-inline-start: 26px;
+}
+
+.codex-image-account-picker .btn.codex-image-source-tag {
+  min-height: 24px;
+  height: auto;
+  min-width: 0;
+  max-width: min(100%, 15em);
+  gap: 6px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.codex-image-source-tag span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.codex-image-source-tag span:last-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.codex-image-account-picker .btn.codex-image-source-tag[aria-pressed="true"],
+.codex-image-account-picker .btn.codex-image-source-tag:hover:not(:disabled) {
+  color: var(--ws-ink);
+  background: var(--ws-active);
+}
+
+.codex-image-account-picker .btn.codex-image-source-tag:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.codex-image-account-picker .btn.codex-image-source-tag:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}

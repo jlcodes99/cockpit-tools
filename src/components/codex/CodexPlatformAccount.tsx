@@ -1,3 +1,6 @@
+import { CodexPinnedIndicator } from './CodexOverviewAccountName';
+import { useInterfaceLayout } from '../layout/InterfaceLayout';
+import { QuickActions } from '../quick-actions/QuickActions';
 import { CardCommands } from '../workspace/features/CardCommands';
 import { AccountCard } from '../platform/AccountAppearance';
 import { useEffect, useMemo, type ReactNode } from 'react';
@@ -98,7 +101,7 @@ export function usePlatformSummary(source?: AcpSource, savedPlan?: string | null
 type Props = {
   account: CodexAccount; view: 'grid' | 'table' | 'compact'; current: boolean; selected: boolean;
   mask: (v: string) => string; onToggle: () => void; onLaunch: () => void; onDelete: () => void;
-  drag?: React.HTMLAttributes<HTMLDivElement>;
+  pinAction: ReactNode; drag?: React.HTMLAttributes<HTMLDivElement>;
 };
 
 export function CodexSourceComparison({ account, mask, current }: Pick<Props, 'account' | 'mask'> & { current: ReactNode }) {
@@ -117,7 +120,8 @@ export function CodexSourceComparison({ account, mask, current }: Pick<Props, 'a
   </>;
 }
 
-export function CodexPlatformAccount({ account, view, current, selected, mask, onToggle, onLaunch, onDelete, drag }: Props) {
+export function CodexPlatformAccount({ account, view, current, selected, mask, onToggle, onLaunch, onDelete, pinAction, drag }: Props) {
+  const { classic } = useInterfaceLayout();
   const { t } = useTranslation();
   const data = usePlatformSummary(acpSource(account), account.plan_type);
   if (!data) return null;
@@ -129,10 +133,13 @@ export function CodexPlatformAccount({ account, view, current, selected, mask, o
     table: { name: 'account-email-text', actions: 'action-buttons', button: 'action-btn' },
     compact: { name: 'codex-compact-email', actions: 'codex-compact-actions', button: 'codex-compact-switch-btn' },
   }[view];
-  const name = <><span className="codex-platform-icon" title={data.name} role="img" aria-label={data.name}>{data.icon}</span>
+  const name = <>{account.pinned && <CodexPinnedIndicator />}<span className="codex-platform-icon" title={data.name} role="img" aria-label={data.name}>{data.icon}</span>
     <span className={styles.name + ' codex-platform-name'} title={label}>{label}</span></>;
   const actions = <CardCommands platform={`codex.${acpSource(account)?.platform}.${view}`} card={view === "grid"} label={t("instances.actions.start")} className={styles.actions}>
     <button type="button" className={styles.button + (current ? '' : ' success')} title={t('instances.actions.start')} aria-label={t('instances.actions.start')} data-guide-use={account.id} onClick={onLaunch}><Play size={14} /></button>
+    {classic ? <QuickActions scope={`codex.acp.${view}.classic`} variant={view === 'grid' ? 'card' : 'row'}>
+      {pinAction}
+    </QuickActions> : pinAction}
     <button data-quick="delete" data-quick-menu type="button" className={styles.button + ' danger'} title={t('codex.acpLaunch.removeTitle')} aria-label={t('codex.acpLaunch.removeTitle')} onClick={onDelete}><Trash2 size={14} /></button>
   </CardCommands>;
   if (view === 'table') return <tr className={state}>

@@ -182,6 +182,7 @@ function isAllowedEnglishReuse(key, value) {
     'WorkBuddy',
     'WorkBuddy AI',
     'WorkBuddy Code CN',
+    'Grok Build',
     'MiniMax Code',
     'GitHub Copilot',
     'Kiro',

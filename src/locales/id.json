@@ -113,23 +113,19 @@
     "transport": "Koneksi WebSocket",
     "hint": "Jika balasan baru muncul setelah koneksi ulang 1/5 hingga 5/5, coba matikan untuk memakai aliran HTTP.",
     "target": "Berlaku untuk {{name}}",
-    "title": "Pulihkan setelan awal",
-    "description": "Atur ulang config.toml tanpa menghapus login atau obrolan. Hanya cadangan lokal terbaru yang disimpan.",
-    "backup": "Terakhir diatur ulang {{time}}",
-    "undo": "Urungkan",
-    "reset": "Atur ulang",
-    "enable": "Aktifkan WebSocket",
-    "disable": "Matikan WebSocket",
-    "resetConfirm": "Setelan khusus termasuk MCP dan model akan dihapus. Layanan tertaut akan diatur kembali saat mulai. Simpan pekerjaan Anda.",
-    "undoConfirm": "Cadangan terakhir akan mengganti config.toml. Perubahan setelahnya akan hilang.",
-    "enableConfirm": "Izinkan WebSocket dan pulihkan koneksi bawaan akun resmi. Simpan pekerjaan Anda.",
-    "disableConfirm": "Akun resmi akan memakai profil HTTPS terpisah. Beberapa obrolan mungkin tersembunyi. Simpan pekerjaan Anda.",
-    "restart": "Terapkan dan mulai ulang",
-    "prepare": "Siapkan CLI",
-    "saved": "Setelan diterapkan.",
+    "delete": "Hapus konfigurasi",
+    "deleteTitle": "Hapus konfigurasi?",
+    "description": "Cadangkan lalu hapus config.toml. Data masuk dan percakapan tetap tersimpan. Hanya cadangan terakhir yang disimpan.",
+    "backup": "Terakhir dihapus {{time}}",
+    "undo": "Urungkan penghapusan",
+    "deleteConfirm": "Pengaturan model, MCP, dan WebSocket akan dihapus. Codex akan menyiapkan konfigurasi sendiri saat dibuka lagi. Layanan API dan penyedia khusus mungkin tidak tersedia untuk sementara.",
+    "undoConfirm": "Cadangan akan menimpa config.toml. Pengaturan baru akan hilang dan cadangan akan dihapus setelah pemulihan.",
+    "deletedNotice": "Konfigurasi dihapus. Pilih “{{action}}” agar Codex menyiapkan konfigurasi.",
+    "invalid": "Pengaturan koneksi tidak dikenali. Periksa config.toml.",
+    "restartNotice": "Pengaturan WebSocket berlaku setelah Codex dimulai ulang. Pilih “{{action}}” saat Anda siap.",
+    "configNotice": "Konfigurasi diperbarui. Perubahan berlaku setelah Codex dimulai ulang. Pilih “{{action}}” saat Anda siap.",
     "changed": "Setelan berubah. Periksa lalu coba lagi.",
-    "conflict": "Nama penyedia HTTP sudah digunakan.",
-    "invalid": "Koneksi tidak dikenali. Periksa atau atur ulang config.toml."
+    "conflict": "Nama penyedia HTTP sudah digunakan."
   },
   "switchNotice": {
     "label": "Notifikasi peralihan",
@@ -1453,6 +1449,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Akun",
@@ -2347,6 +2344,8 @@
         "quotaCompatDesc": "Pengiriman teks tetap tersedia di layanan API dan instans kunci API yang ditautkan ke OAuth setelah dialihkan oleh Cockpit. Batas penggunaan penyedia dan gambar tetap berlaku. Sakelar ini berlaku untuk konfigurasi manual OAuth dan API eksternal.",
         "configFailed": "Gagal membaca atau menyimpan pengaturan: {{error}}",
         "predictions": {
+          "ssh": "Proyek SSH",
+          "sshHint": "Kanal API harus diizinkan. Saran menggunakan konteks dan model percakapan jarak jauh serta memakai kuota tambahan.",
           "subscription": "Langganan ChatGPT",
           "api": "Penyedia API",
           "member": "Prediksi Tab",
@@ -2400,12 +2399,14 @@
       "saveFailed": "Penyimpanan gagal: {{error}}",
       "reportTitle": "Layanan Kueri Web",
       "reportService": "Layanan Laporan HTTP",
+      "reportAllowLan": "Izinkan akses LAN",
+      "reportAllowLanDesc": "Jika nonaktif, hanya perangkat ini. Jika aktif, semua antarmuka IPv4 menggunakan HTTP tanpa enkripsi.",
       "reportServiceDesc": "Layanan berjalan setelah disimpan dan saat aplikasi dibuka lagi. Akses memerlukan token.",
       "reportPort": "Port Laporan",
       "reportPortDesc": "Port bawaan {{port}}. Perubahan berlaku saat disimpan.",
       "reportToken": "Token Akses",
       "reportTokenDesc": "Diperlukan saat meminta /report, jaga kerahasiaannya",
-      "reportTokenRequired": "Token akses tidak boleh kosong saat layanan laporan diaktifkan.",
+      "reportTokenRequired": "Masukkan token akses selain nilai bawaan lama.",
       "reportApplyFailed": "Pengaturan tersimpan, tetapi layanan laporan gagal dimulai. {{error}}",
       "generateToken": "Buat",
       "reportUrlPreview": "Pratinjau Endpoint",
@@ -6365,6 +6366,26 @@
         "lastUsed": "Terakhir dipakai",
         "routingAccounts": "Akun routing"
       },
+      "acpSessions": {
+        "title": "Sesi ACP",
+        "scope": "WorkBuddy dan Antigravity berbagi slot ini. Permintaan GPT biasa tidak terpengaruh.",
+        "resident": "Di memori",
+        "executing": "Berjalan",
+        "waiting": "Dalam antrean",
+        "releasable": "Bisa dilepas",
+        "release": "Lepaskan sesi menganggur",
+        "released": "Sesi menganggur yang dilepas: {{value}}",
+        "maxResident": "Batas sesi di memori",
+        "maxConcurrent": "Permintaan bersamaan",
+        "platformMax": "Batas per platform",
+        "idleMinutes": "Waktu menganggur (menit)",
+        "hint": "Batas platform 0 mengikuti batas konkurensi total. Jika waktu diam 0 menit, instans dilepas saat pemeriksaan waktu diam berikutnya setelah hasil terkirim.",
+        "reserve": "Jika tersedia 12 slot dan WorkBuddy dibatasi hingga 10, tersisa 2 slot untuk Antigravity.",
+        "tooHigh": "Jumlah permintaan bersamaan tidak boleh melebihi batas sesi di memori.",
+        "loadFailed": "Tidak dapat memuat status sesi ACP.",
+        "releaseFailed": "Tidak dapat melepaskan sesi menganggur. Segarkan dan coba lagi.",
+        "stopped": "Layanan berhenti"
+      },
       "largeUpload": {
         "title": "Antrean unggahan lokal",
         "thresholdMib": "Ambang antrean",
@@ -7211,7 +7232,7 @@
         "failed": "Pemasangan gagal. Periksa ruang disk dan izin direktori, lalu coba lagi.",
         "statusUnavailable": "Status mesin tidak dapat dibaca. Hasil sebelumnya disimpan; muat ulang untuk mencoba lagi.",
         "checking": "Memeriksa mulai awal",
-        "startTimeout": "Pemeriksaan mulai kehabisan waktu, mungkin saat menunggu pemeriksaan keamanan sistem. Coba lagi; jika tetap gagal, periksa log aplikasi.",
+        "startTimeout": "Pemeriksaan awal mesin melewati batas waktu. Coba lagi. Jika masih gagal, periksa log aplikasi.",
         "startFailed": "Mesin tidak dapat dimulai. Periksa pemberitahuan keamanan sistem dan izin eksekusi; lihat log aplikasi untuk detail.",
         "versionMismatch": "Versi mesin tidak cocok. Instal ulang versi resmi yang didukung.",
         "verificationFailed": "Verifikasi mesin gagal. Instal ulang; jika tetap gagal, periksa log aplikasi.",
@@ -8327,8 +8348,8 @@
     },
     "kiroRefreshInterval": "Auto refresh quota​",
     "cursor": {
-      "title": "Cursor Settings​",
-      "appPath": "Cursor Path​"
+      "title": "Grok Build Settings​",
+      "appPath": "Grok Build Path​"
     },
     "cursorRefreshInterval": "Quota Auto Refresh​",
     "codebuddy": {
@@ -8630,10 +8651,10 @@
     "injectToVSCode": "Ganti ke Kiro"
   },
   "cursor": {
-    "deviceBoundLogin": "Login ini menggunakan kunci perangkat. Masuk di aplikasi resmi Cursor dan gunakan sesi di sana.",
+    "deviceBoundLogin": "Login ini menggunakan kunci perangkat. Masuk di aplikasi resmi Grok Build dan gunakan sesi di sana.",
     "subscription": "Subscription​",
     "authId": "ID autentikasi · {{id}}",
-    "injectToCursor": "Switch to Cursor​",
+    "injectToCursor": "Switch to Grok Build​",
     "quota": {
       "weeklyUsage": "Pemakaian mingguan",
       "monthlyUsage": "Pemakaian bulanan",
@@ -8646,27 +8667,27 @@
       "usedPercent": "{{percent}}% terpakai",
       "details": "Rincian pemakaian",
       "sandUsage": "Penggunaan Grok Bot",
-      "cursorModels": "Model Cursor",
+      "cursorModels": "Model Grok Build",
       "otherModels": "Model lain",
       "onDemand": "Sesuai permintaan"
     },
-    "title": "Cursor Account​",
+    "title": "Grok Build Account​",
     "instances": {
       "unsupported": {
-        "descPlatform": "Cursor multi-instance is supported on macOS, Windows, and Linux only.​"
+        "descPlatform": "Grok Build multi-instance is supported on macOS, Windows, and Linux only.​"
       }
     },
     "empty": {
-      "description": "Klik \"Tambah Akun\" untuk mulai mengelola akun Cursor Anda"
+      "description": "Klik \"Tambah Akun\" untuk mulai mengelola akun Grok Build Anda"
     },
     "addModal": {
-      "title": "Tambah Akun Cursor"
+      "title": "Tambah Akun Grok Build"
     },
     "oauth": {
-      "desc": "Klik tombol di bawah ini dan selesaikan otorisasi Cursor di peramban Anda."
+      "desc": "Klik tombol di bawah ini dan selesaikan otorisasi Grok Build di peramban Anda."
     },
     "token": {
-      "desc": "Tempel JWT Cursor, token sesi browser, atau data JSON yang diekspor.",
+      "desc": "Tempel JWT Grok Build, token sesi browser, atau data JSON yang diekspor.",
       "formatHint": "Bidang yang diperlukan & contoh (klik untuk perluas)",
       "formatRequired": "Gunakan JWT atau token sesi browser untuk satu akun. Gunakan array JSON untuk beberapa akun.",
       "singleExample": "Single example (JWT)​",
@@ -8674,13 +8695,13 @@
       "invalidBrowserToken": "Format token sesi browser tidak valid atau ID pengguna tidak cocok dengan JWT."
     },
     "import": {
-      "localDesc": "Impor data akun dari klien Cursor lokal atau berkas JSON.",
-      "localClient": "Impor dari Cursor lokal"
+      "localDesc": "Impor data akun dari klien Grok Build lokal atau berkas JSON.",
+      "localClient": "Impor dari Grok Build lokal"
     },
     "flowNotice": {
-      "title": "Panduan akun Cursor (klik untuk perluas/ciutkan)",
-      "desc": "Kelola akun Cursor dengan mengimpor dari instalasi Cursor lokal, menempelkan token JWT, atau masuk melalui OAuth.",
-      "reason": "Cakupan izin: baca dan tulis penyimpanan auth lokal Cursor (state.vscdb) untuk impor akun dan injeksi token (penggantian akun).",
+      "title": "Panduan akun Grok Build (klik untuk perluas/ciutkan)",
+      "desc": "Kelola akun Grok Build dengan mengimpor dari instalasi Grok Build lokal, menempelkan token JWT, atau masuk melalui OAuth.",
+      "reason": "Cakupan izin: baca dan tulis penyimpanan auth lokal Grok Build (state.vscdb) untuk impor akun dan injeksi token (penggantian akun).",
       "storage": "Cakupan jaringan: saat menyegarkan kuota, JWT dikirim ke API resmi cursor.com untuk mengambil penggunaan, info pengguna, dan data langganan. Tidak ada data yang dikirim ke server pihak ketiga."
     },
     "filters": {
@@ -10144,6 +10165,7 @@
     }
   },
   "grok": {
+    "cursorSession": "Grok CLI mengelola sesi Cursor ini. Periksa penggunaan atau masuk kembali melalui CLI.",
     "emptyBillingQuota": "Layanan penagihan Grok tidak mengembalikan data kuota. Coba lagi nanti.",
     "search": "Cari akun Grok CLI...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "Permintaan baru yang menggunakan kunci ini akan ditolak. Kunci gateway lain tidak berubah."
     },
     "ssh": {
-      "description": "Sinkronkan akun ke host SSH terpilih yang terhubung saat beralih akun Antigravity.",
+      "description": "Sinkronkan pergantian akun hanya ke host Linux x64 yang dipilih dan terhubung.",
       "configured": "Host yang dikonfigurasi: {{count}}",
-      "modalHint": "Pilih host SSH yang akan mengikuti pergantian akun Antigravity.",
+      "modalHint": "Pilih host Linux x64 yang menjalankan Antigravity. Untuk VS Code Remote-SSH, masuk secara terpisah di jendela jarak jauh.",
       "hosts": "Host SSH",
       "selected": "Dipilih: {{count}}",
       "noHosts": "Tidak ada host SSH Antigravity yang terhubung.",
@@ -11948,6 +11970,7 @@
     "enterEnv": "Masuk",
     "testing": "Menguji...",
     "testConn": "Uji",
+    "windowsShell": "Terhubung ke {{system}}. Antigravity tidak dapat menyinkronkan sesi VS Code Remote-SSH di Windows. Masuk secara terpisah di ekstensi jarak jauh.",
     "connectionOk": "Terhubung",
     "saved": "Server SSH disimpan",
     "deleted": "Server SSH dihapus",

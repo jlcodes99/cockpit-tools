@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { confirm, message } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
-import { Radio, RotateCcw } from 'lucide-react';
-import { startInstance, type CodexMaintenanceAction } from '../../services/codexInstanceService';
+import { useGlobalModal } from '../../hooks/useGlobalModal';
+import { Radio, Trash2 } from 'lucide-react';
 import './CodexConfigMaintenance.css';
 
 interface Status {
@@ -11,7 +12,6 @@ interface Status {
   provider: string | null;
   websocket: boolean | null;
   backupTime: number | null;
-  cli: boolean;
 }
 
 interface Props {
@@ -30,11 +30,11 @@ export function CodexConfigMaintenance(props: Props) {
 
 function MaintenanceRows({ instanceId = '__default__', preview, generalSettings, disabled, onChanged }: Props) {
   const { t } = useTranslation();
+  const { showModal, closeModal } = useGlobalModal();
   const [status, setStatus] = useState<Status>();
-  const [pending, setPending] = useState<CodexMaintenanceAction>();
+  const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
   const request = useRef(0);
   const submitting = useRef(false);
   const alert = useRef<HTMLDivElement>(null);
@@ -54,7 +54,6 @@ function MaintenanceRows({ instanceId = '__default__', preview, generalSettings,
   useEffect(() => {
     const refresh = (event: Event) => {
       if ((event as CustomEvent).detail !== instanceId) return;
-      setPending(undefined);
       void load();
     };
     void load();
@@ -66,42 +65,87 @@ function MaintenanceRows({ instanceId = '__default__', preview, generalSettings,
   }, [instanceId, load]);
 
   useEffect(() => {
-    if (pending || error) alert.current?.scrollIntoView({ block: 'nearest' });
-  }, [pending, error]);
+    if (error) alert.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
 
-  const select = (action: CodexMaintenanceAction) => {
-    setError('');
-    setDone(false);
-    setPending(action);
-  };
-
-  const apply = async () => {
-    if (!pending || submitting.current || disabled) return;
+  const name = instanceId === '__default__' ? t('instances.defaultName') : status?.name || instanceId;
+  const apply = async (action: 'delete' | 'undo' | { provider: string; enabled: boolean }) => {
+    if (submitting.current || disabled) return;
     submitting.current = true;
     setBusy(true);
     setError('');
+    let attempted = false;
     try {
-      await startInstance(instanceId, { maintenance: pending });
-      setDone(true);
+      if (typeof action === 'string') {
+        if (action === 'undo') {
+          const accepted = await confirm([t('codexRepair.target', { name }), t('codexRepair.undoConfirm')].join('\n\n'), {
+            title: t('codexRepair.undo'),
+            kind: 'warning',
+            okLabel: t('codexRepair.undo'),
+            cancelLabel: t('common.cancel'),
+          });
+          if (!accepted) return;
+        }
+        attempted = true;
+        await invoke('codex_apply_config_maintenance', { instanceId, action });
+      } else {
+        attempted = true;
+        await invoke('codex_save_websocket_transport', { instanceId, ...action });
+        setStatus(current => current && { ...current, websocket: action.enabled });
+      }
+      onChanged?.();
+      const notice = action === 'delete' ? 'codexRepair.deletedNotice' : action === 'undo' ? 'codexRepair.configNotice' : 'codexRepair.restartNotice';
+      await message(t(notice, { action: t('codex.launchPreview.switchAndStart') }), {
+        title: t(typeof action === 'string' ? 'common.success' : 'common.saved'),
+        buttons: { ok: t('common.gotIt') },
+      });
     } catch (err) {
-      const message = String(err).replace(/^Error:\s*/, '');
-      setError(message === 'CODEX_HTTP_CONFLICT' ? t('codexRepair.conflict') :
-        message === 'CODEX_CONFIG_CHANGED' ? t('codexRepair.changed') :
-        message === 'CODEX_CONFIG_INVALID' ? t('codexRepair.invalid') : message);
+      const reason = String(err).replace(/^Error:\s*/, '');
+      setError(reason === 'CODEX_HTTP_CONFLICT' ? t('codexRepair.conflict') :
+        reason === 'CODEX_CONFIG_CHANGED' ? t('codexRepair.changed') :
+        reason === 'CODEX_CONFIG_INVALID' ? t('codexRepair.invalid') : reason);
     } finally {
       submitting.current = false;
       setBusy(false);
-      setPending(undefined);
-      window.dispatchEvent(new CustomEvent(changeEvent, { detail: instanceId }));
-      onChanged?.();
+      if (attempted) window.dispatchEvent(new CustomEvent(changeEvent, { detail: instanceId }));
     }
   };
 
-  const name = instanceId === '__default__' ? t('instances.defaultName') : status?.name || instanceId;
+  const confirmDelete = () => {
+    showModal({
+      title: t('codexRepair.deleteTitle'),
+      description: [t('codexRepair.target', { name }), t('codexRepair.deleteConfirm'), t('codexRepair.description')].join('\n\n'),
+      actions: [
+        { label: t('common.cancel'), variant: 'secondary' },
+        {
+          label: t('common.confirmDelete'),
+          variant: 'danger',
+          autoClose: false,
+          onClick: () => {
+            closeModal();
+            void apply('delete');
+          },
+        },
+      ],
+    });
+  };
+
+  const openFolder = async () => {
+    if (opening || disabled) return;
+    setOpening(true);
+    setError('');
+    try {
+      await invoke('codex_open_instance_config_dir', { instanceId });
+    } catch (err) {
+      setError(t('error.fileCorrupted.openFolderFailed', { error: String(err) }));
+    } finally {
+      setOpening(false);
+    }
+  };
+
   const locked = busy || disabled || !status;
   const row = preview ? 'codex-launch-preview-tool-row' : generalSettings ? 'settings-row codex-repair-settings' : 'codex-repair-row';
   const copy = preview ? 'codex-launch-preview-tool-copy' : 'codex-repair-copy';
-  const action = typeof pending === 'string' ? pending : pending?.websocket.enabled ? 'enable' : 'disable';
   return (
     <>
       <section className={row}>
@@ -114,36 +158,28 @@ function MaintenanceRows({ instanceId = '__default__', preview, generalSettings,
         <label className={generalSettings ? 'switch' : 'qs-switch codex-repair-toggle'}>
           <input type="checkbox" role="switch" aria-label={t('codexRepair.transport')}
             checked={status?.websocket === true} disabled={locked || !status?.provider}
-            onChange={e => status?.provider && select({ websocket: { provider: status.provider, enabled: e.target.checked } })} />
+            onChange={e => status?.provider && void apply({ provider: status.provider, enabled: e.target.checked })} />
           <span className={generalSettings ? 'slider' : 'qs-switch-slider'} />
         </label>
       </section>
       <section className={row}>
-        {preview && <div className="codex-launch-preview-tool-icon"><RotateCcw size={16} /></div>}
+        {preview && <div className="codex-launch-preview-tool-icon"><Trash2 size={16} /></div>}
         <div className={copy}>
-          <h3>{t('codexRepair.title')}</h3>
+          <h3>{t('codexRepair.delete')}</h3>
           <p>{t('codexRepair.description')}</p>
           {status?.backupTime != null && <p>{t('codexRepair.backup', { time: new Date(status.backupTime * 1000).toLocaleString() })}</p>}
         </div>
         <div className="codex-repair-actions">
-          {status?.backupTime != null && <button type="button" className="btn btn-sm btn-outline" disabled={locked} onClick={() => select('undo')}>{t('codexRepair.undo')}</button>}
-          <button type="button" className="btn btn-sm btn-outline" disabled={locked || !status?.exists} onClick={() => select('reset')}>{t('codexRepair.reset')}</button>
+          {status?.backupTime != null && <button type="button" className="btn btn-sm btn-outline" disabled={locked} onClick={() => void apply('undo')}>{t('codexRepair.undo')}</button>}
+          <button type="button" className="btn btn-sm btn-outline" disabled={opening || disabled} onClick={() => void openFolder()}>
+            {opening ? t('common.loading') : t('instances.actions.openFolder')}
+          </button>
+          <button type="button" className="btn btn-sm btn-outline" disabled={locked || !status?.exists} onClick={confirmDelete}>{t('codexRepair.delete')}</button>
         </div>
       </section>
-      {(pending || error || done) && <div ref={alert} className={generalSettings ? 'settings-row codex-repair-feedback codex-repair-settings' : 'codex-repair-feedback'} role={error ? 'alert' : 'status'}>
-        {error && <span className="codex-repair-error">{error}</span>}
-        {!status && error && <button type="button" className="btn btn-sm btn-outline" onClick={() => { setError(''); void load(); }}>{t('common.retry')}</button>}
-        {done && t('codexRepair.saved')}
-        {pending && <>
-          <strong>{t('codexRepair.target', { name })} · {t('codexRepair.' + action)}</strong>
-          <p>{t('codexRepair.' + action + 'Confirm')}</p>
-          <div className="codex-repair-actions">
-            <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={() => setPending(undefined)}>{t('common.cancel')}</button>
-            <button type="button" className="btn btn-sm btn-primary" disabled={locked} onClick={() => void apply()}>
-              {busy ? t('common.loading') : t(status?.cli ? 'codexRepair.prepare' : 'codexRepair.restart')}
-            </button>
-          </div>
-        </>}
+      {Boolean(error) && <div ref={alert} className={generalSettings ? 'settings-row codex-repair-feedback codex-repair-settings' : 'codex-repair-feedback'} role="alert">
+        <span className="codex-repair-error">{error}</span>
+        {!status && <button type="button" className="btn btn-sm btn-outline" onClick={() => { setError(''); void load(); }}>{t('common.retry')}</button>}
       </div>}
     </>
   );

@@ -1287,6 +1287,11 @@ pub(crate) async fn activate_local_access_for_dir(
     // client exited. Project the newest durable generation without renewing twice.
     let oauth = normalize_optional_account_ref(collection.bound_oauth_account_id.as_deref())
         .as_deref().map(validate_local_access_bound_oauth_account).transpose()?;
+    if crate::modules::codex_config_format::client_initializes_config(profile_dir) {
+        return oauth.as_ref().map_or(Ok(()), |account| {
+            codex_account::write_login_without_config(profile_dir, account)
+        });
+    }
     cleanup_provider_gateway_profile_model_overrides(profile_dir)?;
     save_profile_takeover_backup(profile_dir, &collection.api_key)?;
     write_local_access_profile_takeover_with_provider_name(
@@ -1387,6 +1392,7 @@ fn new_empty_local_access_collection() -> Result<CodexLocalAccessCollection, Str
         gateway_mode: CodexLocalAccessGatewayMode::default(),
         capability_fallback: Default::default(),
         multi_agent: Default::default(),
+        acp_limits: Default::default(),
         native_gateway_default_migrated: true,
         upstream_proxy_url: None,
         routing_strategy: CodexLocalAccessRoutingStrategy::default(),

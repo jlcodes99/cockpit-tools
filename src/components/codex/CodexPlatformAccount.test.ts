@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createElement } from 'react';
 import assert from 'node:assert/strict';
 import { PACKAGE_CODE } from '../../types/workbuddy';
 import * as codebuddyPlanBadge from '../../presentation/codebuddyPlanBadge';
@@ -10,7 +11,7 @@ function nodes(item: any): any[] {
   return item?.props ? [item, ...nodes(item.props.children)] : [];
 }
 
-function platformView() {
+function platformView(classic = false) {
   const workbuddy = {
     id: 'wb', nickname: 'WB source', left: 42, plan_type: 'UNKNOWN',
     quota_raw: { userResource: { data: { resources: [{ PackageCode: PACKAGE_CODE.proMon, Status: 0 }] } } },
@@ -23,6 +24,7 @@ function platformView() {
     return Object.assign((pick: any) => pick(state), { getState: () => state });
   }
   const view = loadHookModule(new URL('./CodexPlatformAccount.tsx', import.meta.url), {
+    '../layout/InterfaceLayout': { useInterfaceLayout: () => ({ classic }) },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
     '../../stores/useAccountStore': { useAccountStore: store(antigravity) },
     '../../stores/useWorkbuddyAccountStore': { useWorkbuddyAccountStore: store(workbuddy) },
@@ -47,14 +49,18 @@ function platformView() {
 }
 
 for (const platform of ['workbuddy', 'antigravity']) {
-  test(platform + ' renders source identity, quota, and only the launch and delete actions in each Codex view', () => {
-    const { view, credits, quota } = platformView();
+  for (const classic of [false, true]) test(platform + ' keeps identity, quota and pin actions in each Codex view, classic=' + classic, () => {
+    const { view, credits, quota } = platformView(classic);
     const wb = platform === 'workbuddy';
     const source = { platform, sourceId: wb ? 'wb' : 'ag' };
     for (const [mode, buttonClass] of [['grid', 'card-action-btn'], ['table', 'action-btn'], ['compact', 'codex-compact-switch-btn']]) {
       const actions: string[] = [];
       const tree = view.render(() => view.exports.CodexPlatformAccount({
-        view: mode, account: { source, email: 'outdated', plan_type: 'old' },
+        view: mode, account: { source, email: 'outdated', plan_type: 'old', pinned: true },
+        pinAction: createElement('button', {
+          className: buttonClass, 'data-quick': 'pin-account', 'data-quick-menu': true,
+          onClick: () => actions.push('pin'),
+        }),
         mask: (label: string) => 'masked ' + label, selected: true, current: false,
         onLaunch: () => actions.push('launch'), onDelete: () => actions.push('delete'),
       }));
@@ -75,7 +81,8 @@ for (const platform of ['workbuddy', 'antigravity']) {
         assert.ok(button.props.className.split(' ').includes(buttonClass));
         button.props.onClick();
       }
-      assert.deepEqual(actions, ['launch', 'delete']);
+      assert.deepEqual(actions, ['launch', 'pin', 'delete']);
+      assert.ok(buttons[1].props['data-quick-menu']);
       if (mode === 'table') assert.equal(all.filter(n => n.type === 'td').length, 6);
     }
     view.unmount();

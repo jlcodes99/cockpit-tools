@@ -113,23 +113,19 @@
     "transport": "Připojení WebSocket",
     "hint": "Pokud odpovědi přicházejí až po pokusech o připojení 1/5 až 5/5, vypněte volbu a zkuste streamování HTTP.",
     "target": "Platí pro {{name}}",
-    "title": "Výchozí nastavení",
-    "description": "Obnoví config.toml a zachová přihlášení a chaty. Ukládá jen poslední místní zálohu.",
-    "backup": "Poslední obnova {{time}}",
-    "undo": "Vzít zpět",
-    "reset": "Obnovit",
-    "enable": "Zapnout WebSocket",
-    "disable": "Vypnout WebSocket",
-    "resetConfirm": "Odstraní vlastní nastavení včetně MCP a modelů. Propojené služby se nastaví při spuštění. Uložte práci.",
-    "undoConfirm": "Poslední záloha přepíše config.toml. Pozdější změny se ztratí.",
-    "enableConfirm": "Povolí WebSocket a vrátí oficiální účty k vestavěnému připojení. Uložte práci.",
-    "disableConfirm": "Oficiální účty použijí samostatný profil HTTPS. Některé chaty nemusí být vidět. Uložte práci.",
-    "restart": "Použít a restartovat",
-    "prepare": "Připravit CLI",
-    "saved": "Nastavení použito.",
+    "delete": "Smazat konfiguraci",
+    "deleteTitle": "Smazat konfiguraci?",
+    "description": "Zálohuje a smaže config.toml. Přihlášení i chaty zůstanou zachovány. Uchová se jen poslední záloha.",
+    "backup": "Naposledy smazáno {{time}}",
+    "undo": "Vrátit smazání",
+    "deleteConfirm": "Nastavení modelů, MCP a WebSocket se odstraní. Při příštím spuštění Codex sám inicializuje konfiguraci. Služby API a vlastní poskytovatelé mohou být dočasně nedostupní.",
+    "undoConfirm": "Záloha přepíše config.toml. Nová nastavení se ztratí a záloha se po obnovení smaže.",
+    "deletedNotice": "Konfigurace smazána. Zvolte „{{action}}“ a Codex ji inicializuje.",
+    "invalid": "Nastavení připojení nebylo rozpoznáno. Zkontrolujte config.toml.",
+    "restartNotice": "Nastavení WebSocket se projeví po restartu Codexu. Až budete připraveni, zvolte „{{action}}“.",
+    "configNotice": "Konfigurace byla aktualizována. Změny se projeví po restartu Codexu. Až budete připraveni, zvolte „{{action}}“.",
     "changed": "Nastavení se změnilo. Zkontrolujte ho a opakujte akci.",
-    "conflict": "Název poskytovatele HTTP je obsazen.",
-    "invalid": "Neznámé připojení. Zkontrolujte nebo obnovte config.toml."
+    "conflict": "Název poskytovatele HTTP je obsazen."
   },
   "switchNotice": {
     "label": "Oznámení o změně",
@@ -1405,6 +1401,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Účty",
@@ -2299,6 +2296,8 @@
         "quotaCompatDesc": "Odesílání textu je dostupné ve službě API i v instancích s klíčem API propojeným s OAuth, které přepnul Cockpit. Limity poskytovatele a obrázků nadále platí. Přepínač platí pro ručně nastavené kombinace OAuth a externího API.",
         "configFailed": "Nepodařilo se načíst nebo uložit nastavení: {{error}}",
         "predictions": {
+          "ssh": "Projekty SSH",
+          "sshHint": "Vyžaduje povolený kanál API. Návrhy využívají kontext a model vzdálené konverzace a čerpají kvótu.",
           "subscription": "Předplatné ChatGPT",
           "api": "Poskytovatelé API",
           "member": "Návrhy Tab",
@@ -2352,12 +2351,14 @@
       "saveFailed": "Uložení selhalo: {{error}}",
       "reportTitle": "Služba webového dotazu",
       "reportService": "HTTP služba reportu",
+      "reportAllowLan": "Přístup z LAN",
+      "reportAllowLanDesc": "Vypnuto jen pro tento počítač. Zapnuto na všech rozhraních IPv4 přes nešifrované HTTP.",
       "reportServiceDesc": "Služba se spustí po uložení i při příštím spuštění aplikace. Přístup vyžaduje token.",
       "reportPort": "Port reportu",
       "reportPortDesc": "Výchozí port je {{port}}. Změna platí po uložení.",
       "reportToken": "Přístupový token",
       "reportTokenDesc": "Povinné při požadavku na /report, uchovávejte v soukromí",
-      "reportTokenRequired": "Při zapnuté službě webového dotazu nesmí být přístupový token prázdný.",
+      "reportTokenRequired": "Zadejte přístupový token odlišný od původní výchozí hodnoty.",
       "reportApplyFailed": "Nastavení bylo uloženo, ale službu přehledů se nepodařilo spustit. {{error}}",
       "generateToken": "Generovat",
       "reportUrlPreview": "Náhled endpointu",
@@ -6317,6 +6318,26 @@
         "lastUsed": "Naposledy použito",
         "routingAccounts": "Směrovací účty"
       },
+      "acpSessions": {
+        "title": "Relace ACP",
+        "scope": "WorkBuddy a Antigravity sdílejí tato místa. Běžných požadavků GPT se omezení netýká.",
+        "resident": "V paměti",
+        "executing": "Probíhá",
+        "waiting": "Ve frontě",
+        "releasable": "Lze uvolnit",
+        "release": "Uvolnit nečinné relace",
+        "released": "Uvolněné nečinné relace: {{value}}",
+        "maxResident": "Limit relací v paměti",
+        "maxConcurrent": "Souběžné požadavky",
+        "platformMax": "Limit platformy",
+        "idleMinutes": "Doba nečinnosti (min)",
+        "hint": "Limit platformy 0 znamená, že platí celkový limit souběhu. Při 0 minutách nečinnosti se instance uvolní při první kontrole nečinnosti po doručení výsledku.",
+        "reserve": "Pokud z 12 míst povolíte WorkBuddy nejvýše 10, zbydou 2 pro Antigravity.",
+        "tooHigh": "Počet souběžných požadavků nesmí překročit limit relací v paměti.",
+        "loadFailed": "Stav relací ACP se nepodařilo načíst.",
+        "releaseFailed": "Nečinné relace se nepodařilo uvolnit. Obnovte stránku a zkuste to znovu.",
+        "stopped": "Služba je zastavená"
+      },
       "largeUpload": {
         "title": "Místní fronta odesílání",
         "thresholdMib": "Práh fronty",
@@ -7163,7 +7184,7 @@
         "failed": "Instalace selhala. Zkontrolujte místo na disku a oprávnění složky a zkuste to znovu.",
         "statusUnavailable": "Stav jádra nelze načíst. Předchozí výsledek je zachován; obnovte stav a zkuste to znovu.",
         "checking": "Kontrola prvního spuštění",
-        "startTimeout": "Čas kontroly spuštění vypršel, možná během bezpečnostní kontroly systému. Zkuste to znovu; pokud chyba trvá, zkontrolujte protokoly aplikace.",
+        "startTimeout": "Čas pro kontrolu spuštění jádra vypršel. Zkuste to znovu. Pokud potíže přetrvávají, zkontrolujte protokoly aplikace.",
         "startFailed": "Jádro nelze spustit. Zkontrolujte bezpečnostní upozornění a oprávnění ke spuštění; podrobnosti najdete v protokolech aplikace.",
         "versionMismatch": "Verze jádra nesouhlasí. Znovu nainstalujte podporovanou oficiální verzi.",
         "verificationFailed": "Ověření jádra selhalo. Znovu jej nainstalujte; pokud chyba trvá, zkontrolujte protokoly aplikace.",
@@ -8154,8 +8175,8 @@
     },
     "kiroRefreshInterval": "Kvóta automatického obnovení",
     "cursor": {
-      "title": "Nastavení Cursor",
-      "appPath": "Cesta k Cursor"
+      "title": "Nastavení Grok Build",
+      "appPath": "Cesta k Grok Build"
     },
     "cursorRefreshInterval": "Automatická obnova kvóty",
     "grok": {
@@ -8457,10 +8478,10 @@
     "injectToVSCode": "Přepněte na Kiro"
   },
   "cursor": {
-    "deviceBoundLogin": "Toto přihlášení používá klíč zařízení. Přihlaste se v oficiální aplikaci Cursor a používejte relaci tam.",
+    "deviceBoundLogin": "Toto přihlášení používá klíč zařízení. Přihlaste se v oficiální aplikaci Grok Build a používejte relaci tam.",
     "subscription": "Předplatné",
     "authId": "ID ověření · {{id}}",
-    "injectToCursor": "Přepnout na Cursor",
+    "injectToCursor": "Přepnout na Grok Build",
     "quota": {
       "weeklyUsage": "Týdenní využití",
       "monthlyUsage": "Měsíční využití",
@@ -8473,21 +8494,21 @@
       "usedPercent": "Využito {{percent}} %",
       "details": "Podrobnosti využití",
       "sandUsage": "Využití Grok Bot",
-      "cursorModels": "Modely Cursor",
+      "cursorModels": "Modely Grok Build",
       "otherModels": "Ostatní modely",
       "onDemand": "Na vyžádání"
     },
-    "title": "Správa účtů Cursor",
+    "title": "Správa účtů Grok Build",
     "instances": {
       "unsupported": {
-        "descPlatform": "Více instancí Cursor je podporováno pouze na macOS, Windows a Linuxu."
+        "descPlatform": "Více instancí Grok Build je podporováno pouze na macOS, Windows a Linuxu."
       }
     },
     "empty": {
-      "description": "Klikněte na „Přidat účet“ a začněte spravovat své účty Cursor"
+      "description": "Klikněte na „Přidat účet“ a začněte spravovat své účty Grok Build"
     },
     "addModal": {
-      "title": "Přidat účet Cursor"
+      "title": "Přidat účet Grok Build"
     },
     "token": {
       "desc": "Vložte JWT, token relace prohlížeče nebo exportovaná data JSON z Cursoru.",
@@ -8498,17 +8519,17 @@
       "invalidBrowserToken": "Token relace prohlížeče je neplatný nebo jeho ID uživatele neodpovídá JWT."
     },
     "import": {
-      "localDesc": "Importujte data účtu z místního klienta Cursor nebo souboru JSON.",
-      "localClient": "Import z místního Cursor"
+      "localDesc": "Importujte data účtu z místního klienta Grok Build nebo souboru JSON.",
+      "localClient": "Import z místního Grok Build"
     },
     "flowNotice": {
-      "title": "Průvodce účtem Cursor (klikněte pro rozbalení/sbalení)",
-      "desc": "Spravujte účty Cursor importem z místní instalace Cursor nebo vložením tokenů JWT. Data jsou zpracovávána pouze lokálně.",
-      "reason": "Rozsah oprávnění: čtení místního úložiště autorizace Cursor pro import účtu a injekci tokenu.",
-      "storage": "Rozsah dat: čtou/aktualizují se pouze záznamy autorizačních relací Cursor; žádný klíč/token se neodesílá."
+      "title": "Průvodce účtem Grok Build (klikněte pro rozbalení/sbalení)",
+      "desc": "Spravujte účty Grok Build importem z místní instalace Grok Build nebo vložením tokenů JWT. Data jsou zpracovávána pouze lokálně.",
+      "reason": "Rozsah oprávnění: čtení místního úložiště autorizace Grok Build pro import účtu a injekci tokenu.",
+      "storage": "Rozsah dat: čtou/aktualizují se pouze záznamy autorizačních relací Grok Build; žádný klíč/token se neodesílá."
     },
     "oauth": {
-      "desc": "Klikněte na tlačítko níže a dokončete autorizaci Cursor v prohlížeči."
+      "desc": "Klikněte na tlačítko níže a dokončete autorizaci Grok Build v prohlížeči."
     },
     "filters": {
       "quotaFailed": "Dotaz kvóty selhal ({{count}})",
@@ -10144,6 +10165,7 @@
     }
   },
   "grok": {
+    "cursorSession": "Přihlášení přes Cursor spravuje Grok CLI. V něm zkontrolujte využití nebo se přihlaste znovu.",
     "emptyBillingQuota": "Fakturace Grok nevrátila údaje o kvótě. Zkuste to později.",
     "search": "Hledat účty Grok CLI...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "Nové požadavky s tímto klíčem budou odmítnuty. Ostatní klíče brány se nezmění."
     },
     "ssh": {
-      "description": "Při změně účtu Antigravity synchronizovat účet na vybrané připojené hostitele SSH.",
+      "description": "Změnu účtu synchronizovat jen s vybranými připojenými hostiteli Linux x64.",
       "configured": "Nastavení hostitelé: {{count}}",
-      "modalHint": "Vyberte hostitele SSH, kteří se mají synchronizovat při změně účtu Antigravity.",
+      "modalHint": "Vyberte hostitele Linux x64 s aplikací Antigravity. Ve VS Code Remote-SSH se přihlaste zvlášť ve vzdáleném okně.",
       "hosts": "Hostitelé SSH",
       "selected": "Vybráno: {{count}}",
       "noHosts": "Nebyli nalezeni připojení hostitelé SSH Antigravity.",
@@ -11948,6 +11970,7 @@
     "enterEnv": "Vstoupit",
     "testing": "Testuji...",
     "testConn": "Otestovat",
+    "windowsShell": "Připojeno k {{system}}. Antigravity neumí ve Windows synchronizovat přihlášení VS Code Remote-SSH. Přihlaste se přímo ve vzdáleném rozšíření.",
     "connectionOk": "Připojeno",
     "saved": "SSH server uložen",
     "deleted": "SSH server odstraněn",

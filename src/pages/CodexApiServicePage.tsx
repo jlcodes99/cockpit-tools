@@ -609,7 +609,7 @@ function resolveClientInstanceLabel(
   return id;
 }
 
-export function useCodexApiServicePageController() {
+export function useCodexApiServicePageController(pageActive: boolean) {
   const { t } = useTranslation();
   const { platformGroups } = usePlatformLayoutStore();
   const {
@@ -1305,6 +1305,7 @@ export function useCodexApiServicePageController() {
 
   useEffect(() => {
     const requestSeq = ++statsRequestSeqRef.current;
+    if (!pageActive) return;
     setStatsRangeError("");
     const timer = window.setTimeout(() => {
     void codexLocalAccessService
@@ -1319,7 +1320,7 @@ export function useCodexApiServicePageController() {
       });
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [statsTimeRange.endAt, statsTimeRange.startAt, sampledStatsRevision]);
+  }, [pageActive, statsTimeRange.endAt, statsTimeRange.startAt, sampledStatsRevision]);
 
   const handleStatsPresetChange = (
     key: Exclude<CodexStatsRangeKey, "custom">,
@@ -1336,7 +1337,7 @@ export function useCodexApiServicePageController() {
 
   useEffect(() => {
     if (
-      !collection?.enabled ||
+      !pageActive || !collection?.enabled ||
       (!state?.preparing &&
         !state?.refreshingAccounts &&
         (state?.running || Boolean(state?.lastError)))
@@ -1351,6 +1352,7 @@ export function useCodexApiServicePageController() {
       });
     }, 750);
   }, [
+    pageActive,
     collection?.enabled,
     reloadState,
     state?.preparing,
@@ -1381,7 +1383,11 @@ export function useCodexApiServicePageController() {
   ]);
 
   useEffect(() => {
-    if (activeTab !== "logs" || statsLogTab !== "logs") return;
+    if (!pageActive || activeTab !== "logs" || statsLogTab !== "logs") {
+      setRequestLogResult(null);
+      setRequestLogLoading(false);
+      return;
+    }
     let disposed = false;
     setRequestLogLoading(true);
     setRequestLogError("");
@@ -1441,6 +1447,7 @@ export function useCodexApiServicePageController() {
       window.clearTimeout(timer);
     };
   }, [
+    pageActive,
     activeTab,
     statsLogTab,
     statsRange,
@@ -3924,7 +3931,7 @@ export function useCodexApiServicePageController() {
 }
 
 export function CodexApiServicePage({ active }: { active: boolean }) {
-  const controller = useCodexApiServicePageController();
+  const controller = useCodexApiServicePageController(active);
   return <><CodexApiServiceView {...controller} active={active} />{controller.portRecoveryDialog}</>;
 }
 

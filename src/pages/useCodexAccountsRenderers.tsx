@@ -7,6 +7,7 @@ import { AccountCard } from '../components/platform/AccountAppearance';
 import { CodexOverviewAccountName } from '../components/codex/CodexOverviewAccountName';
 import { getCodexOverviewPlanBadge, platformPlanBadgeClasses } from "../presentation/platformPlanBadge";
 import { CodexAcpPoolQuota } from "../components/codex/CodexAcpPoolQuota";
+import { CodexIcon } from "../components/icons/CodexIcon";
 import { CodexCardHeading } from '../components/codex/CodexCardHeading';
 import '../components/codex/CodexOverviewCard.css';
 import { WorkspaceCodexDetails } from '../components/workspace/WorkspaceCodexDetails';
@@ -28,7 +29,7 @@ import { useCodexCardReorder } from "../hooks/useCodexCardReorder";
 import { codexWakeupResultLabel, useCodexAccountWakeupResults } from "../hooks/useCodexAccountWakeupResults";
 import { mergeCodexCardOrder } from "../utils/codexCardOrder";
 import { writeCodexCustomSortActive, writeCodexCustomSortOrder } from "../utils/codexAccountOverview";
-import { RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints, ArrowLeftRight } from "lucide-react";
+import { RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Pin, PinOff, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints, ArrowLeftRight } from "lucide-react";
 import { AccountLastUsed } from '../components/AccountLastUsed';
 import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexChatCompletionsApiKeyAccount, isCodexNewApiAccount } from "../types/codex";
 import { isVerboseCodexQuotaErrorMessage, summarizeCodexQuotaErrorMessage } from "../utils/codexQuotaError";
@@ -463,6 +464,32 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     );
   };
 
+  const [pinPending, setPinPending] = useState<ReadonlySet<string>>(new Set());
+  const pinAction = (account: (typeof accounts)[number], className: string) => {
+    const label = t(account.pinned ? "floatingCard.actions.unpin" : "floatingCard.actions.pin");
+    const Icon = account.pinned ? PinOff : Pin;
+    return (
+      <button type="button" data-quick="pin-account" data-quick-menu className={className}
+        title={label} aria-label={label} disabled={pinPending.has(account.id)}
+        onClick={async () => {
+          setPinPending((prev) => new Set(prev).add(account.id));
+          try {
+            await useCodexAccountStore.getState().updateAccountPinned(account.id, !account.pinned);
+          } catch (error) {
+            setMessage({ text: error instanceof Error ? error.message : String(error), tone: "error" });
+          } finally {
+            setPinPending((prev) => {
+              const next = new Set(prev);
+              next.delete(account.id);
+              return next;
+            });
+          }
+        }}>
+        <Icon size={14} />
+      </button>
+    );
+  };
+
   const isQuotaRefreshPending = (
     account: (typeof accounts)[number],
     provider: Parameters<typeof refreshApiKeyUsage>[1],
@@ -516,7 +543,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       items.map((account) => {
         if (acpSource(account)) return (
           <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
-            account={account} view="compact" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            account={account} view="compact" pinAction={pinAction(account, "codex-compact-note-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
           />
@@ -630,6 +657,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 onError={(text) => setMessage(text ? { text, tone: "error" } : null)} />
               <QuickActions variant="compact" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.compact`}
                 priority={["reauthorize", "provider", "api-pool", "note", "cli"]}>
+                {pinAction(account, "codex-compact-note-btn")}
                 {providerShortcut(account, "codex-compact-note-btn")}
                 {renderAddLocalAccessAccountButton(
                   account,
@@ -749,7 +777,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       items.map((account) => {
         if (acpSource(account)) return (
           <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
-            account={account} view="grid" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            account={account} view="grid" pinAction={pinAction(account, "card-action-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
             drag={cardProps(account.id, items.map(item => item.id))}
@@ -1229,10 +1257,14 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     )}
                     {switchAction}
                     {refreshAction}
-                    {fileActions}
+                    <QuickActions variant="card" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.classic`}>
+                      {pinAction(account, "card-action-btn")}
+                      {fileActions}
+                    </QuickActions>
                   </> : <>
                     {switchAction}
                     <QuickActions variant="card" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.card`} priority={["provider", "cli", "refresh", "edit", "panel"]}>
+                      {pinAction(account, "card-action-btn")}
                       {cliAction}
                       {refreshAction}
                       {providerShortcut(account, "card-action-btn")}
@@ -1253,8 +1285,11 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       }
   
       const serviceCard = overviewLayoutMode === 'grid';
+      const modernServiceCard = serviceCard && !classic;
       const showLocalAccessDetails = serviceCard || localAccessDetailsExpanded;
       const baseUrl = resolveLocalAccessBaseUrl();
+      const address = modernServiceCard && baseUrl?.match(/^(https?:\/\/(?:\[[^\]]+\]|[^/:]+))((?::\d+)?\/.*)$/i);
+      const showUnboundLabel = modernServiceCard && !boundLocalAccessOAuthAccount;
       const apiKeyDisplay = !localAccessCollection
         ? CODEX_LOCAL_ACCESS_FALLBACK_API_KEY_MASK
         : localAccessKeyVisible
@@ -1272,7 +1307,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
           )
         : t("codex.api.oauthBinding.unbound", "未绑定");
       const localAccessOAuthBindingLine = `${localAccessOAuthBindingLabel}：${localAccessOAuthBindingValue}`;
-      const localAccessBoundOAuthNeedsReauth = Boolean(
+      const localAccessBoundOAuthNeedsReauth = !modernServiceCard && Boolean(
         boundLocalAccessOAuthAccount?.requires_reauth,
       );
       const localAccessBoundOAuthIssueText =
@@ -1299,19 +1334,28 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   )
             }：${Number(quotaReserveStatus.effectiveRemainingPercent.toFixed(2))}% / ${quotaReserveStatus.effectiveReservePercent}%`
           : null;
+      const quotaState = !quotaReserveStatus ? null
+        : quotaReserveStatus.awaitingConfirmation ? t("codex.localAccess.oauthBinding.quotaWaiting")
+        : !quotaReserveStatus.snapshotFresh ? t("codex.localAccess.oauthBinding.quotaStale")
+        : quotaReserveStatus.blocked ? t("codex.localAccess.oauthBinding.quotaProtected") : null;
+      const quotaInFlight = quotaReserveStatus && (localAccessCollection?.gatewayMode ?? "native") === "native"
+        ? t("codex.localAccess.oauthBinding.quotaInFlight", { count: quotaReserveStatus.inFlight ?? 0 }) : null;
+      const quotaSummary = modernServiceCard ? quotaState || quotaInFlight : null;
       const quotaRuntimeLine = quotaReserveStatus ? [
-        (localAccessCollection?.gatewayMode ?? "native") === "native"
-          ? t("codex.localAccess.oauthBinding.quotaInFlight", { count: quotaReserveStatus.inFlight ?? 0 }) : null,
+        (!modernServiceCard || quotaState) && quotaInFlight,
         quotaReserveStatus.strict
           ? `${t("codex.localAccess.oauthBinding.safetyMargin")} ${quotaReserveStatus.safetyMarginPercent} ${t("codex.localAccess.oauthBinding.safetyMarginUnit")}` : null,
-        quotaReserveStatus.awaitingConfirmation
-          ? t("codex.localAccess.oauthBinding.quotaWaiting")
-          : !quotaReserveStatus.snapshotFresh
-            ? t("codex.localAccess.oauthBinding.quotaStale")
-            : quotaReserveStatus.blocked ? t("codex.localAccess.oauthBinding.quotaProtected") : null,
+        !modernServiceCard && quotaState,
         quotaReserveStatus.snapshotUpdatedAt
           ? t("codex.localAccess.oauthBinding.quotaUpdated", { time: new Date(quotaReserveStatus.snapshotUpdatedAt * 1000).toLocaleTimeString() }) : null,
       ].filter(Boolean).join(" · ") : null;
+      const quotaWarning = quotaReserveWarningLine && (
+        <span className={`codex-local-access-quota-reserve-warning ${quotaReserveStatus?.blocked ? "is-blocked" : "is-near"}`}
+          title={t("codex.localAccess.oauthBinding.quotaReserveDesc")}>
+          <CircleAlert size={13} />
+          <span>{quotaReserveWarningLine}</span>
+        </span>
+      );
       const serviceName = t("codex.localAccess.title");
       const serviceProxy = apiServiceProxyAccount(serviceName);
       const hasQuota = localAccessQuotaPreviewItems.length > 0 || localAccessQuotaPoolSummary.platforms.length > 0;
@@ -1356,7 +1400,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     />
                   </div>
                   <code className="codex-local-access-code" title={baseUrl}>
-                    {baseUrl || "-"}
+                    {address ? <><span className="workspace-truncate">{address[1]}</span><span>{address[2]}</span></> : baseUrl || "-"}
                   </code>
                   <div className="codex-local-access-row-actions">
                     <button
@@ -1426,10 +1470,16 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     </button>
                   </div>
                 </div>
-                <div className="account-sub-line codex-provider-inline-line codex-oauth-binding-line codex-local-access-oauth-line">
+                <div className="account-sub-line codex-provider-inline-line codex-oauth-binding-line codex-local-access-oauth-line"
+                  data-bound={modernServiceCard && boundLocalAccessOAuthAccount ? true : undefined}>
+                  {showUnboundLabel && (
+                    <span className="codex-local-access-label workspace-truncate" title={localAccessOAuthBindingLabel}>
+                      {localAccessOAuthBindingLabel}
+                    </span>
+                  )}
                   <div className="codex-shelf-binding">
                     <span className="codex-login-subline workspace-truncate" title={localAccessOAuthBindingLine}>
-                      {localAccessOAuthBindingLine}
+                      {showUnboundLabel ? localAccessOAuthBindingValue : localAccessOAuthBindingLine}
                     </span>
                     {boundLocalAccessOAuthAccount && <CodexAccountPlanBadge account={boundLocalAccessOAuthAccount} />}
                   </div>
@@ -1471,20 +1521,22 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     {t("codex.api.oauthBinding.actionShort", "绑定")}
                   </button>
                 </div>
-                {quotaRuntimeLine && <div className="codex-local-access-quota-runtime">{quotaRuntimeLine}</div>}
-                {quotaReserveWarningLine && (
-                  <div
-                    className={`codex-local-access-quota-reserve-warning ${
-                      quotaReserveStatus?.blocked ? "is-blocked" : "is-near"
-                    }`}
-                    title={t(
-                      "codex.localAccess.oauthBinding.quotaReserveDesc",
-                      "API 服务仅在 5 小时和周剩余额度均高于保留值时使用该 OAuth 账号。",
+                {modernServiceCard && quotaRuntimeLine && (quotaSummary || quotaWarning) ? (
+                  <details className="codex-service-runtime">
+                    <summary>
+                      {quotaWarning}
+                      {quotaSummary}
+                      <span className="codex-service-runtime-toggle">{t("common.detail")}<ChevronRight size={13} /></span>
+                    </summary>
+                    <div>{quotaRuntimeLine}</div>
+                  </details>
+                ) : (
+                  <>
+                    {(quotaSummary || quotaRuntimeLine) && (
+                      <div className="codex-local-access-quota-runtime">{quotaSummary || quotaRuntimeLine}</div>
                     )}
-                  >
-                    <CircleAlert size={13} />
-                    <span>{quotaReserveWarningLine}</span>
-                  </div>
+                    {quotaWarning}
+                  </>
                 )}
               </div>
   
@@ -1497,22 +1549,28 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   className="codex-local-access-pool-row"
                   aria-label={localAccessQuotaPoolLabels.title}
                 >
-                  {localAccessQuotaPreviewItems.map((item) => (
-                    <div key={item.key} className="codex-local-access-pool-pill">
-                      <strong>
-                        {formatCodexQuotaPoolPlanLabel(item, t('chatgptPlan.officialFlow.badge'), { pending: t('chatgptPlan.officialFlow.bindingChecking'), invalid: t('chatgptPlan.officialFlow.bindingInvalid') })} ({item.count})
-                      </strong>
-                      {item.windows.map((window) => (
-                        <span key={window.key}>
-                          {formatCodexQuotaPoolWindowLabel(
-                            window.label,
-                            localAccessQuotaPoolLabels.weekly,
-                          )}{" "}
-                          {formatCodexQuotaPoolPercent(window.percentage)}
-                        </span>
-                      ))}
-                    </div>
-                  ))}
+                  {localAccessQuotaPreviewItems.map((item) => {
+                    const readings = item.windows.map((window) => (
+                      <span key={window.key}>
+                        {formatCodexQuotaPoolWindowLabel(window.label, localAccessQuotaPoolLabels.weekly)}{" "}
+                        {formatCodexQuotaPoolPercent(window.percentage)}
+                      </span>
+                    ));
+                    return (
+                      <div key={item.key} className="codex-local-access-pool-pill">
+                        <strong>
+                          {serviceCard && <CodexIcon size={15} />}
+                          {formatCodexQuotaPoolPlanLabel(item, t('chatgptPlan.officialFlow.badge'), { pending: t('chatgptPlan.officialFlow.bindingChecking'), invalid: t('chatgptPlan.officialFlow.bindingInvalid') })} ({item.count})
+                        </strong>
+                        {serviceCard && item.count > 1 && readings.length > 0 ? (
+                          <span className="codex-service-quota-sum">
+                            <span>{t("codex.sessionUsage.summary.total")}</span>
+                            {readings}
+                          </span>
+                        ) : readings}
+                      </div>
+                    );
+                  })}
                   {localAccessQuotaPoolSummary.platforms.map(pool => (
                     <CodexAcpPoolQuota key={pool.platform} pool={pool} open={() => setShowLocalAccessQuotaStatsModal(true)} />
                   ))}
@@ -1562,10 +1620,25 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   <span className="codex-shelf-warning">{t('codex.instanceGateways.issueCount', { count: instanceGatewaySummary.issues })}</span>
                 )}
               </button>}
-              <CodexAccountProxyButton account={serviceProxy} />
-              <CodexAccountProxyCard account={serviceProxy} placement="summary" />
-              <CodexAccountProxyCard account={serviceProxy} placement="detailed" />
-              {serviceCard && <span className="codex-shelf-scope">{t("codex.localAccess.footerHint", { scope: localAccessScopeLabel })}</span>}
+              {modernServiceCard ? (
+                <CodexAccountProxyCard account={serviceProxy} placement="service" />
+              ) : (
+                <>
+                  <CodexAccountProxyButton account={serviceProxy} />
+                  <CodexAccountProxyCard account={serviceProxy} placement="summary" />
+                  <CodexAccountProxyCard account={serviceProxy} placement="detailed" />
+                </>
+              )}
+              {serviceCard && (
+                <span className="codex-shelf-scope">
+                  {modernServiceCard ? (
+                    <>
+                      <span className="codex-local-access-label">{t("codex.localAccess.accessScopeLabel")}</span>
+                      {localAccessScopeLabel}
+                    </>
+                  ) : t("codex.localAccess.footerHint", { scope: localAccessScopeLabel })}
+                </span>
+              )}
               <CodexSpeedControl scope="api" disabled={localAccessBusy}
                 onError={(text) => setMessage(text ? { text, tone: "error" } : null)} />
             </section>
@@ -1640,7 +1713,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       items.map((account) => {
         if (acpSource(account)) return (
           <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
-            account={account} view="table" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            account={account} view="table" pinAction={pinAction(account, "action-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
           />
@@ -2035,6 +2108,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   )}
                 </button>
                 <QuickActions variant="row" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.row`} priority={["provider", "cli", "refresh", "edit", "panel"]}>
+                  {pinAction(account, "action-btn")}
                   <button data-quick="cli" data-quick-label={t("common.cliQuickLaunch")}
                     className="action-btn"
                     onClick={() => void handleLaunchCodexCli(account)}

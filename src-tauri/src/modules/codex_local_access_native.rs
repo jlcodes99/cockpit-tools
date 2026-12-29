@@ -88,13 +88,14 @@ async fn ensure_native_gateway_locked(
     });
     native_contract::Host::set_cooling_disabled(host.as_ref(), collection.disable_cooling);
     native_contract::Host::set_session_affinity_enabled(host.as_ref(), collection.session_affinity);
-    let handle = native_api::start(addr, host.clone(), path, options).await?;
+    let handle = native_api::start_with_acp(addr, host.clone(), path, options, Some(collection)).await?;
     let mut runtime = gateway_runtime().lock().await;
     runtime.actual_port = Some(handle.addr.port());
     runtime.actual_bind_host = Some(bind_host.to_string());
     if let Some(latest) = runtime.collection.as_ref() {
         let (body, request, idle) = native_listener_timeouts(&latest.timeouts);
         handle.set_timeouts(body, request, idle);
+        handle.set_acp_limits(latest);
     }
     runtime.native_handle = Some(handle);
     runtime.native_health_source = Some(Arc::downgrade(&host));
@@ -965,8 +966,8 @@ impl native_contract::Host for NativeHostBridge {
             requested_model,
         ))
     }
-    fn observe_rate_limits(&self, account_id: &str, snapshot: QuotaSnapshot, started: Instant) {
-        observe_gateway_quota(account_id, snapshot, started);
+    fn observe_rate_limits(&self, account_id: &str, snapshot: QuotaSnapshot, model: &str, started: Instant) {
+        observe_gateway_quota(account_id, snapshot, started, !native_is_reserve_model(model));
     }
     fn quota_request_started(&self, account_id: &str) {
         note_gateway_quota_request(account_id);
@@ -974,7 +975,18 @@ impl native_contract::Host for NativeHostBridge {
     fn check_quota_before_send(
         &self,
         account_id: &str,
+        caller: &native_contract::Caller,
+        model: &str,
     ) -> Result<(), native_contract::ServiceError> {
+        // Admission can precede the actual upload. A different in-flight
+        // request may have just signalled a floor while we were queued.
+        if caller.id != NATIVE_INTERNAL_CALLER && !native_is_reserve_model(model)
+            && self.collection_override.is_none()
+        {
+            if let Some((floors, block, now)) = live_pool_admission(account_id) {
+                return Err(pool_floor_error(floors, &block, now));
+            }
+        }
         let local = self
             .collection_override
             .as_ref()

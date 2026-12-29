@@ -141,3 +141,21 @@ test('incremental sync after the folder switch starts a new scan and caches only
   assert.equal(service.peekCachedAntigravityTokenUsage(query), current);
   assert.equal(service.peekCachedAntigravitySummaryByPreset(query.preset), current);
 });
+
+test('browsing usage history releases old pages while preserving the current summary', async () => {
+  const { exports: service } = loadHookModule(new URL('./antigravityTokenUsageService.ts', import.meta.url), {
+    '@tauri-apps/api/core': {
+      invoke: async (_: string, { query }: { query: DashboardQueryRequest }) => ({
+        summary: { kpi: { totalTokens: 101 } },
+        conversations: { page: query.page },
+        settings: {},
+      }),
+    },
+  });
+  const query = (page: number) => ({ preset: '30d', page });
+  for (let page = 1; page <= 32; page++) await service.queryAntigravityTokenUsage(query(page));
+  assert.equal(service.peekCachedAntigravityTokenUsage(query(1)), null);
+  assert.equal(service.peekCachedAntigravityTokenUsage(query(32)).conversations.page, 32);
+  assert.equal(service.peekCachedAntigravityTokenUsage(query(31)).conversations.page, 31);
+  assert.equal(service.peekCachedAntigravitySummaryByPreset('30d').summary.kpi.totalTokens, 101);
+});

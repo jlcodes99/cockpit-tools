@@ -197,6 +197,19 @@ pub struct Handle {
 }
 
 impl Handle {
+    pub(crate) fn set_acp_limits(&self, collection: &crate::models::codex_local_access::CodexLocalAccessCollection) {
+        self.delegate.configure_capacity(collection);
+    }
+
+    pub(crate) fn acp_status(&self, release_idle: bool) -> crate::models::codex_local_access::CodexAcpStatus {
+        self.delegate.capacity_status(release_idle)
+    }
+
+    #[cfg(test)]
+    pub(super) fn acp_registry(&self) -> Arc<super::workbuddy_delegate_runtime::Registry> {
+        self.delegate.clone()
+    }
+
     #[cfg(test)]
     pub(super) fn upload_queue(&self) -> Arc<super::large_upload::Queue> {
         self.state.0.borrow().large_uploads.clone()
@@ -345,6 +358,16 @@ pub async fn start(
     identity_path: PathBuf,
     options: Options,
 ) -> Result<Handle, String> {
+    start_with_acp(addr, host, identity_path, options, None).await
+}
+
+pub(crate) async fn start_with_acp(
+    addr: SocketAddr,
+    host: Arc<dyn Host>,
+    identity_path: PathBuf,
+    options: Options,
+    collection: Option<&crate::models::codex_local_access::CodexLocalAccessCollection>,
+) -> Result<Handle, String> {
     if options.max_body_bytes == 0 || options.max_upload_bytes == 0 || options.max_event_bytes == 0
     {
         return Err("Native API limits must be greater than zero".to_string());
@@ -385,6 +408,9 @@ pub async fn start(
     identity.set_shared_continuation_references(options.shared_continuation_references);
     let identity = Arc::new(identity);
     let delegate = super::workbuddy_delegate_runtime::Registry::new(antigravity_sessions, workbuddy_sessions);
+    if let Some(collection) = collection {
+        delegate.configure_capacity(collection);
+    }
     #[cfg(test)]
     let delegate = delegate.with_antigravity_fixture(host.antigravity_fixture());
     let state = Arc::new(AppState {

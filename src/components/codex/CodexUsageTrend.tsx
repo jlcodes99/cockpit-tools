@@ -22,7 +22,9 @@ export type UsageTrendPoint = {
 
 const CHART_WIDTH = 960;
 const CHART_HEIGHT = 286;
-const PLOT = { left: 58, right: 18, top: 28, bottom: 58 };
+// Leave half a tick on both sides for centered time and amount labels.
+const AXIS_TICK_SPACING = 96;
+const PLOT = { left: AXIS_TICK_SPACING / 2, right: AXIS_TICK_SPACING / 2, top: 28, bottom: 58 };
 
 function formatCost(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "$0";
@@ -172,16 +174,20 @@ export function CodexUsageTrend({
     sliceStart = sliceEnd;
     return stop;
   }).join(", ");
-  const axisStep = Math.max(1, Math.ceil(points.length / 7));
-  // Space the labelled ticks across the measured plot. A short last interval must not
-  // cause the last two dates or cumulative amounts to overlap.
-  const labelCount = Math.min(points.length, Math.max(2, Math.floor(plotWidth / 104) + 1));
-  const axisIndexes = selectedMetric
-    ? new Set(Array.from({ length: labelCount }, (_, index) =>
-        Math.round(index * (points.length - 1) / Math.max(1, labelCount - 1))))
-    : new Set(points
-        .filter((point) => point.index % axisStep === 0 || point.index === points.length - 1)
-        .map((point) => point.index));
+  const axisIndexes = useMemo(() => {
+    const visible = new Set<number>();
+    const last = points[points.length - 1];
+    if (!last) return visible;
+    // Missing hours make adjacent buckets uneven. Reserve the last tick first.
+    let previousX = -Infinity;
+    for (const point of points) {
+      if (point.x - previousX < AXIS_TICK_SPACING || last.x - point.x < AXIS_TICK_SPACING) continue;
+      visible.add(point.index);
+      previousX = point.x;
+    }
+    visible.add(last.index);
+    return visible;
+  }, [points]);
   const valueLabels = useMemo<Map<number, UsageTrendLabel>>(() => {
     const occupiedRanges: Array<{ start: number; end: number }> = [];
     const labels = new Map<number, UsageTrendLabel>();
@@ -393,16 +399,16 @@ export function CodexUsageTrend({
                       );
                     })()
                   ) : null}
-                  {axisIndexes.has(point.index) ? (
-                    <text className="codex-usage-trend__axis-label" x={point.x} y={CHART_HEIGHT - 21} textAnchor="middle">
-                      {formatBucketLabel(point.point.bucketStart, hourly, lang, timeZone)}
-                    </text>
-                  ) : null}
-                  {axisIndexes.has(point.index) ? (
-                    <text className="codex-usage-trend__axis-value" x={point.x} y={CHART_HEIGHT - 4} textAnchor="middle">
-                      {formatMetricValue(point.value, metric, lang)}
-                    </text>
-                  ) : null}
+                  {axisIndexes.has(point.index) && (
+                    <g textAnchor="middle">
+                      <text className="codex-usage-trend__axis-label" x={point.x} y={CHART_HEIGHT - 21}>
+                        {formatBucketLabel(point.point.bucketStart, hourly, lang, timeZone)}
+                      </text>
+                      <text className="codex-usage-trend__axis-value" x={point.x} y={CHART_HEIGHT - 4}>
+                        {formatMetricValue(point.value, metric, lang)}
+                      </text>
+                    </g>
+                  )}
                 </g>
               ))}
             </svg>

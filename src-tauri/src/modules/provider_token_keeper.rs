@@ -510,7 +510,8 @@ async fn refresh_due_grok_accounts() -> bool {
         if reached_platform_refresh_limit(attempted_refreshes) {
             break;
         }
-        if account.status.as_deref() == Some("reauth_required")
+        if account.auth_mode == crate::models::grok::GrokAuthMode::Cursor
+            || account.status.as_deref() == Some("reauth_required")
             || !expires_at_seconds_due(account.expires_at)
         {
             continue;
@@ -901,20 +902,18 @@ async fn refresh_due_workbuddy_accounts() -> bool {
                 mark_attempt_failure(&key);
                 logger::log_warn("[TokenKeeper][WorkBuddy] 凭据未续期，进入退避");
             }
-            Ok(updated) => {
+            Ok(_) => {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;
-                logger::log_info(&format!(
-                    "[TokenKeeper][WorkBuddy] Token 保活成功: account_id={}, email={}",
-                    updated.id, updated.email
-                ));
+                logger::log_info("[TokenKeeper][WorkBuddy] stage=keeper result=ok");
             }
             Err(err) => {
                 mark_attempt_failure(&key);
-                logger::log_warn(&format!(
-                    "[TokenKeeper][WorkBuddy] Token 保活失败，进入退避: account_id={}, error={}",
-                    account.id, err
-                ));
+                logger::log_warn(if err == super::workbuddy_oauth::REAUTH_REQUIRED {
+                    "[TokenKeeper][WorkBuddy] stage=keeper result=reauth_required"
+                } else {
+                    "[TokenKeeper][WorkBuddy] stage=keeper result=backoff"
+                });
             }
         }
     }

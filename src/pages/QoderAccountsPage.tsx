@@ -258,7 +258,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
         )
       : 'desc',
   );
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelected] = useState<Set<string>>(new Set());
   const grouping = usePlatformAccountGroups(platformId, () => setSelected(new Set()));
   const [showAddModal, setShowAddModal] = useState(false);
   const [addTab, setAddTab] = useState<'oauth' | 'token' | 'import'>('import');
@@ -645,6 +645,18 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
   }, [filteredAccounts, groupByTag, tagFilter]);
 
   const filteredIds = useMemo(() => filteredAccounts.map((item) => item.id), [filteredAccounts]);
+  const selected = useMemo(() => {
+    if (selectedIds.size === 0) return selectedIds;
+    const matchingIds = new Set(filteredIds);
+    const matchingSelection = new Set([...selectedIds].filter((id) => matchingIds.has(id)));
+    return matchingSelection.size === selectedIds.size ? selectedIds : matchingSelection;
+  }, [filteredIds, selectedIds]);
+
+  useEffect(() => {
+    if (selected !== selectedIds) {
+      setSelected((current) => (current === selectedIds ? selected : current));
+    }
+  }, [selected, selectedIds]);
   const pagination = usePagination({
     items: filteredAccounts,
     storageKey: buildPaginationPageSizeStorageKey(region === 'cn' ? 'Qoder CN' : 'Qoder'),

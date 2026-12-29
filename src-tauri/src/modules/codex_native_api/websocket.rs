@@ -854,7 +854,7 @@ async fn run(
                                         if super::grok_errors::applies(&control.route) {
                                             return Err(ServiceError::new(400, "steering_not_supported", "The selected xAI upstream does not support response.steer"));
                                         }
-                                        state.host.check_quota_before_send(&control.route.account_id)?;
+                                        state.host.check_quota_before_send(&control.route.account_id, &caller, &control.route.model)?;
                                         let wire_text = control.body.to_string();
                                         tracker.payload("upstream_request", "websocket", &control.headers, &wire_text);
                                         // No create defaults, synthesized ack, HTTP emulation or replay.

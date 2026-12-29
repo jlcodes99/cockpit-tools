@@ -397,11 +397,17 @@ fn pool_account_quota_cooldown(
     account: &CodexAccount,
     now: i64,
 ) -> Option<AccountQuotaCooldown> {
+    account_quota_cooldown_at_floors(account, now, effective_pool_floors(collection, account))
+}
+
+fn effective_pool_floors(
+    collection: &CodexLocalAccessCollection, account: &CodexAccount,
+) -> CodexLocalAccessQuotaFloors {
     let floors = configured_pool_quota_floors(collection, account).unwrap_or_default();
-    account_quota_cooldown_at_floors(account, now, CodexLocalAccessQuotaFloors {
+    CodexLocalAccessQuotaFloors {
         hourly_percent: floors.hourly_percent.or(Some(0)),
         weekly_percent: floors.weekly_percent.or(Some(0)),
-    })
+    }
 }
 
 fn account_quota_cooldown_at_floors(
@@ -410,6 +416,20 @@ fn account_quota_cooldown_at_floors(
     if account.is_api_key_auth() {
         return None;
     }
+    let observed = observed_pool_floor(&account.id, floors, now);
+    let saved = stored_quota_at_floors(account, now, floors);
+    if let Some(mut live) = observed {
+        if let Some(block) = saved.filter(|q| q.exhausted) {
+            live.reset_at_ms = live.reset_at_ms.zip(block.reset_at_ms).map(|(a,b)| a.max(b));
+        }
+        return Some(live);
+    }
+    saved
+}
+
+fn stored_quota_at_floors(
+    account: &CodexAccount, now: i64, floors: CodexLocalAccessQuotaFloors,
+) -> Option<AccountQuotaCooldown> {
     let quota = account.quota.as_ref()?;
     let updated_at_ms = account.usage_updated_at.unwrap_or_default().saturating_mul(1000);
     let can_use_credits = quota_has_usable_credits(quota);
@@ -456,7 +476,10 @@ fn sync_runtime_quota_cooldowns(runtime: &mut GatewayRuntime, accounts: &[CodexA
         }
         // Missing/failed quota queries must not erase a previously confirmed
         // exhausted snapshot. New accounts with no snapshot remain unknown.
-        let Some(next) = pool_account_quota_cooldown(collection, account, now) else { continue; };
+        // Never turn transient, in-memory gateway evidence into a persistent
+        // cooldown that could outlive a disabled or edited floor.
+        let Some(next) = stored_quota_at_floors(account, now, effective_pool_floors(collection, account))
+            else { continue; };
         if runtime.account_quota_cooldowns.get(&account.id)
             .is_some_and(|current| current.updated_at_ms > next.updated_at_ms) {
             continue;

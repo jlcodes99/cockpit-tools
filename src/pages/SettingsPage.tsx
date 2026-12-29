@@ -482,10 +482,10 @@ export function useSettingsPageController() {
     { value: 'github-copilot', label: 'GitHub Copilot' },
     { value: 'windsurf', label: 'Windsurf' },
     { value: 'kiro', label: 'Kiro' },
-    { value: 'cursor', label: 'Cursor' },
+    { value: 'cursor', label: 'Grok Build' },
     { value: 'grok', label: 'Grok' },
     { value: 'codebuddy', label: 'CodeBuddy' },
-    { value: 'codebuddy_cn', label: 'CodeBuddy CN' },
+    { value: 'codebuddy_cn', label: 'WorkBuddy Code CN' },
     { value: 'qoder', label: 'Qoder' },
     { value: 'zcode', label: 'ZCode' },
     { value: 't3code', label: 'T3 Code' },
@@ -2202,11 +2202,11 @@ export function useSettingsPageController() {
       case 'kiro':
         return 'Kiro';
       case 'cursor':
-        return 'Cursor';
+        return 'Grok Build';
       case 'codebuddy':
         return 'CodeBuddy';
       case 'codebuddy_cn':
-        return 'CodeBuddy CN';
+        return 'WorkBuddy Code CN';
       case 'qoder':
         return 'Qoder';
       case 'zcode':

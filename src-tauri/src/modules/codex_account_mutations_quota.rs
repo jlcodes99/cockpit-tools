@@ -249,6 +249,26 @@ pub fn update_account_tags(account_id: &str, tags: Vec<String>) -> Result<CodexA
     Ok(account)
 }
 
+pub fn update_account_pinned(account_id: &str, pinned: bool) -> Result<CodexAccount, String> {
+    let _guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
+    if account_id.is_empty() || account_id.contains(['/', '\\', ':']) {
+        return Err("账号 ID 无效".into());
+    }
+    let mut account = load_account_with_unprojected_catalog(account_id, None)?
+        .ok_or_else(|| format!("账号不存在: {account_id}"))?;
+    if account.id != account_id {
+        return Err("账号详情与索引不一致".into());
+    }
+    if account.pinned != pinned {
+        account.pinned = pinned;
+        save_account_with_tombstone_guard(&account)?;
+    }
+    hide_stale_workbuddy_model_catalog(&mut account);
+    Ok(account)
+}
+
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CodexAccountNoteUpdate {
     pub note: Option<String>,

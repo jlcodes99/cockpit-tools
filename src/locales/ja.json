@@ -113,23 +113,19 @@
     "transport": "WebSocket 通信",
     "hint": "返信の前に毎回 1/5 から 5/5 まで再接続する場合は、オフにして HTTP ストリーミングをお試しください。",
     "target": "対象 {{name}}",
-    "title": "設定を初期化",
-    "description": "ログイン情報と会話を残し、config.toml を初期化します。ローカルに直近のバックアップのみ保存します。",
-    "backup": "前回の初期化 {{time}}",
-    "undo": "元に戻す",
-    "reset": "初期化",
-    "enable": "WebSocket を有効化",
-    "disable": "WebSocket を無効化",
-    "resetConfirm": "MCP やモデルなどの個別設定を削除し、起動時に連携サービスの接続設定を再作成します。作業を保存してください。",
-    "undoConfirm": "直近のバックアップで config.toml を上書きします。初期化後の変更は失われます。",
-    "enableConfirm": "WebSocket を許可し、公式接続を標準設定に戻します。作業を保存してください。",
-    "disableConfirm": "公式アカウントは専用の HTTPS 設定に切り替わり、履歴の表示に影響する場合があります。作業を保存してください。",
-    "restart": "適用して再起動",
-    "prepare": "適用して CLI を準備",
-    "saved": "設定を適用しました。",
+    "delete": "設定を削除",
+    "deleteTitle": "設定を削除しますか？",
+    "description": "config.toml をバックアップして削除します。ログイン情報とチャットは保持し、バックアップは最新の1件のみ残します。",
+    "backup": "前回の削除 {{time}}",
+    "undo": "削除を取り消す",
+    "deleteConfirm": "モデル、MCP、WebSocket などの設定が削除されます。次回起動時に Codex が設定を初期化します。API サービスやカスタムプロバイダーが一時的に使えなくなる場合があります。",
+    "undoConfirm": "バックアップで config.toml を上書きします。新しい設定は失われ、復元後にバックアップは削除されます。",
+    "deletedNotice": "設定を削除しました。「{{action}}」を選択すると Codex が設定を初期化します。",
+    "invalid": "接続設定を認識できません。config.toml を確認してください。",
+    "restartNotice": "WebSocket の設定は Codex の再起動後に反映されます。準備ができたら「{{action}}」を選択してください。",
+    "configNotice": "設定を更新しました。Codex の再起動後に反映されます。準備ができたら「{{action}}」を選択してください。",
     "changed": "設定が変更されました。確認して再試行してください。",
-    "conflict": "HTTP プロバイダー名は使用中です。",
-    "invalid": "接続設定が不明です。config.toml を確認または初期化してください。"
+    "conflict": "HTTP プロバイダー名は使用中です。"
   },
   "switchNotice": {
     "label": "切り替え通知",
@@ -1405,6 +1401,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "アカウント管理",
@@ -2299,6 +2296,8 @@
         "quotaCompatDesc": "API サービスと、Cockpit で切り替えた OAuth 連携済み API キーのインスタンスでは、テキストを送信できます。接続先の利用上限と画像の利用枠は引き続き適用されます。この設定は、手動で設定した OAuth と外部 API の併用に適用されます。",
         "configFailed": "設定の読み込みまたは保存に失敗：{{error}}",
         "predictions": {
+          "ssh": "SSH リモートプロジェクト",
+          "sshHint": "API チャネルの許可が必要です。リモートの会話の文脈とモデルで候補を生成し、使用量が追加されます。",
           "subscription": "ChatGPT サブスクリプション",
           "api": "API プロバイダー",
           "member": "Tab 予測",
@@ -2352,12 +2351,14 @@
       "saveFailed": "保存に失敗しました: {{error}}",
       "reportTitle": "Web照会サービス",
       "reportService": "HTTPレポートサービス",
+      "reportAllowLan": "LAN アクセスを許可",
+      "reportAllowLanDesc": "オフの場合はこの端末のみ。オンにすると全 IPv4 インターフェースで暗号化されていない HTTP を使用します。",
       "reportServiceDesc": "保存するとサービスが起動し、以降はアプリの起動時に開始します。アクセスにはトークンが必要です。",
       "reportPort": "レポートポート",
       "reportPortDesc": "既定のポートは {{port}} です。保存時に変更が反映されます。",
       "reportToken": "アクセストークン",
       "reportTokenDesc": "/report のリクエスト時に必須です。安全に保管してください",
-      "reportTokenRequired": "Web照会サービスを有効にする場合、アクセストークンは必須です。",
+      "reportTokenRequired": "以前の既定値とは異なるアクセストークンを入力してください。",
       "reportApplyFailed": "設定を保存しましたが、レポートサービスを起動できませんでした。{{error}}",
       "generateToken": "生成",
       "reportUrlPreview": "エンドポイントプレビュー",
@@ -6317,6 +6318,26 @@
         "lastUsed": "最終使用",
         "routingAccounts": "ルーティングアカウント"
       },
+      "acpSessions": {
+        "title": "ACP セッション",
+        "scope": "WorkBuddy と Antigravity で枠を共有します。通常の GPT リクエストには影響しません。",
+        "resident": "常駐",
+        "executing": "実行中",
+        "waiting": "待機中",
+        "releasable": "解放可能",
+        "release": "アイドル状態のセッションを解放",
+        "released": "解放したセッション数：{{value}}",
+        "maxResident": "常駐セッション数の上限",
+        "maxConcurrent": "同時実行数の上限",
+        "platformMax": "プラットフォーム別上限",
+        "idleMinutes": "アイドル保持時間（分）",
+        "hint": "プラットフォームの上限が 0 の場合は全体の同時実行上限が適用されます。待機時間が 0 分の場合は、結果の配信後、次のアイドル確認時にインスタンスが解放されます。",
+        "reserve": "共通枠が 12 の場合、WorkBuddy の上限を 10 にすると Antigravity に 2 枠を確保できます。",
+        "tooHigh": "同時実行数は常駐セッション数の上限以下にしてください。",
+        "loadFailed": "ACP セッションの状態を取得できません。",
+        "releaseFailed": "アイドル状態のセッションを解放できません。更新して再試行してください。",
+        "stopped": "サービス停止中"
+      },
       "largeUpload": {
         "title": "ローカルのアップロードキュー",
         "thresholdMib": "キューのしきい値",
@@ -7163,7 +7184,7 @@
         "failed": "導入に失敗しました。空き容量とディレクトリ権限を確認して再試行してください。",
         "statusUnavailable": "コアの状態を取得できません。前回の結果を保持しています。更新して再試行してください。",
         "checking": "初回起動を確認中",
-        "startTimeout": "起動確認がタイムアウトしました。システムのセキュリティチェックを待っている可能性があります。再試行し、解消しない場合はアプリのログを確認してください。",
+        "startTimeout": "エンジンの起動確認がタイムアウトしました。再試行しても解消しない場合は、アプリのログを確認してください。",
         "startFailed": "エンジンを起動できません。システムのセキュリティ通知と実行権限を確認してください。詳細はアプリのログを参照してください。",
         "versionMismatch": "エンジンのバージョンが一致しません。対応する公式バージョンを再インストールしてください。",
         "verificationFailed": "エンジンの検証に失敗しました。再インストールし、解消しない場合はアプリのログを確認してください。",
@@ -8154,8 +8175,8 @@
     },
     "kiroRefreshInterval": "自動更新クォータ",
     "cursor": {
-      "title": "Cursor 設定",
-      "appPath": "Cursor パス"
+      "title": "Grok Build 設定",
+      "appPath": "Grok Build パス"
     },
     "cursorRefreshInterval": "クォータ自動更新",
     "grok": {
@@ -8457,10 +8478,10 @@
     "injectToVSCode": "キロに切り替えます"
   },
   "cursor": {
-    "deviceBoundLogin": "このログインにはデバイスキーが必要です。公式 Cursor アプリでログインし、そのセッションを使用してください。",
+    "deviceBoundLogin": "このログインにはデバイスキーが必要です。公式 Grok Build アプリでログインし、そのセッションを使用してください。",
     "subscription": "サブスクリプション",
     "authId": "認証 ID · {{id}}",
-    "injectToCursor": "Cursor に切り替え",
+    "injectToCursor": "Grok Build に切り替え",
     "quota": {
       "weeklyUsage": "週の使用量",
       "monthlyUsage": "月の使用量",
@@ -8473,24 +8494,24 @@
       "usedPercent": "{{percent}}% 使用済み",
       "details": "使用量の詳細",
       "sandUsage": "Grok Bot 使用量",
-      "cursorModels": "Cursor モデル",
+      "cursorModels": "Grok Build モデル",
       "otherModels": "その他のモデル",
       "onDemand": "オンデマンド"
     },
-    "title": "Cursor アカウント管理",
+    "title": "Grok Build アカウント管理",
     "instances": {
       "unsupported": {
-        "descPlatform": "Cursor のマルチインスタンスは macOS、Windows、Linux のみ対応しています。"
+        "descPlatform": "Grok Build のマルチインスタンスは macOS、Windows、Linux のみ対応しています。"
       }
     },
     "empty": {
-      "description": "「アカウント追加」をクリックして Cursor アカウントの管理を開始してください"
+      "description": "「アカウント追加」をクリックして Grok Build アカウントの管理を開始してください"
     },
     "addModal": {
-      "title": "Cursor アカウントを追加"
+      "title": "Grok Build アカウントを追加"
     },
     "token": {
-      "desc": "Cursor の JWT、ブラウザーのセッショントークン、またはエクスポートした JSON を貼り付けます。",
+      "desc": "Grok Build の JWT、ブラウザーのセッショントークン、またはエクスポートした JSON を貼り付けます。",
       "formatHint": "必須フィールドと例（クリックで展開）",
       "formatRequired": "1 件は JWT またはブラウザーのセッショントークンを使用します。複数件は JSON 配列を使用します。",
       "singleExample": "単一の例（JWT）",
@@ -8498,17 +8519,17 @@
       "invalidBrowserToken": "ブラウザーのセッショントークンの形式が無効か、ユーザー ID が JWT と一致しません。"
     },
     "import": {
-      "localDesc": "ローカルの Cursor クライアントまたは JSON ファイルからアカウントデータをインポートします。",
-      "localClient": "ローカル Cursor からインポート"
+      "localDesc": "ローカルの Grok Build クライアントまたは JSON ファイルからアカウントデータをインポートします。",
+      "localClient": "ローカル Grok Build からインポート"
     },
     "flowNotice": {
-      "title": "Cursor アカウントガイド（クリックで展開/折りたたみ）",
-      "desc": "ローカルの Cursor インストールからのインポートまたは JWT トークンの貼り付けで Cursor アカウントを管理します。データはローカルでのみ処理されます。",
-      "reason": "権限範囲：アカウントインポートとトークン注入のために Cursor のローカル認証ストレージを読み取ります。",
-      "storage": "データ範囲：Cursor の認証セッション関連エントリのみが読み取り/更新されます。キー/トークンはアップロードされません。"
+      "title": "Grok Build アカウントガイド（クリックで展開/折りたたみ）",
+      "desc": "ローカルの Grok Build インストールからのインポートまたは JWT トークンの貼り付けで Grok Build アカウントを管理します。データはローカルでのみ処理されます。",
+      "reason": "権限範囲：アカウントインポートとトークン注入のために Grok Build のローカル認証ストレージを読み取ります。",
+      "storage": "データ範囲：Grok Build の認証セッション関連エントリのみが読み取り/更新されます。キー/トークンはアップロードされません。"
     },
     "oauth": {
-      "desc": "下のボタンをクリックして、ブラウザで Cursor の認可を完了してください。"
+      "desc": "下のボタンをクリックして、ブラウザで Grok Build の認可を完了してください。"
     },
     "filters": {
       "quotaFailed": "クォータ照会に失敗（{{count}}）",
@@ -10144,6 +10165,7 @@
     }
   },
   "grok": {
+    "cursorSession": "Cursor のログインは Grok CLI が管理します。使用量の確認や再ログインは CLI で行ってください。",
     "emptyBillingQuota": "Grok の請求サービスから使用枠のデータが返されませんでした。後で再試行してください。",
     "search": "Grok CLI アカウントを検索...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "このキーを使う新規リクエストは拒否されます。他のゲートウェイキーは変更されません。"
     },
     "ssh": {
-      "description": "Antigravity のアカウント切り替え時に、選択した接続中の SSH ホストへアカウントを同期します。",
+      "description": "選択した接続中の Linux x64 ホストにのみアカウント切り替えを同期します。",
       "configured": "設定済みホスト: {{count}} 台",
-      "modalHint": "Antigravity のアカウント切り替えに合わせて同期する SSH ホストを選択してください。",
+      "modalHint": "Antigravity を実行中の Linux x64 ホストを選択します。VS Code Remote-SSH では、リモートウィンドウで別途ログインしてください。",
       "hosts": "SSH ホスト",
       "selected": "{{count}} 台を選択中",
       "noHosts": "接続中の Antigravity SSH ホストが見つかりません。",
@@ -11948,6 +11970,7 @@
     "enterEnv": "環境に入る",
     "testing": "テスト中...",
     "testConn": "接続確認",
+    "windowsShell": "{{system}} に接続しました。Windows では Antigravity が VS Code Remote-SSH のログインを同期できません。リモート側の拡張機能で別途ログインしてください。",
     "connectionOk": "接続成功",
     "saved": "SSH サーバー設定を保存しました",
     "deleted": "SSH サーバーを削除しました",

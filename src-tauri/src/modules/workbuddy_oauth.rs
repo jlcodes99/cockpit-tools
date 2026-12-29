@@ -948,11 +948,12 @@ pub(super) fn quota_unauthorized(quota_error: &str) -> bool {
             && quota_error.ends_with(" (http=401)"))
 }
 
+pub(super) fn refresh_revoked(error: &str) -> bool {
+    error.contains("invalid_grant") && error.contains("refresh token revoked")
+}
+
 pub(super) fn classify_quota_refresh_error<'a>(token_refresh_error: Option<&str>, quota_error: &'a str) -> &'a str {
-    let refresh_revoked = token_refresh_error.is_some_and(|error| {
-        error.contains("invalid_grant") && error.contains("refresh token revoked")
-    });
-    if quota_unauthorized(quota_error) && refresh_revoked {
+    if quota_unauthorized(quota_error) && token_refresh_error.is_some_and(refresh_revoked) {
         REAUTH_REQUIRED
     } else {
         quota_error
@@ -999,10 +1000,12 @@ pub(super) async fn query_quota(
         match fetch_refreshed_profile(account, &account.access_token, account.domain.as_deref()).await {
             Ok(updated) => updated,
             Err(error) => {
-                logger::log_warn(&format!(
-                    "[WorkBuddy] 刷新账号资料失败，保留原身份并继续查询配额:{}",
-                    error
-                ));
+                // Upstream error bodies may contain private account details.
+                logger::log_warn(if error == "请求账号资料失败 (http=401)" {
+                    "[WorkBuddy] stage=profile status=401"
+                } else {
+                    "[WorkBuddy] stage=profile result=failed"
+                });
                 account.clone()
             }
         };
@@ -1032,12 +1035,6 @@ pub(super) async fn query_quota(
     .ok();
 
     let mut quota_refresh_error: Option<String> = None;
-    logger::log_info(&format!(
-        "[WorkBuddy][IDE Token] 尝试刷新 user_resource: has_uid={}, has_enterprise_id={}, has_domain={}",
-        resolved_uid.is_some(),
-        resolved_enterprise_id.is_some(),
-        account.domain.is_some()
-    ));
     let user_resource = match fetch_quota_resource_for_account(
         account.access_token.as_str(),
         resolved_uid.as_deref(),
@@ -1047,14 +1044,15 @@ pub(super) async fn query_quota(
     .await
     {
         Ok(payload) => {
-            logger::log_info("[WorkBuddy][IDE Token] 刷新额度成功");
+            logger::log_info("[WorkBuddy] stage=quota result=ok");
             Some(payload)
         }
         Err(err) => {
-            logger::log_warn(&format!(
-                "[WorkBuddy][IDE Token] 刷新 user_resource 失败:{}",
-                err
-            ));
+            logger::log_warn(if quota_unauthorized(&err) {
+                "[WorkBuddy] stage=quota status=401"
+            } else {
+                "[WorkBuddy] stage=quota result=failed"
+            });
             quota_refresh_error = Some(err);
             None
         }

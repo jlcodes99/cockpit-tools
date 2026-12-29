@@ -14,6 +14,10 @@ use crate::automation::{self, AccountCommand, ApiServiceCommand, RequestError};
 struct PlatformInput {
     /// Exact platform or target ID returned by list_platforms.
     platform: String,
+    /// Only return accounts carrying at least one of these tags.
+    tags: Option<Vec<String>>,
+    /// Only return pinned accounts.
+    pinned: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -221,6 +225,13 @@ struct CodexTagUpdateInput {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+struct CodexPinInput {
+    /// Saved Codex account IDs.
+    account_ids: Vec<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 struct CodexGroupMembershipInput {
     /// Group ID or unique group name.
     group: String,
@@ -272,13 +283,15 @@ impl CockpitMcp {
     }
 
     #[tool(
-        description = "List a platform's saved Cockpit accounts with IDs, display information, original plans, and tags.",
+        description = "List a platform's saved Cockpit accounts with IDs, display information, original plans, tags, and pinned state. Optional tags filter by any matching tag; pinned limits results to pinned accounts.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_accounts(&self, Parameters(input): Parameters<PlatformInput>) -> CallToolResult {
         tool_result(
             automation::call_account(AccountCommand::List {
                 platform: input.platform,
+                tags: input.tags.unwrap_or_default(),
+                pinned: input.pinned.unwrap_or(false),
             })
             .await,
             Some("accounts"),
@@ -586,6 +599,52 @@ impl CockpitMcp {
                 account_ids: input.account_ids,
                 add: input.add.unwrap_or_default(),
                 remove: input.remove.unwrap_or_default(),
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Pin saved Codex accounts so they stay at the top in the image account picker and account overview. Pin state is display-only and does not change routing priority.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn pin_codex_accounts(
+        &self,
+        Parameters(input): Parameters<CodexPinInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountPinUpdate {
+                account_ids: input.account_ids,
+                pinned: true,
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Remove the pin from saved Codex accounts.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn unpin_codex_accounts(
+        &self,
+        Parameters(input): Parameters<CodexPinInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountPinUpdate {
+                account_ids: input.account_ids,
+                pinned: false,
             })
             .await,
             None,

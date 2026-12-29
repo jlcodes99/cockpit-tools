@@ -304,8 +304,10 @@ pub async fn delete_grok_accounts(account_ids: Vec<String>) -> Result<(), String
 }
 
 #[tauri::command]
-pub fn import_grok_from_json(json_content: String) -> Result<Vec<GrokAccountView>, String> {
-    grok_account::import_from_json(&json_content)
+pub async fn import_grok_from_json(json_content: String) -> Result<Vec<GrokAccountView>, String> {
+    tokio::task::spawn_blocking(move || grok_account::import_from_json(&json_content))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -318,8 +320,10 @@ pub fn add_grok_account_with_api_key(
 }
 
 #[tauri::command]
-pub fn import_grok_from_local() -> Result<Vec<GrokAccountView>, String> {
-    grok_account::import_from_local()
+pub async fn import_grok_from_local() -> Result<Vec<GrokAccountView>, String> {
+    tokio::task::spawn_blocking(grok_account::import_from_local)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -496,8 +500,10 @@ pub fn update_grok_account_working_dir(
 }
 
 #[tauri::command]
-pub fn get_grok_current_account_id() -> Result<Option<String>, String> {
-    grok_account::current_account_id()
+pub async fn get_grok_current_account_id() -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(grok_account::current_account_id)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

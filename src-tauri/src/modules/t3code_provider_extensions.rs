@@ -630,11 +630,11 @@ fn build_grok_view(acc: GrokAccountView) -> T3CodeBindableAccountView {
         plan_badge,
         region: None,
         plan_badge_kind: None,
-        auth_mode: if acc.auth_mode == GrokAuthMode::ApiKey {
-            "apikey".to_string()
-        } else {
-            "oauth".to_string()
-        },
+        auth_mode: match acc.auth_mode {
+            GrokAuthMode::ApiKey => "apikey",
+            GrokAuthMode::Oauth => "oauth",
+            GrokAuthMode::Cursor => "cursor",
+        }.to_string(),
         auth_expired: false,
         is_api_service: false,
         workspace_id: acc.team_id,

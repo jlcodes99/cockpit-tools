@@ -33,6 +33,12 @@ Add source accounts separately to API Service to share them with other clients. 
 
 The shared API Service selects eligible accounts for the same platform, model and reasoning level within the caller’s API key scope. Automatic routing rotates new conversations among equally ranked accounts. An existing conversation prefers its original member. A dedicated instance continues to use only its configured account.
 
+If a new WorkBuddy conversation cannot fetch its model catalog, Cockpit waits for the CLI's remaining cooldown (up to 15 seconds) and retries initialization once with the same account, model and reasoning level. This requires a recent configuration failure, a closed first process and no prompt sent. A second fetch failure returns `503 workbuddy_catalog_fetch_failed` with a new retry interval. A model missing from a healthy catalog still fails immediately. This retry does not replay tool results or switch accounts.
+
+Before a second launch, the gateway verifies the caller’s key and the original member’s grant again. A rotated access token can be used for the same source. A changed tenant, revoked key, removed member or incompatible grant stops the retry. A catalog failure marker alone gives no evidence that the server rejected a login.
+
+WorkBuddy diagnostics separate desktop session sync, renewal, profile and quota requests, catalog selection and ACP authentication. When the running desktop owns the same session, Cockpit leaves renewal to it. A newer login for the same user and tenant can be adopted. A 401 from a profile request alone does not establish why a session ended.
+
 If the original account is unavailable or rejects a request for quota, rate or authorization reasons before output begins, the service can select another eligible member. A partial response, an unresolved tool result or unverifiable history can prevent automatic recovery.
 
 For a completed turn on the same platform, the gateway closes the old CLI and copies the current native conversation and its related files into the selected account’s isolated profile. It keeps the session ID and working directory. The new account can receive prior messages, attachments and tool activity. Login credentials, settings and live tool calls stay separate.
@@ -54,6 +60,33 @@ External API Service clients can still receive account change notices. Each API 
 Cockpit first uses the conversation supplied by the client. A managed loopback connection also has an encrypted profile grant tied to the current local provider key. Only a verified instance can read its own indexed Codex history for recovery. The gateway reads the relevant session, including the saved branch boundary, without modifying the Codex database. A thread ID or API key alone does not grant access to these files. The original session and thread identifiers are used without Codex account ID remapping.
 
 For other API Service clients, keep the same API key scope and original thread ID or send the latest response ID. The gateway keeps a bounded, locally encrypted transcript per conversation for these clients. It can include prompts, replies, attachments and tool results. The encryption key is local. Native CLI working files can also contain conversation content. If both the available history and the previous session are missing, an ID alone cannot reconstruct the conversation.
+
+### Controlling local ACP capacity
+
+In **API Service → Routing options → ACP sessions**, the local listener shares a
+pool of CLI sessions between WorkBuddy and Antigravity. Ordinary GPT requests
+are not counted here. A resident session can be idle, executing, or waiting for
+a tool result. Keeping a CLI warm uses memory but does not consume an execution
+slot between requests.
+
+- Set **resident** and **executing** limits independently (1–64, both initially
+  8). Execution cannot exceed residency. Reducing a limit lets active work finish.
+- A platform limit of 0 uses the shared execution ceiling. For example, with
+  12 execution slots and a WorkBuddy cap of 10, WorkBuddy alone cannot occupy
+  the last two. A pending tool can still require a resident slot.
+- Per-account concurrency comes from the existing routing setting, with member
+  overrides taking precedence. A blank override inherits; 0 removes only the
+  account cap. Independent requests can use another eligible member when one
+  is busy. An explicit member, an existing conversation or Single Account mode
+  does not move to a different member just to bypass a busy slot.
+- The capacity queue uses the routing wait time (0: no wait) and holds at most
+  100 waiters. This is separate from serialization of turns on the same thread.
+  Local capacity errors do not mean that the provider quota is exhausted.
+- WorkBuddy and Antigravity retain idle sessions for 15 and 60 minutes by
+  default. Zero retires an acknowledged idle session at the next idle check.
+  **Release idle** retires only safe, idle sessions, not pending tool requests
+  or undelivered replies. Process teardown is asynchronous. The next turn may
+  need to reload a checkpoint.
 
 ### Context and storage
 

@@ -190,7 +190,7 @@ export function CursorAccountsPage() {
     t, privacyModeEnabled, togglePrivacyMode, maskAccountText,
     viewMode, setViewMode, searchQuery, setSearchQuery,
     sortBy, setSortBy, sortDirection, setSortDirection,
-    selected, toggleSelect, toggleSelectAll,
+    selected, setSelected, toggleSelect, toggleSelectAll,
     tagFilter, groupByTag, setGroupByTag, showTagFilter, setShowTagFilter,
     showTagModal, setShowTagModal, tagFilterRef, availableTags,
     toggleTagFilterValue, clearTagFilter, tagDeleteConfirm, tagDeleteConfirmError, tagDeleteConfirmErrorScrollKey, setTagDeleteConfirm,
@@ -232,7 +232,7 @@ export function CursorAccountsPage() {
   const accounts = store.accounts;
   const loading = store.loading;
 
-  const grouping = usePlatformAccountGroups('cursor', () => toggleSelectAll(Array.from(selected)));
+  const grouping = usePlatformAccountGroups('cursor', () => setSelected(new Set()));
 
   // ─── Platform-specific: Plan resolution ────────────────────────────
 
@@ -630,7 +630,7 @@ export function CursorAccountsPage() {
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
             <CardCommands platform="cursor" className="card-actions">
               <button className="card-action-btn success" data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting || isBanned}
-                title={isBanned ? t('accounts.status.forbidden_msg') : t('cursor.injectToCursor', '切换到 Cursor')}>
+                title={isBanned ? t('accounts.status.forbidden_msg') : t('cursor.injectToCursor', '切换到 Grok Build')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
               <button data-quick="tags" className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}>
@@ -708,7 +708,7 @@ export function CursorAccountsPage() {
           <td className="sticky-action-cell table-action-cell">
             <div className="action-buttons">
               <button className="action-btn success" data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting || isBanned}
-                title={isBanned ? t('accounts.status.forbidden_msg') : t('cursor.injectToCursor', '切换到 Cursor')}>
+                title={isBanned ? t('accounts.status.forbidden_msg') : t('cursor.injectToCursor', '切换到 Grok Build')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
               <QuickActions variant="row" scope="cursor.row">
@@ -742,18 +742,18 @@ export function CursorAccountsPage() {
         <button type="button" className="ghcp-flow-notice-toggle" aria-expanded={!isFlowNoticeCollapsed} onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)}>
           <div className="ghcp-flow-notice-title">
             <CircleAlert size={16} />
-            <span>{t('cursor.flowNotice.title', 'Cursor 账号管理说明（点击展开/收起）')}</span>
+            <span>{t('cursor.flowNotice.title', 'Grok Build 账号管理说明（点击展开/收起）')}</span>
           </div>
           <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
         </button>
         {!isFlowNoticeCollapsed && (
           <div className="ghcp-flow-notice-body">
             <div className="ghcp-flow-notice-desc">
-              {t('cursor.flowNotice.desc', 'Manage Cursor accounts by importing from local Cursor installation or pasting JWT tokens. Data is processed locally only.')}
+              {t('cursor.flowNotice.desc', 'Manage Grok Build accounts by importing from local Grok Build installation or pasting JWT tokens. Data is processed locally only.')}
             </div>
             <ul className="ghcp-flow-notice-list">
-              <li>{t('cursor.flowNotice.reason', 'Permission scope: read Cursor local auth storage for account import and token injection.')}</li>
-              <li>{t('cursor.flowNotice.storage', 'Data scope: only Cursor auth-session related entries are read/updated; no key/token is uploaded.')}</li>
+              <li>{t('cursor.flowNotice.reason', 'Permission scope: read Grok Build local auth storage for account import and token injection.')}</li>
+              <li>{t('cursor.flowNotice.storage', 'Data scope: only Grok Build auth-session related entries are read/updated; no key/token is uploaded.')}</li>
             </ul>
           </div>
         )}
@@ -919,7 +919,7 @@ export function CursorAccountsPage() {
           hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
           disabled={paginatedIds.length === 0}
           onToggleSelectAll={() => toggleSelectAll(paginatedIds)}
-          onClearSelection={() => toggleSelectAll(Array.from(selected))}
+          onClearSelection={() => setSelected(new Set())}
           grouping={grouping}
           accounts={accounts}
           selectedIds={Array.from(selected)}
@@ -943,7 +943,7 @@ export function CursorAccountsPage() {
         <div className="empty-state">
           <Globe size={48} />
           <h3>{t('common.shared.empty.title', '暂无账号')}</h3>
-          <p>{t('cursor.empty.description', '点击"添加账号"开始管理您的 Cursor 账号')}</p>
+          <p>{t('cursor.empty.description', '点击"添加账号"开始管理您的 Grok Build 账号')}</p>
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '16px' }}>
             <button className="btn btn-primary" onClick={() => openAddModal('oauth')}>
               <Plus size={16} />
@@ -1050,7 +1050,7 @@ export function CursorAccountsPage() {
         <div className="modal-overlay">
           <DialogFrame
             className="modal-content ghcp-add-modal platform-account-add-modal"
-            title={t('cursor.addModal.title', '添加 Cursor 账号')}
+            title={t('cursor.addModal.title', '添加 Grok Build 账号')}
             onClose={closeAddModal}
           >
 
@@ -1064,7 +1064,7 @@ export function CursorAccountsPage() {
               <MfaQuickCodeSelect />
               {addTab === 'oauth' && (
                 <div className="add-section">
-                  <p className="section-desc">{t('cursor.oauth.desc', '点击下方按钮，在浏览器中完成 Cursor 授权登录。')}</p>
+                  <p className="section-desc">{t('cursor.oauth.desc', '点击下方按钮，在浏览器中完成 Grok Build 授权登录。')}</p>
 
                   {oauthPrepareError ? (
                     <div className="add-status error">
@@ -1152,10 +1152,10 @@ export function CursorAccountsPage() {
 
               {addTab === 'import' && (
                 <div className="add-section">
-                  <p className="section-desc">{t('cursor.import.localDesc', '支持从本机 Cursor 客户端或 JSON 文件导入账号数据。')}</p>
+                  <p className="section-desc">{t('cursor.import.localDesc', '支持从本机 Grok Build 客户端或 JSON 文件导入账号数据。')}</p>
                   <button className="btn btn-secondary btn-full" onClick={() => handleImportFromLocal?.()} disabled={importing}>
                     {importing ? <RefreshCw size={16} className="loading-spinner" /> : <Database size={16} />}
-                    {t('cursor.import.localClient', '从本机 Cursor 导入')}
+                    {t('cursor.import.localClient', '从本机 Grok Build 导入')}
                   </button>
                   <div className="oauth-hint" style={{ margin: '8px 0 4px' }}>{t('common.shared.import.orJson', '或从 JSON 文件导入')}</div>
                   <input ref={importFileInputRef} type="file" accept="application/json" style={{ display: 'none' }}

@@ -18,9 +18,9 @@ export function engineInstallActive(status: EngineInstallStatus | null): boolean
   return !!status && ['downloading', 'importing', 'verifying', 'extracting', 'checking', 'installing'].includes(status.phase);
 }
 
-function withTimeout<T>(request: Promise<T>, timeoutMs = 10_000): Promise<T> {
+function withTimeout<T>(request: Promise<T>, timeoutMs = 10_000, code = 'ENGINE_INSTALL_TIMEOUT'): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('ENGINE_INSTALL_TIMEOUT')), timeoutMs);
+    const timer = setTimeout(() => reject(new Error(code)), timeoutMs);
     request.then(resolve, reject).finally(() => clearTimeout(timer));
   });
 }
@@ -47,13 +47,13 @@ export function cancelCodexProxyEngineInstall(jobId: string): Promise<void> {
 
 /** Explicit action only: page/status reads never execute the engine. */
 export function preflightCodexProxyEngine(showPrompt = true): Promise<void> {
-  const request = withTimeout(invoke<void>('codex_proxy_engine_preflight'), 20_000);
+  const request = withTimeout(invoke<void>('codex_proxy_engine_preflight'), 20_000, 'PROXY_ENGINE_TIMEOUT');
   return showPrompt ? withProxyEnginePrerequisite(request) : request;
 }
 
 /** Run before a frontend restart stops the old client; the backend resolves its actual account. */
 export function preflightCodexProxyInstance(instanceId: string): Promise<void> {
-  return withProxyEnginePrerequisite(withTimeout(invoke<void>('codex_proxy_instance_preflight', { instanceId }), 20_000));
+  return withProxyEnginePrerequisite(withTimeout(invoke<void>('codex_proxy_instance_preflight', { instanceId }), 20_000, 'PROXY_ENGINE_TIMEOUT'));
 }
 
 /** Never display backend errors or a local archive path verbatim. */

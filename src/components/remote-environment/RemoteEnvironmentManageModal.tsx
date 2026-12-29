@@ -207,7 +207,9 @@ export function RemoteEnvironmentManageModal() {
       const result = await testConnection(envId);
       setNotice({
         kind: 'success',
-        text: `${t('remoteEnv.connectionOk', '连接成功')}: ${result.message}`,
+        text: result.os === 'Windows'
+          ? t('remoteEnv.windowsShell', { system: result.message })
+          : `${t('remoteEnv.connectionOk', '连接成功')}: ${result.message}`,
       });
     } catch (err) {
       setNotice({ kind: 'error', text: String(err) });

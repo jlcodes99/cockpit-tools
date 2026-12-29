@@ -56,6 +56,7 @@ pub const CLIENT_ACTIONS_FEATURE: &str = "client_actions_v1";
 pub const PELICAN_TESTS_FEATURE: &str = "pelican_tests_v1";
 pub const PELICAN_FINGERPRINT_FEATURE: &str = "pelican_fingerprint_v1";
 pub const CODEX_ACCOUNT_ORGANIZATION_FEATURE: &str = "codex_account_organization_v1";
+pub const CODEX_ACCOUNT_PIN_FEATURE: &str = "codex_account_pin_v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -165,6 +166,10 @@ pub enum Operation {
         add: Vec<String>,
         remove: Vec<String>,
     },
+    CodexAccountPinUpdate {
+        account_ids: Vec<String>,
+        pinned: bool,
+    },
     CodexAccountGroupsList,
     CodexAccountGroupAdd {
         group: String,
@@ -212,8 +217,34 @@ impl Operation {
             | Self::CodexAccountGroupAdd { .. }
             | Self::CodexAccountGroupRemove { .. }
             | Self::CodexAccountGroupMove { .. } => Some(CODEX_ACCOUNT_ORGANIZATION_FEATURE),
+            Self::CodexAccountPinUpdate { .. } => Some(CODEX_ACCOUNT_PIN_FEATURE),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+
+    #[test]
+    fn codex_pin_update_serializes_and_requires_pin_feature() {
+        let operation = Operation::CodexAccountPinUpdate {
+            account_ids: vec!["account-1".into()],
+            pinned: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&operation).unwrap(),
+            serde_json::json!({
+                "operation": "codex_account_pin_update",
+                "accountIds": ["account-1"],
+                "pinned": true
+            })
+        );
+        assert_eq!(
+            operation.required_feature(),
+            Some(CODEX_ACCOUNT_PIN_FEATURE)
+        );
     }
 }
 

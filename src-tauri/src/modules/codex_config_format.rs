@@ -10,6 +10,48 @@ const CODEX_MODEL_CATALOG_JSON_KEY: &str = "model_catalog_json";
 const CODEX_PROJECTS_TABLE_PREFIX: &str = "[projects.";
 const UTF8_BOM: char = '\u{feff}';
 
+// A missing config alone also occurs on new profiles. Only an explicit deletion
+// delegates initialization to Codex. A subsequent manual edit takes precedence.
+pub(crate) const DELETED_CONFIG: &str = ".cockpit-config-deleted";
+
+pub(crate) fn client_initializes_config(dir: &Path) -> bool {
+    dir.join(DELETED_CONFIG).is_file() && !dir.join("config.toml").exists()
+}
+
+pub(crate) fn finish_client_initialization(dir: &Path) {
+    if let Err(error) = fs::remove_file(dir.join(DELETED_CONFIG)) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            crate::modules::logger::log_warn(&format!("[Codex] clear config deletion marker: {error}"));
+        }
+    }
+}
+
+// The same runtime provider ID can be reused for a different endpoint.
+// Only an explicit transport choice for this endpoint overrides launch defaults.
+const TRANSPORT_COMMENT: &str = "# Cockpit Tools WebSocket";
+
+pub(crate) fn websocket_choice(enabled: bool) -> toml_edit::Item {
+    let mut flag = toml_edit::Value::from(enabled);
+    flag.decor_mut().set_suffix(format!(" {TRANSPORT_COMMENT}"));
+    toml_edit::Item::Value(flag)
+}
+
+pub(crate) fn project_websocket_default(
+    provider: &mut toml_edit::Table,
+    base_url: &str,
+    enabled: bool,
+) {
+    let chosen = provider.get("supports_websockets")
+        .and_then(toml_edit::Item::as_value)
+        .filter(|v| v.is_bool())
+        .and_then(|v| v.decor().suffix())
+        .and_then(toml_edit::RawString::as_str)
+        .is_some_and(|suffix| suffix.trim() == TRANSPORT_COMMENT);
+    if !chosen || provider.get("base_url").and_then(toml_edit::Item::as_str) != Some(base_url) {
+        provider["supports_websockets"] = toml_edit::value(enabled);
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn clear_windows_config_file_attributes(path: &Path) -> Result<(), String> {
     if !path.exists() {

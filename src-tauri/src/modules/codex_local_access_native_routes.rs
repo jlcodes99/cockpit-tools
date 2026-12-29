@@ -497,6 +497,9 @@ async fn native_account_credentials(
                 let id = account.upstream_grok_account_id.as_deref().unwrap_or("");
                 let current = crate::modules::grok_account::load_account(id)
                     .ok_or_else(|| "Grok account is unavailable".to_string())?;
+                if current.is_cursor_session() {
+                    return Err(crate::modules::grok_account::cursor_session_help());
+                }
                 if current.is_api_key_auth() {
                     return Err("Grok source must be an OAuth account".to_string());
                 }
@@ -1047,7 +1050,13 @@ fn native_pool_quota_floor_error(
     if !cooldown.active(now) {
         return None;
     }
-    Some(native_error(429, "quota_reserved", "Account reached its configured minimum remaining quota")
+    Some(pool_floor_error(floors, &cooldown, now))
+}
+
+fn pool_floor_error(
+    floors: CodexLocalAccessQuotaFloors, cooldown: &AccountQuotaCooldown, now: i64,
+) -> native_contract::ServiceError {
+    native_error(429, "quota_reserved", "Account reached its configured minimum remaining quota")
         .with_retry_after(cooldown.reset_at_ms.map(|reset| Duration::from_millis(reset.saturating_sub(now) as u64)))
         .with_error_details(json!({
             "code": "quota_reserved",
@@ -1055,7 +1064,7 @@ fn native_pool_quota_floor_error(
             "minimumRemainingPercent": floors.hourly_percent.filter(|hourly| Some(*hourly) == floors.weekly_percent),
             "hourlyMinimumRemainingPercent": floors.hourly_percent,
             "weeklyMinimumRemainingPercent": floors.weekly_percent,
-        })))
+        }))
 }
 
 fn native_route_cooldown_waits(
@@ -1367,7 +1376,8 @@ async fn native_select_route_once<'a>(
                 }
             }
             // Keep the mapped model even when a quota reset time is unknown.
-            Some((account.id.clone(), (upstream, wait, is_quota_reserved)))
+            let snapshot = native_included_quota_exhaustion(&collection, account, &upstream, now_ms());
+            Some((account.id.clone(), (upstream, wait, is_quota_reserved, snapshot)))
         })
         .collect();
     // An eligible continuation owner can be temporarily protected by the local
@@ -1380,6 +1390,7 @@ async fn native_select_route_once<'a>(
     let mut any_candidate_usage_exhausted = false;
     let mut owner_usage_exhausted = false;
     let mut owner_reset_at = None;
+    let mut earliest_quota_reset = None;
     let mut all_candidates_quota_reserved = !accounts.is_empty();
     let mut soft_candidates = Vec::new();
     let confirmed_quota_failover;
@@ -1393,13 +1404,12 @@ async fn native_select_route_once<'a>(
             native_confirmed_quota_active(&cooldowns, id, &model, now)
         });
         accounts = accounts.into_iter().filter_map(|account| {
-            let Some((upstream, quota_wait, is_quota_reserved)) = quota_candidates.get(&account.id) else {
+            let Some((upstream, quota_wait, is_quota_reserved, snapshot_quota)) = quota_candidates.get(&account.id) else {
                 all_candidates_usage_exhausted = false;
                 all_candidates_quota_reserved = false;
                 return None;
             };
-            let snapshot_quota = native_included_quota_exhaustion(&collection, &account, upstream, now_ms);
-            let snapshot_exhausted = snapshot_quota.is_some();
+            let snapshot_exhausted = snapshot_quota.as_ref().is_some_and(|quota| quota.active(now_ms));
             let confirmed_exhausted = native_confirmed_quota_active(&cooldowns, &account.id, upstream, now);
             let exhausted = snapshot_exhausted || confirmed_exhausted;
             if request.preferred_account_id.as_ref() == Some(&account.id) {
@@ -1414,8 +1424,16 @@ async fn native_select_route_once<'a>(
             );
             let is_owner = request.preferred_account_id.as_ref() == Some(&account.id);
             let hard_wait = quota_wait.max(memory_quota.unwrap_or_default());
-            if is_owner && snapshot_exhausted && memory_quota.is_none() {
-                owner_reset_at = snapshot_quota.and_then(|quota| quota.reset_at_ms);
+            // A scheduler backoff can outlive the known window. It does not
+            // tell the client when the upstream quota actually resets.
+            if snapshot_exhausted && memory_quota.is_none() {
+                let reset = snapshot_quota.as_ref().and_then(|quota| quota.reset_at_ms);
+                if is_owner {
+                    owner_reset_at = reset;
+                }
+                if let Some(at) = reset {
+                    earliest_quota_reset = Some(earliest_quota_reset.map_or(at, |old: i64| old.min(at)));
+                }
             }
             if !hard_wait.is_zero()
                 && (is_owner || request.preferred_account_id.is_none())
@@ -1466,7 +1484,7 @@ async fn native_select_route_once<'a>(
             && request.capability_fallback_from.is_none()
         {
             if let Some(error) = pool_quota_floor_error {
-                return Err(error);
+                return Err(terminal_pool_floor(error, earliest_quota_reset));
             }
             return Err(native_usage_exhausted_error(closest_cooldown));
         }
@@ -1475,7 +1493,7 @@ async fn native_select_route_once<'a>(
             && request.capability_fallback_from.is_none()
         {
             if let Some(error) = bound_quota_reserve_error.or(pool_quota_floor_error) {
-                return Err(error);
+                return Err(terminal_pool_floor(error, earliest_quota_reset));
             }
         }
         if request.capability_fallback_from.is_some() {
@@ -1530,7 +1548,7 @@ async fn native_select_route_once<'a>(
             .unwrap_or_default();
         if !deferred.is_empty() {
             native_order_astra_audio(&mut accounts, &collection, key, &deferred, |account| {
-                quota_candidates.get(&account.id).is_some_and(|(model, _, _)| model == "gpt-6.3-astra")
+                quota_candidates.get(&account.id).is_some_and(|(model, ..)| model == "gpt-6.3-astra")
             });
         }
     }
@@ -1674,7 +1692,7 @@ async fn native_select_route_once<'a>(
             {
                 let healthy = |candidate: &CodexAccount| {
                     candidate.id != account.id
-                        && quota_candidates.get(&candidate.id).is_some_and(|(model, _, _)| {
+                        && quota_candidates.get(&candidate.id).is_some_and(|(model, ..)| {
                             native_route_cooldown_waits(
                                 &states, candidate, model, collection.disable_cooling, now,
                             ) == (None, None)
@@ -1969,6 +1987,30 @@ fn native_cooldown_error(
         }
     }
     error
+}
+
+// Keep the routing code for internal failover. Only the terminal response
+// to an unpinned caller should tell the client to stop rate-limit retries.
+fn terminal_pool_floor(
+    mut error: native_contract::ServiceError, pool_reset_ms: Option<i64>,
+) -> native_contract::ServiceError {
+    if error.response_error.as_ref().is_some_and(|details| details["confirmation_pending"] == true) {
+        return error;
+    }
+    let bound_reset_ms = error.response_error.as_ref()
+        .and_then(|details| details["resets_at"].as_i64())
+        .and_then(|at| at.checked_mul(1000));
+    let now = now_ms();
+    let reset_ms = pool_reset_ms.into_iter().chain(bound_reset_ms).filter(|at| *at > now).min();
+    if let Some(details) = error.response_error.as_mut() {
+        details["type"] = json!("usage_limit_reached");
+        if let Some(at) = reset_ms {
+            details["resets_at"] = json!(at / 1000);
+        } else if let Some(object) = details.as_object_mut() {
+            object.remove("resets_at");
+        }
+    }
+    error.with_retry_after(reset_ms.map(|at| Duration::from_millis((at - now) as u64)))
 }
 
 fn native_usage_exhausted_error(wait: Option<Duration>) -> native_contract::ServiceError {

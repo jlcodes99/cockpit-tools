@@ -1552,7 +1552,7 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   <div className="settings-row"><PlatformLaunchPathField target="codebuddy_cli" /></div>
                   <div className="settings-row">
                     <div className="row-label">
-                      <div className="row-title">{t('settings.general.codebuddyCnAutoRefresh', 'CodeBuddy CN 自动刷新配额')}</div>
+                      <div className="row-title">{t('settings.general.codebuddyCnAutoRefresh', 'WorkBuddy Code CN 自动刷新配额')}</div>
                       <div className="row-desc">{t('settings.general.codebuddyCnAutoRefreshDesc', '后台自动更新频率')}</div>
                     </div>
                     <div className="row-control">
@@ -1600,7 +1600,7 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                   {renderCurrentAccountRefreshRow('codebuddy_cn')}
                   {renderAccountLevelRefreshConfig('codebuddy_cn')}
                   {renderSessionSharingRow(
-                    'CodeBuddy CN',
+                    'WorkBuddy Code CN',
                     codebuddyCnShareSessionsOnSwitch,
                     setCodebuddyCnShareSessionsOnSwitch,
                     true,
@@ -2669,7 +2669,7 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
 
               <div className="settings-row">
                 <div className="row-label">
-                  <div className="row-title">{t('quickSettings.cursor.appPath', 'Cursor 路径')}</div>
+                  <div className="row-title">{t('quickSettings.cursor.appPath', 'Grok Build 路径')}</div>
                   <div className="row-desc">{t('settings.general.codexAppPathDesc', '留空则使用默认路径')}</div>
                 </div>
                 <div className="row-control row-control--grow">

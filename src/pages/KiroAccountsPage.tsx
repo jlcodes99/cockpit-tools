@@ -161,7 +161,7 @@ export function KiroAccountsPage() {
     t, locale, privacyModeEnabled, togglePrivacyMode, maskAccountText,
     viewMode, setViewMode, searchQuery, setSearchQuery,
     sortBy, setSortBy, sortDirection, setSortDirection,
-    selected, toggleSelect, toggleSelectAll,
+    selected, setSelected, toggleSelect, toggleSelectAll,
     tagFilter, groupByTag, setGroupByTag, showTagFilter, setShowTagFilter,
     showTagModal, setShowTagModal, tagFilterRef, availableTags,
     toggleTagFilterValue, clearTagFilter, tagDeleteConfirm, tagDeleteConfirmError, tagDeleteConfirmErrorScrollKey, setTagDeleteConfirm,
@@ -191,7 +191,7 @@ export function KiroAccountsPage() {
     formatDate, normalizeTag,
   } = page;
 
-  const grouping = usePlatformAccountGroups('kiro', () => toggleSelectAll(Array.from(selected)));
+  const grouping = usePlatformAccountGroups('kiro', () => setSelected(new Set()));
 
   const handleSelectIdcLoginMethod = useCallback((method: 'builderId' | 'enterprise' | 'externalIdp') => {
     setIdcLoginMethod(method);
@@ -1056,7 +1056,7 @@ export function KiroAccountsPage() {
           hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
           disabled={paginatedIds.length === 0}
           onToggleSelectAll={() => toggleSelectAll(paginatedIds)}
-          onClearSelection={() => toggleSelectAll(Array.from(selected))}
+          onClearSelection={() => setSelected(new Set())}
           grouping={grouping}
           accounts={accounts}
           selectedIds={Array.from(selected)}

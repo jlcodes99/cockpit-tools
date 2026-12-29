@@ -339,6 +339,8 @@ struct CodexPortableAccountMetadata {
     #[serde(default)]
     tags: Option<Vec<String>>,
     #[serde(default)]
+    pinned: Option<bool>,
+    #[serde(default)]
     account_name: Option<String>,
     #[serde(default)]
     account_structure: Option<String>,
@@ -350,6 +352,7 @@ impl CodexPortableAccountMetadata {
     fn from_value(value: &serde_json::Value) -> Self {
         Self {
             tags: read_json_string_array(value, &["tags"]),
+            pinned: value.get("pinned").and_then(serde_json::Value::as_bool),
             account_name: read_json_string(value, &["account_name", "accountName"]),
             account_structure: read_json_string(value, &["account_structure", "accountStructure"]),
             group_name: read_json_string(
@@ -375,6 +378,10 @@ fn apply_portable_account_metadata(
     let mut changed = false;
     if let Some(tags) = metadata.tags.as_ref() {
         account.tags = Some(tags.clone());
+        changed = true;
+    }
+    if let Some(pinned) = metadata.pinned {
+        account.pinned = pinned;
         changed = true;
     }
     if let Some(account_name) = metadata.account_name.as_ref() {
@@ -2802,6 +2809,7 @@ async fn build_codex_batch_import_item(
 
     let existing = load_account(&account.id).is_some();
     let (quota_status, quota_error, quota, status) = if check_quota
+        && !is_pending_oauth_account(&account)
         && !account.is_agent_identity_auth()
         && !crate::modules::codex_quota::account_relay_balance_disabled(&account)
     {
@@ -3255,6 +3263,27 @@ fn batch_import_tags_preserve_existing_and_report_failed_writes() {
         Ok(())
     }).unwrap();
     merge_batch_import_tags(&mut account, &tags, |_| panic!("unchanged tags")).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn portable_import_metadata_restores_pinned_state() {
+    let mut account = CodexAccount::new(
+        "id".into(),
+        "a@example.invalid".into(),
+        CodexTokens {
+            id_token: String::new(),
+            access_token: String::new(),
+            refresh_token: None,
+        },
+    );
+    let metadata = CodexPortableAccountMetadata::from_value(&serde_json::json!({
+        "tags": ["正常"],
+        "pinned": true,
+    }));
+    assert!(apply_portable_account_metadata(&mut account, &metadata));
+    assert!(account.pinned);
+    assert_eq!(account.tags, Some(vec!["正常".to_string()]));
 }
 
 pub fn confirm_codex_batch_import(

@@ -873,6 +873,73 @@ impl Default for CodexLocalAccessMultiAgentConfig {
     }
 }
 
+/// Resource policy for the shared WorkBuddy and Antigravity session manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexAcpLimits {
+    pub max_resident: u16,
+    pub max_concurrent: u16,
+    /// Zero means no platform-specific cap; the shared limit still applies.
+    pub workbuddy_max_concurrent: u16,
+    pub antigravity_max_concurrent: u16,
+    pub workbuddy_idle_minutes: u16,
+    pub antigravity_idle_minutes: u16,
+}
+
+impl Default for CodexAcpLimits {
+    fn default() -> Self {
+        Self {
+            max_resident: 8,
+            max_concurrent: 8,
+            workbuddy_max_concurrent: 0,
+            antigravity_max_concurrent: 0,
+            workbuddy_idle_minutes: 15,
+            antigravity_idle_minutes: 60,
+        }
+    }
+}
+
+impl CodexAcpLimits {
+    pub(crate) fn is_valid(&self) -> bool {
+        (1..=64).contains(&self.max_resident)
+            && (1..=self.max_resident).contains(&self.max_concurrent)
+            && self.workbuddy_max_concurrent <= 64
+            && self.antigravity_max_concurrent <= 64
+            && self.workbuddy_idle_minutes <= 60
+            && self.antigravity_idle_minutes <= 60
+    }
+
+    // An invalid optional section must not quarantine the entire account pool.
+    // Command input is deserialized strictly and validated before writing.
+    pub(crate) fn from_stored(value: &serde_json::Value) -> Option<Self> {
+        Self::deserialize(value).ok().filter(Self::is_valid)
+    }
+}
+
+fn deserialize_acp_limits<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<CodexAcpLimits, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(CodexAcpLimits::from_stored(&value).unwrap_or_else(|| {
+        crate::modules::logger::log_codex_api_warn(
+            "本地接入的 ACP 限制配置无效，本次使用默认值，保留原配置直到重新保存该设置",
+        );
+        CodexAcpLimits::default()
+    }))
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexAcpStatus {
+    pub limits: CodexAcpLimits,
+    pub running: bool,
+    pub resident: usize,
+    pub executing: usize,
+    pub waiting: usize,
+    pub releasable: usize,
+    pub released: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpPoolModel {
@@ -1015,6 +1082,8 @@ pub struct CodexLocalAccessCollection {
     pub capability_fallback: CodexLocalAccessCapabilityFallbackConfig,
     #[serde(default)]
     pub multi_agent: CodexLocalAccessMultiAgentConfig,
+    #[serde(default, deserialize_with = "deserialize_acp_limits")]
+    pub acp_limits: CodexAcpLimits,
     /// Marks the one-time switch to the native default. Later user choices survive upgrades.
     #[serde(default)]
     pub native_gateway_default_migrated: bool,

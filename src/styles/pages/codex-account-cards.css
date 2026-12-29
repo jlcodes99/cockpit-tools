@@ -2065,6 +2065,17 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   letter-spacing: 0.01em;
 }
 
+.codex-pinned-indicator {
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+  color: var(--primary);
+}
+
+.codex-accounts-page :is(.account-email, .account-email-text, .codex-compact-email):not(.codex-overview-identity) > .codex-pinned-indicator {
+  margin-inline-end: 5px;
+}
+
 .codex-accounts-page .codex-overview-identity {
   display: flex;
   min-width: 0;

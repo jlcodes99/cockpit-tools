@@ -111,7 +111,7 @@ const CONFIGS: Record<PlatformOverviewHeaderId, PlatformOverviewConfig> = {
     overviewIcon: <KiroIcon className="tab-icon" />,
   },
   cursor: {
-    platformLabel: 'Cursor',
+    platformLabel: 'Grok Build',
     overviewIcon: <CursorIcon className="tab-icon" />,
   },
   grok: {

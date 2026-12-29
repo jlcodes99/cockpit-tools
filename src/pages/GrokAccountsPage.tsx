@@ -540,6 +540,9 @@ export function GrokAccountsPage() {
 
   const renderGrokQuotaSection = useCallback(
     (account: GrokAccount, variant: "card" | "table") => {
+      if (account.auth_mode === "cursor") {
+        return <div className="quota-empty">{t("grok.cursorSession")}</div>;
+      }
       const items = getGrokQuotaSummaryItems(
         account,
         t as (key: string, defaultValue?: string) => string,

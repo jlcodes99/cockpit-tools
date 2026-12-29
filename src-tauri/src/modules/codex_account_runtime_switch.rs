@@ -790,6 +790,9 @@ async fn activate_provider_gateway_after_switch_if_needed(
     account: &CodexAccount,
     prepared_oauth: Option<&CodexAccount>,
 ) -> Result<(), String> {
+    if crate::modules::codex_config_format::client_initializes_config(base_dir) {
+        return Ok(());
+    }
     if crate::modules::codex_local_access::account_requires_provider_gateway(account) {
         logger::log_info(&format!(
             "[Codex切号] 准备实例供应商网关配置: account_id={}, target_dir={}",

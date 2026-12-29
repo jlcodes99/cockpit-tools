@@ -103,9 +103,53 @@ test('both settings views keep channel defaults under Tab and follow its switch 
       const group = tab.props.children.at(-1);
       assert.equal(group.props.role, 'group');
       assert.equal(group.props['aria-label'], 'settings.general.codexEnhancements.nativePredictions');
-      assert.equal(group.props.children.type, h.exports.CodexPredictionDefaults);
-      assert.equal(group.props.children.props.disabled, !enabled);
+      const [defaults, ssh] = group.props.children;
+      assert.equal(defaults.type, h.exports.CodexPredictionDefaults);
+      assert.equal(defaults.props.disabled, !enabled);
+      assert.equal(ssh.props.children[1].props.children[0].props.disabled, !enabled);
     }
+    h.unmount();
+  }
+});
+
+test('SSH predictions default off, persist independently and respect the API channel in both views', async () => {
+  for (const variant of ['settings', 'quick']) {
+    let api = 'inherit';
+    const saved: Record<string, boolean> = {};
+    const keys: string[][] = [];
+    let reject = true;
+    const h = setup(async (command, args) => {
+      if (command === 'get_general_config') return { ...saved, codex_app_native_predictions_enabled: true };
+      if (command === 'get_codex_prediction_settings') return { enabled: true, policy: { ...initial.policy, api } };
+      assert.equal(command, 'patch_general_config');
+      if (reject) throw new Error('save failed');
+      keys.push(Object.keys(args.updates));
+      Object.assign(saved, args.updates);
+    });
+    h.renderView(() => h.exports.CodexAppEnhancementSettings({ variant }));
+    const read = () => h.flush().props.children[0][1].props.children.at(-1).props.children[1]
+      .props.children[1].props.children[0].props;
+    await settlePromises();
+    assert.equal(read().checked, false);
+    assert.equal(read().disabled, false);
+    const enable = () => read().onChange({ target: { checked: true } });
+    enable();
+    await settlePromises();
+    assert.equal(read().checked, false);
+    reject = false;
+    enable();
+    await settlePromises();
+    assert.deepEqual(keys, [['codex_app_ssh_predictions_enabled']]);
+    assert.equal(read().checked, true);
+    api = 'deny';
+    h.window.dispatchEvent(new Event('config-updated'));
+    await settlePromises();
+    assert.equal(read().disabled, true);
+    assert.equal(read().checked, false);
+    api = 'inherit';
+    h.window.dispatchEvent(new Event('config-updated'));
+    await settlePromises();
+    assert.equal(read().checked, true);
     h.unmount();
   }
 });

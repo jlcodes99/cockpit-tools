@@ -319,3 +319,25 @@ fn provider_route_upgrade_invalid_json_keeps_config_retryable() {
         .unwrap()
         .contains("gpt-6.3-astra"));
 }
+
+#[test]
+fn deleted_config_keeps_provider_routes_out_of_the_first_launch() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let auth = dir.join("auth.json");
+    fs::write(&auth, "{}").unwrap();
+    fs::write(dir.join(crate::modules::codex_config_format::DELETED_CONFIG), "1").unwrap();
+    for local in [true, false] {
+        let (account, _) = fixture_account(local);
+        write_prepared_account_bundle_to_dir(dir, &account).unwrap();
+        assert!(!dir.join("config.toml").exists());
+        assert_eq!(fs::read_to_string(&auth).unwrap(), "{}");
+    }
+    let (mut builtin, _) = fixture_account(false);
+    builtin.api_provider_mode = CodexApiProviderMode::OpenaiBuiltin;
+    builtin.api_base_url = None;
+    write_prepared_account_bundle_to_dir(dir, &builtin).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(auth).unwrap()).unwrap();
+    assert_eq!(saved["OPENAI_API_KEY"], "relay-fixture");
+    assert!(!dir.join("config.toml").exists());
+}

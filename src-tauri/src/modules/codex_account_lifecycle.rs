@@ -630,7 +630,12 @@ fn upsert_account_with_hints_and_reauth_target(
     // 远端 API 鉴权拒绝描述的是旧 access_token。OAuth 已换入新凭据后继续
     // 保留它，会让 sidecar 账号池错误地把新凭据当成仍被远端拒绝。
     // 普通额度、限流和网络错误仍由额度状态独立保留和刷新。
-    if account_has_remote_api_auth_rejection(&account) {
+    if account_has_remote_api_auth_rejection(&account)
+        || (account_has_refresh_token(&account)
+            && account.quota_error.as_ref().is_some_and(|error| {
+                is_missing_refresh_token_reason(&error.message)
+            }))
+    {
         account.quota_error = None;
     }
 

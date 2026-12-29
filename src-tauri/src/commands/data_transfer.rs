@@ -121,9 +121,11 @@ pub fn data_transfer_apply_user_config(
         next_config.webdav_sync_last_download_file_name =
             current.webdav_sync_last_download_file_name.clone();
 
+        config::replace_legacy_report_token(&mut next_config);
         needs_restart = current.ws_port != next_config.ws_port
             || current.ws_enabled != next_config.ws_enabled
             || current.report_enabled != next_config.report_enabled
+            || current.report_allow_lan != next_config.report_allow_lan
             || current.report_port != next_config.report_port
             || current.report_token != next_config.report_token;
         language_changed = current.language != next_config.language;

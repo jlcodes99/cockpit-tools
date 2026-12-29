@@ -113,23 +113,19 @@
     "transport": "WebSocket 전송",
     "hint": "답변 전에 1/5부터 5/5까지 재연결이 반복되면 끄고 HTTP 스트리밍을 시도하세요.",
     "target": "적용 대상 {{name}}",
-    "title": "기본 설정 복원",
-    "description": "로그인과 대화 기록을 유지하며 config.toml을 초기화합니다. 최신 로컬 백업만 유지합니다.",
-    "backup": "최근 초기화 {{time}}",
-    "undo": "초기화 취소",
-    "reset": "초기화",
-    "enable": "WebSocket 켜기",
-    "disable": "WebSocket 끄기",
-    "resetConfirm": "MCP와 모델 등 사용자 설정을 삭제하고 시작 시 연결된 서비스 설정을 다시 만듭니다. 작업을 저장하세요.",
-    "undoConfirm": "최근 백업으로 config.toml을 덮어쓰면 초기화 이후 변경 사항이 사라집니다.",
-    "enableConfirm": "WebSocket을 허용하고 공식 연결을 기본 설정으로 되돌립니다. 작업을 저장하세요.",
-    "disableConfirm": "공식 계정은 별도 HTTPS 설정을 사용하므로 이전 대화가 보이지 않을 수 있습니다. 작업을 저장하세요.",
-    "restart": "적용 후 재시작",
-    "prepare": "적용 후 CLI 준비",
-    "saved": "설정을 적용했습니다.",
+    "delete": "설정 삭제",
+    "deleteTitle": "설정을 삭제할까요?",
+    "description": "config.toml을 백업한 후 삭제합니다. 로그인 정보와 대화는 유지하고 최신 백업만 보관합니다.",
+    "backup": "마지막 삭제 {{time}}",
+    "undo": "삭제 취소",
+    "deleteConfirm": "모델, MCP, WebSocket 설정이 삭제됩니다. 다음 실행 시 Codex가 설정을 초기화합니다. API 서비스나 사용자 지정 공급자를 일시적으로 사용하지 못할 수 있습니다.",
+    "undoConfirm": "백업으로 config.toml을 덮어씁니다. 새 설정은 사라지며 복원 후 백업이 삭제됩니다.",
+    "deletedNotice": "설정을 삭제했습니다. ‘{{action}}’을 선택하면 Codex가 설정을 초기화합니다.",
+    "invalid": "연결 설정을 인식할 수 없습니다. config.toml을 확인하세요.",
+    "restartNotice": "WebSocket 설정은 Codex를 다시 시작하면 적용됩니다. 준비되면 ‘{{action}}’을 선택하세요.",
+    "configNotice": "설정을 변경했습니다. Codex를 다시 시작하면 적용됩니다. 준비되면 ‘{{action}}’을 선택하세요.",
     "changed": "설정이 변경되었습니다. 확인 후 다시 시도하세요.",
-    "conflict": "HTTP 공급자 이름이 이미 사용 중입니다.",
-    "invalid": "연결 설정을 확인할 수 없습니다. config.toml을 확인하거나 초기화하세요."
+    "conflict": "HTTP 공급자 이름이 이미 사용 중입니다."
   },
   "switchNotice": {
     "label": "계정 전환 알림",
@@ -1405,6 +1401,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "계정 관리",
@@ -2299,6 +2296,8 @@
         "quotaCompatDesc": "API 서비스와 Cockpit에서 전환한 OAuth 연결 API 키 인스턴스에서는 텍스트를 계속 보낼 수 있습니다. 공급자 사용량 한도와 이미지 한도는 그대로 적용됩니다. 이 설정은 수동으로 구성한 OAuth 및 외부 API 조합에 적용됩니다.",
         "configFailed": "설정을 읽거나 저장하지 못했습니다: {{error}}",
         "predictions": {
+          "ssh": "SSH 원격 프로젝트",
+          "sshHint": "API 채널을 허용해야 합니다. 원격 대화의 맥락과 모델로 제안을 생성하며 사용량이 추가됩니다.",
           "subscription": "ChatGPT 구독",
           "api": "API 공급자",
           "member": "Tab 예측",
@@ -2352,12 +2351,14 @@
       "saveFailed": "저장 실패: {{error}}",
       "reportTitle": "웹 조회 서비스",
       "reportService": "HTTP 리포트 서비스",
+      "reportAllowLan": "LAN 접근 허용",
+      "reportAllowLanDesc": "끄면 이 기기에서만 사용합니다. 켜면 모든 IPv4 인터페이스에서 암호화되지 않은 HTTP로 연결을 받습니다.",
       "reportServiceDesc": "저장하면 서비스가 시작되고 이후 앱을 열 때도 시작됩니다. 접속에는 토큰이 필요합니다.",
       "reportPort": "리포트 포트",
       "reportPortDesc": "기본 포트는 {{port}}입니다. 저장하면 변경 사항이 적용됩니다.",
       "reportToken": "접근 토큰",
       "reportTokenDesc": "/report 요청 시 필수이며, 안전하게 보관하세요",
-      "reportTokenRequired": "웹 조회 서비스를 활성화하면 접근 토큰은 비워둘 수 없습니다.",
+      "reportTokenRequired": "이전 기본값과 다른 액세스 토큰을 입력하세요.",
       "reportApplyFailed": "설정은 저장되었지만 보고서 서비스를 시작하지 못했습니다. {{error}}",
       "generateToken": "생성",
       "reportUrlPreview": "엔드포인트 미리보기",
@@ -6317,6 +6318,26 @@
         "lastUsed": "최근 사용",
         "routingAccounts": "라우팅 계정"
       },
+      "acpSessions": {
+        "title": "ACP 세션",
+        "scope": "WorkBuddy와 Antigravity가 슬롯을 공유합니다. 일반 GPT 요청에는 영향을 주지 않습니다.",
+        "resident": "상주",
+        "executing": "실행 중",
+        "waiting": "대기 중",
+        "releasable": "해제 가능",
+        "release": "유휴 세션 해제",
+        "released": "해제한 유휴 세션: {{value}}개",
+        "maxResident": "최대 상주 세션 수",
+        "maxConcurrent": "최대 동시 요청 수",
+        "platformMax": "플랫폼별 동시 요청 한도",
+        "idleMinutes": "유휴 유지 시간(분)",
+        "hint": "플랫폼 한도가 0이면 전체 동시 실행 한도를 따릅니다. 유휴 시간이 0분이면 결과 전달 후 다음 유휴 상태 검사에서 인스턴스를 해제합니다.",
+        "reserve": "전체 슬롯이 12개일 때 WorkBuddy를 10개로 제한하면 Antigravity에 2개를 남겨 둘 수 있습니다.",
+        "tooHigh": "동시 요청 수는 상주 세션 한도를 초과할 수 없습니다.",
+        "loadFailed": "ACP 세션 상태를 불러올 수 없습니다.",
+        "releaseFailed": "유휴 세션을 해제할 수 없습니다. 새로 고친 후 다시 시도하세요.",
+        "stopped": "서비스 중지됨"
+      },
       "largeUpload": {
         "title": "로컬 업로드 대기열",
         "thresholdMib": "대기열 진입 기준",
@@ -7163,7 +7184,7 @@
         "failed": "설치에 실패했습니다. 디스크 공간과 폴더 권한을 확인하고 다시 시도하세요.",
         "statusUnavailable": "코어 상태를 읽을 수 없습니다. 이전 결과를 유지합니다. 새로고침하여 다시 시도하세요.",
         "checking": "첫 실행 확인 중",
-        "startTimeout": "시작 확인 시간이 초과되었습니다. 시스템 보안 검사를 기다리고 있을 수 있습니다. 다시 시도하고, 계속 실패하면 앱 로그를 확인하세요.",
+        "startTimeout": "엔진 시작 확인 시간이 초과되었습니다. 다시 시도하고 문제가 계속되면 앱 로그를 확인하세요.",
         "startFailed": "엔진을 시작할 수 없습니다. 시스템 보안 알림과 실행 권한을 확인하세요. 자세한 내용은 앱 로그를 참조하세요.",
         "versionMismatch": "엔진 버전이 일치하지 않습니다. 지원되는 공식 버전을 다시 설치하세요.",
         "verificationFailed": "엔진 검증에 실패했습니다. 다시 설치하고, 계속 실패하면 앱 로그를 확인하세요.",
@@ -8154,8 +8175,8 @@
     },
     "kiroRefreshInterval": "자동 새로고침 할당량",
     "cursor": {
-      "title": "Cursor 설정",
-      "appPath": "Cursor 경로"
+      "title": "Grok Build 설정",
+      "appPath": "Grok Build 경로"
     },
     "cursorRefreshInterval": "할당량 자동 새로고침",
     "grok": {
@@ -8457,10 +8478,10 @@
     "injectToVSCode": "키로로 전환"
   },
   "cursor": {
-    "deviceBoundLogin": "이 로그인은 기기 키에 연결됩니다. 공식 Cursor 앱에서 로그인하고 해당 세션을 사용하세요.",
+    "deviceBoundLogin": "이 로그인은 기기 키에 연결됩니다. 공식 Grok Build 앱에서 로그인하고 해당 세션을 사용하세요.",
     "subscription": "구독",
     "authId": "인증 ID · {{id}}",
-    "injectToCursor": "Cursor로 전환",
+    "injectToCursor": "Grok Build로 전환",
     "quota": {
       "weeklyUsage": "주간 사용량",
       "monthlyUsage": "월간 사용량",
@@ -8473,24 +8494,24 @@
       "usedPercent": "{{percent}}% 사용",
       "details": "사용량 상세",
       "sandUsage": "Grok Bot 사용량",
-      "cursorModels": "Cursor 모델",
+      "cursorModels": "Grok Build 모델",
       "otherModels": "기타 모델",
       "onDemand": "온디맨드"
     },
-    "title": "Cursor 계정 관리",
+    "title": "Grok Build 계정 관리",
     "instances": {
       "unsupported": {
-        "descPlatform": "Cursor 다중 인스턴스는 macOS, Windows, Linux에서만 지원됩니다."
+        "descPlatform": "Grok Build 다중 인스턴스는 macOS, Windows, Linux에서만 지원됩니다."
       }
     },
     "empty": {
-      "description": "\"계정 추가\"를 클릭하여 Cursor 계정 관리를 시작하세요"
+      "description": "\"계정 추가\"를 클릭하여 Grok Build 계정 관리를 시작하세요"
     },
     "addModal": {
-      "title": "Cursor 계정 추가"
+      "title": "Grok Build 계정 추가"
     },
     "token": {
-      "desc": "Cursor JWT, 브라우저 세션 토큰 또는 내보낸 JSON을 붙여넣으세요.",
+      "desc": "Grok Build JWT, 브라우저 세션 토큰 또는 내보낸 JSON을 붙여넣으세요.",
       "formatHint": "필수 필드 및 예시 (클릭하여 펼치기)",
       "formatRequired": "계정 하나에는 JWT나 브라우저 세션 토큰을, 여러 계정에는 JSON 배열을 사용하세요.",
       "singleExample": "단일 예시 (JWT)",
@@ -8498,17 +8519,17 @@
       "invalidBrowserToken": "브라우저 세션 토큰 형식이 잘못되었거나 사용자 ID가 JWT와 일치하지 않습니다."
     },
     "import": {
-      "localDesc": "로컬 Cursor 클라이언트 또는 JSON 파일에서 계정 데이터를 가져옵니다.",
-      "localClient": "로컬 Cursor에서 가져오기"
+      "localDesc": "로컬 Grok Build 클라이언트 또는 JSON 파일에서 계정 데이터를 가져옵니다.",
+      "localClient": "로컬 Grok Build에서 가져오기"
     },
     "flowNotice": {
-      "title": "Cursor 계정 안내 (클릭하여 펼치기/접기)",
-      "desc": "로컬 Cursor 설치에서 가져오기 또는 JWT 토큰을 붙여넣어 Cursor 계정을 관리합니다. 데이터는 로컬에서만 처리됩니다.",
-      "reason": "권한 범위: 계정 가져오기 및 토큰 주입을 위해 Cursor 로컬 인증 저장소를 읽습니다.",
-      "storage": "데이터 범위: Cursor 인증 세션 관련 항목만 읽기/업데이트됩니다. 키/토큰은 업로드되지 않습니다."
+      "title": "Grok Build 계정 안내 (클릭하여 펼치기/접기)",
+      "desc": "로컬 Grok Build 설치에서 가져오기 또는 JWT 토큰을 붙여넣어 Grok Build 계정을 관리합니다. 데이터는 로컬에서만 처리됩니다.",
+      "reason": "권한 범위: 계정 가져오기 및 토큰 주입을 위해 Grok Build 로컬 인증 저장소를 읽습니다.",
+      "storage": "데이터 범위: Grok Build 인증 세션 관련 항목만 읽기/업데이트됩니다. 키/토큰은 업로드되지 않습니다."
     },
     "oauth": {
-      "desc": "아래 버튼을 클릭하고 브라우저에서 Cursor 인증을 완료하세요."
+      "desc": "아래 버튼을 클릭하고 브라우저에서 Grok Build 인증을 완료하세요."
     },
     "filters": {
       "quotaFailed": "할당량 조회 실패 ({{count}})",
@@ -10144,6 +10165,7 @@
     }
   },
   "grok": {
+    "cursorSession": "Cursor 로그인은 Grok CLI에서 관리합니다. CLI에서 사용량을 확인하거나 다시 로그인하세요.",
     "emptyBillingQuota": "Grok 결제 서비스에서 할당량 데이터를 반환하지 않았습니다. 나중에 다시 시도하세요.",
     "search": "Grok CLI 계정 검색...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "이 키를 사용하는 새 요청은 거부됩니다. 다른 게이트웨이 키는 변경되지 않습니다."
     },
     "ssh": {
-      "description": "Antigravity 계정을 전환할 때 선택한 연결된 SSH 호스트에 계정을 동기화합니다.",
+      "description": "선택한 Linux x64 호스트 중 연결된 호스트에만 계정 전환을 동기화합니다.",
       "configured": "구성된 호스트: {{count}}대",
-      "modalHint": "Antigravity 계정 전환 시 동기화할 SSH 호스트를 선택하세요.",
+      "modalHint": "Antigravity를 실행 중인 Linux x64 호스트를 선택하세요. VS Code Remote-SSH는 원격 창에서 별도로 로그인해야 합니다.",
       "hosts": "SSH 호스트",
       "selected": "{{count}}대 선택됨",
       "noHosts": "연결된 Antigravity SSH 호스트를 찾을 수 없습니다.",
@@ -11948,6 +11970,7 @@
     "enterEnv": "환경 진입",
     "testing": "테스트 중...",
     "testConn": "연결 테스트",
+    "windowsShell": "{{system}}에 연결했습니다. Windows에서는 Antigravity가 VS Code Remote-SSH 로그인을 동기화할 수 없습니다. 원격 확장 프로그램에서 별도로 로그인하세요.",
     "connectionOk": "연결 성공",
     "saved": "SSH 서버 설정이 저장되었습니다",
     "deleted": "SSH 서버가 삭제되었습니다",

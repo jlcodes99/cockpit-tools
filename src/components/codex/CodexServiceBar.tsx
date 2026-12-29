@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowLeftRight, ArrowUpRight, ChevronDown, ChevronRight, CircleAlert, Database,
+  ArrowLeftRight, ArrowUpRight, ChevronDown, ChevronRight, ChevronUp, CircleAlert, Database,
   FolderPlus, LoaderCircle, PanelTopClose, Play, Power, RefreshCw, Server, Shield,
   Terminal, Waypoints, X,
 } from 'lucide-react';
@@ -64,15 +64,17 @@ const labels = {
 const states = Object.keys(labels) as PoolMemberState[];
 type Filter = 'all' | PoolMemberState;
 
-function PoolAccounts({ filter, members, mask, select, diagnostics, add, close, busy }: Pick<Props,
-  'members' | 'mask' | 'diagnostics' | 'add' | 'busy'> & {
+function PoolAccounts({ card, filter, members, mask, select, diagnostics, add, close, busy }: Pick<Props,
+  'card' | 'members' | 'mask' | 'diagnostics' | 'add' | 'busy'> & {
     filter: Filter; select: (value: Filter) => void; close: () => void;
 }) {
   const { t } = useTranslation();
   const [limit, setLimit] = useState(24);
   const matching = filter === 'all' ? members : members.filter(item => item.state === filter);
   const counts = new Map<PoolMemberState, number>();
-  for (const item of members) counts.set(item.state, (counts.get(item.state) ?? 0) + 1);
+  if (!card) {
+    for (const item of members) counts.set(item.state, (counts.get(item.state) ?? 0) + 1);
+  }
   const tab = (state: Filter, count: number) => (
     <button type="button" key={state} className="workspace-plain-btn" aria-pressed={state === filter}
       onClick={() => select(state)}>
@@ -81,13 +83,13 @@ function PoolAccounts({ filter, members, mask, select, diagnostics, add, close, 
   );
   return (
     <section className="codex-shelf-members" aria-label={t('workspaceUi.serviceAccounts')}>
-      <div className="codex-shelf-member-actions">
+      {!card && <div className="codex-shelf-member-actions">
         {tab('all', members.length)}
         {states.map(state => counts.has(state) || state === filter ? tab(state, counts.get(state) ?? 0) : null)}
         <button type="button" className="workspace-icon-btn" onClick={close} aria-label={t('common.close')}>
           <X size={16} />
         </button>
-      </div>
+      </div>}
       <div className="codex-shelf-member-list">
         {matching.slice(0, limit).map(({ sourceId, account, health, state }) => {
           const identity = account && getCodexServiceAccountDisplay(account);
@@ -109,12 +111,15 @@ function PoolAccounts({ filter, members, mask, select, diagnostics, add, close, 
         </button>}
       </div>
       <div className="codex-shelf-member-actions">
-        <button type="button" className="workspace-plain-btn" onClick={add} disabled={busy}>
+        {!card && <button type="button" className="workspace-plain-btn" onClick={add} disabled={busy}>
           <FolderPlus size={14} />{t('common.shared.addAccount')}
-        </button>
+        </button>}
         <button type="button" className="workspace-plain-btn" onClick={diagnostics}>
           <CircleAlert size={14} />{t('codex.localAccess.accountPoolHealth.openDetails')}
         </button>
+        {card && <button type="button" className="workspace-plain-btn" onClick={close}>
+          {t('common.collapse')}<ChevronUp size={14} />
+        </button>}
       </div>
     </section>
   );
@@ -237,15 +242,18 @@ export function CodexServiceBar(props: Props) {
                   {metric('available', t(labels.available), summary.available)}
                   {states.slice(1).map(key => {
                     const count = key === 'paused' ? paused : summary[key];
-                    return count > 0 ? metric(key, t(labels[key]), count) : null;
+                    return count > 0 || filter === key ? metric(key, t(labels[key]), count) : null;
                   })}
                 </>}
           </div>
         )}
         {!collection
-          ? setup && <p className="codex-service-card-hint">{t('codex.localAccess.configEmpty')}</p>
+          ? setup && <div className="codex-service-card-setup">
+              <p className="codex-service-card-hint">{t('codex.localAccess.configEmpty')}</p>
+              {!props.classic && launchActions}
+            </div>
           : !props.classic && filter && summary.total > 0
-          ? <PoolAccounts key={filter} filter={filter} members={members} mask={props.mask} select={setFilter}
+          ? <PoolAccounts card key={filter} filter={filter} members={members} mask={props.mask} select={setFilter}
               diagnostics={props.diagnostics} add={props.add} close={() => setFilter(null)} busy={busy} />
           : props.children}
         <footer className="codex-service-card-controls codex-shelf-main">
@@ -257,7 +265,7 @@ export function CodexServiceBar(props: Props) {
             {classicAction(RefreshCw, t('common.shared.refreshQuota'), props.refresh, unavailable)}
             {classicAction(Play, setup ? t('codex.localAccess.activateAction') : actionTitle, props.launch, unavailable)}
             {classicAction(Power, t(collection?.enabled ? 'codex.localAccess.disableService' : 'codex.localAccess.enableService'), props.toggle, unavailable)}
-          </> : <>{launchActions}{shortcuts}</>}
+          </> : <>{!setup && launchActions}{shortcuts}</>}
         </footer>
       </section>
     );

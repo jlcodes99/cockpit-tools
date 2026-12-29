@@ -1,4 +1,14 @@
+import { Pin } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { isCodexApiKeyAccount, type CodexAccount } from '../../types/codex';
+
+export function CodexPinnedIndicator() {
+  const { t } = useTranslation();
+  const label = t('common.quickActions.pinned');
+  return <span className="codex-pinned-indicator" title={label} role="img" aria-label={label}>
+    <Pin size={12} aria-hidden="true" />
+  </span>;
+}
 
 interface Props {
   account: CodexAccount;
@@ -16,6 +26,7 @@ export function CodexOverviewAccountName({ account, displayName, mask, className
   return (
     <span className={paired ? `${className} codex-overview-identity` : className}
       title={paired ? `${name} · ${address}` : name} onDoubleClick={onDoubleClick}>
+      {account.pinned && <CodexPinnedIndicator />}
       {paired ? <><span className="codex-overview-alias">{name}</span>
         <span className="codex-overview-email">{address}</span></> : name}
     </span>

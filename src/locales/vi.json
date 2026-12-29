@@ -113,23 +113,19 @@
     "transport": "Kết nối WebSocket",
     "hint": "Nếu chỉ nhận được phản hồi sau khi kết nối lại từ 1/5 đến 5/5, hãy thử tắt để dùng luồng HTTP.",
     "target": "Áp dụng cho {{name}}",
-    "title": "Khôi phục mặc định",
-    "description": "Đặt lại config.toml, giữ phiên đăng nhập và trò chuyện. Chỉ giữ bản sao cục bộ gần nhất.",
-    "backup": "Lần đặt lại {{time}}",
-    "undo": "Hoàn tác",
-    "reset": "Đặt lại",
-    "enable": "Bật WebSocket",
-    "disable": "Tắt WebSocket",
-    "resetConfirm": "Xóa tùy chỉnh gồm MCP và mô hình. Dịch vụ đã liên kết sẽ được thiết lập lại khi khởi động. Hãy lưu công việc.",
-    "undoConfirm": "Bản sao gần nhất sẽ ghi đè config.toml. Các thay đổi sau đó sẽ mất.",
-    "enableConfirm": "Cho phép WebSocket và khôi phục kết nối tích hợp cho tài khoản chính thức. Hãy lưu công việc.",
-    "disableConfirm": "Tài khoản chính thức sẽ dùng cấu hình HTTPS riêng. Một số cuộc trò chuyện có thể bị ẩn. Hãy lưu công việc.",
-    "restart": "Áp dụng và khởi động lại",
-    "prepare": "Chuẩn bị CLI",
-    "saved": "Đã áp dụng cấu hình.",
+    "delete": "Xóa cấu hình",
+    "deleteTitle": "Xóa cấu hình?",
+    "description": "Sao lưu rồi xóa config.toml. Giữ thông tin đăng nhập và cuộc trò chuyện. Chỉ giữ bản sao lưu mới nhất.",
+    "backup": "Lần xóa gần nhất {{time}}",
+    "undo": "Hoàn tác xóa",
+    "deleteConfirm": "Các thiết lập mô hình, MCP và WebSocket sẽ bị xóa. Codex tự khởi tạo cấu hình trong lần chạy tới. Dịch vụ API và nhà cung cấp tùy chỉnh có thể tạm thời không khả dụng.",
+    "undoConfirm": "Bản sao lưu sẽ ghi đè config.toml. Thiết lập mới sẽ mất và bản sao lưu sẽ bị xóa sau khi khôi phục.",
+    "deletedNotice": "Đã xóa cấu hình. Chọn “{{action}}” để Codex khởi tạo cấu hình.",
+    "invalid": "Không nhận dạng được kết nối. Hãy kiểm tra config.toml.",
+    "restartNotice": "Cài đặt WebSocket sẽ có hiệu lực sau khi khởi động lại Codex. Khi sẵn sàng, hãy chọn “{{action}}”.",
+    "configNotice": "Đã cập nhật cấu hình. Thay đổi sẽ có hiệu lực sau khi khởi động lại Codex. Khi sẵn sàng, hãy chọn “{{action}}”.",
     "changed": "Cấu hình đã thay đổi. Kiểm tra và thử lại.",
-    "conflict": "Tên nhà cung cấp HTTP đã được dùng.",
-    "invalid": "Không nhận ra kết nối. Kiểm tra hoặc đặt lại config.toml."
+    "conflict": "Tên nhà cung cấp HTTP đã được dùng."
   },
   "switchNotice": {
     "label": "Thông báo đổi tài khoản",
@@ -1405,6 +1401,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Quản lý tài khoản",
@@ -2299,6 +2296,8 @@
         "quotaCompatDesc": "Vẫn có thể gửi văn bản trong dịch vụ API và các phiên bản dùng khóa API liên kết OAuth do Cockpit chuyển đổi. Hạn mức của nhà cung cấp và giới hạn hình ảnh vẫn áp dụng. Tùy chọn này áp dụng cho cấu hình OAuth kết hợp API bên ngoài được thiết lập thủ công.",
         "configFailed": "Không thể đọc hoặc lưu cài đặt: {{error}}",
         "predictions": {
+          "ssh": "Dự án SSH",
+          "sshHint": "Cần cho phép kênh API. Gợi ý dùng ngữ cảnh và mô hình của cuộc trò chuyện từ xa, đồng thời tiêu tốn thêm hạn mức.",
           "subscription": "Gói ChatGPT",
           "api": "Nhà cung cấp API",
           "member": "Dự đoán Tab",
@@ -2352,12 +2351,14 @@
       "saveFailed": "Lưu thất bại: {{error}}",
       "reportTitle": "Dịch vụ truy vấn web",
       "reportService": "Dịch vụ báo cáo HTTP",
+      "reportAllowLan": "Cho phép truy cập LAN",
+      "reportAllowLanDesc": "Khi tắt, chỉ thiết bị này mới truy cập được. Khi bật, dịch vụ lắng nghe trên mọi giao diện IPv4 qua HTTP không mã hóa.",
       "reportServiceDesc": "Dịch vụ chạy khi lưu và ở những lần mở ứng dụng sau. Cần mã truy cập.",
       "reportPort": "Cổng báo cáo",
       "reportPortDesc": "Cổng mặc định là {{port}}. Thay đổi có hiệu lực khi lưu.",
       "reportToken": "Token truy cập",
       "reportTokenDesc": "Bắt buộc khi gọi /report, hãy giữ bí mật",
-      "reportTokenRequired": "Không được để trống token truy cập khi bật dịch vụ truy vấn web.",
+      "reportTokenRequired": "Nhập mã truy cập khác giá trị mặc định cũ.",
       "reportApplyFailed": "Đã lưu cài đặt nhưng không thể khởi động dịch vụ báo cáo. {{error}}",
       "generateToken": "Tạo",
       "reportUrlPreview": "Xem trước endpoint",
@@ -6317,6 +6318,26 @@
         "lastUsed": "Dùng gần nhất",
         "routingAccounts": "Tài khoản định tuyến"
       },
+      "acpSessions": {
+        "title": "Phiên ACP",
+        "scope": "WorkBuddy và Antigravity dùng chung các suất này. Các yêu cầu GPT thông thường không bị ảnh hưởng.",
+        "resident": "Trong bộ nhớ",
+        "executing": "Đang chạy",
+        "waiting": "Đang chờ",
+        "releasable": "Có thể giải phóng",
+        "release": "Giải phóng phiên nhàn rỗi",
+        "released": "Đã giải phóng {{value}} phiên nhàn rỗi",
+        "maxResident": "Giới hạn phiên trong bộ nhớ",
+        "maxConcurrent": "Yêu cầu đồng thời",
+        "platformMax": "Giới hạn theo nền tảng",
+        "idleMinutes": "Thời gian nhàn rỗi (phút)",
+        "hint": "Giới hạn nền tảng bằng 0 sẽ áp dụng giới hạn đồng thời chung. Nếu thời gian chờ là 0 phút, các tiến trình sẽ được giải phóng ở lần kiểm tra trạng thái rảnh tiếp theo sau khi gửi kết quả.",
+        "reserve": "Nếu có tổng cộng 12 suất, giới hạn WorkBuddy ở mức 10 sẽ dành lại 2 suất cho Antigravity.",
+        "tooHigh": "Số yêu cầu đồng thời không được vượt quá giới hạn phiên trong bộ nhớ.",
+        "loadFailed": "Không thể tải trạng thái phiên ACP.",
+        "releaseFailed": "Không thể giải phóng phiên nhàn rỗi. Hãy làm mới rồi thử lại.",
+        "stopped": "Dịch vụ đã dừng"
+      },
       "largeUpload": {
         "title": "Hàng đợi tải lên cục bộ",
         "thresholdMib": "Ngưỡng xếp hàng",
@@ -7163,7 +7184,7 @@
         "failed": "Cài đặt thất bại. Kiểm tra dung lượng đĩa và quyền thư mục rồi thử lại.",
         "statusUnavailable": "Không đọc được trạng thái bộ máy. Giữ lại kết quả trước; làm mới để thử lại.",
         "checking": "Kiểm tra lần chạy đầu",
-        "startTimeout": "Kiểm tra khởi động đã hết thời gian, có thể do đang chờ kiểm tra bảo mật hệ thống. Hãy thử lại; nếu vẫn lỗi, hãy xem nhật ký ứng dụng.",
+        "startTimeout": "Đã hết thời gian chờ kiểm tra khởi động lõi. Hãy thử lại. Nếu vẫn gặp lỗi, hãy xem nhật ký ứng dụng.",
         "startFailed": "Không thể khởi động lõi. Kiểm tra thông báo bảo mật và quyền thực thi; xem nhật ký ứng dụng để biết chi tiết.",
         "versionMismatch": "Phiên bản lõi không khớp. Hãy cài lại phiên bản chính thức được hỗ trợ.",
         "verificationFailed": "Xác minh lõi thất bại. Hãy cài lại; nếu vẫn lỗi, hãy xem nhật ký ứng dụng.",
@@ -8154,8 +8175,8 @@
     },
     "kiroRefreshInterval": "Hạn ngạch làm mới tự động",
     "cursor": {
-      "title": "Cài đặt Cursor",
-      "appPath": "Đường dẫn Cursor"
+      "title": "Cài đặt Grok Build",
+      "appPath": "Đường dẫn Grok Build"
     },
     "cursorRefreshInterval": "Tự động làm mới hạn mức",
     "grok": {
@@ -8457,10 +8478,10 @@
     "injectToVSCode": "Chuyển sang Kiro"
   },
   "cursor": {
-    "deviceBoundLogin": "Lượt đăng nhập này dùng khóa thiết bị. Hãy đăng nhập trong ứng dụng Cursor chính thức và sử dụng phiên ở đó.",
+    "deviceBoundLogin": "Lượt đăng nhập này dùng khóa thiết bị. Hãy đăng nhập trong ứng dụng Grok Build chính thức và sử dụng phiên ở đó.",
     "subscription": "Gói đăng ký",
     "authId": "ID xác thực · {{id}}",
-    "injectToCursor": "Chuyển sang Cursor",
+    "injectToCursor": "Chuyển sang Grok Build",
     "quota": {
       "weeklyUsage": "Mức dùng tuần",
       "monthlyUsage": "Mức dùng tháng",
@@ -8473,24 +8494,24 @@
       "usedPercent": "Đã dùng {{percent}}%",
       "details": "Chi tiết sử dụng",
       "sandUsage": "Mức dùng Grok Bot",
-      "cursorModels": "Mô hình Cursor",
+      "cursorModels": "Mô hình Grok Build",
       "otherModels": "Mô hình khác",
       "onDemand": "Theo yêu cầu"
     },
-    "title": "Quản lý tài khoản Cursor",
+    "title": "Quản lý tài khoản Grok Build",
     "instances": {
       "unsupported": {
-        "descPlatform": "Đa phiên bản Cursor chỉ được hỗ trợ trên macOS, Windows và Linux."
+        "descPlatform": "Đa phiên bản Grok Build chỉ được hỗ trợ trên macOS, Windows và Linux."
       }
     },
     "empty": {
-      "description": "Nhấp \"Thêm tài khoản\" để bắt đầu quản lý tài khoản Cursor của bạn"
+      "description": "Nhấp \"Thêm tài khoản\" để bắt đầu quản lý tài khoản Grok Build của bạn"
     },
     "addModal": {
-      "title": "Thêm tài khoản Cursor"
+      "title": "Thêm tài khoản Grok Build"
     },
     "token": {
-      "desc": "Dán JWT của Cursor, mã phiên trình duyệt hoặc dữ liệu JSON đã xuất.",
+      "desc": "Dán JWT của Grok Build, mã phiên trình duyệt hoặc dữ liệu JSON đã xuất.",
       "formatHint": "Các trường bắt buộc và ví dụ (nhấp để mở rộng)",
       "formatRequired": "Dùng JWT hoặc mã phiên trình duyệt cho một tài khoản. Dùng mảng JSON cho nhiều tài khoản.",
       "singleExample": "Ví dụ đơn lẻ (JWT)",
@@ -8498,17 +8519,17 @@
       "invalidBrowserToken": "Mã phiên trình duyệt sai định dạng hoặc ID người dùng không khớp với JWT."
     },
     "import": {
-      "localDesc": "Nhập dữ liệu tài khoản từ ứng dụng Cursor cục bộ hoặc tệp JSON.",
-      "localClient": "Nhập từ Cursor cục bộ"
+      "localDesc": "Nhập dữ liệu tài khoản từ ứng dụng Grok Build cục bộ hoặc tệp JSON.",
+      "localClient": "Nhập từ Grok Build cục bộ"
     },
     "flowNotice": {
-      "title": "Hướng dẫn tài khoản Cursor (nhấp để mở rộng/thu gọn)",
-      "desc": "Quản lý tài khoản Cursor bằng cách nhập từ bản cài đặt Cursor cục bộ hoặc dán mã JWT. Dữ liệu chỉ được xử lý cục bộ.",
-      "reason": "Phạm vi quyền: đọc bộ nhớ xác thực cục bộ của Cursor để nhập tài khoản và chèn mã.",
-      "storage": "Phạm vi dữ liệu: chỉ đọc/cập nhật các mục phiên xác thực liên quan đến Cursor; không tải lên bất kỳ khóa/mã nào."
+      "title": "Hướng dẫn tài khoản Grok Build (nhấp để mở rộng/thu gọn)",
+      "desc": "Quản lý tài khoản Grok Build bằng cách nhập từ bản cài đặt Grok Build cục bộ hoặc dán mã JWT. Dữ liệu chỉ được xử lý cục bộ.",
+      "reason": "Phạm vi quyền: đọc bộ nhớ xác thực cục bộ của Grok Build để nhập tài khoản và chèn mã.",
+      "storage": "Phạm vi dữ liệu: chỉ đọc/cập nhật các mục phiên xác thực liên quan đến Grok Build; không tải lên bất kỳ khóa/mã nào."
     },
     "oauth": {
-      "desc": "Nhấn nút bên dưới và hoàn tất ủy quyền Cursor trong trình duyệt."
+      "desc": "Nhấn nút bên dưới và hoàn tất ủy quyền Grok Build trong trình duyệt."
     },
     "filters": {
       "quotaFailed": "Truy vấn hạn ngạch thất bại ({{count}})",
@@ -10144,6 +10165,7 @@
     }
   },
   "grok": {
+    "cursorSession": "Grok CLI quản lý phiên đăng nhập Cursor. Hãy xem mức sử dụng hoặc đăng nhập lại trong CLI.",
     "emptyBillingQuota": "Dịch vụ thanh toán Grok không trả về dữ liệu hạn mức. Hãy thử lại sau.",
     "search": "Tìm tài khoản Grok CLI...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "Yêu cầu mới dùng khóa này sẽ bị từ chối. Các khóa khác của cổng không thay đổi."
     },
     "ssh": {
-      "description": "Khi chuyển tài khoản Antigravity, đồng bộ tài khoản với các máy chủ SSH đã chọn đang kết nối.",
+      "description": "Chỉ đồng bộ việc chuyển tài khoản với các máy Linux x64 đã chọn và đang kết nối.",
       "configured": "Máy chủ đã cấu hình: {{count}}",
-      "modalHint": "Chọn máy chủ SSH cần đồng bộ khi chuyển tài khoản Antigravity.",
+      "modalHint": "Chọn các máy Linux x64 đang chạy Antigravity. Với VS Code Remote-SSH, hãy đăng nhập riêng trong cửa sổ từ xa.",
       "hosts": "Máy chủ SSH",
       "selected": "Đã chọn: {{count}}",
       "noHosts": "Không tìm thấy máy chủ SSH Antigravity đang kết nối.",
@@ -11948,6 +11970,7 @@
     "enterEnv": "Truy cập",
     "testing": "Đang thử...",
     "testConn": "Kiểm tra",
+    "windowsShell": "Đã kết nối với {{system}}. Antigravity không thể đồng bộ phiên đăng nhập VS Code Remote-SSH trên Windows. Hãy đăng nhập riêng trong tiện ích mở rộng từ xa.",
     "connectionOk": "Kết nối thành công",
     "saved": "Đã lưu cấu hình máy chủ SSH",
     "deleted": "Đã xóa máy chủ SSH",

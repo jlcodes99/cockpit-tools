@@ -3,13 +3,14 @@ use clap::{Subcommand, ValueEnum};
 use cockpit_core::modules::{
     automation_protocol::{
         AccountPlatform, Operation, Outcome, PelicanProviderTarget, Reply, Request,
-        CODEBUDDY_CN_CLI_TARGET, REQUEST_TYPE, RESPONSE_TYPE, VERSION,
+        CODEBUDDY_CN_CLI_TARGET, CODEX_ACCOUNT_PIN_FEATURE, REQUEST_TYPE, RESPONSE_TYPE, VERSION,
     },
     config, i18n,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::time::Duration;
 use tokio::time::timeout;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
@@ -20,6 +21,12 @@ pub enum AccountCommand {
     /// List saved accounts, including cached credits for codebuddy_cn and codebuddy_cn_cli
     List {
         platform: String,
+        /// Only return accounts carrying at least one of the specified tags (repeat for multiple tags)
+        #[arg(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
+        /// Only return pinned accounts
+        #[arg(long)]
+        pinned: bool,
     },
     /// Show quota for one account, optionally refreshing it first
     Quota {
@@ -48,6 +55,16 @@ pub enum AccountCommand {
         /// Tag to remove; repeat the option to remove multiple tags
         #[arg(long = "remove", value_name = "TAG")]
         remove: Vec<String>,
+    },
+    /// Pin saved Codex accounts so they stay at the top in account pickers
+    Pin {
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
+    },
+    /// Remove the pin from saved Codex accounts
+    Unpin {
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
     },
     /// List Codex account groups
     Groups,
@@ -471,12 +488,37 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
                 data: serde_json::json!(platforms),
             });
         }
-        AccountCommand::List { platform } if platform == CODEBUDDY_CN_CLI_TARGET => {
-            Operation::ListCodebuddyCnCli
+        AccountCommand::List {
+            platform,
+            tags,
+            pinned,
+        } => {
+            let operation = if platform == CODEBUDDY_CN_CLI_TARGET {
+                Operation::ListCodebuddyCnCli
+            } else {
+                Operation::List {
+                    platform: parse_platform(&platform)?,
+                }
+            };
+            // Filtering a legacy list without the pin field would silently report zero matches.
+            let outcome = if pinned
+                && matches!(
+                    operation,
+                    Operation::List {
+                        platform: AccountPlatform::Codex
+                    }
+                ) {
+                request_with_feature(
+                    server_status().await?,
+                    operation,
+                    Some(CODEX_ACCOUNT_PIN_FEATURE),
+                )
+                .await?
+            } else {
+                call(operation).await?
+            };
+            return Ok(filter_account_list_outcome(outcome, &tags, pinned));
         }
-        AccountCommand::List { platform } => Operation::List {
-            platform: parse_platform(&platform)?,
-        },
         AccountCommand::Quota {
             platform,
             account_id,
@@ -525,10 +567,53 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
             add,
             remove,
         },
+        AccountCommand::Pin { account_ids } => Operation::CodexAccountPinUpdate {
+            account_ids,
+            pinned: true,
+        },
+        AccountCommand::Unpin { account_ids } => Operation::CodexAccountPinUpdate {
+            account_ids,
+            pinned: false,
+        },
         AccountCommand::Groups => Operation::CodexAccountGroupsList,
         AccountCommand::Group { command } => command.into(),
     };
     call(command).await
+}
+
+fn filter_account_list_outcome(outcome: Outcome, tags: &[String], pinned_only: bool) -> Outcome {
+    if tags.is_empty() && !pinned_only {
+        return outcome;
+    }
+    let Outcome::Ok {
+        data: Value::Array(mut items),
+    } = outcome
+    else {
+        return outcome;
+    };
+    let normalized_tags: HashSet<String> = tags
+        .iter()
+        .map(|tag| tag.trim().to_lowercase())
+        .filter(|tag| !tag.is_empty())
+        .collect();
+    items.retain(|item| {
+        if pinned_only && item.get("pinned").and_then(Value::as_bool) != Some(true) {
+            return false;
+        }
+        normalized_tags.is_empty()
+            || item
+                .get("tags")
+                .and_then(Value::as_array)
+                .is_some_and(|account_tags| {
+                    account_tags
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .any(|tag| normalized_tags.contains(&tag.trim().to_lowercase()))
+                })
+    });
+    Outcome::Ok {
+        data: Value::Array(items),
+    }
 }
 
 pub async fn run_api_service(command: ApiServiceCommand, json: bool) -> anyhow::Result<()> {
@@ -624,6 +709,14 @@ async fn server_status() -> Result<ServerStatus, RequestError> {
 }
 
 async fn request(server: ServerStatus, command: Operation) -> Result<Outcome, RequestError> {
+    request_with_feature(server, command, None).await
+}
+
+async fn request_with_feature(
+    server: ServerStatus,
+    command: Operation,
+    filter_feature: Option<&str>,
+) -> Result<Outcome, RequestError> {
     if server.automation_version != VERSION {
         return Err(RequestError::new(
             "version_mismatch",
@@ -642,12 +735,17 @@ async fn request(server: ServerStatus, command: Operation) -> Result<Outcome, Re
             ),
         ));
     }
-    if command.required_feature().is_some_and(|feature| {
-        !server
-            .automation_features
-            .iter()
-            .any(|supported| supported == feature)
-    }) {
+    if command
+        .required_feature()
+        .into_iter()
+        .chain(filter_feature)
+        .any(|feature| {
+            !server
+                .automation_features
+                .iter()
+                .any(|supported| supported == feature)
+        })
+    {
         return Err(RequestError::new(
             "unsupported_host_feature",
             anyhow!(

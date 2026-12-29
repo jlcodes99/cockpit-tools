@@ -264,6 +264,7 @@ fn save_collection_to_path(
 ) -> Result<(), String> {
     update_string_atomic(path, |current| {
         let mut next = collection.clone();
+        let mut unreadable_acp_limits = None;
         next.gateway_mode = CodexLocalAccessGatewayMode::Native;
         next.native_gateway_default_migrated = true;
         next.image_generation_main_model =
@@ -356,6 +357,16 @@ fn save_collection_to_path(
                             .map_err(|_| "MULTI_AGENT_STORAGE".to_string())?;
                         prune_multi_agent_references(&mut next);
                     }
+                    // Unrelated edits must not repair or erase a malformed
+                    // section with the defaults used at runtime.
+                    if let Some(value) = current.get("acpLimits") {
+                        match CodexAcpLimits::from_stored(value) {
+                            Some(limits) => next.acp_limits = limits,
+                            None => unreadable_acp_limits = Some(value.clone()),
+                        }
+                    } else {
+                        next.acp_limits = CodexAcpLimits::default();
+                    }
                     next.account_quota_floors = current.get("accountQuotaFloors").cloned()
                         .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
                         .unwrap_or_default();
@@ -408,6 +419,13 @@ fn save_collection_to_path(
         // disk choice. This also closes joining-vs-engine-switch races.
         enforce_chatgpt_plan_image_policy(&mut next, &[]);
         native_validate_chatgpt_plan_mode(&next, next.gateway_mode)?;
+        if let Some(raw_limits) = unreadable_acp_limits {
+            let mut document = serde_json::to_value(&next)
+                .map_err(|error| format!("序列化本地接入配置失败: {error}"))?;
+            document["acpLimits"] = raw_limits;
+            return serde_json::to_string_pretty(&document)
+                .map_err(|error| format!("序列化本地接入配置失败: {error}"));
+        }
         serde_json::to_string_pretty(&next)
             .map_err(|error| format!("序列化本地接入配置失败: {error}"))
     })
@@ -2294,6 +2312,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 gateway_mode: CodexLocalAccessGatewayMode::default(),
                 capability_fallback: Default::default(),
         multi_agent: Default::default(),
+                acp_limits: Default::default(),
                 native_gateway_default_migrated: true,
                 upstream_proxy_url: None,
                 routing_strategy: CodexLocalAccessRoutingStrategy::default(),

@@ -22,7 +22,8 @@ test('ACP quota counts pool members only and keeps platform units separate', () 
     [ag('a', 0, 0), ag('b', 11.5, 80), ag('unrelated', 200, 50)], [wb('a', 0), wb('b', 150), wb('c', 900)]);
   assert.deepEqual(pools.map(p => [p.platform, p.count, p.reported, p.credits]),
     [['antigravity', 2, 2, 11.5], ['workbuddy', 2, 2, 150]]);
-  assert.equal(pools[0].windows[0].average, 40);
+  assert.equal(pools[0].windows[0].percentage, 80);
+  assert.equal(pools[0].windows[0].aggregate, 'total');
 });
 test('missing accounts and quota refresh errors are not treated as zero', () => {
   const pools = acpQuotaPools({ accountIds: ['workbuddy-oauth:a','workbuddy-oauth:b','antigravity-oauth:a'] },
@@ -50,7 +51,7 @@ test('service summary excludes platform placeholders from both generic plans and
     [['antigravity', 3, 6], ['workbuddy', 2, 11]]);
 });
 
-test('zero AI credits do not hide Antigravity model limits in service and panel summaries', async () => {
+test('cards, panels and details show the 5h sum even when credits are available', async () => {
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { loadHookModule } = await import('../../tests/helpers/reactHookHarness');
   const { exports: { CodexAcpPoolQuota } } = loadHookModule(
@@ -59,15 +60,33 @@ test('zero AI credits do not hide Antigravity model limits in service and panel 
       'react-i18next': { useTranslation: () => ({
         i18n: { language: 'en' },
         t: (key: string, params?: { value: string }) =>
-          key.endsWith('average') ? 'Average ' + params?.value + '%' : params?.value + ' credits',
+          key.endsWith('total') ? 'Total' : key.endsWith('average') ? 'Average ' + params?.value + '%' : params?.value + ' credits',
       }) },
     });
-  const [pool] = acpQuotaPools({ accountIds: ['antigravity-oauth:a','antigravity-oauth:b'] },
-    [ag('a', 0, 89), ag('b', 0, 95)], []);
-  for (const compact of ['service', 'panel'] as const) {
-    const html = renderToStaticMarkup(CodexAcpPoolQuota({ pool, compact }));
-    const text = html.replace(/<[^>]*>/g, '');
-    assert.match(text, /Average 92%/);
-    assert.doesNotMatch(text, /0 credits/);
+  for (const credits of [0, 20]) {
+    const [pool] = acpQuotaPools({ accountIds: ['antigravity-oauth:a','antigravity-oauth:b'] },
+      [ag('a', credits, 89), ag('b', credits, 95)], []);
+    for (const props of [{ compact: 'service' }, { compact: 'panel' }, { open() {} }, {}]) {
+      const html = renderToStaticMarkup(CodexAcpPoolQuota({ pool, ...props }));
+      const text = html.replace(/<[^>]*>/g, '');
+      assert.match(text, /Gemini \(5h\).*Total 184%/);
+      assert.doesNotMatch(text, /Average 92%/);
+    }
   }
+});
+
+test('5h totals are per model, exclude stale or paused accounts and leave weekly averages separate', () => {
+  const accounts = ['a', 'b', 'c', 'paused', 'stale'].map(id => ag(id, 0, 100));
+  for (const account of accounts) {
+    account.quota!.models.push({ ...account.quota!.models[0], name: 'gemini-weekly', percentage: 40 });
+  }
+  accounts[0].quota!.models.push({ ...accounts[0].quota!.models[0], name: '3p-5h', percentage: 60 });
+  accounts[4].quota!.quota_data_stale = true;
+  const [pool] = acpQuotaPools({
+    accountIds: accounts.map(a => 'antigravity-oauth:' + a.id),
+    pausedAccountIds: ['antigravity-oauth:paused'],
+  }, accounts, []);
+  assert.deepEqual(pool.windows.map(w => [w.key, w.percentage, w.count]), [
+    ['gemini:5h', 300, 3], ['gemini:weekly', 40, 3], ['claude:5h', 60, 1],
+  ]);
 });

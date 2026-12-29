@@ -789,35 +789,37 @@ impl RequestTracker {
     pub(super) fn quota_headers(&self, headers: &axum::http::HeaderMap) {
         if let (Some(account_id), Some(snapshot)) = (&self.quota_account,
             super::rate_limits::QuotaSnapshot::from_headers(headers)) {
-            self.host.observe_rate_limits(account_id, snapshot, self.quota_started);
+            if let Some(report) = &self.report {
+                self.host.observe_rate_limits(account_id, snapshot, &report.upstream_model, self.quota_started);
+            }
         }
     }
 
-    fn quota_candidate(&self) -> Option<&str> {
+    fn quota_candidate(&self) -> Option<(&str, &RequestReport)> {
         // Routing stages a candidate without recording a send. Fence that exact
         // candidate, including an official route whose quota account is None.
         match &self.pending_dispatch {
-            Some(candidate) => candidate.quota_account.as_deref(),
-            None => self.quota_account.as_deref(),
+            Some(candidate) => Some((candidate.quota_account.as_deref()?, &candidate.report)),
+            None => Some((self.quota_account.as_deref()?, self.report.as_ref()?)),
         }
     }
 
     pub(super) fn check_quota_before_send(&self) -> Result<(), ServiceError> {
-        if let Some(account_id) = self.quota_candidate() {
-            self.host.check_quota_before_send(account_id)
+        if let Some((account_id, report)) = self.quota_candidate() {
+            self.host.check_quota_before_send(account_id, &report.caller, &report.upstream_model)
                 .map_err(|error| error.with_upstream_not_sent(true))?;
         }
         Ok(())
     }
 
     pub(super) fn request_quota_refresh(&self) {
-        if let Some(account) = self.quota_candidate() { self.host.request_quota_refresh(account); }
+        if let Some((account, _)) = self.quota_candidate() { self.host.request_quota_refresh(account); }
     }
 
     /// Mark only when a business request is actually about to be sent. A
     /// successful quota check or a WebSocket upgrade does not spend quota.
     pub(super) fn quota_request_started(&self) {
-        if let Some(account_id) = self.quota_candidate() {
+        if let Some((account_id, _)) = self.quota_candidate() {
             self.host.quota_request_started(account_id);
         }
     }
@@ -825,7 +827,9 @@ impl RequestTracker {
     pub(super) fn quota_event(&self, event: &serde_json::Value) {
         if let (Some(account_id), Some(snapshot)) = (&self.quota_account,
             super::rate_limits::QuotaSnapshot::from_event(event)) {
-            self.host.observe_rate_limits(account_id, snapshot, self.quota_started);
+            if let Some(report) = &self.report {
+                self.host.observe_rate_limits(account_id, snapshot, &report.upstream_model, self.quota_started);
+            }
         }
     }
 

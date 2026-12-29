@@ -1900,6 +1900,7 @@ fn preserve_runtime_collection_fields(
     collection.request_payload_logging = current.request_payload_logging;
     collection.capability_fallback = current.capability_fallback.clone();
     collection.multi_agent = current.multi_agent.clone();
+    collection.acp_limits = current.acp_limits;
     collection.account_quota_floors = current.account_quota_floors.clone();
     prune_account_quota_floors(collection);
     collection.account_speeds = current.account_speeds.clone();
@@ -1952,6 +1953,7 @@ fn sync_runtime_collection(
     REQUEST_PAYLOAD_LOGGING_ENABLED.store(collection.request_payload_logging, Ordering::SeqCst);
     NATIVE_RESPONSE_TIMINGS_ENABLED.store(collection.debug_logs, Ordering::Relaxed);
     if let Some(handle) = runtime.native_handle.as_ref() {
+        handle.set_acp_limits(&collection);
         handle.set_cooling_disabled(collection.disable_cooling);
         handle.set_session_affinity_enabled(collection.session_affinity);
         handle.set_session_identity_mapping_enabled(collection.session_identity_mapping_enabled);

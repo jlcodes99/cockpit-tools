@@ -27,11 +27,14 @@ struct QuotaAccountRuntime {
 
 #[derive(Default)]
 struct QuotaReserveCoordinator {
+    pool_floors: HashMap<String, PoolQuotaObservation>,
     accounts: HashMap<String, QuotaAccountRuntime>,
     watched_account: Option<String>,
     watched_reserve: Option<CodexLocalAccessQuotaReserve>,
     strict_policy: Option<(String, CodexLocalAccessQuotaReserve)>,
 }
+
+include!("codex_local_access_pool_quota.rs");
 
 static QUOTA_RESERVE_COORDINATOR: OnceLock<Mutex<QuotaReserveCoordinator>> = OnceLock::new();
 static QUOTA_RESERVE_NOTIFY_PENDING: AtomicBool = AtomicBool::new(false);
@@ -91,6 +94,7 @@ fn sync_quota_reserve_policy(collection: &CodexLocalAccessCollection) {
             .and(collection.bound_oauth_account_id.clone());
         runtime.watched_reserve = collection.bound_oauth_quota_reserve.clone();
         runtime.strict_policy = policy;
+        runtime.sync_pool_floors(collection);
     }
 }
 
@@ -310,8 +314,11 @@ fn merge_observed_window(
     });
 }
 
-fn observe_gateway_quota(account_id: &str, snapshot: QuotaSnapshot, request_started: Instant) {
+fn observe_gateway_quota(account_id: &str, snapshot: QuotaSnapshot, request_started: Instant, ordinary: bool) {
     if let Ok(mut runtime) = quota_reserve_coordinator().lock() {
+        if let Some(pool) = runtime.pool_floors.get_mut(account_id) {
+            if ordinary { pool.observe(snapshot.clone(), request_started); }
+        }
         if runtime.watched_account.as_deref() != Some(account_id)
             && !runtime.accounts.contains_key(account_id)
         {
@@ -443,6 +450,9 @@ pub(crate) fn confirm_gateway_quota_refresh(
     let mut recovered_primary = false;
     let mut recovered_secondary = false;
     if let Ok(mut runtime) = quota_reserve_coordinator().lock() {
+        if let Some(pool) = runtime.pool_floors.get_mut(account_id) {
+            pool.confirm_refresh(quota, started);
+        }
         if runtime.watched_account.as_deref() != Some(account_id)
             && !runtime.accounts.contains_key(account_id)
         {
@@ -580,10 +590,20 @@ fn quota_reserved_error(
         primary_cutoff=quota_reserve_cutoff(reserve, reserve.hourly_percent),
         secondary_cutoff=quota_reserve_cutoff(reserve, reserve.weekly_percent), in_flight,
         "[NativeAPI][quota] admission=reserved");
+    let mut details = json!({"code":"quota_reserved","message":format!("OAuth quota is reserved ({reason})"),
+        "reason":reason,"confirmation_pending":reason != "reserve_threshold",
+        "primary_remaining_percent":remaining(primary),"secondary_remaining_percent":remaining(secondary)});
+    if reason == "reserve_threshold" {
+        let now = chrono::Utc::now().timestamp();
+        let reset = [(primary,reserve.hourly_percent), (secondary,reserve.weekly_percent)]
+            .into_iter().filter(|(w, floor)| quota_window_blocks(*w, quota_reserve_cutoff(reserve,*floor)))
+            .try_fold(0, |latest, (w, _)| Some(latest.max(w?.value.as_ref()?.resets_at?)));
+        if let Some(reset) = reset.filter(|reset| *reset > now) {
+            details["resets_at"] = json!(reset);
+        }
+    }
     native_error(429, "quota_reserved", &format!("OAuth quota is reserved ({reason})"))
-        .with_error_details(json!({"code":"quota_reserved","message":format!("OAuth quota is reserved ({reason})"),
-            "reason":reason,"confirmation_pending":reason != "reserve_threshold",
-            "primary_remaining_percent":remaining(primary),"secondary_remaining_percent":remaining(secondary)}))
+        .with_error_details(details)
         .with_retry_after(Some(Duration::from_secs(5)))
 }
 

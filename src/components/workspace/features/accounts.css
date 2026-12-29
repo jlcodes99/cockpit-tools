@@ -420,42 +420,6 @@
 .workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-quota-wrap .ag-quota-cell-pct { font-size: 13px; }
 .workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-quota-wrap .ag-quota-cell-reset { font-size: 11px; color: var(--ws-quiet); }
 
-@container workspace-body (min-width: 725px) {
-  .app-container.workspace-shell :is(.ghcp-accounts-grid,.codex-accounts-grid,.accounts-grid):has(> [data-account-card]:only-child) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  [data-workspace-ui] .app-container.workspace-shell [data-account-card]:only-child:is(
-    .ghcp-account-card,.codex-account-card:has(> .codex-quota-section),.account-card:has(> .card-quota-grid)
-  ) {
-    display: grid; grid-template-columns: minmax(265px, 1fr) minmax(0,1.15fr);
-    grid-template-rows: auto auto auto 1fr auto;
-    gap: 8px 26px; align-content: start; align-items: start;
-  }
-  .workspace-shell :is(.ghcp-account-card,.codex-account-card,.account-card)[data-account-card]:only-child > * {
-    grid-column: 1;
-    min-width: 0;
-  }
-  .workspace-shell :is(.codex-account-card,.account-card)[data-account-card]:only-child > :is(.card-quota-grid,.codex-quota-section) {
-    grid-row: 1 / -1; grid-column: 2; margin: 0; padding-block: 0; border-block-start: 0;
-    align-self: stretch; justify-content: center; min-width: 0;
-  }
-  .workspace-shell .codex-account-card[data-account-card]:only-child:has(> .codex-subscription-footer) > .codex-quota-section {
-    grid-row: 1/5;
-  }
-  .workspace-shell .codex-account-card[data-account-card]:only-child > .codex-subscription-footer {
-    grid-row: 5; grid-column: 2; margin-block-start: 0; align-self: end;
-  }
-  .workspace-shell :is(.codex-account-card,.account-card)[data-account-card]:only-child > :is(.codex-card-bottom,.card-footer) {
-    grid-row: 5; align-self: end; width: 100%;
-  }
-  .workspace-shell .ghcp-account-card[data-account-card]:only-child > :is(.ghcp-quota-section,.windsurf-official-usage) {
-    grid-row: 1/5; grid-column: 2; border-top: 0; padding-top: 0;
-  }
-  .workspace-shell .ghcp-account-card[data-account-card]:only-child > .windsurf-plan-cycle {
-    grid-row: 5; grid-column: 2;
-  }
-  .workspace-shell .ghcp-account-card[data-account-card]:only-child > .card-footer { grid-row: 5; align-self: end; }
-}
 .workspace-shell [data-account-card].ghcp-account-card .card-top .account-email { max-width: none; }
 .workspace-shell [data-account-card].ghcp-account-card .card-top .tier-badge { margin-inline-start: auto; }
 .workspace-shell .workbuddy-accounts-page .ghcp-account-card .ghcp-quota-section > .quota-item:first-child { min-height: 0; }

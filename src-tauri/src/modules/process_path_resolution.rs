@@ -1621,10 +1621,13 @@ fn detect_workbuddy_exec_path() -> Option<std::path::PathBuf> {
                     .join("WorkBuddy.exe"),
             );
         }
-        for candidate in candidates {
+        for candidate in candidates.into_iter().flat_map(|launcher| {
+            let shell = launcher.with_file_name("WorkBuddy-app.exe");
+            [launcher, shell]
+        }) {
             if can_probe_passive_windows_path(&candidate.to_string_lossy())
                 && candidate.is_file()
-                && !workbuddy_install_is_international(&candidate)
+                && workbuddy_desktop_path(&candidate)
             {
                 return Some(candidate);
             }
@@ -3190,7 +3193,7 @@ fn detect_and_save_app_path_raw(app: &str, force: bool) -> Option<String> {
         "workbuddy" => {
             if !force {
                 if let Some(custom) = normalize_custom_path(Some(&current.workbuddy_app_path)) {
-                    if !workbuddy_install_is_international(Path::new(&custom)) {
+                    if workbuddy_desktop_path(Path::new(&custom)) {
                         return Some(current.workbuddy_app_path);
                     }
                 }
@@ -3267,7 +3270,7 @@ fn linux_process_status_is_running(status: sysinfo::ProcessStatus) -> bool {
     !matches!(status, sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(not(target_os = "macos"), test))]
 fn extract_user_data_dir(args: &[std::ffi::OsString]) -> Option<String> {
     let tokens: Vec<String> = args
         .iter()

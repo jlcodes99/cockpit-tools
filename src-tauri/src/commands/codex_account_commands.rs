@@ -10,6 +10,7 @@ static CODEX_POST_REFRESH_STATE: AtomicU8 = AtomicU8::new(0);
 static CODEX_AUTO_SWITCH_RECHECK_SCHEDULED: AtomicBool = AtomicBool::new(false);
 const CODEX_AUTO_SWITCH_RECHECK_INTERVAL: Duration = Duration::from_secs(10);
 const CODEX_AUTO_SWITCH_WAITING_FOR_IDLE: &str = "CODEX_AUTO_SWITCH_WAITING_FOR_IDLE";
+const CODEX_AUTO_SWITCH_PROFILE_BUSY: &str = "CODEX_AUTO_SWITCH_PROFILE_BUSY";
 const CODEX_AUTO_SWITCH_SELECTION_CHANGED: &str = "CODEX_AUTO_SWITCH_SELECTION_CHANGED";
 
 struct CodexPostRefreshRun<'a> {
@@ -1270,7 +1271,9 @@ fn update_codex_account_app_speed_blocking(account_id: String, speed: CodexAppSp
         || default_bind_account_id.as_deref() == Some(account_id.as_str())
         || default_bind_matches_provider_gateway
     {
+        if !crate::modules::codex_config_format::client_initializes_config(&codex_account::get_codex_home()) {
         codex_speed::write_official_app_speed(account_speed.clone())?;
+    }
         let _ = crate::modules::codex_instance::update_default_app_speed(account_speed.clone());
         if default_bind_matches_provider_gateway {
             if let Ok(default_dir) = crate::modules::codex_instance::get_default_codex_home() {
@@ -1345,6 +1348,34 @@ pub async fn force_refresh_codex_tokens(account_id: String) -> Result<CodexAccou
     codex_account::force_refresh_managed_account(&account_id, "用户手动强制刷新 Token").await
 }
 
+fn acquire_codex_switch_lease(
+    home: &Path,
+    automatic: bool,
+) -> Result<codex_account::CodexProfileMutationLease, String> {
+    const REASON: &str = "oauth-account-switch";
+    if !automatic {
+        return codex_account::try_acquire_profile_mutation_lease(home, REASON);
+    }
+    // Re-evaluate quota and the current account after contention. Never queue a stale target.
+    match codex_account::try_profile_lease(home, REASON)? {
+        codex_account::ProfileLeaseAttempt::Acquired(lease) => Ok(lease),
+        codex_account::ProfileLeaseAttempt::Busy(_) => Err(CODEX_AUTO_SWITCH_PROFILE_BUSY.into()),
+    }
+}
+
+#[test]
+fn auto_switch_profile_contention_defers_only_automatic_switches() {
+    let home = tempfile::tempdir().unwrap();
+    let owner = acquire_codex_switch_lease(home.path(), false).unwrap();
+    let busy = acquire_codex_switch_lease(home.path(), true).err().unwrap();
+    assert_eq!(busy, CODEX_AUTO_SWITCH_PROFILE_BUSY);
+    assert!(is_deferred_auto_switch(&busy));
+    let manual = acquire_codex_switch_lease(home.path(), false).err().unwrap();
+    assert!(!is_deferred_auto_switch(&manual));
+    drop(owner);
+    let _retry = acquire_codex_switch_lease(home.path(), true).unwrap();
+}
+
 /// Credential preparation must finish before the current runtime or routing is changed.
 async fn switch_codex_account_internal(
     app: AppHandle,
@@ -1357,7 +1388,7 @@ async fn switch_codex_account_internal(
     automatic: Option<active_switch::Plan>,
 ) -> Result<CodexAccount, String> {
     let codex_home = codex_account::get_codex_home();
-    let _profile_lease = codex_account::try_acquire_profile_mutation_lease(&codex_home, "oauth-account-switch")?;
+    let _profile_lease = acquire_codex_switch_lease(&codex_home, automatic.is_some())?;
     #[cfg(target_os = "macos")]
     let cli_refresh = crate::modules::codex_cli_daemon::SwitchRefresh::begin(&codex_home);
     if let Some(plan) = automatic.as_ref() {
@@ -1810,7 +1841,9 @@ async fn switch_codex_account_internal(
     }
     let account_speed = account.app_speed.clone();
     let speed_started = Instant::now();
-    codex_speed::write_official_app_speed(account_speed.clone())?;
+    if !crate::modules::codex_config_format::client_initializes_config(&codex_account::get_codex_home()) {
+        codex_speed::write_official_app_speed(account_speed.clone())?;
+    }
     logger::log_info(&format!(
         "[Codex Switch][Backend] write official app speed finished: account_id={}, elapsed_ms={}, total_ms={}",
         account_id,
@@ -2035,7 +2068,12 @@ fn require_current_auto_switch_selection(
 }
 
 fn is_deferred_auto_switch(error: &str) -> bool {
-    matches!(error, CODEX_AUTO_SWITCH_WAITING_FOR_IDLE | CODEX_AUTO_SWITCH_SELECTION_CHANGED)
+    matches!(
+        error,
+        CODEX_AUTO_SWITCH_WAITING_FOR_IDLE
+            | CODEX_AUTO_SWITCH_SELECTION_CHANGED
+            | CODEX_AUTO_SWITCH_PROFILE_BUSY
+    )
 }
 
 async fn default_runtime_auto_switch_block_reason() -> Option<&'static str> {
@@ -2335,15 +2373,19 @@ pub(crate) async fn reactivate_imported_current_if_needed(imported: &[CodexAccou
 }
 
 pub(crate) fn schedule_imported_codex_quota_refresh(app: &AppHandle, accounts: &[CodexAccount]) {
-    if accounts.is_empty() {
-        return;
-    }
     let mut seen = std::collections::HashSet::new();
-    let account_ids = accounts
+    let account_ids: Vec<_> = accounts
         .iter()
-        .filter(|account| !account.is_api_key_auth() && seen.insert(&account.id))
+        .filter(|account| {
+            !account.is_api_key_auth()
+                && !codex_account::is_pending_oauth_account(account)
+                && seen.insert(&account.id)
+        })
         .map(|account| account.id.clone())
         .collect();
+    if account_ids.is_empty() {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         refresh_imported_codex_accounts(&app, account_ids).await;
@@ -2668,12 +2710,11 @@ async fn save_codex_oauth_tokens(
     };
 
     // Only a newly authorized credential generation may receive its quota result.
-    if reauth_target.is_none() {
-        crate::modules::login_quota_refresh::schedule(
-            crate::modules::login_quota_refresh::Login::Codex(account.token_generation),
-            &account.id, false,
-        );
-    }
+    crate::modules::login_quota_refresh::schedule(
+        crate::modules::login_quota_refresh::Login::Codex(account.token_generation),
+        &account.id,
+        false,
+    );
 
     let loaded =
         codex_account::load_account(&account.id).ok_or_else(|| "账号保存后无法读取".to_string())?;
@@ -3126,6 +3167,18 @@ pub async fn update_codex_account_tags(
     tags: Vec<String>,
 ) -> Result<CodexAccount, String> {
     codex_account::update_account_tags(&account_id, tags)
+}
+
+#[tauri::command]
+pub async fn update_codex_account_pinned(
+    account_id: String,
+    pinned: bool,
+) -> Result<CodexAccount, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        codex_account::update_account_pinned(&account_id, pinned)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

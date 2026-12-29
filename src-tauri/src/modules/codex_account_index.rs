@@ -996,6 +996,8 @@ pub(crate) fn save_account_preserving_egress_proxy(
         merged.api_model_mappings = current.api_model_mappings;
         merged.api_model_context_windows = current.api_model_context_windows;
     }
+    // A background refresh may have started before the user pinned or unpinned this account.
+    merged.pinned = current.pinned;
     merged.egress_proxy_url = current.egress_proxy_url;
     merged.egress_proxy_disabled = current.egress_proxy_disabled;
     merged.egress_proxy_client_defaults = current.egress_proxy_client_defaults;

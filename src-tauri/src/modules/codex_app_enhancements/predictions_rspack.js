@@ -48,7 +48,7 @@
     } else {
       if (!source.includes('SrY2(')) throw Error("settings-contract");
       patch(/(\(\{get:\w+,scope:(\w+)\}\)=>\{let [^;]{1,150};return\{queryKey:\["cumberbatch-availability",[^\]]+\],queryFn:async\(\{signal:\w+\}\)=>\{var \w+;)return null!=(\w+\.appServices\.cumberbatch)\?\3\.isEnabledByRemoteConfig\(\):/g,
-        (_, prefix, scope, service) => `${prefix}const cockpitService=${runtime}.rspackServiceFor(${scope},"local",${service});`
+        (_, prefix, scope, service) => `${prefix}const cockpitService=${runtime}.settingsFor(${scope},${service});`
           + 'return null!=cockpitService?cockpitService.isEnabledByRemoteConfig():');
       patch(/\w+\("search"===\w+\?\w+\.P:\w+\.J,"4290031608"\)/g, gate => `(${gate}||${runtime}.allow())`);
     }
@@ -111,7 +111,7 @@
         if (!match || !source.includes('"cumberbatch-availability"')) throw Error("settings-contract");
         const [, scope, gate, check, service, services] = match;
         replace(new RegExp(esc(`${gate}=(0,${check})("4290031608"),${service}=${services}.appServices.cumberbatch`), "g"),
-          () => `${gate}=((0,${check})("4290031608")||${P}?.runtime.allow()===true),${service}=${P}.runtime.${serviceFor}(${scope},"local",${services}.appServices.cumberbatch)`);
+          () => `${gate}=((0,${check})("4290031608")||${P}?.runtime.allow()===true),${service}=${P}.runtime.settingsFor(${scope},${services}.appServices.cumberbatch)`);
       } else throw Error("unsupported-kind");
       return { ok: true, source };
     } catch (error) { return { ok: false, source: original, reason: error.message }; }

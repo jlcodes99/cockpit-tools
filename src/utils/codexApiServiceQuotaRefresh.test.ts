@@ -9,10 +9,11 @@ test('mixed pools keep Codex eligibility and refresh each platform identity once
     { id: 'team', plan_type: 'TEAM' },
     { id: 'new', auth_mode: 'apikey', api_provider_id: 'cockpit_api' },
     { id: 'plain', auth_mode: 'apikey' },
+    { id: 'pending', authorization_status: 'pending' },
     { id: 'unrelated' },
   ] as CodexAccount[];
   const result = await refreshCodexApiServiceQuotas(
-    ['team', 'plain', 'new', 'workbuddy-oauth:a', 'antigravity-oauth:a', 'workbuddy-oauth:a', 'team'],
+    ['team', 'pending', 'plain', 'new', 'workbuddy-oauth:a', 'antigravity-oauth:a', 'workbuddy-oauth:a', 'team'],
     accounts, {
       codex: async ids => { calls.push(ids.join(',')); return ids.length; },
       workbuddy: async id => { calls.push('wb:' + id); },

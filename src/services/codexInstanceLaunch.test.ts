@@ -6,8 +6,9 @@ function launchFixture(confirmEnable: boolean, firstError?: string) {
   const calls: unknown[] = [];
   const h = loadHookModule(new URL('./codexInstanceService.ts', import.meta.url), {
     '@tauri-apps/api/core': {
-      invoke: async (command: string, args: { instanceId: string; enableApiService?: boolean; maintenance?: unknown }) => {
-        calls.push([command, args.instanceId, args.enableApiService, ...(args.maintenance ? [args.maintenance] : [])]);
+      invoke: async (command: string, args: { instanceId: string; enableApiService?: boolean }) => {
+        assert.ok(!('maintenance' in args), 'Configuration changes have their own commands');
+        calls.push([command, args.instanceId, args.enableApiService]);
         if (firstError && !args.enableApiService) throw firstError;
         return { id: args.instanceId, launchMode: 'app' };
       },
@@ -41,22 +42,13 @@ test('a disabled API Service asks before starting its bound instance and cancel 
   }
 });
 
-test('ordinary launches and real errors never trigger a second dispatch or an enable prompt', async () => {
-  for (const error of [undefined, 'CODEX_START_CONFIRMATION_UNCERTAIN:{}', 'failed to start listener']) {
-    const { calls, start } = launchFixture(true, error);
-    if (error) await assert.rejects(start('second'), (cause) => cause === error);
-    else await start('second');
-    assert.deepEqual(calls, [['codex_start_instance', 'second', undefined]]);
-  }
-});
-
-
-test('config maintenance stays on the selected instance and does not replay on failure', async () => {
-  for (const action of ['reset', 'undo', { websocket: { provider: 'openai', enabled: false } }]) {
-    for (const id of ['__default__', 'second']) {
-      const { calls, start } = launchFixture(true, 'CODEX_CONFIG_CHANGED');
-      await assert.rejects(start(id, { maintenance: action }), cause => cause === 'CODEX_CONFIG_CHANGED');
-      assert.deepEqual(calls, [['codex_start_instance', id, undefined, action]]);
+test('ordinary launches and real errors stay on the selected instance without replay or an enable prompt', async () => {
+  for (const id of ['__default__', 'second']) {
+    for (const error of [undefined, 'CODEX_CONFIG_CHANGED', 'CODEX_START_CONFIRMATION_UNCERTAIN:{}', 'failed to start listener']) {
+      const { calls, start } = launchFixture(true, error);
+      if (error) await assert.rejects(start(id), (cause) => cause === error);
+      else assert.equal((await start(id)).id, id);
+      assert.deepEqual(calls, [['codex_start_instance', id, undefined]]);
     }
   }
 });

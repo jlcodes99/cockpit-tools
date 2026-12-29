@@ -147,3 +147,44 @@ fn incomplete_workspace_metadata_allows_an_in_place_refresh_but_cannot_prove_a_d
     old.tokens = fixture("B", "u", "org", "two");
     assert!(verify(&old, Some("A"), false).is_err());
 }
+
+#[tokio::test]
+async fn pending_oauth_skips_quota_until_authorized() {
+    use crate::modules::codex_quota;
+    let Some(_) = crate::modules::account_storage_tests::isolated_data(concat!(
+        module_path!(), "::pending_oauth_skips_quota_until_authorized"
+    )) else { return };
+    let email = "pending@example.invalid";
+    let item = build_codex_batch_import_item(
+        "test", 0, "test".into(),
+        serde_json::json!({"type":"codex", "email":email, "authorization_status":"pending"}),
+        true,
+    ).await;
+    assert_eq!(item.preview.quota_status, "skipped");
+    assert!(item.preview.default_selected);
+
+    let mut draft = create_pending_oauth_account(email.into(), Default::default()).unwrap();
+    assert!(!codex_quota::supports_quota_refresh(&draft));
+    let runtime = CodexQuotaRuntimeSnapshot::empty();
+    let result = prepare_account_for_quota_query_with_runtime_snapshot(&draft.id, &runtime).await;
+    assert_eq!(result.unwrap_err(), PENDING_OAUTH_QUOTA_ERROR);
+    assert!(load_account(&draft.id).unwrap().quota_error.is_none());
+
+    // Earlier versions persisted the failed pre-login quota check.
+    codex_quota::write_quota_error(&mut draft, CODEX_MISSING_REFRESH_TOKEN_REAUTH_REASON.into());
+    save_account(&draft).unwrap();
+    let login = |generation| {
+        upsert_account_for_reauth(fixture_with_email(email, "A", "u", "org", generation), &draft.id)
+            .unwrap()
+    };
+    let mut saved = login("one");
+    assert_eq!(saved.id, draft.id);
+    assert!(codex_quota::supports_quota_refresh(&saved));
+    assert!(load_account(&saved.id).unwrap().quota_error.is_none());
+
+    codex_quota::write_quota_error(&mut saved, "429".into());
+    save_account(&saved).unwrap();
+    let renewed = login("two");
+    assert!(renewed.token_generation > saved.token_generation);
+    assert_eq!(renewed.quota_error.unwrap().message, "429");
+}

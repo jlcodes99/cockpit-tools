@@ -113,23 +113,19 @@
     "transport": "Połączenie WebSocket",
     "hint": "Jeśli odpowiedzi wymagają ponownych połączeń od 1/5 do 5/5, wyłącz tę opcję i wypróbuj strumień HTTP.",
     "target": "Dotyczy {{name}}",
-    "title": "Ustawienia domyślne",
-    "description": "Resetuje config.toml, zachowując logowanie i rozmowy. Pozostaje tylko ostatnia kopia lokalna.",
-    "backup": "Ostatni reset {{time}}",
-    "undo": "Cofnij reset",
-    "reset": "Resetuj",
-    "enable": "Włącz WebSocket",
-    "disable": "Wyłącz WebSocket",
-    "resetConfirm": "Usuwa własne ustawienia MCP i modeli. Powiązane usługi zostaną skonfigurowane przy starcie. Zapisz pracę.",
-    "undoConfirm": "Ostatnia kopia zastąpi config.toml. Późniejsze zmiany zostaną utracone.",
-    "enableConfirm": "Zezwól na WebSocket i przywróć wbudowane połączenie kont oficjalnych. Zapisz pracę.",
-    "disableConfirm": "Oficjalne konta użyją osobnego profilu HTTPS. Część rozmów może być niewidoczna. Zapisz pracę.",
-    "restart": "Zastosuj i uruchom ponownie",
-    "prepare": "Przygotuj CLI",
-    "saved": "Ustawienia zastosowane.",
+    "delete": "Usuń konfigurację",
+    "deleteTitle": "Usunąć konfigurację?",
+    "description": "Tworzy kopię i usuwa config.toml. Dane logowania i rozmowy pozostają. Zachowywana jest tylko ostatnia kopia.",
+    "backup": "Ostatnie usunięcie {{time}}",
+    "undo": "Cofnij usunięcie",
+    "deleteConfirm": "Ustawienia modeli, MCP i WebSocket zostaną usunięte. Przy następnym uruchomieniu Codex sam zainicjuje konfigurację. Usługi API i niestandardowi dostawcy mogą być chwilowo niedostępni.",
+    "undoConfirm": "Kopia zastąpi config.toml. Nowe ustawienia zostaną utracone, a kopia usunięta po przywróceniu.",
+    "deletedNotice": "Usunięto konfigurację. Wybierz „{{action}}”, aby Codex ją zainicjował.",
+    "invalid": "Nie rozpoznano ustawień połączenia. Sprawdź config.toml.",
+    "restartNotice": "Ustawienia WebSocket zaczną obowiązywać po ponownym uruchomieniu Codex. W dogodnym momencie wybierz „{{action}}”.",
+    "configNotice": "Zaktualizowano konfigurację. Zmiany zaczną obowiązywać po ponownym uruchomieniu Codex. W dogodnym momencie wybierz „{{action}}”.",
     "changed": "Ustawienia zmieniono. Sprawdź i spróbuj ponownie.",
-    "conflict": "Nazwa dostawcy HTTP jest zajęta.",
-    "invalid": "Nieznane połączenie. Sprawdź lub zresetuj config.toml."
+    "conflict": "Nazwa dostawcy HTTP jest zajęta."
   },
   "switchNotice": {
     "label": "Powiadomienia o zmianie",
@@ -1405,6 +1401,7 @@
     },
     "gemini": "Gemini",
     "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Konta",
@@ -2299,6 +2296,8 @@
         "quotaCompatDesc": "Wysyłanie tekstu pozostaje dostępne w usłudze API i w instancjach z kluczem API powiązanym z OAuth, przełączonych przez Cockpit. Limity dostawcy i obrazów nadal obowiązują. Przełącznik dotyczy ręcznych konfiguracji OAuth z zewnętrznym API.",
         "configFailed": "Nie udało się odczytać lub zapisać ustawień: {{error}}",
         "predictions": {
+          "ssh": "Projekty SSH",
+          "sshHint": "Wymaga włączenia kanału API. Sugestie używają kontekstu i modelu zdalnej rozmowy oraz zużywają dodatkowy limit.",
           "subscription": "Subskrypcje ChatGPT",
           "api": "Dostawcy API",
           "member": "Sugestie Tab",
@@ -2352,12 +2351,14 @@
       "saveFailed": "Błąd zapisu: {{error}}",
       "reportTitle": "Usługa zapytań WWW",
       "reportService": "Usługa raportu HTTP",
+      "reportAllowLan": "Zezwól na dostęp z LAN",
+      "reportAllowLanDesc": "Po wyłączeniu dostęp tylko lokalnie. Po włączeniu nasłuch na wszystkich interfejsach IPv4 przez nieszyfrowany HTTP.",
       "reportServiceDesc": "Usługa uruchamia się po zapisaniu i przy kolejnych uruchomieniach aplikacji. Dostęp wymaga tokena.",
       "reportPort": "Port raportu",
       "reportPortDesc": "Domyślny port to {{port}}. Zmiany obowiązują po zapisaniu.",
       "reportToken": "Token dostępu",
       "reportTokenDesc": "Wymagany przy żądaniu /report, zachowaj go w poufności",
-      "reportTokenRequired": "Token dostępu nie może być pusty, gdy usługa webowa jest włączona.",
+      "reportTokenRequired": "Podaj token dostępu inny niż poprzednia wartość domyślna.",
       "reportApplyFailed": "Zapisano ustawienia, ale nie udało się uruchomić usługi raportów. {{error}}",
       "generateToken": "Generuj",
       "reportUrlPreview": "Podgląd endpointu",
@@ -6317,6 +6318,26 @@
         "lastUsed": "Ostatnie użycie",
         "routingAccounts": "Konta routingu"
       },
+      "acpSessions": {
+        "title": "Sesje ACP",
+        "scope": "WorkBuddy i Antigravity współdzielą te miejsca. Limity nie dotyczą zwykłych żądań GPT.",
+        "resident": "W pamięci",
+        "executing": "W toku",
+        "waiting": "W kolejce",
+        "releasable": "Do zwolnienia",
+        "release": "Zwolnij bezczynne sesje",
+        "released": "Zwolnione bezczynne sesje: {{value}}",
+        "maxResident": "Limit sesji w pamięci",
+        "maxConcurrent": "Równoczesne żądania",
+        "platformMax": "Limit platformy",
+        "idleMinutes": "Czas bezczynności (min)",
+        "hint": "Przy limicie platformy równym 0 obowiązuje łączny limit równoległych zadań. Przy 0 minutach bezczynności instancje są zwalniane podczas pierwszej kontroli bezczynności po dostarczeniu wyniku.",
+        "reserve": "Przy 12 miejscach ograniczenie WorkBuddy do 10 pozostawia 2 miejsca dla Antigravity.",
+        "tooHigh": "Liczba równoczesnych żądań nie może przekraczać limitu sesji w pamięci.",
+        "loadFailed": "Nie udało się pobrać stanu sesji ACP.",
+        "releaseFailed": "Nie udało się zwolnić bezczynnych sesji. Odśwież i spróbuj ponownie.",
+        "stopped": "Usługa zatrzymana"
+      },
       "largeUpload": {
         "title": "Lokalna kolejka wysyłania",
         "thresholdMib": "Próg kolejki",
@@ -7163,7 +7184,7 @@
         "failed": "Instalacja nie powiodła się. Sprawdź miejsce na dysku i uprawnienia katalogu, następnie ponów próbę.",
         "statusUnavailable": "Nie można odczytać stanu silnika. Poprzedni wynik zachowano; odśwież, aby spróbować ponownie.",
         "checking": "Sprawdzanie uruchomienia",
-        "startTimeout": "Przekroczono czas sprawdzania uruchomienia, być może podczas kontroli bezpieczeństwa systemu. Ponów próbę; jeśli błąd się powtarza, sprawdź dzienniki aplikacji.",
+        "startTimeout": "Przekroczono czas sprawdzania uruchomienia silnika. Spróbuj ponownie. Jeśli problem się powtarza, sprawdź dzienniki aplikacji.",
         "startFailed": "Nie można uruchomić silnika. Sprawdź komunikaty bezpieczeństwa i uprawnienia do uruchamiania; szczegóły znajdziesz w dziennikach aplikacji.",
         "versionMismatch": "Niezgodna wersja silnika. Zainstaluj ponownie obsługiwaną oficjalną wersję.",
         "verificationFailed": "Weryfikacja silnika nie powiodła się. Zainstaluj go ponownie; jeśli błąd się powtarza, sprawdź dzienniki aplikacji.",
@@ -8154,8 +8175,8 @@
     },
     "kiroRefreshInterval": "Limit automatycznego odświeżania",
     "cursor": {
-      "title": "Ustawienia Cursor",
-      "appPath": "Ścieżka Cursor"
+      "title": "Ustawienia Grok Build",
+      "appPath": "Ścieżka Grok Build"
     },
     "cursorRefreshInterval": "Automatyczne odświeżanie limitu",
     "grok": {
@@ -8457,10 +8478,10 @@
     "injectToVSCode": "Przełącz się na Kiro"
   },
   "cursor": {
-    "deviceBoundLogin": "To logowanie używa klucza urządzenia. Zaloguj się w oficjalnej aplikacji Cursor i użyj tam sesji.",
+    "deviceBoundLogin": "To logowanie używa klucza urządzenia. Zaloguj się w oficjalnej aplikacji Grok Build i użyj tam sesji.",
     "subscription": "Subskrypcja",
     "authId": "ID uwierzytelniania · {{id}}",
-    "injectToCursor": "Przełącz na Cursor",
+    "injectToCursor": "Przełącz na Grok Build",
     "quota": {
       "weeklyUsage": "Użycie tygodniowe",
       "monthlyUsage": "Użycie miesięczne",
@@ -8473,24 +8494,24 @@
       "usedPercent": "Wykorzystano {{percent}}%",
       "details": "Szczegóły użycia",
       "sandUsage": "Zużycie Grok Bot",
-      "cursorModels": "Modele Cursor",
+      "cursorModels": "Modele Grok Build",
       "otherModels": "Inne modele",
       "onDemand": "Na żądanie"
     },
-    "title": "Zarządzanie kontami Cursor",
+    "title": "Zarządzanie kontami Grok Build",
     "instances": {
       "unsupported": {
-        "descPlatform": "Wiele instancji Cursor jest obsługiwanych tylko w systemach macOS, Windows i Linux."
+        "descPlatform": "Wiele instancji Grok Build jest obsługiwanych tylko w systemach macOS, Windows i Linux."
       }
     },
     "empty": {
-      "description": "Kliknij „Dodaj konto“, aby rozpocząć zarządzanie kontami Cursor"
+      "description": "Kliknij „Dodaj konto“, aby rozpocząć zarządzanie kontami Grok Build"
     },
     "addModal": {
-      "title": "Dodaj konto Cursor"
+      "title": "Dodaj konto Grok Build"
     },
     "token": {
-      "desc": "Wklej JWT Cursor, token sesji przeglądarki lub wyeksportowane dane JSON.",
+      "desc": "Wklej JWT Grok Build, token sesji przeglądarki lub wyeksportowane dane JSON.",
       "formatHint": "Wymagane pola i przykłady (kliknij, aby rozwinąć)",
       "formatRequired": "Dla jednego konta użyj JWT lub tokenu sesji przeglądarki. Dla wielu kont użyj tablicy JSON.",
       "singleExample": "Przykład pojedynczy (JWT)",
@@ -8498,17 +8519,17 @@
       "invalidBrowserToken": "Token sesji przeglądarki ma nieprawidłowy format lub identyfikator użytkownika nie pasuje do JWT."
     },
     "import": {
-      "localDesc": "Importuj dane konta z lokalnego klienta Cursor lub pliku JSON.",
-      "localClient": "Importuj z lokalnego Cursor"
+      "localDesc": "Importuj dane konta z lokalnego klienta Grok Build lub pliku JSON.",
+      "localClient": "Importuj z lokalnego Grok Build"
     },
     "flowNotice": {
-      "title": "Przewodnik po koncie Cursor (kliknij, aby rozwinąć/zwinąć)",
-      "desc": "Zarządzaj kontami Cursor, importując z lokalnej instalacji Cursor lub wklejając tokeny JWT. Dane są przetwarzane wyłącznie lokalnie.",
-      "reason": "Zakres uprawnień: odczyt lokalnego magazynu uwierzytelniania Cursor w celu importu konta i wstrzyknięcia tokenu.",
-      "storage": "Zakres danych: odczytywane/aktualizowane są wyłącznie wpisy sesji uwierzytelniania Cursor; żaden klucz/token nie jest przesyłany."
+      "title": "Przewodnik po koncie Grok Build (kliknij, aby rozwinąć/zwinąć)",
+      "desc": "Zarządzaj kontami Grok Build, importując z lokalnej instalacji Grok Build lub wklejając tokeny JWT. Dane są przetwarzane wyłącznie lokalnie.",
+      "reason": "Zakres uprawnień: odczyt lokalnego magazynu uwierzytelniania Grok Build w celu importu konta i wstrzyknięcia tokenu.",
+      "storage": "Zakres danych: odczytywane/aktualizowane są wyłącznie wpisy sesji uwierzytelniania Grok Build; żaden klucz/token nie jest przesyłany."
     },
     "oauth": {
-      "desc": "Kliknij przycisk poniżej i dokończ autoryzację Cursor w przeglądarce."
+      "desc": "Kliknij przycisk poniżej i dokończ autoryzację Grok Build w przeglądarce."
     },
     "filters": {
       "quotaFailed": "Zapytanie o limit nie powiodło się ({{count}})",
@@ -10144,6 +10165,7 @@
     }
   },
   "grok": {
+    "cursorSession": "Logowaniem do Cursor zarządza Grok CLI. Sprawdź tam użycie lub zaloguj się ponownie.",
     "emptyBillingQuota": "Usługa rozliczeniowa Grok nie zwróciła danych o limicie. Spróbuj ponownie później.",
     "search": "Szukaj kont Grok CLI...",
     "flowNotice": {
@@ -11552,9 +11574,9 @@
       "revokeNotice": "Nowe żądania z tym kluczem będą odrzucane. Pozostałe klucze bramy pozostaną bez zmian."
     },
     "ssh": {
-      "description": "Podczas zmiany konta Antigravity synchronizuj konto z wybranymi połączonymi hostami SSH.",
+      "description": "Synchronizuj zmianę konta tylko z wybranymi, połączonymi hostami Linux x64.",
       "configured": "Skonfigurowane hosty: {{count}}",
-      "modalHint": "Wybierz hosty SSH, które mają być synchronizowane przy zmianie konta Antigravity.",
+      "modalHint": "Wybierz hosty Linux x64 z uruchomionym Antigravity. W VS Code Remote-SSH zaloguj się osobno w oknie zdalnym.",
       "hosts": "Hosty SSH",
       "selected": "Wybrano: {{count}}",
       "noHosts": "Nie znaleziono połączonych hostów SSH Antigravity.",
@@ -11948,6 +11970,7 @@
     "enterEnv": "Wejdź",
     "testing": "Testowanie...",
     "testConn": "Testuj",
+    "windowsShell": "Połączono z {{system}}. Antigravity nie synchronizuje logowania VS Code Remote-SSH w systemie Windows. Zaloguj się osobno w zdalnym rozszerzeniu.",
     "connectionOk": "Połączono",
     "saved": "Zapisano serwer SSH",
     "deleted": "Usunięto serwer SSH",

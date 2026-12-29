@@ -1,3 +1,10 @@
+// Refresh configuration uses two legacy keys. Disabled platforms use the navigation IDs.
+export function refreshPlatformId(key: string): string {
+  if (key === 'claude') return 'claude_manager';
+  if (key === 'ghcp') return 'github-copilot';
+  return key;
+}
+
 export interface AutoRefreshSchedulerTask {
   key: string;
   label: string;

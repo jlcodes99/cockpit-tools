@@ -5,8 +5,15 @@
   if (root.__cockpitLivePredictions) return;
   const flag = "4290031608";
   let release, timer, generation = 0;
-  const boundService = state => state?.nativePredictions === true
-    && state.apiService === true && state.apiKeyAuthVerified === false;
+  // The API Service may use a verified API key or a bound ChatGPT login.
+  // Never infer a login from the service flag alone.
+  function liveAuth(state) {
+    if (state?.nativePredictions !== true) return null;
+    // SSH authentication belongs to the target manager, never the local login.
+    if (state.sshPredictions === true) return "ssh";
+    if (state.apiKeyAuthVerified === true) return "apiKey";
+    return state.apiService === true && state.apiKeyAuthVerified === false ? "chatgpt" : null;
+  }
   const graphReady = state => ["active", "ready"].includes(state.nativePredictionPatchState);
   const hasGraph = state => graphReady(state) || state.nativePredictionPatchReason === "prediction-preloading";
   const pending = { ok: false, reason: "prediction-editor-pending" };
@@ -107,7 +114,7 @@
     };
   }
 
-  async function resolve(urls, service) {
+  async function resolve(urls, expectedAuth) {
     const editor = document.querySelector('.ProseMirror[contenteditable="true"]');
     if (!editor || document.readyState !== "complete") return pending;
     const req = await runtimeFor(urls);
@@ -121,37 +128,45 @@
     if (typeof gate?.resolve !== "function" || typeof managerForHost !== "function"
       || typeof read !== "function" || typeof settings !== "function"
       || !Object.getOwnPropertyDescriptor(services, "cumberbatch")?.writable) return unsupported;
-    const manager = managerForHost(scope, "local");
-    const auth = await manager.getAuthMethod();
-    if (!editor.isConnected || (service ? auth !== "chatgpt" : !["apiKey", "apikey"].includes(auth))) return pending;
+    if (expectedAuth !== "ssh") {
+      const manager = managerForHost(scope, "local");
+      const auth = await root.__cockpitNativePredictions.runtime.authFor(manager);
+      if (!editor.isConnected) return pending;
+      if (auth !== expectedAuth)
+        return { ok: false, reason: auth === "unknown" ? "prediction-auth-unknown" : "prediction-auth-mismatch" };
+    }
     const nativeEnabled = s => read(s.get.bind(s), settings().enabled) === true;
     return { scope, services, gate, signal, managerForHost, nativeEnabled, editor };
   }
 
   async function install(entries) {
     const state = root.__cockpitEnhancements, api = root.__cockpitNativePredictions;
-    const epoch = generation, service = boundService(state);
+    const epoch = generation, expectedAuth = liveAuth(state), service = state?.apiService;
     const eligible = () => epoch === generation && root.__cockpitEnhancements === state
-      && state?.nativePredictions === true && root.top === root
-      && (service ? boundService(state) : state.apiKeyAuthVerified === true && !state.apiService)
+      && expectedAuth && liveAuth(state) === expectedAuth && state.apiService === service && root.top === root
       && location.protocol === "app:" && location.hostname === "-" && location.pathname === "/index.html";
     const urls = runtimeEntries(entries);
     if (!eligible() || !api || !urls) return unsupported;
-    if (release) return { ok: api.runtime.allow("local"), live: true };
+    if (release) return { ok: api.runtime.allow(), live: true };
     let installed = false;
     try {
       if (hasGraph(state)) return unsupported;
-      const result = await resolve(urls, service);
+      const result = await resolve(urls, expectedAuth);
       if (result.ok === false) return result;
       if (!eligible() || release || hasGraph(state) || !result.editor.isConnected) return pending;
       const { scope, services, gate, signal, managerForHost, nativeEnabled } = result;
       const original = services.cumberbatch, previous = scope.get(gate, flag);
       if (typeof previous !== "boolean") return unsupported;
       api.runtime.register({ managerForHost, nativeEnabled, sampleViaManager: true });
-      const adapter = api.runtime.serviceFor(scope, "local", original);
+      const predict = (target, onIneligible) => {
+        if (!api.runtime.allow(target?.hostId))
+          return original.requestUserMessagePrediction?.(target, onIneligible) ?? Promise.resolve(null);
+        return api.runtime.serviceFor(scope, target.hostId, original).requestUserMessagePrediction(target, onIneligible);
+      };
       const proxy = new Proxy(original, {
         get(target, key) {
-          if (key === "isEnabledByRemoteConfig" || key === "requestUserMessagePrediction") return adapter[key];
+          if (key === "requestUserMessagePrediction") return predict;
+          if (key === "isEnabledByRemoteConfig") return api.runtime.settingsFor(scope, original)?.[key];
           return Reflect.get(target, key, target);
         },
       });
@@ -182,18 +197,22 @@
   // editor can still mount later, without a worker probe or a page reload.
   function schedule() {
     const state = root.__cockpitEnhancements;
-    if (!boundService(state) || root.top !== root || release) return;
+    const auth = liveAuth(state);
+    if (!auth || root.top !== root || release) return;
+    const service = state.apiService;
     const epoch = ++generation;
     clearTimeout(timer);
     const current = () => epoch === generation && root.__cockpitEnhancements === state
-      && boundService(state) && !release;
+      && state.apiService === service && liveAuth(state) === auth && !release;
     const delays = [250, 500, 1000, 2000, 4000, 8000, 15000];
     const attempt = async () => {
       if (!current()) return;
       if (graphReady(state)) return;
       if (document.readyState === "complete" && !hasGraph(state)) {
         const result = await install(Array.from(document.scripts, script => script.src));
-        if (!current() || result.reason !== pending.reason) return;
+        if (!current() || hasGraph(state)) return;
+        if (result.reason !== pending.reason && !result.reason?.startsWith("prediction-auth-")) return;
+        state.nativePredictionPatchReason = result.reason;
       }
       if (delays.length) timer = setTimeout(attempt, delays.shift());
     };

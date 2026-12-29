@@ -117,6 +117,9 @@ pub(crate) fn grok_sidecar_auth_json(
 ) -> Result<serde_json::Value, String> {
     let grok_account = grok_upstream_account(account)
         .ok_or_else(|| "Grok 供应商账号未绑定可用的 Grok 平台账号".to_string())?;
+    if grok_account.is_cursor_session() {
+        return Err(grok_account::cursor_session_help());
+    }
     if grok_account.auth_mode == GrokAuthMode::ApiKey {
         return Err("Grok 供应商账号只支持绑定 OAuth(订阅) 类型的 Grok 账号".to_string());
     }
@@ -172,6 +175,9 @@ pub fn upsert_grok_provider_account(
     }
     let grok_account = grok_account::load_account(grok_account_id)
         .ok_or_else(|| "Grok 账号不存在，请先在 Grok 页面登录".to_string())?;
+    if grok_account.is_cursor_session() {
+        return Err(grok_account::cursor_session_help());
+    }
     if grok_account.auth_mode == GrokAuthMode::ApiKey {
         return Err("Grok API Key 账号请改用「API Key」方式添加".to_string());
     }

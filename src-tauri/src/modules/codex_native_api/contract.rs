@@ -520,11 +520,12 @@ pub trait Host: Send + Sync + 'static {
         &self,
         _account_id: &str,
         _snapshot: super::rate_limits::QuotaSnapshot,
+        _model: &str,
         _request_started: std::time::Instant,
     ) {
     }
     fn quota_request_started(&self, _account_id: &str) {}
-    fn check_quota_before_send(&self, _account_id: &str) -> Result<(), ServiceError> { Ok(()) }
+    fn check_quota_before_send(&self, _account_id: &str, _caller: &Caller, _model: &str) -> Result<(), ServiceError> { Ok(()) }
     /// Enqueue a bounded single-flight refresh; never perform I/O synchronously.
     fn request_quota_refresh(&self, _account_id: &str) {}
     /// A runtime policy notification; must not perform blocking I/O.

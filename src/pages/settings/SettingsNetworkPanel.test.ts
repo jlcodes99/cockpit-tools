@@ -4,7 +4,7 @@ import { deferred, loadHookModule, settlePromises } from '../../../tests/helpers
 
 const snapshot = {
   ws_enabled: true, ws_port: 19800, actual_port: 19802, default_port: 19528,
-  report_enabled: true, report_port: 18500, report_actual_port: 18500, report_default_port: 18081,
+  report_enabled: true, report_allow_lan: false, report_port: 18500, report_actual_port: 18500, report_default_port: 18081,
   report_token: 'sample&active',
 };
 
@@ -56,6 +56,9 @@ test('service edits keep the live port and link until save, then use the applied
   await settlePromises();
   const port = panel.controls().find(node => node.props.value === '19800');
   port.props.onChange({ target: { value: '20800' } });
+  const lan = panel.controls().find(node => node.props['aria-label'] === 'settings.network.reportAllowLan');
+  assert.equal(lan.props.checked, false);
+  lan.props.onChange({ target: { checked: true } });
   panel.editToken(' demo/new ');
   const conflict = panel.controls().find(node => node.props.className === 'settings-endpoint-fallback');
   assert.match(conflict.props.children, /"configured":19800,"actual":19802/);
@@ -69,7 +72,7 @@ test('service edits keep the live port and link until save, then use the applied
   assert.equal(panel.controls().find(node => node.props.type === 'submit').props.disabled, true);
   await panel.submit();
   assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{
-    wsEnabled: true, wsPort: 20800, reportEnabled: true, reportPort: 18500, reportToken: 'demo/new',
+    wsEnabled: true, wsPort: 20800, reportEnabled: true, reportAllowLan: true, reportPort: 18500, reportToken: 'demo/new',
   }]);
   result.resolve({ needsRestart: true, reportActualPort: 18504, reportError: null });
   await settlePromises();
@@ -105,6 +108,9 @@ test('a token is required only with HTTP enabled and a failed save leaves the dr
     return { needsRestart: false, reportActualPort: null, reportError: null };
   });
   await settlePromises();
+  panel.editToken(' change-this-token ');
+  await panel.submit();
+  assert.equal(writes, 0);
   panel.editToken(' ');
   await panel.submit();
   assert.equal(writes, 0);

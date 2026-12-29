@@ -13,6 +13,7 @@ pub fn get_network_config() -> Result<NetworkConfig, String> {
         actual_port: ws_actual_port,
         default_port: DEFAULT_WS_PORT,
         report_enabled: user_config.report_enabled,
+        report_allow_lan: user_config.report_allow_lan,
         report_port: user_config.report_port,
         report_actual_port,
         report_default_port: DEFAULT_REPORT_PORT,
@@ -29,6 +30,7 @@ pub async fn save_network_config(
     ws_enabled: bool,
     ws_port: u16,
     report_enabled: Option<bool>,
+    report_allow_lan: Option<bool>,
     report_port: Option<u16>,
     report_token: Option<String>,
     global_proxy_enabled: Option<bool>,
@@ -37,7 +39,7 @@ pub async fn save_network_config(
 ) -> Result<NetworkConfigSaveResult, String> {
     let needs_restart = tauri::async_runtime::spawn_blocking(move || {
         persist_network_config(
-            ws_enabled, ws_port, report_enabled, report_port, report_token,
+            ws_enabled, ws_port, report_enabled, report_allow_lan, report_port, report_token,
             global_proxy_enabled, global_proxy_url, global_proxy_no_proxy,
         )
     })
@@ -55,6 +57,7 @@ fn persist_network_config(
     ws_enabled: bool,
     ws_port: u16,
     report_enabled: Option<bool>,
+    report_allow_lan: Option<bool>,
     report_port: Option<u16>,
     report_token: Option<String>,
     global_proxy_enabled: Option<bool>,
@@ -80,8 +83,8 @@ fn persist_network_config(
             .trim()
             .to_string();
 
-        if next_report_enabled && next_report_token.is_empty() {
-            return Err("网页查询服务 token 不能为空".to_string());
+        if next_report_enabled && !config::valid_report_token(&next_report_token) {
+            return Err(crate::modules::i18n::translate(&current.language, "settings.network.reportTokenRequired", &[]));
         }
         if next_global_proxy_enabled && next_global_proxy_url.is_empty() {
             return Err("启用全局代理时，代理地址不能为空".to_string());
@@ -92,6 +95,7 @@ fn persist_network_config(
         current.ws_enabled = ws_enabled;
         current.ws_port = ws_port;
         current.report_enabled = next_report_enabled;
+        current.report_allow_lan = report_allow_lan.unwrap_or(current.report_allow_lan);
         current.report_port = next_report_port;
         current.report_token = next_report_token;
         current.global_proxy_enabled = next_global_proxy_enabled;
@@ -404,6 +408,7 @@ fn read_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String> {
         codex_app_ui_injection_enabled: user_config.codex_app_ui_injection_enabled,
         codex_app_api_quota_compat_enabled: user_config.codex_app_api_quota_compat_enabled,
         codex_app_native_predictions_enabled: user_config.codex_app_native_predictions_enabled,
+        codex_app_ssh_predictions_enabled: user_config.codex_app_ssh_predictions_enabled,
         codex_oauth_app_version: user_config.codex_oauth_app_version,
         codex_wsl_config_dir: user_config.codex_wsl_config_dir,
         gemini_desktop_auto_refresh_minutes: user_config.gemini_desktop_auto_refresh_minutes,

@@ -57,6 +57,7 @@ import {
 } from './stores/useRemoteEnvironmentStore';
 import type { QuickSettingsType } from './components/QuickSettingsPopover';
 import type { LogViewerMode } from './components/LogViewerModal';
+import { useCodexPageMounts } from './hooks/useCodexPageMounts';
 import { useMainWindowNavigation } from './hooks/useMainWindowNavigation';
 import { isPageAvailable, type Page } from './types/navigation';
 import { isPlatformAvailable } from './types/platform';
@@ -614,7 +615,7 @@ function getQuotaAlertPlatformLabel(
     case 'kiro':
       return 'Kiro';
     case 'cursor':
-      return 'Cursor';
+      return t('nav.cursor', 'Grok Build');
     case 'grok':
       return 'Grok CLI';
     case 'codebuddy':
@@ -792,23 +793,7 @@ function MainApp() {
     if (preferred !== 'last') setCurrentPage(preferred);
   }, []);
   const setPage = useMainWindowNavigation(setCurrentPage, applyStartupPreference);
-  const isCodexSuitePage = page === 'codex' || page === 'codex-api-service';
-  const [codexSuiteKeepAlive, setCodexSuiteKeepAlive] = useState(isCodexSuitePage);
-  const shouldMountCodexSuite = isCodexSuitePage || codexSuiteKeepAlive;
-
-  useEffect(() => {
-    if (isCodexSuitePage) {
-      setCodexSuiteKeepAlive(true);
-    }
-  }, [isCodexSuitePage]);
-
-  useEffect(() => {
-    const ensureMounted = () => setCodexSuiteKeepAlive(true);
-    window.addEventListener('codex-suite-ensure-mounted', ensureMounted);
-    return () => {
-      window.removeEventListener('codex-suite-ensure-mounted', ensureMounted);
-    };
-  }, []);
+  const { accounts: mountCodexAccounts, service: mountCodexService } = useCodexPageMounts(page);
 
   useEffect(() => {
     void import('./services/mfaRecoveryService')
@@ -2967,7 +2952,7 @@ function MainApp() {
       },
       {
         command: 'refresh_all_cursor_tokens',
-        errorMessage: 'Failed to refresh Cursor:',
+        errorMessage: 'Failed to refresh Grok Build:',
       },
       {
         command: 'refresh_all_grok_accounts',
@@ -3361,7 +3346,8 @@ function MainApp() {
     if (payload?.platformId === 'antigravity' && payload.reason === 'wakeup-quota-refresh') {
       void useAccountStore.getState().fetchAccounts({ background: true });
     }
-    if (payload?.platformId === 'codex' && payload.reason === 'model-catalog-refresh') {
+    if (payload?.platformId === 'codex' &&
+        (payload.reason === 'model-catalog-refresh' || payload.reason === 'account-pins')) {
       void useCodexAccountStore.getState().fetchAccounts();
     }
   }), []);
@@ -3820,8 +3806,8 @@ function MainApp() {
           <VisibleBootPage when={page === 'antigravity-forecast'}>
             <AntigravityQuotaForecastPage onNavigate={setPage} />
           </VisibleBootPage>
-          {/* Codex suite: keep both pages mounted after first visit to avoid empty flash when switching. */}
-          {shouldMountCodexSuite && (
+          {/* Keep each controller's drafts only after that page has actually been requested. */}
+          {mountCodexAccounts && (
             <Suspense fallback={page === 'codex' ? suspenseFallback : null}>
               <div
                 className="app-page-keep-alive"
@@ -3833,7 +3819,7 @@ function MainApp() {
               </div>
             </Suspense>
           )}
-          {shouldMountCodexSuite && (
+          {mountCodexService && (
             <Suspense fallback={page === 'codex-api-service' ? suspenseFallback : null}>
               <div
                 className="app-page-keep-alive"

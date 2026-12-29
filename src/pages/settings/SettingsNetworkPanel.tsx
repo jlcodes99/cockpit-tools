@@ -12,6 +12,7 @@ interface NetworkConfig {
   actual_port: number | null;
   default_port: number;
   report_enabled: boolean;
+  report_allow_lan: boolean;
   report_port: number;
   report_actual_port: number | null;
   report_default_port: number;
@@ -22,6 +23,7 @@ interface ServiceFields {
   wsEnabled: boolean;
   wsPort: string;
   reportEnabled: boolean;
+  reportAllowLan: boolean;
   reportPort: string;
   reportToken: string;
 }
@@ -58,7 +60,7 @@ export function SettingsNetworkPanel({
       setConfig(snapshot);
       setFields({
         wsEnabled: snapshot.ws_enabled, wsPort: String(snapshot.ws_port),
-        reportEnabled: snapshot.report_enabled, reportPort: String(snapshot.report_port),
+        reportEnabled: snapshot.report_enabled, reportAllowLan: snapshot.report_allow_lan, reportPort: String(snapshot.report_port),
         reportToken: snapshot.report_token,
       });
     }).catch(error => { if (active) setLoadError(String(error)); });
@@ -78,7 +80,7 @@ export function SettingsNetworkPanel({
     if (!config || !fields || saving) return;
     setFeedback(undefined);
     const reportToken = fields.reportToken.trim();
-    if (fields.reportEnabled && !reportToken) {
+    if (fields.reportEnabled && (!reportToken || reportToken === 'change-this-token')) {
       setTokenError(true);
       tokenInput.current?.focus();
       return;
@@ -91,7 +93,7 @@ export function SettingsNetworkPanel({
       const result = await invoke<SaveResult>('save_network_config', { ...fields, wsPort, reportPort, reportToken });
       setFields({ ...fields, wsPort: String(wsPort), reportPort: String(reportPort), reportToken });
       setConfig({
-        ...config, ws_enabled: fields.wsEnabled, ws_port: wsPort, report_enabled: fields.reportEnabled,
+        ...config, ws_enabled: fields.wsEnabled, ws_port: wsPort, report_enabled: fields.reportEnabled, report_allow_lan: fields.reportAllowLan,
         report_port: reportPort, report_actual_port: result.reportActualPort, report_token: reportToken,
       });
       if (result.needsRestart) setNeedsRestart(true);
@@ -173,6 +175,12 @@ export function SettingsNetworkPanel({
             </div>
             {fields.reportEnabled && (
               <div className="settings-service-fields">
+                <div className="settings-service-field">
+                  <span>{t('settings.network.reportAllowLan')}</span>
+                  <Switch aria-label={t('settings.network.reportAllowLan')} checked={fields.reportAllowLan}
+                    disabled={saving} onChange={e => edit({ reportAllowLan: e.target.checked })} />
+                  <span className="row-desc">{t('settings.network.reportAllowLanDesc')}</span>
+                </div>
                 <label className="settings-service-field">
                   <span>{t('settings.network.reportPort')}</span>
                   <input className="settings-input" type="number" min="1024" max="65535" disabled={saving}

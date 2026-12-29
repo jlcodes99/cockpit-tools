@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
-use crate::models::codebuddy::{CodebuddyOAuthCompletePayload, CodebuddyOAuthStartResponse};
+use crate::models::codebuddy::{CodebuddyAccount, CodebuddyOAuthCompletePayload, CodebuddyOAuthStartResponse};
 use crate::modules::logger;
 
 // The CN desktop's genie/product.json uses the plugin gateway with platform=ide.
@@ -115,6 +115,43 @@ fn timestamped_auth(data: &Value) -> Value {
         auth["refreshExpiresAt"] = json!(end);
     }
     auth
+}
+
+// WorkBuddy Code CN 5.1.1 refreshSession keeps these two login fields when
+// the refresh response omits them. Other grant fields belong to the new token.
+fn refreshed_auth(data: &Value, account: &CodebuddyAccount) -> Value {
+    let mut auth = timestamped_auth(data);
+    let target = json!({"uid": account.uid, "enterpriseId": account.enterprise_id});
+    let previous = account.auth_raw.as_ref()
+        .filter(|raw| super::buddy_desktop_session::same_profile(&raw["account"], &target))
+        .and_then(|raw| raw.get("auth"));
+    for key in ["domain", "scope"] {
+        if auth[key].as_str() == Some("") || auth[key].is_null() {
+            let saved = previous.and_then(|old| old.get(key));
+            if let Some(value) = saved.filter(|v| !v.is_null()) {
+                auth[key] = value.clone();
+            }
+        }
+    }
+    auth
+}
+
+#[test]
+fn cn_refresh_keeps_login_fields_only_for_the_same_profile() {
+    let mut account: CodebuddyAccount = serde_json::from_value(json!({
+        "id":"fixture", "uid":"u", "enterprise_id":"team", "email":"test@example.invalid",
+        "access_token":"previous", "created_at":1, "last_used":1,
+        "auth_raw":{"account":{"uid":"u","enterpriseId":"team"},
+            "auth":{"scope":"profile","domain":"example.invalid","accessToken":"previous","expiresAt":10}}
+    })).unwrap();
+    let auth = refreshed_auth(&json!({"accessToken":"current","domain":""}), &account);
+    assert_eq!(auth["scope"], "profile");
+    assert_eq!(auth["domain"], "example.invalid");
+    assert_eq!(auth["accessToken"], "current");
+    assert!(auth.get("expiresAt").is_none());
+    assert_eq!(refreshed_auth(&json!({"scope":"new"}), &account)["scope"], "new");
+    account.enterprise_id = Some("other".into());
+    assert!(refreshed_auth(&json!({}), &account).get("scope").is_none());
 }
 
 fn token_expiry_at(data: &Value) -> Option<i64> {
@@ -915,21 +952,16 @@ pub(super) async fn refresh_payload_for_account(
                 {
                     new_token_type = Some(kind.to_owned());
                 }
-                let mut auth = timestamped_auth(&token_data);
+                let mut auth = refreshed_auth(&token_data, account);
                 auth["refreshToken"] = json!(new_refresh_token);
-                // The CN IDE's refreshSession replaces the grant. Only its
-                // switchAccount operation inherits scope from the old login.
+                new_domain = auth["domain"].as_str().filter(|s| !s.is_empty())
+                    .map(str::to_owned).or_else(|| account.domain.clone());
                 if let Some(raw) = new_auth.as_mut().filter(|v| v["auth"].is_object()) {
                     raw["auth"] = auth;
                 } else {
                     new_auth = Some(auth);
                 }
 
-                new_domain = token_data
-                    .get("domain")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .or_else(|| account.domain.clone());
             }
             Err(e) => {
                 logger::log_warn(&format!(

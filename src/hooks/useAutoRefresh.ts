@@ -57,6 +57,7 @@ import {
 } from '../utils/currentAccountRefresh';
 import {
   createAutoRefreshScheduler,
+  refreshPlatformId,
   type AutoRefreshSchedulerHandle,
   type AutoRefreshSchedulerTask,
 } from '../utils/autoRefreshScheduler';
@@ -597,7 +598,7 @@ export function useAutoRefresh() {
             },
             {
               key: 'cursor',
-              label: 'Cursor',
+              label: 'Grok Build',
               intervalMinutes: config.cursor_auto_refresh_minutes,
               currentMinutes: resolveCurrentMinutes('cursor', currentAccountEmails.cursor, currentRefreshMinutesMap),
               fullRefreshingRef: cursorRefreshingRef,
@@ -826,15 +827,9 @@ export function useAutoRefresh() {
             },
           ];
 
-          const toCanonicalPlatformId = (descriptorKey: string): string => {
-            if (descriptorKey === 'claude') return 'claude_manager';
-            if (descriptorKey === 'ghcp') return 'github-copilot';
-            return descriptorKey;
-          };
-
           const tasks: AutoRefreshSchedulerTask[] = [];
           for (const descriptor of descriptors) {
-            const canonicalPlatformId = toCanonicalPlatformId(descriptor.key);
+            const canonicalPlatformId = refreshPlatformId(descriptor.key);
             if (descriptor.intervalMinutes > 0) {
               console.log(`[AutoRefresh] ${descriptor.label} 已启用: 每 ${descriptor.intervalMinutes} 分钟`);
               tasks.push({

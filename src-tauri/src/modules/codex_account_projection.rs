@@ -951,10 +951,32 @@ fn resolve_account_for_bundle_write(
     Ok(resolved)
 }
 
+// No provider route exists on the first launch after deleting config.toml.
+// Never project a third-party bearer key onto the built-in OpenAI endpoint.
+pub(crate) fn write_login_without_config(dir: &Path, account: &CodexAccount) -> Result<(), String> {
+    reject_chatgpt_plan_client_injection(account)?;
+    if account.is_api_key_auth() && (account.api_provider_mode == CodexApiProviderMode::Custom
+        || account.api_base_url.as_deref().is_some_and(|url| !is_default_openai_base_url(url))) {
+        return Ok(());
+    }
+    let account = resolve_account_for_bundle_write(dir, account)?;
+    let (auth, changed) = build_merged_auth_file_value(dir, &account)?;
+    write_auth_value_to_configured_store(dir, &dir.join("auth.json"), &auth)?;
+    record_switch_auth_write(dir);
+    let result = write_managed_projection_to_dir(dir, &account);
+    if changed {
+        crate::modules::codex_cli_daemon::after_profile_write(dir, result.is_ok());
+    }
+    result
+}
+
 pub(crate) fn write_prepared_account_bundle_to_dir(
     base_dir: &Path,
     account: &CodexAccount,
 ) -> Result<(), String> {
+    if crate::modules::codex_config_format::client_initializes_config(base_dir) {
+        return write_login_without_config(base_dir, account);
+    }
     write_bundle_with_cli_daemon_notice(
         base_dir,
         |credentials_changed| {
@@ -1139,6 +1161,9 @@ pub(crate) fn write_api_key_account_bundle_with_oauth_to_dir(
         return Err("API Key 账号绑定的 OAuth 账号不匹配".to_string());
     }
 
+    if crate::modules::codex_config_format::client_initializes_config(base_dir) {
+        return write_login_without_config(base_dir, oauth_account);
+    }
     if oauth_account.tokens.id_token.trim().is_empty() {
         write_prepared_account_bundle_to_dir(base_dir, api_key_account)?;
         logger::log_info(&format!(
