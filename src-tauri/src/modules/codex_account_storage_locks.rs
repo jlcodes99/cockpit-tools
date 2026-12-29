@@ -410,14 +410,14 @@ pub(crate) fn try_acquire_profile_mutation_lease(
     }
 }
 
-// Background catalog updates can yield to a live writer. User operations
+// Background updates and automatic switches can yield to a live writer. User operations
 // still fail immediately and report the owner through the wrapper above.
-pub(super) enum ProfileLeaseAttempt {
+pub(crate) enum ProfileLeaseAttempt {
     Acquired(CodexProfileMutationLease),
     Busy(PathBuf),
 }
 
-pub(super) fn try_profile_lease(
+pub(crate) fn try_profile_lease(
     profile_dir: &Path,
     reason: &str,
 ) -> Result<ProfileLeaseAttempt, String> {
