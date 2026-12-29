@@ -3163,6 +3163,14 @@ pub async fn update_codex_account_tags(
 }
 
 #[tauri::command]
+pub async fn update_codex_account_pinned(
+    account_id: String,
+    pinned: bool,
+) -> Result<CodexAccount, String> {
+    codex_account::update_account_pinned(&account_id, pinned)
+}
+
+#[tauri::command]
 pub async fn update_codex_account_instance_access(
     account_id: String,
     access_mode: Option<String>,

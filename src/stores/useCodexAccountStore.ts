@@ -213,6 +213,7 @@ interface CodexAccountState {
     boundOauthAccountId: string | null,
   ) => Promise<CodexAccount>;
   updateAccountTags: (accountId: string, tags: string[], options?: { deferRefresh?: boolean }) => Promise<CodexAccount>;
+  updateAccountPinned: (accountId: string, pinned: boolean) => Promise<CodexAccount>;
   updateAccountEgressProxy: (
     accountId: string,
     egressProxyUrl: string | null,
@@ -601,6 +602,12 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
   updateAccountTags: async (accountId: string, tags: string[], options) => {
     const account = await codexService.updateCodexAccountTags(accountId, tags);
     if (!options?.deferRefresh) await get().fetchAccounts();
+    return account;
+  },
+
+  updateAccountPinned: async (accountId: string, pinned: boolean) => {
+    const account = await codexService.updateCodexAccountPinned(accountId, pinned);
+    get().applyAccountSnapshot(account);
     return account;
   },
 

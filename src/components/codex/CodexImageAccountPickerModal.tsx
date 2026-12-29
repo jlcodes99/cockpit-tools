@@ -4,10 +4,12 @@ import {
   ArrowDownWideNarrow,
   ArrowUp,
   Clock,
+  Pin,
   Search,
+  Tag,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useModalFocusTrap } from "../../hooks/useModalFocusTrap";
@@ -15,6 +17,7 @@ import { useEscCloseTopmost } from "../../hooks/useEscClose";
 import { usePagination } from "../../hooks/usePagination";
 import { ModalErrorMessage } from "../ModalErrorMessage";
 import { MultiSelectFilterDropdown } from "../MultiSelectFilterDropdown";
+import { AccountTagFilterDropdown } from "../AccountTagFilterDropdown";
 import { PaginationControls } from "../PaginationControls";
 import { SingleSelectDropdown } from "../SingleSelectDropdown";
 import { useCodexImageModelCatalog } from "./useCodexImageModelCatalog";
@@ -29,7 +32,18 @@ import {
   isPrivacyModeEnabledByDefault,
   maskSensitiveValue,
 } from "../../utils/privacy";
-import { eligibleImageAccountIds, isImageGenerationEligibleAccount, imageModelsForAccount, isImageModelInFamily, resolveImageAccountModel, selectedImageAccountModels } from "../../utils/codexImageAccounts";
+import { useCodexAccountStore } from "../../stores/useCodexAccountStore";
+import {
+  accountMatchesCodexImageTagFilters,
+  collectCodexImageAccountTags,
+  eligibleImageAccountIds,
+  imageAccountIdsForTag,
+  isImageGenerationEligibleAccount,
+  imageModelsForAccount,
+  isImageModelInFamily,
+  resolveImageAccountModel,
+  selectedImageAccountModels,
+} from "../../utils/codexImageAccounts";
 export { isImageGenerationEligibleAccount } from "../../utils/codexImageAccounts";
 import "./CodexImageAccountPickerModal.css";
 
@@ -75,13 +89,18 @@ export function CodexImageAccountPickerModal({
   useModalFocusTrap(dialog, true);
   const [query, setQuery] = useState("");
   const [planFilters, setPlanFilters] = useState<string[]>([]);
+  const [tagFilters, setTagFilters] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<SortField>("last_used");
   const [sortDesc, setSortDesc] = useState(true);
   const [draftIds, setDraftIds] = useState<string[]>(selectedIds);
   const [draftModels, setDraftModels] = useState<Record<string, string>>(selectedModels ?? {});
   const [locateAccountId, setLocateAccountId] = useState<string | null>(null);
+  const [pinBusyIds, setPinBusyIds] = useState<string[]>([]);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinOverrides, setPinOverrides] = useState<Record<string, boolean>>({});
   const previousFamily = useRef(imageGenerationModel?.trim() || null);
   const registry = useCodexImageModelCatalog(imageGenerationModel || undefined);
+  const updateAccountPinned = useCodexAccountStore((state) => state.updateAccountPinned);
 
   // 该弹框会叠加在启动预览 / API 服务弹框之上，ESC 只关闭最上层，避免连带关闭底层弹框。
   useEscCloseTopmost(!saving, onCancel, dialog);
@@ -89,6 +108,11 @@ export function CodexImageAccountPickerModal({
   const candidates = useMemo(
     () => accounts.filter((account) => isImageGenerationEligibleAccount(account, imageGenerationModel, registry.deleted)),
     [accounts, imageGenerationModel, registry.deleted],
+  );
+  const availableTags = useMemo(() => collectCodexImageAccountTags(candidates), [candidates]);
+  const isPinned = useCallback(
+    (account: CodexAccount) => pinOverrides[account.id] ?? Boolean(account.pinned),
+    [pinOverrides],
   );
 
   useEffect(() => {
@@ -129,38 +153,69 @@ export function CodexImageAccountPickerModal({
     [planCounts],
   );
 
-  const filtered = useMemo(() => {
+  const tagAccountIds = useMemo(
+    () => new Map(availableTags.map((tag) => [
+      tag,
+      imageAccountIdsForTag(candidates, tag, imageGenerationModel, registry.deleted),
+    ])),
+    [availableTags, candidates, imageGenerationModel, registry.deleted],
+  );
+
+  const sortAccounts = useCallback((left: CodexAccount, right: CodexAccount) => {
+    const direction = sortDesc ? -1 : 1;
+    switch (sortBy) {
+      case "created_at":
+        return ((left.created_at ?? 0) - (right.created_at ?? 0)) * direction;
+      case "account":
+        return (
+          buildCodexAccountPresentation(left, t).displayName.localeCompare(buildCodexAccountPresentation(right, t).displayName) *
+          direction
+        );
+      case "plan":
+        return (
+          normalizePlanType(left).localeCompare(normalizePlanType(right)) *
+          direction
+        );
+      default:
+        return ((left.last_used ?? 0) - (right.last_used ?? 0)) * direction;
+    }
+  }, [sortBy, sortDesc, t]);
+
+  const matchingCandidates = useMemo(() => {
     const keyword = query.trim().toLowerCase();
-    const list = candidates.filter((account) => {
+    return candidates.filter((account) => {
       if (planFilters.length > 0) {
         const plan = normalizePlanType(account) || "other";
         if (!planFilters.includes(plan)) return false;
       }
+      if (!accountMatchesCodexImageTagFilters(account, tagFilters)) return false;
       if (!keyword) return true;
-      return [buildCodexAccountPresentation(account, t).displayName, account.api_base_url, account.api_provider_name, account.email, account.account_name, account.id, account.plan_type]
+      return [
+        buildCodexAccountPresentation(account, t).displayName,
+        account.api_base_url,
+        account.api_provider_name,
+        account.email,
+        account.account_name,
+        account.id,
+        account.plan_type,
+        ...(account.tags ?? []),
+      ]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(keyword));
     });
-    const direction = sortDesc ? -1 : 1;
-    return [...list].sort((left, right) => {
-      switch (sortBy) {
-        case "created_at":
-          return ((left.created_at ?? 0) - (right.created_at ?? 0)) * direction;
-        case "account":
-          return (
-            buildCodexAccountPresentation(left, t).displayName.localeCompare(buildCodexAccountPresentation(right, t).displayName) *
-            direction
-          );
-        case "plan":
-          return (
-            normalizePlanType(left).localeCompare(normalizePlanType(right)) *
-            direction
-          );
-        default:
-          return ((left.last_used ?? 0) - (right.last_used ?? 0)) * direction;
-      }
-    });
-  }, [candidates, planFilters, query, sortBy, sortDesc, t]);
+  }, [candidates, planFilters, query, tagFilters, t]);
+
+  const pinnedAccounts = useMemo(
+    () => candidates.filter((account) => isPinned(account)).sort(sortAccounts),
+    [candidates, isPinned, sortAccounts],
+  );
+
+  // Pinned accounts stay in their own always-visible section; filters only
+  // narrow the remaining accounts below it.
+  const filtered = useMemo(
+    () => matchingCandidates.filter((account) => !isPinned(account)).sort(sortAccounts),
+    [matchingCandidates, isPinned, sortAccounts],
+  );
 
   const pagination = usePagination({
     items: filtered,
@@ -179,6 +234,7 @@ export function CodexImageAccountPickerModal({
   };
 
   const effectiveIds = eligibleImageAccountIds(draftIds, accounts, imageGenerationModel, registry.deleted);
+  const effectiveIdSet = useMemo(() => new Set(effectiveIds), [effectiveIds]);
   const waitingForModel = !imageGenerationModel || !registry.ready;
   const missingModelIds = effectiveIds.filter((id) => {
     const account = accounts.find((item) => item.id === id)!;
@@ -187,34 +243,197 @@ export function CodexImageAccountPickerModal({
   const missingSpecificModel = missingModelIds.length > 0;
   const locateMissingModel = () => {
     if (saving || !missingModelIds.length) return;
-    if (!filtered.some((account) => account.id === missingModelIds[0])) {
+    const targetId = missingModelIds[0];
+    if (
+      !pinnedAccounts.some((account) => account.id === targetId) &&
+      !filtered.some((account) => account.id === targetId)
+    ) {
       setQuery("");
       setPlanFilters([]);
+      setTagFilters([]);
     }
-    setLocateAccountId(missingModelIds[0]);
+    setLocateAccountId(targetId);
   };
   useEffect(() => {
     if (!locateAccountId || saving) return;
     const index = filtered.findIndex((account) => account.id === locateAccountId);
-    if (index < 0) { setLocateAccountId(null); return; }
-    const page = Math.floor(index / pagination.pageSize) + 1;
-    if (pagination.currentPage !== page) {
-      pagination.setCurrentPage(page);
-      return;
+    if (index >= 0) {
+      const page = Math.floor(index / pagination.pageSize) + 1;
+      if (pagination.currentPage !== page) {
+        pagination.setCurrentPage(page);
+        return;
+      }
     }
     const row = Array.from(dialog.current?.querySelectorAll<HTMLElement>("[data-image-source-id]") ?? [])
       .find((element) => element.dataset.imageSourceId === locateAccountId);
+    if (!row) {
+      if (!pinnedAccounts.some((account) => account.id === locateAccountId)) {
+        setLocateAccountId(null);
+      }
+      return;
+    }
     const trigger = row?.querySelector<HTMLButtonElement>(".single-select-dropdown-trigger");
     if (!trigger) return;
     row?.scrollIntoView({ block: "nearest" });
     trigger.focus({ preventScroll: true });
     setLocateAccountId(null);
-  }, [locateAccountId, filtered, pagination.currentPage, pagination.pageSize, pagination.pageItems, pagination.setCurrentPage, saving]);
-  const selectedVisible = filtered.filter((account) =>
-    draftIds.includes(account.id),
-  );
-  const allVisibleSelected =
-    filtered.length > 0 && selectedVisible.length === filtered.length;
+  }, [locateAccountId, filtered, pinnedAccounts, pagination.currentPage, pagination.pageSize, pagination.pageItems, pagination.setCurrentPage, saving]);
+  const matchingIds = matchingCandidates.map((account) => account.id);
+  const allMatchingSelected =
+    matchingIds.length > 0 && matchingIds.every((id) => effectiveIdSet.has(id));
+
+  const togglePinned = async (account: CodexAccount) => {
+    if (saving || pinBusyIds.includes(account.id)) return;
+    const previous = isPinned(account);
+    const nextPinned = !previous;
+    setPinError(null);
+    onClearError?.();
+    setPinOverrides((prev) => ({ ...prev, [account.id]: nextPinned }));
+    setPinBusyIds((prev) => [...prev, account.id]);
+    try {
+      await updateAccountPinned(account.id, nextPinned);
+    } catch (error) {
+      setPinOverrides((prev) => {
+        const next = { ...prev };
+        delete next[account.id];
+        return next;
+      });
+      setPinError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPinBusyIds((prev) => prev.filter((id) => id !== account.id));
+    }
+  };
+
+  const toggleTagSelection = (tag: string) => {
+    const ids = tagAccountIds.get(tag) ?? [];
+    if (ids.length === 0) return;
+    onClearError?.();
+    const allSelected = ids.every((id) => effectiveIdSet.has(id));
+    setDraftIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      }
+      return Array.from(next);
+    });
+  };
+
+  const renderAccountRow = (account: CodexAccount) => {
+    const presentation = buildCodexAccountPresentation(account, t);
+    const subscriptionInfo = getCodexSubscriptionPresentation(
+      account.subscription_active_until,
+      t,
+    );
+    const selected = draftIds.includes(account.id);
+    const emailText = maskSensitiveValue(
+      presentation.displayName || account.id,
+      isPrivacyModeEnabledByDefault(),
+    );
+    const accountTags = Array.from(new Set(
+      (account.tags ?? []).map((tag) => tag.trim()).filter(Boolean),
+    ));
+    const visibleTags = accountTags.slice(0, 4);
+    const pinning = pinBusyIds.includes(account.id);
+    const pinned = isPinned(account);
+    return (
+      <div
+        key={account.id}
+        data-image-source-id={account.id}
+        className={`codex-oauth-binding-row codex-image-account-row ${
+          selected ? "is-selected" : ""
+        } ${pinned ? "is-pinned" : ""} ${isCodexApiKeyAccount(account) ? "is-api-source" : "is-oauth-source"}`}
+        aria-label={emailText}
+        aria-disabled={saving}
+      >
+        <label className="codex-image-account-choice">
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => toggleAccount(account.id)}
+            disabled={saving}
+          />
+          <div className="codex-oauth-binding-row-main">
+            <span
+              className="codex-oauth-binding-row-name"
+              title={emailText}
+            >
+              {emailText}
+            </span>
+            <span
+              className={`tier-badge codex-account-plan-badge codex-oauth-binding-row-plan ${
+                presentation.planClass || "unknown"
+              }`}
+              title={presentation.planLabel}
+            >
+              {presentation.planLabel}
+            </span>
+            {!isCodexApiKeyAccount(account) && (
+              <span
+                className={`codex-oauth-binding-row-term ${subscriptionInfo.tone}`}
+                title={subscriptionInfo.titleText}
+              >
+                <Clock size={12} />
+                <span>{t("codex.subscription.label", "有效期")}</span>
+                <strong>{subscriptionInfo.valueText}</strong>
+                {subscriptionInfo.detailText !== subscriptionInfo.valueText && (
+                  <span>{subscriptionInfo.detailText}</span>
+                )}
+              </span>
+            )}
+            {accountTags.length > 0 && (
+              <div
+                className="codex-image-account-tags"
+                title={accountTags.join(", ")}
+              >
+                {visibleTags.map((tag) => (
+                  <span key={tag} className="codex-image-account-tag">{tag}</span>
+                ))}
+                {accountTags.length > visibleTags.length && (
+                  <span className="codex-image-account-tag more">
+                    +{accountTags.length - visibleTags.length}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </label>
+        <div className="codex-image-account-row-side">
+          {isCodexApiKeyAccount(account) && (
+            <div className="codex-image-account-model">
+              <SingleSelectDropdown
+                value={resolveImageAccountModel(account, imageGenerationModel, draftModels, registry.deleted) || ""}
+                options={imageModelsForAccount(account, imageGenerationModel, registry.deleted).map((model) => ({ value: model, label: model }))}
+                placeholder={t("codex.localAccess.imageAccounts.chooseModel")}
+                ariaLabel={`${emailText}: ${t("codex.localAccess.imageAccounts.upstreamModel")}`}
+                className="codex-image-account-model-select" menuClassName="codex-image-account-model-menu" menuWidth={290} menuMaxHeight={200}
+                disabled={saving || !selected || !registry.ready}
+                onChange={(model) => {
+                  if (saving || !selected || !registry.ready) return;
+                  onClearError?.();
+                  setDraftModels((models) => ({ ...models, [account.id]: model }));
+                }}
+              />
+              {selected && registry.ready && !resolveImageAccountModel(account, imageGenerationModel, draftModels, registry.deleted) && (
+                <small className="codex-image-account-model-error" role="alert">{t("codex.localAccess.imageAccounts.modelRequired")}</small>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            className={`codex-image-account-pin-btn ${pinned ? "active" : ""}`}
+            onClick={() => void togglePinned(account)}
+            disabled={saving || pinning}
+            title={pinned ? t("floatingCard.actions.unpin", "取消置顶") : t("floatingCard.actions.pin", "置顶")}
+            aria-label={pinned ? t("floatingCard.actions.unpin", "取消置顶") : t("floatingCard.actions.pin", "置顶")}
+            aria-pressed={pinned}
+          >
+            <Pin size={14} fill={pinned ? "currentColor" : "none"} />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="modal-overlay" role="presentation">
@@ -241,6 +460,7 @@ export function CodexImageAccountPickerModal({
         </div>
         <div className="modal-body">
           <ModalErrorMessage message={errorMessage} />
+          <ModalErrorMessage message={pinError} />
           {!registry.ready && !registry.syncError && <p role="status">{t("common.loading")}</p>}
           {!imageModelControl && registry.syncError && <>
             <ModalErrorMessage message={registry.syncError.startsWith("codex.localAccess.") ? t(registry.syncError) : registry.syncError} />
@@ -276,22 +496,25 @@ export function CodexImageAccountPickerModal({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    disabled={saving || filtered.length === 0}
+                    disabled={saving || matchingIds.length === 0}
                     onClick={() => {
                       onClearError?.();
-                      if (allVisibleSelected) {
-                        const visibleIds = new Set(filtered.map((item) => item.id));
+                      if (allMatchingSelected) {
+                        const matchingSet = new Set(matchingIds);
                         setDraftIds((prev) =>
-                          prev.filter((value) => !visibleIds.has(value)),
+                          prev.filter((value) => !matchingSet.has(value)),
                         );
                         return;
                       }
                       const ids = new Set(draftIds);
-                      filtered.forEach((account) => ids.add(account.id));
+                      matchingIds.forEach((id) => ids.add(id));
                       setDraftIds(Array.from(ids));
                     }}
+                    title={allMatchingSelected
+                      ? t("codex.deepSeek.start.pickerClear", "清空")
+                      : t("codex.deepSeek.start.pickerSelectAll", "全选")}
                   >
-                    {allVisibleSelected
+                    {allMatchingSelected
                       ? t("codex.deepSeek.start.pickerClear", "清空")
                       : t("codex.deepSeek.start.pickerSelectAll", "全选")}
                   </button>
@@ -339,6 +562,20 @@ export function CodexImageAccountPickerModal({
                       }
                       onClear={() => setPlanFilters([])}
                     />
+                    {availableTags.length > 0 && (
+                      <AccountTagFilterDropdown
+                        availableTags={availableTags}
+                        selectedTags={tagFilters}
+                        onToggleTag={(value) =>
+                          setTagFilters((prev) =>
+                            prev.includes(value)
+                              ? prev.filter((item) => item !== value)
+                              : [...prev, value],
+                          )
+                        }
+                        onClear={() => setTagFilters([])}
+                      />
+                    )}
                     <SingleSelectFilterDropdown
                       value={sortBy}
                       options={[
@@ -389,112 +626,76 @@ export function CodexImageAccountPickerModal({
                     </button>
                   </div>
 
-                  {filtered.length === 0 ? (
+                  {availableTags.length > 0 && (
+                    <div className="codex-image-account-tag-picks">
+                      <span className="codex-image-account-tag-picks-label">
+                        {t("accounts.filterTagsCount", "标签")}
+                      </span>
+                      {availableTags.map((tag) => {
+                        const ids = tagAccountIds.get(tag) ?? [];
+                        const selectedCount = ids.filter((id) => effectiveIdSet.has(id)).length;
+                        const allSelected = ids.length > 0 && selectedCount === ids.length;
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            className={`codex-image-account-tag-pick ${allSelected ? "active" : selectedCount > 0 ? "partial" : ""}`}
+                            onClick={() => toggleTagSelection(tag)}
+                            disabled={saving || ids.length === 0}
+                            title={`${tag}: ${allSelected ? t("codex.deepSeek.start.pickerClear", "清空") : t("common.selectAll", "全选")}`}
+                            aria-pressed={allSelected}
+                          >
+                            <Tag size={12} />
+                            <span>{tag}</span>
+                            <span className="codex-image-account-tag-pick-count">
+                              {selectedCount}/{ids.length}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {pinnedAccounts.length > 0 && (
+                    <>
+                      <div className="codex-image-account-section-heading">
+                        <Pin size={13} fill="currentColor" />
+                        <span>{t("floatingCard.actions.pin", "置顶")}</span>
+                        <span className="codex-image-account-section-count">{pinnedAccounts.length}</span>
+                      </div>
+                      <div className="codex-oauth-binding-list codex-image-account-pinned-list">
+                        {pinnedAccounts.map(renderAccountRow)}
+                      </div>
+                    </>
+                  )}
+
+                  {filtered.length > 0 ? (
+                    <div className="codex-oauth-binding-list">
+                      {pagination.pageItems.map(renderAccountRow)}
+                    </div>
+                  ) : matchingCandidates.length === 0 ? (
                     <div className="group-account-empty">
                       <span>
                         {t("common.shared.noMatch.title", "没有匹配的账号")}
                       </span>
                     </div>
-                  ) : (
-                    <div className="codex-oauth-binding-list">
-                      {pagination.pageItems.map((account) => {
-                        const presentation = buildCodexAccountPresentation(
-                          account,
-                          t,
-                        );
-                        const subscriptionInfo = getCodexSubscriptionPresentation(
-                          account.subscription_active_until,
-                          t,
-                        );
-                        const selected = draftIds.includes(account.id);
-                        const emailText = maskSensitiveValue(
-                          presentation.displayName || account.id,
-                          isPrivacyModeEnabledByDefault(),
-                        );
-                        return (
-                          <div
-                            key={account.id}
-                            data-image-source-id={account.id}
-                            className={`codex-oauth-binding-row codex-image-account-row ${
-                              selected ? "is-selected" : ""
-                            } ${isCodexApiKeyAccount(account) ? "is-api-source" : "is-oauth-source"}`}
-                            aria-label={emailText}
-                            aria-disabled={saving}
-                          >
-                            <label className="codex-image-account-choice">
-                              <input
-                                type="checkbox"
-                                checked={selected}
-                                onChange={() => toggleAccount(account.id)}
-                                disabled={saving}
-                              />
-                              <div className="codex-oauth-binding-row-main">
-                                <span
-                                  className="codex-oauth-binding-row-name"
-                                  title={emailText}
-                                >
-                                  {emailText}
-                                </span>
-                                <span
-                                  className={`tier-badge codex-account-plan-badge codex-oauth-binding-row-plan ${
-                                    presentation.planClass || "unknown"
-                                  }`}
-                                  title={presentation.planLabel}
-                                >
-                                  {presentation.planLabel}
-                                </span>
-                                {!isCodexApiKeyAccount(account) && <span
-                                  className={`codex-oauth-binding-row-term ${subscriptionInfo.tone}`}
-                                  title={subscriptionInfo.titleText}
-                                >
-                                  <Clock size={12} />
-                                  <span>
-                                    {t("codex.subscription.label", "有效期")}
-                                  </span>
-                                  <strong>{subscriptionInfo.valueText}</strong>
-                                  {subscriptionInfo.detailText !== subscriptionInfo.valueText && <span>{subscriptionInfo.detailText}</span>}
-                                </span>}
-                              </div>
-                            </label>
-                            {isCodexApiKeyAccount(account) && (
-                              <div className="codex-image-account-model">
-                                <SingleSelectDropdown
-                                  value={resolveImageAccountModel(account, imageGenerationModel, draftModels, registry.deleted) || ""}
-                                  options={imageModelsForAccount(account, imageGenerationModel, registry.deleted).map((model) => ({ value: model, label: model }))}
-                                  placeholder={t("codex.localAccess.imageAccounts.chooseModel")}
-                                  ariaLabel={`${emailText}: ${t("codex.localAccess.imageAccounts.upstreamModel")}`}
-                                  className="codex-image-account-model-select" menuClassName="codex-image-account-model-menu" menuWidth={290} menuMaxHeight={200}
-                                  disabled={saving || !selected || !registry.ready}
-                                  onChange={(model) => {
-                                    if (saving || !selected || !registry.ready) return;
-                                    onClearError?.();
-                                    setDraftModels((models) => ({ ...models, [account.id]: model }));
-                                  }}
-                                />
-                                {selected && registry.ready && !resolveImageAccountModel(account, imageGenerationModel, draftModels, registry.deleted) && (
-                                  <small className="codex-image-account-model-error" role="alert">{t("codex.localAccess.imageAccounts.modelRequired")}</small>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                  ) : null}
+                  {filtered.length > 0 && (
+                    <PaginationControls
+                      totalItems={pagination.totalItems}
+                      currentPage={pagination.currentPage}
+                      totalPages={pagination.totalPages}
+                      pageSize={pagination.pageSize}
+                      pageSizeOptions={pagination.pageSizeOptions}
+                      rangeStart={pagination.rangeStart}
+                      rangeEnd={pagination.rangeEnd}
+                      canGoPrevious={pagination.canGoPrevious}
+                      canGoNext={pagination.canGoNext}
+                      onPageSizeChange={pagination.setPageSize}
+                      onPreviousPage={pagination.goToPreviousPage}
+                      onNextPage={pagination.goToNextPage}
+                    />
                   )}
-                  <PaginationControls
-                    totalItems={pagination.totalItems}
-                    currentPage={pagination.currentPage}
-                    totalPages={pagination.totalPages}
-                    pageSize={pagination.pageSize}
-                    pageSizeOptions={pagination.pageSizeOptions}
-                    rangeStart={pagination.rangeStart}
-                    rangeEnd={pagination.rangeEnd}
-                    canGoPrevious={pagination.canGoPrevious}
-                    canGoNext={pagination.canGoNext}
-                    onPageSizeChange={pagination.setPageSize}
-                    onPreviousPage={pagination.goToPreviousPage}
-                    onNextPage={pagination.goToNextPage}
-                  />
                 </>
               )}
             </div>

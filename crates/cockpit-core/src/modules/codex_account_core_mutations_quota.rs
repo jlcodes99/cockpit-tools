@@ -215,6 +215,16 @@ pub fn update_account_tags(account_id: &str, tags: Vec<String>) -> Result<CodexA
     Ok(account)
 }
 
+pub fn update_account_pinned(account_id: &str, pinned: bool) -> Result<CodexAccount, String> {
+    let mut account =
+        load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
+
+    account.pinned = pinned;
+    save_account(&account)?;
+
+    Ok(account)
+}
+
 pub fn update_account_note(account_id: &str, note: String) -> Result<CodexAccount, String> {
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;

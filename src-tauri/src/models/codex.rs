@@ -397,6 +397,9 @@ pub struct CodexAccount {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscription_query_last_error: Option<String>,
     pub tags: Option<Vec<String>>,
+    /// Pin only for display ordering; never affects routing or priority.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
     pub created_at: i64,
     pub last_used: i64,
     /// Last successful credential switch; absent for historical/imported accounts.
@@ -847,6 +850,7 @@ impl CodexAccount {
             subscription_query_next_retry_at: None,
             subscription_query_last_error: None,
             tags: None,
+            pinned: false,
             created_at: now,
             last_used: now,
         }

@@ -30,6 +30,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Fixed truncation of WorkBuddy Code CN tokens containing plus signs when importing a local session. [#4111](https://github.com/jlcodes99/cockpit-tools/pull/4111)
 - Trae retries failed check-ins per account so other accounts can check in on time. Open WorkBuddy, WorkBuddy AI and MiniMax Code dialogs reflect background check-in confirmations. [#4114](https://github.com/jlcodes99/cockpit-tools/pull/4114) [#4106](https://github.com/jlcodes99/cockpit-tools/pull/4106) [#4030](https://github.com/jlcodes99/cockpit-tools/issues/4030)
 
+- The Codex image-account picker can filter by tags, shows account tags, and toggles every eligible account carrying a tag in one click.
+- Codex accounts can be pinned. Pinned accounts stay visible at the top of the image-account picker regardless of filters and sort first in the account overview. `cockpit-cli` and MCP add `account pin` / `unpin`, `--tag`, and `--pinned` support. Pinning affects display order only and never changes routing priority.
+
 ## [1.7.1] - 2026-12-27
 
 ### Added

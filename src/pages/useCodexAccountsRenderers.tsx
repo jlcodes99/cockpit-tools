@@ -28,7 +28,7 @@ import { useCodexCardReorder } from "../hooks/useCodexCardReorder";
 import { codexWakeupResultLabel, useCodexAccountWakeupResults } from "../hooks/useCodexAccountWakeupResults";
 import { mergeCodexCardOrder } from "../utils/codexCardOrder";
 import { writeCodexCustomSortActive, writeCodexCustomSortOrder } from "../utils/codexAccountOverview";
-import { RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints, ArrowLeftRight } from "lucide-react";
+import { RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Pin, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints, ArrowLeftRight } from "lucide-react";
 import { AccountLastUsed } from '../components/AccountLastUsed';
 import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexChatCompletionsApiKeyAccount, isCodexNewApiAccount } from "../types/codex";
 import { isVerboseCodexQuotaErrorMessage, summarizeCodexQuotaErrorMessage } from "../utils/codexQuotaError";
@@ -463,6 +463,14 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     );
   };
 
+  const handleTogglePinned = async (account: (typeof accounts)[number]) => {
+    try {
+      await useCodexAccountStore.getState().updateAccountPinned(account.id, !account.pinned);
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : String(error), tone: "error" });
+    }
+  };
+
   const isQuotaRefreshPending = (
     account: (typeof accounts)[number],
     provider: Parameters<typeof refreshApiKeyUsage>[1],
@@ -519,6 +527,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             account={account} view="compact" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
+            onTogglePin={() => void handleTogglePinned(account)}
           />
         );
         const presentation = resolvePresentation(account);
@@ -629,7 +638,17 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               <CodexSpeedControl scope="account" account={account} compact disabled={!!switching}
                 onError={(text) => setMessage(text ? { text, tone: "error" } : null)} />
               <QuickActions variant="compact" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.compact`}
-                priority={["reauthorize", "provider", "api-pool", "note", "cli"]}>
+                priority={["pin", "reauthorize", "provider", "api-pool", "note", "cli"]}>
+                <button data-quick="pin"
+                  type="button"
+                  className={`codex-compact-note-btn ${account.pinned ? "active" : ""}`}
+                  onClick={() => void handleTogglePinned(account)}
+                  title={account.pinned ? t("floatingCard.actions.unpin") : t("floatingCard.actions.pin")}
+                  aria-label={account.pinned ? t("floatingCard.actions.unpin") : t("floatingCard.actions.pin")}
+                  aria-pressed={Boolean(account.pinned)}
+                >
+                  <Pin size={13} fill={account.pinned ? "currentColor" : "none"} />
+                </button>
                 {providerShortcut(account, "codex-compact-note-btn")}
                 {renderAddLocalAccessAccountButton(
                   account,
@@ -752,6 +771,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             account={account} view="grid" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
+            onTogglePin={() => void handleTogglePinned(account)}
             drag={cardProps(account.id, items.map(item => item.id))}
           />
         );
@@ -889,6 +909,18 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               </button>
             )}
           </>
+        );
+        const pinAction = (
+          <button data-quick="pin"
+            type="button"
+            className={`card-action-btn ${account.pinned ? "active" : ""}`}
+            onClick={() => void handleTogglePinned(account)}
+            title={account.pinned ? t("floatingCard.actions.unpin") : t("floatingCard.actions.pin")}
+            aria-label={account.pinned ? t("floatingCard.actions.unpin") : t("floatingCard.actions.pin")}
+            aria-pressed={Boolean(account.pinned)}
+          >
+            <Pin size={14} fill={account.pinned ? "currentColor" : "none"} />
+          </button>
         );
         const fileActions = (
           <>
@@ -1218,6 +1250,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 <div className="card-actions">
                   {classic ? <>
                     {cliAction}
+                    {pinAction}
                     {editActions}
                     {!isApiKeyAccount && (
                       <button type="button" className={`card-action-btn ${hasCodexAccountNoteDetails(account) ? "active" : ""}`}
@@ -1232,8 +1265,9 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     {fileActions}
                   </> : <>
                     {switchAction}
-                    <QuickActions variant="card" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.card`} priority={["provider", "cli", "refresh", "edit", "panel"]}>
+                    <QuickActions variant="card" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.card`} priority={["pin", "provider", "cli", "refresh", "edit", "panel"]}>
                       {cliAction}
+                      {pinAction}
                       {refreshAction}
                       {providerShortcut(account, "card-action-btn")}
                       {editActions}
@@ -1643,6 +1677,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             account={account} view="table" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
+            onTogglePin={() => void handleTogglePinned(account)}
           />
         );
         const presentation = resolvePresentation(account);
@@ -2034,7 +2069,17 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     <Play size={14} />
                   )}
                 </button>
-                <QuickActions variant="row" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.row`} priority={["provider", "cli", "refresh", "edit", "panel"]}>
+                <QuickActions variant="row" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.row`} priority={["pin", "provider", "cli", "refresh", "edit", "panel"]}>
+                  <button data-quick="pin"
+                    type="button"
+                    className={`action-btn ${account.pinned ? "active" : ""}`}
+                    onClick={() => void handleTogglePinned(account)}
+                    title={account.pinned ? t("floatingCard.actions.unpin") : t("floatingCard.actions.pin")}
+                    aria-label={account.pinned ? t("floatingCard.actions.unpin") : t("floatingCard.actions.pin")}
+                    aria-pressed={Boolean(account.pinned)}
+                  >
+                    <Pin size={14} fill={account.pinned ? "currentColor" : "none"} />
+                  </button>
                   <button data-quick="cli" data-quick-label={t("common.cliQuickLaunch")}
                     className="action-btn"
                     onClick={() => void handleLaunchCodexCli(account)}

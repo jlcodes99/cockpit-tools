@@ -874,6 +874,13 @@ export async function updateCodexAccountTags(
   return await invoke('update_codex_account_tags', { accountId, tags });
 }
 
+export async function updateCodexAccountPinned(
+  accountId: string,
+  pinned: boolean,
+): Promise<CodexAccount> {
+  return await invoke('update_codex_account_pinned', { accountId, pinned });
+}
+
 export async function updateCodexAccountEgressProxy(
   accountId: string,
   egressProxyUrl: string | null,
