@@ -37,6 +37,37 @@ test('an unsent first message, a late draft and an attachment protect a backgrou
   assert.equal(probe(), 'unavailable');
 });
 
+test('empty background composer decorations do not mask real text or inline content', () => {
+  const { probe, input } = desktop();
+  let text = '';
+  let inline = false;
+  const hint = 'span.ProseMirror-widget[data-cumberbatch][inert][aria-hidden="true"][contenteditable="false"]';
+  const separator = 'img.ProseMirror-separator';
+  Object.assign(input, {
+    textContent: 'inert hint',
+    matches: (selector: string) => selector === '.ProseMirror',
+    querySelector: () => true,
+    cloneNode(deep: boolean) {
+      assert.equal(deep, true);
+      const decorations = new Set([hint, separator]);
+      return {
+        querySelectorAll(selector: string) {
+          return selector.split(', ').map(key => ({ remove: () => decorations.delete(key) }));
+        },
+        get textContent() { return decorations.has(hint) ? input.textContent : text; },
+        querySelector: () => decorations.size > 0 || inline,
+      };
+    },
+  });
+  assert.equal(probe(), 'clear');
+  assert.equal(input.textContent, 'inert hint');
+  text = 'unsent';
+  assert.equal(probe(), 'draft');
+  text = '';
+  inline = true;
+  assert.equal(probe(), 'draft');
+});
+
 test('IME protection starts before any text is committed and stays scoped to the composer', () => {
   const { probe, input, event } = desktop();
   probe(true);
