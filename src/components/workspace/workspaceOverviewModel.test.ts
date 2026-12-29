@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { UnifiedQuotaMetric } from '../../presentation/platformAccountPresentation';
 import { accountRows, type WorkspaceAccount } from './workspaceAccountModel';
-import { platformStripLimit, workspaceGaugePercent, workspaceOverview, workspaceResets } from './workspaceOverviewModel';
+import { quotaResetMs, platformStripLimit, workspaceGaugePercent, workspaceOverview, workspaceResets } from './workspaceOverviewModel';
 
 const metric = (extra: Partial<UnifiedQuotaMetric> = {}): UnifiedQuotaMetric => ({
   key: 'primary', label: '5h', valueText: '45%', percentage: 45, quotaClass: 'medium', ...extra,
@@ -118,4 +118,22 @@ test('the platform strip only shows complete tabs and reserves the dropdown sele
   assert.deepEqual(visible(3, 0), [3]);
   assert.deepEqual(visible(3, 392.5), [0, 1, 2, 3]);
   assert.deepEqual(visible(1, 290), [0, 1, 2]);
+});
+
+test('inline meters exclude balances, expirations and linked non-quota sources', () => {
+  const time = 1800000000000;
+  for (const resetAt of [time, time / 1000, String(time / 1000), new Date(time).toISOString()]) {
+    const item = metric({ resetAt, percentage: 0 });
+    assert.equal(quotaResetMs('codex', undefined, item), time);
+    assert.equal(quotaResetMs('codex', 'antigravity', item), time);
+    assert.equal(quotaResetMs('codex', 'workbuddy', item), null);
+    assert.equal(quotaResetMs('workbuddy', undefined, item), null);
+    assert.equal(quotaResetMs('claude_manager', undefined, item), time);
+    for (const key of ['balance', 'new_api_quota']) {
+      assert.equal(quotaResetMs('codex', undefined, { ...item, key }), null);
+    }
+  }
+  for (const resetAt of [undefined, 'invalid', Infinity, 0, -1]) {
+    assert.equal(quotaResetMs('codex', undefined, metric({ resetAt })), null);
+  }
 });

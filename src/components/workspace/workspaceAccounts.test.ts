@@ -39,6 +39,7 @@ function workbench(previous: WorkspaceSelection | null = null, initialPrivate = 
   const visits: string[] = [];
   const noop = () => {};
   const hook = loadHookModule(new URL('./WorkspaceAccounts.tsx', import.meta.url), {
+    '../../hooks/useStaticCountdownNow': { useStaticCountdownNow: () => 1234 },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '../PaginationControls': { PaginationControls: 'pagination' },
     '../SingleSelectDropdown': { SingleSelectDropdown: 'picker' },
@@ -79,6 +80,21 @@ function workbench(previous: WorkspaceSelection | null = null, initialPrivate = 
     hide: () => { privacy = true; hook.flush(); },
   };
 }
+
+test('compact meters follow the visible page and yield to expanded details', t => {
+  const view = workbench();
+  t.after(view.unmount);
+  view.data(entries.map((row, index) => ({ ...row, present: () => ({
+    ...row.present(), quotaItems: [{ key: 'primary', label: '5h', valueText: '0%', percentage: 0,
+      quotaClass: 'low', resetAt: 1800000000 + index }],
+  }) })));
+  assert.equal(view.byType('WorkspaceMeter').now, 1234);
+  assert.equal(view.byType('WorkspaceMeter').reset, 1800000000000);
+  view.byClass('workspace-row-btn')[0].onClick();
+  assert.equal(view.byType('WorkspaceMeter').reset, null);
+  view.byType('pagination').onNextPage();
+  assert.equal(view.byType('WorkspaceMeter').reset, 1800000002000);
+});
 
 test('comparison starts with the chosen row, survives pagination and never crosses platform IDs', t => {
   const view = workbench();

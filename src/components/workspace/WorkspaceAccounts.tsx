@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { PaginationControls } from '../PaginationControls';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
+import { useStaticCountdownNow } from '../../hooks/useStaticCountdownNow';
+import { quotaResetMs } from './workspaceOverviewModel';
 import { buildPaginationPageSizeStorageKey, usePagination } from '../../hooks/usePagination';
 import { WorkspaceIdentity, WorkspaceMeter, WorkspacePreviewPlatform } from './WorkspaceAccountSummary';
 import { isAccountPlatform, PLATFORM_PAGE_MAP, type PlatformId } from '../../types/platform';
@@ -37,6 +39,18 @@ const filterLabels = {
   recommended: 'dashboard.badges.recommended',
   attention: 'workspaceUi.attention',
 } as const;
+
+export function useWorkspaceMeters(accounts: readonly WorkspaceAccount[]) {
+  const rows = accounts.map(account => {
+    const info = account.present();
+    const meters = info.quotaItems.slice(0, 2).map(item => ({
+      item, reset: quotaResetMs(account.platformId, info.planPlatform, item),
+    }));
+    return { account, info, meters };
+  });
+  const now = useStaticCountdownNow(rows.flatMap(row => row.meters.map(meter => meter.reset)));
+  return { rows, now };
+}
 
 export function WorkspaceStatus({ row }: { row: WorkspaceAccount }) {
   const { t } = useTranslation();
@@ -118,6 +132,7 @@ export function WorkspaceAccounts({
     [accounts, searchTerms, platform, filter, query, tag],
   );
   const { pageItems, setPageSize, setCurrentPage, ...pagination } = usePagination({ items, storageKey: sizeKey });
+  const { rows, now } = useWorkspaceMeters(pageItems);
   const referenceAccount = reference && accounts.find(row => workspaceAccountKey(row) === reference);
   const selected = selectedWorkspaceAccount(pageItems, selectedKey);
   const expandedKey = selected && !referenceAccount ? selectedKey : null;
@@ -277,14 +292,12 @@ export function WorkspaceAccounts({
             </span>
             <span>{t('common.shared.columns.actions')}</span>
           </div>
-          {pageItems.map((row, index) => {
+          {rows.map(({ account: row, info, meters }, index) => {
             const key = workspaceAccountKey(row);
-            const info = row.present();
             const platformName = labels.get(row.platformId)!;
             const chosen = row === selected;
             const expanded = key === expandedKey;
             const tags = row.tags.map(mask).join(' · ');
-            const metrics = info.quotaItems.slice(0, 2);
             const manage = t('workspaceUi.openPlatform', { name: platformName });
             return (
               <div className={`workspace-account-row${chosen ? ' is-selected' : ''}`} key={key}>
@@ -310,7 +323,9 @@ export function WorkspaceAccounts({
                       <WorkspaceStatus row={row} />
                     </span>
                     <span className="workspace-meters">
-                      {metrics.length ? metrics.map(item => <WorkspaceMeter key={item.key} item={item} />) :
+                      {meters.length ? meters.map(({ item, reset }) => (
+                        <WorkspaceMeter key={item.key} item={item} reset={expanded ? null : reset} now={now} />
+                      )) :
                         <span className="workspace-truncate">{t('dashboard.noData')}</span>}
                     </span>
                   </button>

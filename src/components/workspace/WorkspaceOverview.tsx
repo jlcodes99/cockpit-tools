@@ -9,7 +9,7 @@ import type { UnifiedQuotaMetric } from '../../presentation/platformAccountPrese
 import { WorkspacePlatformStrip } from './WorkspacePlatformStrip';
 import type { WorkspaceHomeProps } from './WorkspaceHome';
 import { WorkspaceIdentity, WorkspaceMeter } from './WorkspaceAccountSummary';
-import { WorkspaceComparison, WorkspaceStatus } from './WorkspaceAccounts';
+import { WorkspaceComparison, WorkspaceStatus, useWorkspaceMeters } from './WorkspaceAccounts';
 import { WorkspaceActionMode } from './WorkspaceQuickAction';
 import { useWorkspaceCatalog, WorkspaceIcon } from './useWorkspaceCatalog';
 import { useWorkspace } from './WorkspaceProvider';
@@ -131,12 +131,12 @@ function CurrentAccount({ source, account, mask, onNavigate, codexService, empty
   );
 }
 
-function SwitchRow({ account, current, mask, onCompare }:  Pick<OverviewProps, 'mask'> & {
-  account: WorkspaceAccount; current?: WorkspaceAccount; onCompare?: () => void;
+function SwitchRow({ row, now, current, mask, onCompare }: Pick<OverviewProps, 'mask'> & {
+  row: ReturnType<typeof useWorkspaceMeters>['rows'][number]; now: number; current?: WorkspaceAccount; onCompare?: () => void;
 }) {
   const { t } = useTranslation();
   const { showAccounts } = useWorkspace();
-  const info = account.present();
+  const { account, info, meters } = row;
   const selectedKey = workspaceAccountKey(account);
   const tags = account.tags.map(mask).join(' · ');
   const hint = workspaceMessage(info.sublineText ?? '', mask);
@@ -152,8 +152,8 @@ function SwitchRow({ account, current, mask, onCompare }:  Pick<OverviewProps, '
           </span>
         </span>
         <span className="workspace-meters">
-          {info.quotaItems.length ? info.quotaItems.slice(0, 2).map(item =>
-            <WorkspaceMeter key={item.key} item={item} />) : t('dashboard.noData')}
+          {meters.length ? meters.map(({ item, reset }) =>
+            <WorkspaceMeter key={item.key} item={item} reset={reset} now={now} />) : t('dashboard.noData')}
         </span>
       </button>
       {current && (
@@ -206,6 +206,7 @@ export function WorkspaceOverview({ accounts, codexService, mask, pending, unava
   useEffect(() => {
     if (comparison && !comparing) setComparison(null);
   }, [comparison, comparing]);
+  const { rows, now } = useWorkspaceMeters(!showRelay && !comparing && active ? active.candidates : []);
   const events = workspaceResets(current, Date.now());
   const showPeers = showRelay ? current.length > 0 : active && !active.candidates.length
     && current.length > (active.current ? 1 : 0);
@@ -281,9 +282,9 @@ export function WorkspaceOverview({ accounts, codexService, mask, pending, unava
                   mask={mask} onClear={() => setComparison(null)} />
               ) : active.candidates.length ? (
                 <div className="workspace-candidate-list">
-                  {active.candidates.map(row => <SwitchRow key={workspaceAccountKey(row)}
-                    account={row} current={active.current} mask={mask} onCompare={activeKey ? () => {
-                      setComparison({ current: activeKey, candidate: workspaceAccountKey(row) });
+                  {rows.map(row => <SwitchRow key={workspaceAccountKey(row.account)}
+                    row={row} now={now} current={active.current} mask={mask} onCompare={activeKey ? () => {
+                      setComparison({ current: activeKey, candidate: workspaceAccountKey(row.account) });
                       flight.current?.scrollIntoView({ block: 'nearest' });
                     } : undefined} />)}
                 </div>
