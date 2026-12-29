@@ -117,6 +117,34 @@ impl Registry {
         if compact || stop.stopped() || progress.is_some_and(Progress::started) {
             return result;
         }
+        // A cold CLI may have returned only a temporary catalog. Keep the
+        // turn gate and the original account; retry once, never recursively.
+        if failure.code == catalog_selection::FETCH_FAILED
+            && failure.upstream_not_sent
+            && active.is_none()
+            && config.antigravity_source.is_none()
+            && !config.inline_summary
+            && body["previous_response_id"].is_null()
+            && independent_message(&protocol::input_items(body)?)
+            && owner_entry(&self.index.lock().unwrap_or_else(|e| e.into_inner()), &owner).is_none()
+        {
+            let Some(delay) = failure.retry_after else { return result };
+            if let Some(p) = progress {
+                p.phase(Phase::Waiting);
+            }
+            tracing::info!(target: "codex_api", delay_ms = delay.as_millis() as u64,
+                "[NativeAPI][workbuddy] catalog=cooldown_before_retry");
+            let mut shutdown = stop.clone();
+            tokio::select! {
+                biased;
+                _ = shutdown.wait() => return Err(super::super::lifecycle::stopping_error()),
+                _ = tokio::time::sleep(delay) => {}
+            }
+            return Box::pin(self.respond_once(
+                owner, config, body, stop, false, progress, false, active,
+            ))
+            .await;
+        }
         let lost_connection = matches!(
             failure.code,
             "workbuddy_prompt_failed"

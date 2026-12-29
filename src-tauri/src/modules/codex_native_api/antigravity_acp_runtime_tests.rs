@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "workbuddy_catalog_retry_tests.rs"]
+mod catalog_retry;
 #[path = "acp_tool_recovery_tests.rs"]
 mod tool_recovery;
 #[path = "acp_thread_history_tests.rs"]

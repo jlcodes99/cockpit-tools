@@ -8,6 +8,9 @@ const failureFile = path.join(profile, 'fixture-rpc-error.json');
 const rpcFailure = fs.existsSync(failureFile) ? JSON.parse(fs.readFileSync(failureFile, 'utf8')) : null;
 const acpLog = path.join(profile, 'antigravity-acp', 'log');
 const sessionId = 'fixture-session';
+const fetchPlan = path.join(profile, 'fixture-catalog.json');
+const fetchEvents = path.join(profile, 'fixture-catalog-events');
+const simulateFetch = workbuddy && fs.existsSync(fetchPlan);
 let delegatedTools = [];
 let receivedImage = false;
 let waitingForImage;
@@ -133,6 +136,19 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     case 'session/load':
     case 'session/resume': {
       sessionCwd = params.cwd;
+      if (simulateFetch) {
+        fs.appendFileSync(fetchEvents, method + '\n');
+        const plan = JSON.parse(fs.readFileSync(fetchPlan, 'utf8'));
+        if (plan.failures > 0) {
+          plan.failures--;
+          fs.writeFileSync(fetchPlan, JSON.stringify(plan));
+          fs.writeFileSync(path.join(profile, 'config-fetch-cooldown.json'),
+            JSON.stringify({ failedAt: Date.now() - plan.ageMs }));
+          const partial = settings();
+          partial.models.availableModels = [];
+          return answer(id, partial);
+        }
+      }
       if (method === 'session/new') writeState({ turns: 0, compactions: 0, toolCalls: 0 });
       if (method !== 'session/new' && (params.sessionId !== sessionId || !fs.existsSync(state))) {
         return send({ id, error: { code: -32002, message: 'Unknown session' } });
@@ -148,10 +164,14 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       notify('config_option_update', { configOptions: settings().configOptions });
       return answer(id, settings());
     case 'session/prompt': {
+      if (simulateFetch) fs.appendFileSync(fetchEvents, method + '\n');
       const stored = readState();
       const text = params.prompt[0].text;
       if (text.includes('legacy-tool-sentinel')) throw new Error('Recovered duplicate tool commentary');
       const prompt = text.split('End of historical conversation.\n\n').at(-1);
+      if (simulateFetch && prompt.includes('verify selected settings') && !prompt.includes('first instruction')) {
+        throw new Error('Catalog retry dropped the first instruction or moved it to history');
+      }
       if (prompt.includes('ordinary question fixture') || prompt.includes('scheduled probe')) {
         const manual = prompt.includes('ordinary question fixture');
         const expected = manual

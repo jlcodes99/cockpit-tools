@@ -831,6 +831,9 @@ impl Registry {
             }
             checkpoint
         };
+        // Inspect the original checkpoint before handoff/rebuild can filter it.
+        let new_conversation = previous_entry.is_none() && checkpoint.is_none()
+            && saved.is_none() && transfer_data.is_none() && !rebuild;
         let (cursors, mut resume_target) = pool::cursors(checkpoint.as_ref().filter(|_| !replacing), config, transfer_data.as_ref());
         let mut workspace_owner = checkpoint.as_ref().filter(|_| !transfer && !replacing)
             .and_then(|s| s.workspace_owner.clone());
@@ -975,6 +978,18 @@ impl Registry {
             .clone();
         let actor = match actor {
             Ok(actor) => actor,
+            Err(failure) if failure.code == catalog_selection::FETCH_FAILED
+                && failure.upstream_not_sent && new_conversation => {
+                // A failed first launch has no response, message, or tool IDs.
+                // Keeping it would turn the next attempt's earlier user messages
+                // into historical context and leave dead entries in the index.
+                let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+                if owner_entry(&index, &owner).is_some_and(|current| current.id == entry.id) {
+                    index.threads.remove(&(owner.caller_id.clone(), owner.thread_id.clone()));
+                    index.entries.remove(&entry.id);
+                }
+                return Err(failure);
+            }
             Err(mut failure) if bridge && !compact && pool::rejected(&failure) => {
                 self.reject_attempt(&entry, saved).await?;
                 if config.shared_pool { failure.code = "acp_pool_member_rejected"; }
@@ -1502,6 +1517,8 @@ impl Actor {
             )
         })?;
         let pid = child.id();
+        #[cfg(all(windows, test))]
+        let fixture_child = registry.upgrade().is_some_and(|reg| reg.antigravity_fixture);
         let mut stdin = child.stdin.take().ok_or_else(expired)?;
         let stdout = child.stdout.take().ok_or_else(expired)?;
         // WorkBuddy receives its token over stdin. Antigravity owns a short-lived OAuth profile.
@@ -1692,7 +1709,14 @@ impl Actor {
             let _ = monitor_actor.outgoing.try_send(
                 json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}),
             );
-            terminate_owned_child(&mut child, pid).await;
+            // The node fixture has no descendants. Use its owned handle even
+            // if it already exited; never look up a recycled Windows PID.
+            #[cfg(all(windows, test))]
+            let pid = if fixture_child {
+                let _ = child.start_kill();
+                None
+            } else { pid };
+            let exited = terminate_owned_child(&mut child, pid).await;
             writer.abort();
             reader.abort();
             let _ = writer.await;
@@ -1720,7 +1744,7 @@ impl Actor {
             }
             monitor_actor
                 .cleaned
-                .store(true, std::sync::atomic::Ordering::Release);
+                .store(exited, std::sync::atomic::Ordering::Release);
             if let Some(entry) = monitor_actor.entry.upgrade() {
                 pool::detach(&entry);
             }
@@ -1844,7 +1868,7 @@ impl Actor {
             "models":new["models"], "configOptions":new["configOptions"],
             "promptCapabilities":init["agentCapabilities"]["promptCapabilities"]
         }));
-        actor.configure_selection(&config.model, &config.effort).await?;
+        actor.configure_initial_selection(&config.model, &config.effort).await?;
         if let Some(entry) = actor.entry.upgrade().filter(|_| !antigravity) {
             actor.register_delegates(entry.catalog.delegate_definitions()).await?;
         }
@@ -3045,7 +3069,8 @@ impl Actor {
         if self.cleaned.load(std::sync::atomic::Ordering::Acquire) {
             return true;
         }
-        tokio::time::timeout(Duration::from_secs(5), notified).await.is_ok()
+        let _ = tokio::time::timeout(Duration::from_secs(5), notified).await;
+        self.cleaned.load(std::sync::atomic::Ordering::Acquire)
     }
 }
 
@@ -3751,7 +3776,7 @@ async fn observe_owned_leader_exit(child: &mut tokio::process::Child, _pid: Opti
     let _ = child.wait().await;
 }
 
-async fn terminate_owned_child(child: &mut tokio::process::Child, pid: Option<u32>) {
+async fn terminate_owned_child(child: &mut tokio::process::Child, pid: Option<u32>) -> bool {
     #[cfg(unix)]
     if let Some(pid) = pid.filter(|pid| *pid > 1 && child.id() == Some(*pid)) {
         let pid = pid as libc::pid_t;
@@ -3791,13 +3816,12 @@ async fn terminate_owned_child(child: &mut tokio::process::Child, pid: Option<u3
             let _ = tokio::time::timeout(Duration::from_secs(2), kill.status()).await;
         }
     }
-    if tokio::time::timeout(Duration::from_secs(2), child.wait())
-        .await
-        .is_err()
-    {
-        let _ = child.start_kill();
-        let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+    let grace = Duration::from_secs(2);
+    if matches!(tokio::time::timeout(grace, child.wait()).await, Ok(Ok(_))) {
+        return true;
     }
+    let _ = child.start_kill();
+    matches!(tokio::time::timeout(grace, child.wait()).await, Ok(Ok(_)))
 }
 
 fn cleanup_profile(profile: TempDir) {

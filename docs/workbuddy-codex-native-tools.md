@@ -33,6 +33,8 @@ Add source accounts separately to API Service to share them with other clients. 
 
 The shared API Service selects eligible accounts for the same platform, model and reasoning level within the caller’s API key scope. Automatic routing rotates new conversations among equally ranked accounts. An existing conversation prefers its original member. A dedicated instance continues to use only its configured account.
 
+If a new WorkBuddy conversation cannot fetch its model catalog, Cockpit waits for the CLI's remaining cooldown (up to 15 seconds) and retries initialization once with the same account, model and reasoning level. This requires a recent configuration failure, a closed first process and no prompt sent. A second fetch failure returns `503 workbuddy_catalog_fetch_failed` with a new retry interval. A model missing from a healthy catalog still fails immediately. This retry does not replay tool results or switch accounts.
+
 If the original account is unavailable or rejects a request for quota, rate or authorization reasons before output begins, the service can select another eligible member. A partial response, an unresolved tool result or unverifiable history can prevent automatic recovery.
 
 For a completed turn on the same platform, the gateway closes the old CLI and copies the current native conversation and its related files into the selected account’s isolated profile. It keeps the session ID and working directory. The new account can receive prior messages, attachments and tool activity. Login credentials, settings and live tool calls stay separate.
