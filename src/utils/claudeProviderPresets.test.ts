@@ -188,3 +188,26 @@ test("both MiniMax Claude Code catalogs offer M4", () => {
     assert.ok(preset?.modelCatalog?.includes("MiniMax-M4"));
   }
 });
+
+test("ZorixAI Claude Code preset maps dual endpoints and Claude 5.5 models", () => {
+  const preset = findClaudeApiProviderPresetById("zorixai");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.zorixai.cn", "https://zorixai.cn"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "claude-sonnet-5-5");
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_HAIKU_MODEL, "claude-haiku-5-5");
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_OPUS_MODEL, "claude-opus-5-5");
+  assert.deepEqual(preset.modelCatalog, ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]);
+});
+
+test("ZorixAI Claude Desktop preset maps desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("zorixai");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.zorixai.cn", "https://zorixai.cn"]);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
+  );
+});

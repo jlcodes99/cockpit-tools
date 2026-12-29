@@ -567,6 +567,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://brocod.ing",
     apiKeyUrl: "https://brocod.ing/keys",
   },
+  {
+    id: "zorixai",
+    name: "ZorixAI",
+    baseUrls: ["https://api.zorixai.cn/v1", "https://zorixai.cn/v1"],
+    modelCatalog: ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"],
+    website: "https://zorixai.cn",
+    apiKeyUrl: "https://zorixai.cn/keys",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {
