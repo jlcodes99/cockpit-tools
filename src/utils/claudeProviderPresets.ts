@@ -697,6 +697,17 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'zorixai',
+    name: 'ZorixAI',
+    baseUrls: ['https://api.zorixai.cn', 'https://zorixai.cn'],
+    website: 'https://zorixai.cn',
+    apiKeyUrl: 'https://zorixai.cn/keys',
+    extraEnv: modelEnv('claude-sonnet-5-5', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5',
+    }),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [

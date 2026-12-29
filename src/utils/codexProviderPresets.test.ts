@@ -326,3 +326,21 @@ test("Ark Agent Plan and Coding Plan keep distinct endpoints and default protoco
     assert.equal(codexProviderNeedsProtocolGateway({ api_base_url: baseUrl + "/" }), path === "coding");
   }
 });
+
+test("ZorixAI Codex preset uses dual endpoints and native Responses protocol", () => {
+  const preset = findCodexApiProviderPresetById("zorixai");
+  assert.ok(preset);
+  assert.equal(preset.name, "ZorixAI");
+  assert.deepEqual(preset.baseUrls, ["https://api.zorixai.cn/v1", "https://zorixai.cn/v1"]);
+  assert.deepEqual(preset.modelCatalog, [
+    "gpt-6.1-sol",
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6.3-astra",
+  ]);
+  for (const baseUrl of preset.baseUrls) {
+    assert.equal(findCodexApiProviderPresetByBaseUrl(baseUrl)?.id, "zorixai");
+    assert.equal(resolveCodexProviderCapabilityProfile({ baseUrl }).wireApi, "responses");
+    assert.equal(codexProviderNeedsProtocolGateway({ api_base_url: baseUrl }), false);
+  }
+});

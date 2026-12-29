@@ -939,6 +939,20 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       'claude-haiku-5.5',
     ),
   },
+  {
+    id: 'zorixai',
+    name: 'ZorixAI',
+    baseUrls: ['https://api.zorixai.cn', 'https://zorixai.cn'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://zorixai.cn',
+    apiKeyUrl: 'https://zorixai.cn/keys',
+    modelMappings: roleMappedRoutes(
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-haiku-5-5',
+    ),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {
