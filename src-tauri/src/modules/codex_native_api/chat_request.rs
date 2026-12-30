@@ -1,8 +1,7 @@
+use super::super::protocol_thinking as thinking;
 use super::{incompatible, invalid, ChatContext, ChatFlavor, ChatRequest, ServiceError};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
-#[path = "protocol_thinking.rs"]
-mod thinking;
 
 pub fn prepare_request(body: Value, flavor: ChatFlavor) -> Result<ChatRequest, ServiceError> {
     prepare(body, flavor, true)

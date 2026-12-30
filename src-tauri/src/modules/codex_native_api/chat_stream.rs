@@ -181,7 +181,7 @@ impl ChatStreamAdapter {
             .get(if tool.custom { "input" } else { "arguments" })
             .and_then(Value::as_str)
             .unwrap_or(if full { &tool.arguments } else { "" });
-        let mut suffix = if full {
+        let suffix = if full {
             value.strip_prefix(&tool.arguments).ok_or_else(|| {
                 upstream_error("Final tool arguments disagree with streamed arguments")
             })?

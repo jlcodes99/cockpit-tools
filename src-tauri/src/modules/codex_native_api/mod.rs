@@ -80,6 +80,7 @@ mod output_error;
 mod output_items;
 mod output_usage;
 pub(crate) mod overload;
+mod protocol_thinking;
 pub mod recovery;
 mod quota_exhaustion;
 pub mod rate_limits;
