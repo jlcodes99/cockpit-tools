@@ -1440,6 +1440,22 @@ pub(super) fn additional_tools(item: &Value) -> bool {
     item["type"] == "additional_tools" && item["tools"].is_array() && item.get("call_id").is_none()
 }
 
+fn opaque_agent_message(item: &Value) -> bool {
+    item["type"] == "agent_message"
+        && item.get("call_id").is_none()
+        && item["content"].as_array().is_some_and(|parts| {
+            !parts.is_empty()
+                && parts.iter().any(|p| p["type"] == "encrypted_content")
+                && parts.iter().all(|p| {
+                    (p["type"] == "input_text" && p["text"].is_string())
+                        || (p["type"] == "encrypted_content"
+                            && p["encrypted_content"]
+                                .as_str()
+                                .is_some_and(|s| !s.is_empty()))
+                })
+        })
+}
+
 pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
     // Tool schemas are checked individually, independent of the size of
     // the chat history. Retain the transport budget for the whole request.
@@ -1464,6 +1480,14 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
     let mut normalized = Vec::with_capacity(items.len());
     let antigravity = super::antigravity_acp::is_model(body);
     let acp = antigravity || super::workbuddy_delegate::is_workbuddy_model(body);
+    let last_turn = items.iter().rposition(|v| {
+        (v.get("type").is_none_or(|t| t == "message")
+            && matches!(v["role"].as_str(), Some("user" | "assistant"))
+            && !switch_notice(v))
+            || (v["type"] == "agent_message" && !opaque_agent_message(v))
+            || (acp && (automation_heartbeat(v).is_some() || thread_delegation(v).is_some()))
+            || v["type"] == "compaction"
+    });
     let mut superseded_rules_end = 0;
     for (index, original) in items.iter().enumerate() {
         if antigravity && additional_tools(original) {
@@ -1499,6 +1523,12 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         // Codex dispatches subagent tasks and follow-ups as AgentMessage.
         // Retain author/recipient for history identity, never infer a privileged role.
         if item["type"] == "agent_message" {
+            // Earlier non-ACP turns can leave opaque encrypted_content
+            // agent_message items in history. Skip them once superseded by a
+            // later turn instead of blocking replay or forwarding ciphertext.
+            if opaque_agent_message(&item) && last_turn.is_some_and(|last| index < last) {
+                continue;
+            }
             let parts = item["content"].as_array().ok_or_else(|| invalid("Missing agent message content"))?;
             if parts.is_empty() || parts.iter().any(|p| p["type"] != "input_text" || !p["text"].is_string())
                 || item.get("call_id").is_some()
@@ -2005,6 +2035,92 @@ mod client_input_tests {
         assert_eq!(items[0]["role"], "user");
         body["input"][0]["content"][1] = json!({"type":"encrypted_content","encrypted_content":"opaque"});
         assert!(input_items(&body).is_err());
+    }
+
+    #[test]
+    fn historical_encrypted_agent_messages_are_skipped_without_accepting_active_or_invalid_ones() {
+        let opaque = json!({
+            "type": "agent_message",
+            "author": "/root/worker",
+            "recipient": "/root",
+            "content": [
+                {"type": "input_text", "text": "Message Type: MESSAGE\nTask name: /root\nSender: /root/worker\nPayload:\n"},
+                {"type": "encrypted_content", "encrypted_content": "opaque-ciphertext"}
+            ]
+        });
+        let plain = json!({
+            "type": "agent_message",
+            "author": "/root/worker",
+            "recipient": "/root",
+            "content": [
+                {"type": "input_text", "text": "Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/worker\nPayload:\ndone"}
+            ]
+        });
+        let user = json!({"role": "user", "content": [{"type": "input_text", "text": "hi"}]});
+        let assistant = json!({"role": "assistant", "content": [{"type": "output_text", "text": "ok"}]});
+        let developer = json!({"role": "developer", "content": [{"type": "input_text", "text": "env"}]});
+        let switch = json!({"role": "assistant", "phase": "commentary", "id": "msg_cockpit_switch_1", "content": [{"type": "output_text", "text": "[Cockpit] switched"}]});
+        let tools = json!({"type": "additional_tools", "tools": []});
+        let reasoning = json!({"type": "reasoning", "summary": []});
+        let output = json!({"type": "function_call_output", "call_id": "c1", "output": "ok"});
+        let compaction = json!({"type": "compaction", "encrypted_content": "compacted"});
+        let heartbeat = json!({
+            "type": "function_call_output",
+            "namespace": "agent",
+            "name": "automation_run",
+            "output": "<heartbeat><instructions>probe</instructions></heartbeat>"
+        });
+
+        for model in ["antigravity/gemini-helium", "workbuddy/fixture-model"] {
+            let body = json!({"model": model, "input": [opaque, plain, assistant, developer, user]});
+            let items = input_items(&body).unwrap();
+            assert_eq!(items.len(), 4);
+            assert!(items.iter().all(|item| item["type"] != "agent_message"));
+            assert!(!serde_json::to_string(&items).unwrap().contains("opaque-ciphertext"));
+            assert_eq!(items[0]["role"], "user");
+            assert_eq!(items[0]["author"], "/root/worker");
+            assert_eq!(current_user_index(&items), Some(3));
+            let (history, turn) = recovery_turn(&items).unwrap();
+            assert_eq!(history.len(), 2);
+            assert_eq!(turn.len(), 2);
+        }
+
+        assert_eq!(input_items(&json!({"input": [opaque, user]})).unwrap().len(), 1);
+        assert_eq!(input_items(&json!({"input": [opaque, compaction]})).unwrap().len(), 1);
+        assert_eq!(
+            input_items(&json!({"model": "antigravity/gemini-helium", "input": [opaque, heartbeat]}))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(input_items(&json!({"model": "other/model", "input": [opaque, heartbeat]})).is_err());
+
+        for active in [
+            json!({"input": [user, opaque]}),
+            json!({"input": [user, opaque, developer]}),
+            json!({"input": [user, opaque, switch]}),
+            json!({"input": [user, opaque, tools]}),
+            json!({"input": [user, opaque, reasoning]}),
+            json!({"input": [user, opaque, opaque]}),
+            json!({"input": [user, opaque, output]}),
+        ] {
+            assert!(input_items(&active).is_err(), "expected rejection for {active}");
+        }
+
+        let mut with_call_id = opaque.clone();
+        with_call_id["call_id"] = json!("call_1");
+        let mut empty_cipher = opaque.clone();
+        empty_cipher["content"][1]["encrypted_content"] = json!("");
+        let mut non_string_cipher = opaque.clone();
+        non_string_cipher["content"][1]["encrypted_content"] = json!(123);
+        let mut extra_part = opaque.clone();
+        extra_part["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type": "input_image", "image_url": "https://example.com/a.png"}));
+        for invalid_history in [with_call_id, empty_cipher, non_string_cipher, extra_part] {
+            assert!(input_items(&json!({"input": [invalid_history, user]})).is_err());
+        }
     }
 
     #[test]
