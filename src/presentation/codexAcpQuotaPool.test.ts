@@ -70,9 +70,11 @@ test('cards, panels and details show the 5h sum even when credits are available'
       [ag('a', credits, 89), ag('b', credits, 95)], []);
     for (const props of [{ compact: 'service' }, { compact: 'panel' }, { open() {} }, {}]) {
       const html = renderToStaticMarkup(CodexAcpPoolQuota({ pool, ...props }));
-      const text = html.replace(/<[^>]*>/g, '');
-      assert.match(text, /Gemini \(5h\).*Total 184%/);
-      assert.doesNotMatch(text, /Average 92%/);
+      const reading = props.compact ? '</strong> Gemini (5h) Total 184%</span>'
+        : props.open ? '<span>Gemini (5h)</span><bdi>Total 184%</bdi>'
+        : '<b>Gemini (5h)</b><strong>Total 184%</strong>';
+      assert.ok(html.includes(reading), html);
+      assert.doesNotMatch(html, /Average 92%/);
     }
   }
 });
@@ -173,13 +175,21 @@ test('overview, service, pool panel and full details render separately labelled 
     [wb('a', 540.5)], asCli(cliMember('a', 100), cliMember('b', 15.3), cliMember('c', 0)));
   for (const props of [{ compact: 'service' }, { compact: 'panel' }, { open() {} }, {}]) {
     const html = renderToStaticMarkup(CodexAcpPoolQuota({ pool, ...props }));
-    assert.match(html.replace(/<[^>]*>/g, ''), /CLI.*115\.3.*3\/3.*Desktop.*540\.5.*1\/3/);
+    const assertRows = (markup: string, cli: string, covered: number, desktop: string) => {
+      const rows = markup.split('<bdi class="codex-wb-quota-source"');
+      assert.equal(rows.length, 3, 'expected exactly two visible credit readings');
+      const cliLabel = props.compact ? 'CLI' : 'CLI credits';
+      const desktopLabel = props.compact ? 'Desktop' : 'Desktop credits';
+      assert.ok(rows[1].includes(`<b>${cliLabel}</b><strong>${cli}</strong><small dir="ltr">(${covered}/3)</small></bdi>`), rows[1]);
+      assert.ok(rows[2].includes(`<b>${desktopLabel}</b><strong>${desktop}</strong><small dir="ltr">(1/3)</small></bdi>`), rows[2]);
+    };
+    assertRows(html, '115.3', 3, '540.5');
     assert.match(html, /3 of 3 reported/);
     assert.match(html, /1 of 3 reported/);
     assert.doesNotMatch(html, /655\.8|workbuddy-oauth:/);
     const pending = renderToStaticMarkup(CodexAcpPoolQuota({
       pool: { ...pool, credits: null, reported: 0, desktop: { credits: 0, reported: 1 } }, ...props,
-    })).replace(/<[^>]*>/g, '');
-    assert.match(pending, /CLI.*—.*0\/3.*Desktop.*0.*1\/3/);
+    }));
+    assertRows(pending, '—', 0, '0');
   }
 });
