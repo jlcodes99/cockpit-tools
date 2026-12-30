@@ -1,5 +1,5 @@
 use super::automation_protocol::{
-    AccountPlatform as Platform, Operation, Outcome, Reply, Request, CODEBUDDY_CN_CLI_TARGET,
+    AccountPlatform as Platform, CodexAccountImport, Operation, Outcome, Reply, Request, CODEBUDDY_CN_CLI_TARGET,
     VERSION,
 };
 use super::codebuddy_cli::{AccountRef, LaunchTarget, Region};
@@ -442,6 +442,143 @@ fn update_codex_groups(
     ))
 }
 
+fn import_group_id(selector: &str) -> Result<String, Failure> {
+    let snapshot = account_groups_store::store(account_groups_store::CODEX)
+        .and_then(|store| store.snapshot())
+        .map_err(Failure::host)?;
+    let groups = account_groups_store::parse_groups(&snapshot.data).map_err(Failure::host)?;
+    let index = resolve_codex_group_index(&groups, selector)?;
+    let id = groups[index]["id"]
+        .as_str()
+        .filter(|id| !id.is_empty() && id.trim() == *id)
+        .ok_or_else(codex_group_not_found)?;
+    if groups.iter().filter(|group| group["id"] == id).count() != 1 {
+        return Err(codex_group_name_ambiguous());
+    }
+    Ok(id.to_owned())
+}
+
+fn import_codex_accounts(request: CodexAccountImport) -> Result<Value, Failure> {
+    if !request.no_check {
+        return Err(Failure::new(
+            "online_check_unsupported",
+            "common.automation.operationFailed",
+        ));
+    }
+    if request.file_paths.is_empty() {
+        return Err(Failure::new(
+            "invalid_file",
+            "common.automation.operationFailed",
+        ));
+    }
+    let tags = normalize_codex_tag_list(request.tags)?;
+    let proxy = request
+        .proxy
+        .as_deref()
+        .map(super::codex_proxy_runtime::normalize_binding)
+        .transpose()
+        .map_err(|_| Failure::new("invalid_proxy", "common.automation.operationFailed"))?;
+    let group = request.group.as_deref().map(import_group_id).transpose()?;
+    let mode = codex_account::FileImportMode::Offline {
+        proxy: proxy.as_deref(),
+    };
+    let result = tokio::runtime::Handle::current()
+        .block_on(codex_account::import_from_files_with_mode(
+            request.file_paths,
+            mode,
+        ))
+        .map_err(|error| match error.as_str() {
+            "INVALID_IMPORT_FILE" => {
+                Failure::new("invalid_file", "common.automation.operationFailed")
+            }
+            "INVALID_IMPORT_CONTENT" => Failure::new(
+                "invalid_import_content",
+                "common.automation.operationFailed",
+            ),
+            _ => Failure::host(error),
+        })?;
+    let mut errors = Vec::new();
+    for failure in result.failed {
+        let code = match failure.error.as_str() {
+            "ONLINE_IMPORT_REQUIRED" => "online_import_required",
+            "INVALID_IMPORT_CONTENT" => "invalid_import_content",
+            codex_account::OFFLINE_IMPORT_DISK_FULL => "disk_full",
+            codex_account::OFFLINE_IMPORT_NOT_PROCESSED => "not_processed_disk_full",
+            codex_account::OFFLINE_IMPORT_PLAN_SAVE_FAILED => "plan_type_save_failed",
+            _ => "import_failed",
+        };
+        let source = failure.source.unwrap_or_default();
+        errors.push(json!({"stage": "import", "source": source, "code": code}));
+    }
+    let mut imported = Vec::new();
+    let mut ids = Vec::new();
+    let mut skipped = Vec::new();
+    let mut seen = HashSet::new();
+    let configured = |a: &crate::models::codex::CodexAccount| {
+        super::codex_account_proxy::has_effective_proxy(a, false)
+    };
+    for mut account in result.imported.into_iter().rev() {
+        if !seen.insert(account.id.clone()) {
+            skipped.push(json!({"id": account.id, "reason": "duplicate"}));
+            continue;
+        }
+        if let Some(url) = &proxy {
+            if !configured(&account) || account.egress_proxy_url.as_ref() != Some(url) {
+                match codex_account::update_account_egress_proxy(
+                    &account.id,
+                    Some(url.clone()),
+                    false,
+                ) {
+                    Ok(saved) => account = saved,
+                    Err(_) => errors.push(
+                        json!({"id": account.id, "stage": "proxy", "code": "proxy_save_failed"}),
+                    ),
+                }
+            }
+        }
+        if !tags.is_empty() && codex_account::tag_imported_account(&mut account, &tags).is_err() {
+            errors.push(json!({"id": account.id, "stage": "tags", "code": "tag_save_failed"}));
+        }
+        ids.push(account.id.clone());
+        imported.push(json!({
+            "id": account.id, "email": account.email, "tags": account.tags.as_deref().unwrap_or_default(),
+            "groupId": null, "proxyConfigured": configured(&account),
+        }));
+    }
+    imported.reverse();
+    ids.reverse();
+    skipped.reverse();
+    if !ids.is_empty() {
+        if let Some(id) = group {
+            let saved = update_codex_groups(|groups| {
+                if groups.iter().filter(|g| g["id"] == id).count() != 1 {
+                    return Err(codex_group_not_found());
+                }
+                require_codex_accounts(&ids)?;
+                add_codex_group_accounts(groups, &id, &ids)
+            });
+            match saved {
+                Ok(_) => {
+                    for row in &mut imported {
+                        row["groupId"] = json!(id);
+                    }
+                }
+                Err(error) => {
+                    errors.push(json!({"accountIds": ids, "stage": "group", "code": error.code}))
+                }
+            }
+        }
+        if let Some(app) = crate::get_app_handle() {
+            let _ = app.emit(
+                "accounts:changed",
+                json!({"platformId": "codex", "reason": "import"}),
+            );
+            let _ = super::tray::update_tray_menu(app);
+        }
+    }
+    Ok(json!({"imported": imported, "skipped": skipped, "errors": errors}))
+}
+
 pub(super) async fn handle(request: Request, authorized: bool) -> Reply {
     let outcome = if !authorized {
         Failure::new("unauthorized", "common.automation.unauthorized").outcome()
@@ -659,6 +796,11 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
                 .await
                 .map_err(Failure::pelican)?;
             Ok(json!(batch))
+        }
+        Operation::CodexAccountImport(request) => {
+            tokio::task::spawn_blocking(move || import_codex_accounts(request))
+                .await
+                .map_err(|error| Failure::host(error.to_string()))?
         }
         Operation::CodexAccountTagsUpdate {
             account_ids,
@@ -1137,6 +1279,212 @@ mod tests {
         normalize_codex_tag_list, remove_codex_group_accounts, resolve_codex_group_index, Failure,
     };
     use serde_json::json;
+
+    #[tokio::test]
+    async fn codex_account_import_validates_before_writing_and_stays_offline() {
+        use super::{account_groups_store, codex_account, execute, CodexAccountImport, Operation};
+        use crate::modules::{account_storage_tests, codex_quota_refresh_scheduler};
+        let Some(root) = account_storage_tests::isolated_data(concat!(
+            module_path!(),
+            "::codex_account_import_validates_before_writing_and_stays_offline"
+        )) else {
+            return;
+        };
+        let store = account_groups_store::store(account_groups_store::CODEX).unwrap();
+        store
+            .seed_json(
+                &json!([
+                    {"id": "g1", "name": "team", "accountIds": ["prior"]},
+                    {"id": "g2", "name": "same"}, {"id": "g3", "name": "same"}
+                ])
+                .to_string(),
+            )
+            .unwrap();
+        let file = root.join("one.json");
+        let sample =
+            codex_account::import_fixture("one@example.invalid", "A", "u", "org", "sample");
+        std::fs::write(&file, serde_json::to_vec(&sample).unwrap()).unwrap();
+        let proxy = format!(
+            "https://{}:{}@proxy.invalid",
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4()
+        );
+        let request = CodexAccountImport {
+            file_paths: vec![file.to_str().unwrap().into()],
+            no_check: true,
+            group: Some("team".into()),
+            tags: vec![" One ".into(), "one".into(), "two".into()],
+            proxy: Some(proxy.clone()),
+        };
+        let run = |params| execute(Operation::CodexAccountImport(params));
+        for (group, code) in [
+            ("missing", "group_not_found"),
+            ("same", "group_name_ambiguous"),
+        ] {
+            let mut invalid = request.clone();
+            invalid.group = Some(group.into());
+            assert_eq!(run(invalid).await.unwrap_err().code, code);
+        }
+        let unreadable = root.join("binary");
+        std::fs::write(&unreadable, [0xff]).unwrap();
+        for path in [
+            root.clone(),
+            root.join("missing"),
+            root.join("missing/file"),
+            unreadable,
+        ] {
+            let mut invalid = request.clone();
+            invalid.file_paths.push(path.to_str().unwrap().into());
+            assert_eq!(run(invalid).await.unwrap_err().code, "invalid_file");
+        }
+        let empty = root.join("empty.json");
+        std::fs::write(&empty, "[]").unwrap();
+        let mut invalid = request.clone();
+        invalid.file_paths.push(empty.to_str().unwrap().into());
+        assert_eq!(
+            run(invalid).await.unwrap_err().code,
+            "invalid_import_content"
+        );
+        let mut invalid = request.clone();
+        invalid.file_paths.clear();
+        assert_eq!(run(invalid).await.unwrap_err().code, "invalid_file");
+        let mut invalid = request.clone();
+        invalid.no_check = false;
+        assert_eq!(
+            run(invalid).await.unwrap_err().code,
+            "online_check_unsupported"
+        );
+        let mut invalid = request.clone();
+        invalid.tags.push("x".repeat(21));
+        assert_eq!(run(invalid).await.unwrap_err().code, "invalid_tag");
+        let mut invalid = request.clone();
+        invalid.proxy = Some(format!("{proxy}/invalid"));
+        let error = run(invalid).await.unwrap_err();
+        assert_eq!(error.code, "invalid_proxy");
+        assert!(!serde_json::to_string(&error.outcome())
+            .unwrap()
+            .contains(&proxy));
+        assert!(codex_account::list_accounts_checked().unwrap().is_empty());
+
+        let result = run(request.clone()).await.unwrap();
+        assert!(!result.to_string().contains(&proxy));
+        let id = result["imported"][0]["id"].as_str().unwrap();
+        assert_eq!(
+            result,
+            json!({
+                "imported": [{"id": id, "email": "one@example.invalid", "groupId": "g1",
+                              "tags": ["one", "two"], "proxyConfigured": true}],
+                "skipped": [], "errors": []
+            })
+        );
+        let saved = codex_account::load_account_checked(id).unwrap().unwrap();
+        assert_eq!(saved.tags.unwrap(), ["one", "two"]);
+        assert!(saved
+            .egress_proxy_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with(&proxy)));
+        assert!(saved.quota.is_none() && saved.quota_error.is_none());
+        assert_eq!(store.groups_for_member(id).unwrap()[0]["id"], "g1");
+        assert_eq!(store.groups_for_member("prior").unwrap()[0]["id"], "g1");
+
+        let other = root.join("two.json");
+        std::fs::write(
+            &other,
+            r#"[{"email":"draft@example.invalid","authorization_status":"pending"},"unresolved"]"#,
+        )
+        .unwrap();
+        let mut mixed = request;
+        mixed.file_paths.push(other.to_str().unwrap().into());
+        mixed.file_paths.push(file.to_str().unwrap().into());
+        mixed.tags = vec!["extra".into()];
+        let result = run(mixed).await.unwrap();
+        assert_eq!(
+            result["skipped"],
+            json!([{"id": id, "reason": "duplicate"}])
+        );
+        // Results follow input order: the draft (2:1) precedes the last copy of `one.json` (3:1).
+        assert_eq!(result["imported"][0]["email"], "draft@example.invalid");
+        assert_eq!(result["imported"][1]["id"], id);
+        assert_eq!(
+            result["imported"][1]["tags"],
+            json!(["one", "two", "extra"])
+        );
+        assert_eq!(result["errors"][0]["code"], "online_import_required");
+        assert_eq!(result["errors"][0]["source"], "2:2");
+        assert_eq!(result["errors"][1]["stage"], "proxy");
+        assert!(!result.to_string().contains(&proxy));
+        assert_eq!(codex_quota_refresh_scheduler::scheduled_refresh_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn codex_account_import_keeps_input_order_without_desktop_progress() {
+        use super::{codex_account, execute, CodexAccountImport, Operation};
+        use crate::modules::account_storage_tests;
+        let Some(root) = account_storage_tests::isolated_data(concat!(
+            module_path!(),
+            "::codex_account_import_keeps_input_order_without_desktop_progress"
+        )) else {
+            return;
+        };
+        let write = |name: &str, value: serde_json::Value| {
+            let path = root.join(name);
+            std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let early = codex_account::import_fixture("mix@example.invalid", "W", "u", "org", "early");
+        let late = codex_account::import_fixture("mix@example.invalid", "W", "u", "org", "late");
+        // Earlier file: access_token only. Later file: complete tokens for the same account.
+        let access_only = write("a.json", json!([{"access_token": early.access_token}]));
+        let complete = write("b.json", serde_json::to_value(&late).unwrap());
+        let progress = codex_account::file_import_progress_event_count();
+        let result = codex_account::import_from_files_with_mode(
+            vec![access_only, complete.clone()],
+            codex_account::FileImportMode::Offline { proxy: None },
+        )
+        .await
+        .unwrap();
+        assert!(result.failed.is_empty());
+        assert_eq!(result.imported.len(), 2);
+        let id = result.imported[1].id.clone();
+        assert_eq!(result.imported[0].id, id);
+        let saved = codex_account::load_account_checked(&id).unwrap().unwrap();
+        assert_eq!(saved.tokens.access_token, late.access_token);
+        assert_eq!(saved.tokens.id_token, late.id_token);
+        assert_eq!(saved.tokens.refresh_token.as_deref(), Some("late"));
+        // Offline imports never reuse the desktop progress event for `1:1` style sources.
+        assert_eq!(codex_account::file_import_progress_event_count(), progress);
+        codex_account::import_from_files(vec![complete.clone()])
+            .await
+            .unwrap();
+        assert_eq!(
+            codex_account::file_import_progress_event_count(),
+            progress + 1
+        );
+
+        let other = codex_account::import_fixture("other@example.invalid", "V", "v", "org", "o");
+        let other = write("c.json", serde_json::to_value(&other).unwrap());
+        let request = CodexAccountImport {
+            file_paths: vec![complete.clone(), other.clone(), complete, other],
+            no_check: true,
+            group: None,
+            tags: Vec::new(),
+            proxy: None,
+        };
+        let result = execute(Operation::CodexAccountImport(request))
+            .await
+            .unwrap();
+        let imported = result["imported"].as_array().unwrap();
+        let (first, second) = (&imported[0]["id"], &imported[1]["id"]);
+        assert_eq!(imported[0]["email"], "mix@example.invalid");
+        assert_eq!(
+            result["skipped"],
+            json!([
+                {"id": first, "reason": "duplicate"},
+                {"id": second, "reason": "duplicate"}
+            ])
+        );
+        assert_eq!(result["errors"], json!([]));
+    }
 
     fn mapped(error: &str) -> (String, &'static str) {
         let failure = Failure::pelican(error.to_owned());
