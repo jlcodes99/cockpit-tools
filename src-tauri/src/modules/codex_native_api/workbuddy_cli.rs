@@ -13,6 +13,9 @@ use crate::models::codex_local_access::{
 #[path = "workbuddy_cli_health.rs"]
 mod health;
 use health::Activity;
+#[path = "workbuddy_cli_credits.rs"]
+pub(crate) mod credits;
+pub(crate) use credits::credit_status;
 use serde::Deserialize;
 
 #[path = "workbuddy_cli_identity.rs"]
@@ -39,6 +42,8 @@ struct Profile {
     profile_home: PathBuf,
     #[serde(skip)]
     activity: Arc<Activity>,
+    #[serde(skip)]
+    credits: credits::CreditState,
 }
 
 #[derive(Deserialize)]
@@ -72,7 +77,7 @@ pub(crate) struct Binding {
     pub(super) node: PathBuf,
     pub(super) entry: PathBuf,
     pub(super) home: PathBuf,
-    subject: String,
+    pub(super) subject: String,
     pub(crate) activity: Arc<Activity>,
 }
 
@@ -131,6 +136,7 @@ fn parse_config(data: &[u8]) -> Result<Config, Setup> {
                 member_id,
                 profile_home,
                 activity: Default::default(),
+                credits: Default::default(),
             }],
         },
     };
@@ -289,6 +295,16 @@ pub(super) fn check_launch(binding: &Binding) -> Result<(), ServiceError> {
     Ok(())
 }
 
+impl Profile {
+    fn generation(&self, subject: &str) -> String {
+        let scope = serde_json::json!([self.member_id, subject, self.profile_home]);
+        format!(
+            "{GENERATION_PREFIX}{}",
+            crate::modules::codex_local_access::workbuddy_delegate_hash(&scope.to_string())
+        )
+    }
+}
+
 impl Installation {
     fn profile(&self, member: &str) -> Option<&Profile> {
         self.config.profiles.iter().find(|p| p.member_id == member)
@@ -323,11 +339,7 @@ impl Installation {
         if !self.config.node_path.is_file() || check_package(&self.config.package_dir).is_err() {
             return Err(Setup::MissingCli);
         }
-        let scope = serde_json::json!([profile.member_id, subject, profile.profile_home]);
-        let generation = format!(
-            "{GENERATION_PREFIX}{}",
-            crate::modules::codex_local_access::workbuddy_delegate_hash(&scope.to_string())
-        );
+        let generation = profile.generation(&subject);
         Ok(Arc::new(Binding {
             member_id: profile.member_id.clone(),
             generation,
@@ -398,6 +410,9 @@ pub(crate) fn status(
                 member_id: id.clone(),
                 in_pool,
                 setup_error,
+                credits: profile
+                    .credits
+                    .view(profile, chrono::Utc::now().timestamp_millis()),
             });
         }
     }

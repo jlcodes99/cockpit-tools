@@ -1,0 +1,79 @@
+.wb-cli-credit {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+
+.wb-cli-credit-heading,
+.wb-cli-credit-value,
+.wb-cli-credit-refresh,
+.wb-cli-credit-warning,
+.wb-cli-credit-soon {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.wb-cli-credit-heading { justify-content: space-between; }
+.wb-cli-credit-heading > span { flex: 1 1 100px; font-weight: 600; }
+.wb-cli-credit-heading > .wb-cli-credit-refresh { flex-shrink: 0; }
+.wb-cli-credit .wb-cli-credit-refresh {
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 6px;
+  min-height: 26px;
+  color: var(--text-info);
+  font: inherit;
+  font-weight: 600;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.wb-cli-credit-refresh:hover { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+.wb-cli-credit-refresh:disabled { color: var(--text-secondary); cursor: wait; }
+.wb-cli-credit-refresh:focus-visible,
+.wb-cli-desktop-credits > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.wb-cli-credit-value > strong { font-size: 24px; line-height: 1.22; color: var(--text-primary); }
+.wb-cli-credit.is-compact .wb-cli-credit-value > strong { font-size: 18px; }
+.wb-cli-credit-soon {
+  gap: 4px;
+  border-radius: 12px;
+  padding: 2px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-caution);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+.wb-cli-credit-time, .wb-cli-credit-none { font-size: 12px; }
+.wb-cli-credit-warning {
+  flex-wrap: nowrap;
+  gap: 5px;
+  color: var(--text-caution);
+}
+.wb-cli-credit svg { flex-shrink: 0; }
+.wb-cli-desktop-credits {
+  min-width: 0;
+  padding-block-start: 5px;
+  border-block-start: 1px solid var(--border-light);
+  color: var(--text-secondary);
+}
+.wb-cli-desktop-credits > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.wb-cli-desktop-credits[open] > summary { margin-block-end: 6px; }
+.workbuddy-accounts-page .wb-cli-desktop-credits .workbuddy-credit-balance-value strong { font-size: 16px; }

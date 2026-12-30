@@ -65,7 +65,7 @@ pub(super) fn prepare(
     })
 }
 
-fn command(
+pub(super) fn command(
     binding: &Binding,
     workspace: &Path,
     temp: &Path,

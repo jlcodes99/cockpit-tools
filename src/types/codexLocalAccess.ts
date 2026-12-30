@@ -709,6 +709,21 @@ export interface CodexServiceMemberAccess {
   paused: boolean;
 }
 
+export interface WorkbuddyCliCredits {
+  remaining: number | null;
+  expiring24h: number | null;
+  nextExpiryAt: number | null;
+  updatedAt: number | null;
+  stale: boolean;
+  refreshing: boolean;
+  error: string | null;
+}
+
+export interface WorkbuddyCliCreditRow {
+  memberId: string;
+  credits: WorkbuddyCliCredits;
+}
+
 export interface CodexLocalAccessState {
   projectStateDeferred?: boolean;
   terminalLaunchError?: string;
@@ -719,7 +734,7 @@ export interface CodexLocalAccessState {
     version: string | null;
     setupError: string | null;
     /** In the same order as the local CLI sign-in entries. */
-    members?: Array<{ memberId: string; inPool: boolean; setupError: string | null }>;
+    members?: Array<{ memberId: string; inPool: boolean; setupError: string | null; credits?: WorkbuddyCliCredits | null }>;
   } | null;
   collection: CodexLocalAccessCollection | null;
   /** Logical source identity is separate from the credential endpoint. */

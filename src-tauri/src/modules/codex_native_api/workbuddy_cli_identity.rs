@@ -37,7 +37,7 @@ struct PersonalAccount {
     enterprise_id: Option<Value>,
 }
 
-fn check(buf: &[u8], expected: &str) -> &'static str {
+pub(in super::super) fn check(buf: &[u8], expected: &str) -> &'static str {
     let Ok(Response {
         result: Some(identity),
         error: false,

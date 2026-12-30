@@ -4,9 +4,10 @@
 
 The optional Windows build can keep multiple **personal** WorkBuddy logins
 available at once. Each member signs in separately using Tencent's CLI. The
-regular build does not read this configuration. The WorkBuddy account page
-and its quota checks still use the desktop login; the API Service panel shows
-profile setup, membership and observed failures, not a live sign-in guarantee.
+regular build does not read this configuration. Desktop sign-in, check-in and
+desktop billing details still use the desktop login. The independent CLI
+balance is shown separately on WorkBuddy cards and in Codex API Service.
+The configured count describes local setup, not a remote sign-in guarantee.
 
 1. Keep the app, Node.js, `@tencent-ai/codebuddy-code@2.192.0` and profile
    directories private. Use a different absolute home for each account. Do not
@@ -47,14 +48,54 @@ profile setup, membership and observed failures, not a live sign-in guarantee.
 In Auto mode, new sessions favor a less busy member within the same priority
 tier; ties retain the existing rotation. Other strategies, including
 earliest-expiry-first, keep their configured order even if another login is
-less busy. A saturated member can be skipped before dispatch. A continuation, compaction or tool reply stays with its
-original CLI login. Never migrate a CLI conversation or replay a sent
+less busy. A saturated member can be skipped before dispatch. A continuation,
+compaction or tool reply stays with its original CLI login. Never migrate a CLI conversation or replay a sent
 prompt on another account. If its owner is unavailable, restore that account
 or open a new conversation. An observed account-specific quota rejection
 temporarily sidelines that member for new requests. A missing or mismatched
 login cannot use a desktop credential or a peer's profile. After signing in
 again, explicitly refresh that member's model catalog or restart the preview.
 Changing profile paths or the list of bindings requires a restart.
+
+### CLI credits and earliest-expiry routing
+
+Use the refresh control beside **CLI credits** on a bound personal account,
+not the desktop sign-in button. The preview shows remaining credits, the
+amount expiring within 24 hours, the earliest known expiry and the last
+successful check. A missing itemized response does not imply zero expiring
+credits. CLI balances are observations, not a running subtraction of model
+receipts. Ordinary desktop operations and the independent CLI can have
+different login states.
+
+- On startup and on the existing WorkBuddy full refresh cycle, the preview
+  checks active shared members serially. It respects disabled auto-refresh;
+  the automatic minimum interval is five minutes. Manual checks are
+  single-account and coalesced for 15 seconds. No billing request is made
+  on the model dispatch path.
+- The independent query starts a bounded private metadata process, verifies
+  the configured personal identity and uses only its transient, in-memory
+  authorization for the existing Tencent HTTPS billing endpoints. It does not
+  read or update login files, start a conversation or send a model prompt.
+  Account responses stay out of the conversation RPC cache, frontend and
+  logs. Only amounts, times and public status indicators reach the cards.
+- In CodeBuddy Code 2.192.0, ACP `quota/status` returned method-not-found
+  (`-32601`). The identity extension and billing response are version-specific.
+  Recheck both when upgrading. Billing authorization failure stops the sweep
+  and holds automatic retries for that profile until a manual recheck or
+  restart. A billing failure alone does not revoke inference or trigger login.
+- Observations are in memory only. After a failed check, the last successful
+  balance is marked stale. A changed identity suppresses the old balance.
+  Fresh data is not used past a known expiry or the observation lifetime
+  (two refresh periods, at least 30 minutes; one hour in manual-only mode).
+  A healthy desktop snapshot may supply initial routing data before the
+  first CLI observation.
+- For earliest-expiry-first, each positive, unexpired reward or add-on lot
+  contributes its real deadline. The earliest usable lot ranks the member;
+  monthly refresh times and exhausted packages do not. Existing key scopes,
+  member priorities, model restrictions, limits and conversation ownership
+  still apply. The provider decides which credits to debit within an account.
+
+### Operations and verification
 
 Local file and shell actions are delegated to the client. Native web search
 is allowed only for eligible client requests. The preview keeps its own
@@ -72,6 +113,13 @@ stall in `enableCompileCache()` before the first ACP handshake. This opt-out
 keeps per-thread scratch directories and the original startup deadline.
 
 The offline tests use local Node fixtures and temporary loopback gateways.
+For a separately approved, read-only check, use a test configuration with
+exactly one matching personal member. Set `COCKPIT_WB_CLI_BILLING` to
+`check-native-quota-only` for `cli_billing_native_method_one_profile`, or
+`verify-one-personal-profile` for `cli_credits_live_one_account_only`.
+The latter calls the billing service but sends no model messages. Stop on
+an authorization error. Never log or export the private CLI reply.
+
 The ignored tests require explicit authorization, `COCKPIT_WB_CLI_LIVE=1`,
 an absolute `COCKPIT_WB_CLI_TEST_CONFIG` and an isolated Cockpit data directory
 with matching account identity summaries. Run individual tests only.

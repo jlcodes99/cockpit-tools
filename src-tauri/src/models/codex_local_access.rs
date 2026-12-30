@@ -1992,6 +1992,32 @@ pub struct WorkbuddyCliMemberStatus {
     pub member_id: String,
     pub in_pool: bool,
     pub setup_error: Option<&'static str>,
+    pub credits: WorkbuddyCliCredits,
+}
+
+/// Only numeric billing facts, observation time and a public error category
+/// leave the Rust process. The desktop OAuth account is a separate source.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliCredits {
+    /// Authentication failures on the inference channel affect eligibility;
+    /// a billing-only permission denial does not.
+    #[serde(skip)]
+    pub login_unavailable: bool,
+    pub remaining: Option<f64>,
+    pub expiring_24h: Option<f64>,
+    pub next_expiry_at: Option<i64>,
+    pub updated_at: Option<i64>,
+    pub stale: bool,
+    pub refreshing: bool,
+    pub error: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliCreditRow {
+    pub member_id: String,
+    pub credits: WorkbuddyCliCredits,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

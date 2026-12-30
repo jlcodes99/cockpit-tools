@@ -47,6 +47,8 @@ mod native_tools;
 mod catalog_selection;
 #[path = "workbuddy_cli_process.rs"]
 mod cli_process;
+#[path = "workbuddy_cli_billing.rs"]
+pub(super) mod cli_billing;
 
 const LAUNCHER: &str = include_str!("workbuddy_delegate_launcher.cjs");
 const MAX_INDEX_ENTRIES: usize = 4096;

@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { deferred, loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
 import { acpRuntimeIssue, acpRuntimeMembers } from '../../utils/acpRuntime';
-import type { CodexLocalAccessState } from '../../types/codexLocalAccess';
+import type { CodexLocalAccessState, WorkbuddyCliCredits } from '../../types/codexLocalAccess';
+
+const creditImports = {
+  '../../hooks/useWorkbuddyCliCredits': {
+    useWorkbuddyCliCredits: () => ({ lookup: (_: string, seed?: WorkbuddyCliCredits) => seed }),
+  },
+  '../workbuddy/WorkbuddyCliCreditSummary': {
+    WorkbuddyCliCreditSummary: ({ credits }: { credits: WorkbuddyCliCredits }) => 'CLI credits: ' + credits.remaining,
+  },
+};
 
 test('runtime advice is scoped to the affected platforms and active members', () => {
   assert.deepEqual(acpRuntimeMembers(['antigravity-oauth:a','workbuddy-oauth:b','workbuddy-oauth:c','other'],['antigravity-oauth:a']),['workbuddy']);
@@ -24,6 +33,7 @@ test('standalone WorkBuddy shows the bound nickname or a setup warning, not a de
 
   const accounts = [{ id: 'other', nickname: 'Other' }, { id: 'bound', nickname: 'Example' }];
   const ui = loadHookModule(new URL('./WorkbuddyCliBadge.tsx', import.meta.url), {
+    ...creditImports,
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '../../stores/useWorkbuddyAccountStore': {
       useWorkbuddyAccountStore: (select: (store: { accounts: typeof accounts }) => unknown) => select({ accounts }),
@@ -63,6 +73,7 @@ test('standalone CLI reports each numbered member without exposing account IDs, 
   const translate = (key: string, values?: { ready: number; total: number }) =>
     values ? `${key} ${values.ready}/${values.total}` : key;
   const ui = loadHookModule(new URL('./WorkbuddyCliBadge.tsx', import.meta.url), {
+    ...creditImports,
     'react-i18next': { useTranslation: () => ({ t: translate }) },
     '../../stores/useWorkbuddyAccountStore': {
       useWorkbuddyAccountStore: (select: (store: { accounts: typeof accounts }) => unknown) => select({ accounts }),
@@ -96,6 +107,14 @@ test('standalone CLI reports each numbered member without exposing account IDs, 
   assert.match(single, /N\*\*\*/);
   assert.match(single, /workbuddyCli\.loginHint/);
   assert.doesNotMatch(single, /<details|workbuddy-oauth/);
+  const credits: WorkbuddyCliCredits = {
+    remaining: 10.23, expiring24h: 2, nextExpiryAt: 10, refreshing: false, stale: false, updatedAt: 1, error: null,
+  };
+  const current = render([{ ...rows[0], credits }]);
+  assert.match(current, /<details.*CLI credits: 10.23/);
+  assert.doesNotMatch(current, /workbuddy-oauth/);
+  const both = render([{ ...rows[0], credits }, { ...rows[1], credits: { ...credits, remaining: 0 } }]);
+  assert.match(both, /#1.*CLI credits: 10.23.*#2.*CLI credits: 0/);
 });
 
 test('API checks do not block rendering, and a late response cannot undo a successful recheck', async () => {

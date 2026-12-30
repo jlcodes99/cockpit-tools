@@ -205,13 +205,15 @@
 .codex-workbuddy-members ul {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
-  gap: 6px 16px;
+  gap: 14px 20px;
   margin: 6px 0;
-  padding: 8px 0;
+  padding: 10px 0;
   border-block: 1px solid var(--codex-api-border-soft);
 }
 
-.codex-workbuddy-members bdi { color: var(--text-primary); font-weight: 600; }
+.codex-workbuddy-members li { align-content: start; }
+.codex-workbuddy-members li > bdi { color: var(--text-primary); font-weight: 600; }
+.codex-workbuddy-members li > .wb-cli-credit { flex: 1 0 100%; }
 .codex-workbuddy-member-number { font-variant-numeric: tabular-nums; }
 .codex-workbuddy-members p { margin: 0; }
 

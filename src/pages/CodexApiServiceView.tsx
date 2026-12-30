@@ -353,7 +353,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
   const cliStatus = state?.workbuddyCli && (
     <WorkbuddyCliBadge source={state.workbuddyCli} paused={collection?.pausedAccountIds} mask={maskAccountText} />
   );
-  const multiCli = (state?.workbuddyCli?.members?.length ?? 0) > 1;
+  const multiCli = (state?.workbuddyCli?.members?.length ?? 0) > 1 || !!state?.workbuddyCli?.members?.[0]?.credits;
   return (
     <div className="codex-api-service-page" data-section={activeTab}>
       <AccountPageHeader platform={currentPlatformId} pages={serviceTabs.map(tab => ({

@@ -16,6 +16,20 @@ pub async fn list_workbuddy_accounts() -> Result<Vec<WorkbuddyAccount>, String> 
 }
 
 #[tauri::command]
+pub async fn get_workbuddy_cli_credit_status(
+) -> Result<Vec<crate::models::codex_local_access::WorkbuddyCliCreditRow>, String> {
+    tokio::task::spawn_blocking(crate::modules::codex_native_api::workbuddy_cli::credits::rows)
+        .await.map_err(|_| "WORKBUDDY_CLI_STATUS_UNAVAILABLE".to_string())
+}
+
+#[tauri::command]
+pub async fn refresh_workbuddy_cli_credits(
+    member_id: String,
+) -> Result<crate::models::codex_local_access::WorkbuddyCliCreditRow, String> {
+    crate::modules::codex_native_api::workbuddy_cli::credits::manual(member_id).await
+}
+
+#[tauri::command]
 pub async fn get_workbuddy_credit_packages(
     account_id: String,
     package_codes: Vec<String>,
@@ -188,6 +202,7 @@ pub async fn refresh_workbuddy_token(
 
 #[tauri::command]
 pub async fn refresh_all_workbuddy_tokens(app: AppHandle) -> Result<i32, String> {
+    crate::modules::codex_native_api::workbuddy_cli::credits::schedule();
     let started_at = Instant::now();
     logger::log_info("[WorkBuddy Command] 手动批量刷新开始");
 

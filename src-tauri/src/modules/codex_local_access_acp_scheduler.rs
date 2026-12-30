@@ -33,15 +33,73 @@ fn acp_notice_windows(model: &str) -> &'static [&'static str] {
 }
 
 fn read_acp_metrics(member: &str, model: &str) -> Option<NativeMemberMetrics> {
-    use crate::modules::{
-        account, automation::workbuddy_credits, t3code_provider_bindings as bindings,
-        workbuddy_account,
-    };
     let (platform, id) = member.split_once(':')?;
     if !antigravity_acp_model_id(id) || id.contains(['/', ':']) {
         return None;
     }
     let wb = platform == "workbuddy-oauth";
+    let now = now_ms();
+    let desktop = desktop_acp_metrics(member, model, id, wb, now);
+    // The independent login can refresh, expire or fail without changing
+    // the desktop account file. Overlay that observation after the cache.
+    if wb {
+        if let Some(cli) = native_api::workbuddy_cli::credit_status(member, now) {
+            return Some(apply_cli_metrics(desktop.unwrap_or_default(), &cli, now));
+        }
+    }
+    desktop
+}
+
+fn apply_cli_metrics(
+    mut metrics: NativeMemberMetrics,
+    cli: &crate::models::codex_local_access::WorkbuddyCliCredits,
+    now: i64,
+) -> NativeMemberMetrics {
+    if cli.updated_at.is_none() && !cli.login_unavailable {
+        return metrics;
+    }
+    let balance = acp_pool_quota::current_cli_balance(cli);
+    metrics.quota = balance.map(|n| (n * 100.0).round() as i32);
+    metrics.expiry = cli
+        .next_expiry_at
+        .filter(|end| *end > now && balance.is_some_and(|amount| amount > 0.0));
+    metrics
+}
+
+fn workbuddy_desktop_metrics(
+    source: &crate::models::workbuddy::WorkbuddyAccount,
+    now: i64,
+) -> NativeMemberMetrics {
+    use crate::modules::{automation::workbuddy_credits, t3code_provider_bindings as bindings};
+    let mut metrics = NativeMemberMetrics {
+        plan: acp_plan_rank(bindings::extensions::workbuddy_plan(source, false)),
+        ..Default::default()
+    };
+    if source.quota_query_last_error.is_some() || acp_pool_quota::desktop_unavailable(source, now) {
+        return metrics;
+    }
+    let balance = workbuddy_credits::read(source, now);
+    metrics.quota = balance
+        .remaining_credits
+        .map(|n| (n * 100.0).round() as i32);
+    metrics.expiry = balance.expirations.first().map(|lot| lot.0);
+    metrics.reset = balance
+        .packages
+        .iter()
+        .find(|p| p.group == Some("planBase"))
+        .and_then(|p| p.reset_at_ms)
+        .map(|ms| ms / 1000);
+    metrics
+}
+
+fn desktop_acp_metrics(
+    member: &str,
+    model: &str,
+    id: &str,
+    wb: bool,
+    now: i64,
+) -> Option<NativeMemberMetrics> {
+    use crate::modules::{account, t3code_provider_bindings as bindings, workbuddy_account};
     let path = if wb {
         workbuddy_account::resolve_account_file_path(id).ok()?
     } else {
@@ -49,36 +107,36 @@ fn read_acp_metrics(member: &str, model: &str) -> Option<NativeMemberMetrics> {
     };
     let metadata = std::fs::metadata(path).ok()?;
     let stamp = (metadata.modified().ok()?, metadata.len());
-    type MetricsCache =
-        HashMap<(String, String), ((std::time::SystemTime, u64), NativeMemberMetrics)>;
+    struct CachedMetrics {
+        stamp: (std::time::SystemTime, u64),
+        valid_until_ms: Option<i64>,
+        metrics: NativeMemberMetrics,
+    }
+    type MetricsCache = HashMap<(String, String), CachedMetrics>;
     static CACHE: std::sync::LazyLock<Mutex<MetricsCache>> =
         std::sync::LazyLock::new(Default::default);
     let key = (
         member.to_owned(),
         if wb { String::new() } else { model.to_owned() },
     );
-    if let Some((version, metrics)) = CACHE.lock().ok()?.get(&key) {
-        if *version == stamp {
-            return Some(*metrics);
+    if let Some(cached) = CACHE.lock().ok()?.get(&key) {
+        if cached.stamp == stamp && cached.valid_until_ms.is_none_or(|end| end > now) {
+            return Some(cached.metrics);
         }
     }
+    let mut valid_until_ms = None;
     let metrics = if wb {
         let source = workbuddy_account::load_account(id)?;
-        let balance = workbuddy_credits::read(&source, now_ms());
-        let base = balance
-            .packages
-            .iter()
-            .find(|p| p.group == Some("planBase"));
-        NativeMemberMetrics {
-            plan: acp_plan_rank(bindings::extensions::workbuddy_plan(&source, false)),
-            quota: balance
-                .remaining_credits
-                .filter(|_| source.quota_query_last_error.is_none())
-                .map(|n| (n * 100.0).round() as i32),
-            expiry: base.and_then(|p| p.expires_at_ms),
-            weekly_reset: None,
-            reset: base.and_then(|p| p.reset_at_ms).map(|ms| ms / 1000),
+        if source.id != id {
+            return None;
         }
+        let metrics = workbuddy_desktop_metrics(&source, now);
+        valid_until_ms = metrics
+            .expiry
+            .into_iter()
+            .chain(acp_pool_quota::desktop_deadline(&source).filter(|at| *at > now))
+            .min();
+        metrics
     } else {
         let source = account::load_account(id).ok()?;
         let data = source.quota.as_ref()?;
@@ -95,7 +153,8 @@ fn read_acp_metrics(member: &str, model: &str) -> Option<NativeMemberMetrics> {
                 values.quota = Some(values.quota.map_or(percentage, |old| old.min(percentage)));
                 if name.ends_with("weekly") {
                     values.weekly_reset = chrono::DateTime::parse_from_rfc3339(reset)
-                        .ok().map(|time| time.timestamp());
+                        .ok()
+                        .map(|time| time.timestamp());
                 }
                 if name.ends_with("5h") {
                     values.reset = chrono::DateTime::parse_from_rfc3339(reset)
@@ -118,7 +177,14 @@ fn read_acp_metrics(member: &str, model: &str) -> Option<NativeMemberMetrics> {
     if cache.len() >= NATIVE_ROUTING_CURSOR_LIMIT {
         cache.clear();
     }
-    cache.insert(key, (stamp, metrics));
+    cache.insert(
+        key,
+        CachedMetrics {
+            stamp,
+            valid_until_ms,
+            metrics,
+        },
+    );
     Some(metrics)
 }
 
@@ -184,10 +250,14 @@ fn order_acp_members(
     let now = chrono::Utc::now().timestamp();
     // Snapshot once: concurrent arrivals must not change the comparator
     // during sorting. Respect explicit priorities, key scope and other policies.
-    let loads: HashMap<_, _> = if collection.routing_strategy == Strategy::Auto && pinned.is_none() {
-        candidates.iter().filter_map(|(_, id, _)| {
-            native_api::workbuddy_cli::load(id).map(|n| (id.to_string(), n))
-        }).collect()
+    let loads: HashMap<_, _> = if collection.routing_strategy == Strategy::Auto && pinned.is_none()
+    {
+        candidates
+            .iter()
+            .filter_map(|(_, id, _)| {
+                native_api::workbuddy_cli::load(id).map(|n| (id.to_string(), n))
+            })
+            .collect()
     } else {
         HashMap::new()
     };
@@ -199,7 +269,7 @@ fn order_acp_members(
         if let Some(&running) = loads.get(c.1) {
             // Auto leaves the last tie-breaker free. Equally busy members
             // still go through the existing round-robin cursor.
-            rank.2.2 = running as i64;
+            rank.2 .2 = running as i64;
         }
         rank
     };
@@ -232,6 +302,101 @@ fn order_acp_members(
 #[cfg(test)]
 mod acp_scheduler_tests {
     use super::*;
+
+    #[test]
+    fn workbuddy_expiry_prefers_the_nearest_usable_lot_and_respects_owner_and_key() {
+        use crate::models::codex_local_access::WorkbuddyCliCredits;
+        use crate::modules::automation::workbuddy_credits;
+        let now = now_ms();
+        let host = NativeHostBridge::default();
+        let a = "workbuddy-oauth:large";
+        let b = "workbuddy-oauth:soon";
+        let mut collection = new_empty_local_access_collection().unwrap();
+        collection.routing_strategy = CodexLocalAccessRoutingStrategy::ExpirySoonFirst;
+        collection.account_ids = vec![a.into(), b.into()];
+        let model = AcpPoolModel {
+            id: "shared".into(),
+            name: "shared".into(),
+            reasoning_efforts: vec![],
+            default_reasoning_effort: None,
+            context_window: None,
+            supports_images: false,
+            supports_embedded_context: false,
+            tool_capabilities: Default::default(),
+        };
+        let pick = |metrics: &HashMap<String, NativeMemberMetrics>,
+                    pin,
+                    key: Option<&CodexLocalAccessApiKey>| {
+            let mut candidates = vec![("shared".into(), a, &model), ("shared".into(), b, &model)];
+            order_acp_members(
+                &host,
+                &collection,
+                key,
+                "expiry",
+                &mut candidates,
+                pin,
+                metrics,
+            );
+            candidates[0].1
+        };
+        let account = |id: &str, resources: Value| {
+            serde_json::from_value::<crate::models::workbuddy::WorkbuddyAccount>(json!({
+                "id":id, "email":"fixture@example.invalid", "access_token":"fixture",
+                "created_at":1, "last_used":1, "quota_raw":{"userResource":{"data":{"resources":resources}}}
+            })).unwrap()
+        };
+        let gift = "TCACA_code_029_6wCGEWquYy";
+        let large = account(
+            "large",
+            json!([
+                {"PackageCode":"TCACA_code_008_cfWoLwvjU4","CycleResetTime":now+1,"CycleCapacityRemainPrecise":500},
+                {"PackageCode":gift,"CycleCapacityRemainPrecise":0,"DeductionEndTime":now+2},
+                {"PackageCode":gift,"CycleCapacityRemainPrecise":6000,"DeductionEndTime":now+172_800_000}
+            ]),
+        );
+        let soon = json!([{"PackageCode":gift,"CycleCapacityRemainPrecise":"19.95","DeductionEndTime":now+42_000}]);
+        let mut small = account("soon", soon.clone());
+        let mut metrics = HashMap::from([
+            (a.to_owned(), workbuddy_desktop_metrics(&large, now)),
+            (b.to_owned(), workbuddy_desktop_metrics(&small, now)),
+        ]);
+        assert_eq!(metrics[a].expiry, Some(now + 172_800_000));
+        assert_eq!(metrics[a].quota, Some(650000));
+        assert_eq!(pick(&metrics, None, None), b);
+        assert_eq!(pick(&metrics, Some(a), None), a);
+        let mut key = build_local_access_api_key(None);
+        key.priority_account_ids.push(a.into());
+        assert_eq!(pick(&metrics, None, Some(&key)), a);
+
+        // The desktop status can be stale while a separately verified
+        // profile holds a current summary for the exact same member.
+        small.status = Some("reauth_required".into());
+        let expired = workbuddy_desktop_metrics(&small, now);
+        metrics.insert(b.into(), expired);
+        assert_eq!(pick(&metrics, None, None), a);
+        let resource = json!({"code":0,"data":{"resources":soon}});
+        let snapshot = workbuddy_credits::from_cli_resource(&resource, now).unwrap();
+        let mut cli = WorkbuddyCliCredits {
+            remaining: Some(snapshot.remaining),
+            next_expiry_at: Some(snapshot.expirations[0].0),
+            updated_at: Some(now),
+            stale: false,
+            ..Default::default()
+        };
+        let fresh = apply_cli_metrics(expired, &cli, now);
+        assert_eq!(fresh.quota, Some(1995));
+        metrics.insert(b.into(), fresh);
+        assert_eq!(pick(&metrics, None, None), b);
+        assert_eq!(apply_cli_metrics(fresh, &cli, now + 42_000).expiry, None);
+        cli.stale = true;
+        let stale = apply_cli_metrics(fresh, &cli, now);
+        assert!(stale.expiry.is_none() && stale.quota.is_none());
+        metrics.insert(b.into(), stale);
+        assert_eq!(pick(&metrics, None, None), a);
+        cli.stale = false;
+        cli.error = Some("timeout");
+        assert_eq!(apply_cli_metrics(fresh, &cli, now).expiry, None);
+    }
 
     #[test]
     fn acp_same_model_rotates_per_scope_and_stays_with_original_member() {

@@ -280,6 +280,9 @@ async fn dispatch_with_retry(
         let Err(error) = result else { return result };
         if let Some(binding) = cli {
             binding.activity.rejected(&error);
+            if super::workbuddy_cli::member_unavailable(error.code) || error.status == 401 {
+                super::workbuddy_cli::credits::notify_login_change(&binding.member_id);
+            }
             return Err(error);
         }
         if !antigravity && error.status == 401
@@ -769,6 +772,7 @@ pub(crate) async fn standalone_workbuddy_catalog(
         Ok(_) => cli.activity.catalog_verified(),
         Err(error) => cli.activity.rejected(error),
     }
+    super::workbuddy_cli::credits::notify_login_change(&cli.member_id);
     result.map_err(|error| error.message)
 }
 

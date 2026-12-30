@@ -3,6 +3,8 @@ import { ChevronDown, CircleAlert, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useWorkbuddyAccountStore } from '../../stores/useWorkbuddyAccountStore';
 import type { CodexLocalAccessState } from '../../types/codexLocalAccess';
+import { useWorkbuddyCliCredits } from '../../hooks/useWorkbuddyCliCredits';
+import { WorkbuddyCliCreditSummary } from '../workbuddy/WorkbuddyCliCreditSummary';
 
 type Source = NonNullable<CodexLocalAccessState['workbuddyCli']>;
 
@@ -27,6 +29,7 @@ export function WorkbuddyCliBadge({ source, paused = [], mask }: {
 }) {
   const { t } = useTranslation();
   const accounts = useWorkbuddyAccountStore(store => store.accounts);
+  const { lookup, refresh } = useWorkbuddyCliCredits(source.members);
   const hint = [`CodeBuddy Code ${source.version ?? ''}`.trim(), t('codex.apiService.workbuddyCli.hint')].join(' · ');
   const rows = (source.members?.length ? source.members : [source]).map(member => {
     const { memberId, inPool } = member;
@@ -40,9 +43,10 @@ export function WorkbuddyCliBadge({ source, paused = [], mask }: {
     const inactive = memberId && paused.includes(memberId)
       ? t('codex.localAccess.accountPoolHealth.paused')
       : !inPool ? t('codex.apiService.workbuddyCli.notInPool') : null;
-    return { name, warning, inactive };
+    const credits = memberId ? lookup(memberId, 'credits' in member ? member.credits : null) : undefined;
+    return { name, warning, inactive, memberId, credits };
   });
-  if (rows.length > 1) {
+  if (rows.length > 1 || rows[0].credits) {
     const ready = rows.filter(row => !row.warning && !row.inactive).length;
     return (
       <details className="codex-workbuddy-members">
@@ -55,18 +59,21 @@ export function WorkbuddyCliBadge({ source, paused = [], mask }: {
           <ChevronDown size={15} aria-hidden="true" />
         </summary>
         <ul>
-          {rows.map(({ name, inactive, warning }, index) => (
-            <li key={index}>
+          {rows.map(({ name, inactive, warning, memberId, credits }, index) => (
+            <li key={memberId ?? index}>
               <span className="codex-workbuddy-member-number" dir="ltr">#{index + 1}</span>
               {name && <bdi>{name}</bdi>}
               <span className={warning || inactive ? 'needs-attention' : 'is-ready'}>
                 {inactive ?? t('codex.apiService.workbuddyCli.inPool')}
                 {warning && <> · {warning}</>}
               </span>
+              {memberId && credits && (
+                <WorkbuddyCliCreditSummary credits={credits} compact onRefresh={() => void refresh(memberId, credits)} />
+              )}
             </li>
           ))}
         </ul>
-        <p>{t('codex.apiService.workbuddyCli.loginHint')}</p>
+        {ready < rows.length && <p>{t('codex.apiService.workbuddyCli.loginHint')}</p>}
       </details>
     );
   }

@@ -616,6 +616,27 @@ pub(super) fn billing_headers(
     Ok(headers)
 }
 
+/// The independent CLI authorizes one read of personal billing resources.
+/// Never refresh a token here, follow redirects, or persist a desktop login.
+pub(super) async fn read_cli_credits(
+    access_token: &str,
+    uid: &str,
+) -> Result<Value, String> {
+    let client = crate::utils::http::account_proxy_builder()
+        .user_agent(WORKBUDDY_HTTP_USER_AGENT)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|_| "BUDDY_RESOURCE_CLIENT")?;
+    let mut headers = billing_headers(access_token, Some(uid), None, None, "zh")?;
+    if let Some(auth) = headers.get_mut(reqwest::header::AUTHORIZATION) {
+        auth.set_sensitive(true);
+    }
+    crate::modules::buddy_resource_api::fetch(&client, WORKBUDDY_API_ENDPOINT, headers).await
+}
+
 async fn post_user_resource(
     access_token: &str,
     uid: Option<&str>,
