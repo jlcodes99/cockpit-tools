@@ -55,7 +55,7 @@ pub(super) async fn forward(
         return Err(error);
     }
     let streaming = raw.body["stream"].as_bool().unwrap_or(false);
-    let mut policy = if let Some(policy) = super::execution::policy() {
+    let policy = if let Some(policy) = super::execution::policy() {
         policy
     } else {
         match super::retry::execution_policy(&state).await {

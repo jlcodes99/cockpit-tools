@@ -1,3 +1,4 @@
+use super::super::protocol_thinking as thinking;
 use super::{
     invalid, search, signature, unsupported, CompatContext, CompatFlavor, CompatRequest,
     ServiceError,
@@ -8,8 +9,6 @@ use std::collections::{HashMap, VecDeque};
 mod claude_history;
 #[path = "compat_schema.rs"]
 mod schema;
-#[path = "protocol_thinking.rs"]
-mod thinking;
 
 pub fn prepare_request(
     body: Value,
@@ -64,48 +63,7 @@ pub fn prepare_request(
         stream: is_stream,
     })
 }
-pub fn count_tokens_request(
-    mut body: Value,
-    flavor: CompatFlavor,
-    model: Option<&str>,
-) -> Result<Value, ServiceError> {
-    // A local text estimate has no generation policy. Stop/candidate/sampling
-    // options accepted by native providers must not prevent counting input.
-    if let Some(object) = body.as_object_mut() {
-        match flavor {
-            CompatFlavor::Claude => {
-                for key in [
-                    "stop_sequences",
-                    "top_k",
-                    "container",
-                    "context_management",
-                    "mcp_servers",
-                ] {
-                    object.remove(key);
-                }
-            }
-            CompatFlavor::Gemini => {
-                object.remove("generationConfig");
-            }
-            CompatFlavor::Ollama => {}
-        }
-    }
-    let mut out = prepare_request(body, flavor, model, Some(false))?.responses;
-    let fields = [
-        "model",
-        "input",
-        "instructions",
-        "tools",
-        "tool_choice",
-        "parallel_tool_calls",
-        "text",
-        "reasoning",
-    ];
-    out.as_object_mut()
-        .unwrap()
-        .retain(|k, _| fields.contains(&k.as_str()));
-    Ok(out)
-}
+
 fn reject_nonempty(body: &Value, key: &str) -> Result<(), ServiceError> {
     if body
         .get(key)

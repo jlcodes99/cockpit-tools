@@ -556,7 +556,7 @@ pub(super) async fn forward(
             }
         }
     };
-    let mut policy =
+    let policy =
         if prepared.request.image_generation_requested || prepared.image_route_request.is_some() {
             policy.for_images()
         } else {

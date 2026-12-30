@@ -132,3 +132,35 @@ pub(super) fn apply(body: &Value, target: &mut Value, source: &str) {
         }
     }
 }
+
+#[test]
+fn chat_and_gemini_preserve_protocol_specific_reasoning_options() {
+    use super::{chat, compat};
+
+    let chat = chat::prepare_request(
+        json!({
+            "model": "test",
+            "messages": [{"role": "user", "content": "hello"}],
+            "reasoning_effort": "high",
+            "reasoning": {"exclude": true}
+        }),
+        chat::ChatFlavor::ChatCompletions,
+    )
+    .unwrap();
+    assert_eq!(chat.responses["reasoning"], json!({"effort": "high"}));
+
+    let gemini = compat::prepare_request(
+        json!({
+            "contents": [{"parts": [{"text": "hello"}]}],
+            "generationConfig": {"thinkingConfig": {"thinkingBudget": 1024, "includeThoughts": true}}
+        }),
+        compat::CompatFlavor::Gemini,
+        Some("test"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        gemini.responses["reasoning"],
+        json!({"effort": "low", "summary": "auto"})
+    );
+}

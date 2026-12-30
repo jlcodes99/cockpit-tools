@@ -19,11 +19,9 @@ mod stream;
 mod tool_search;
 #[path = "compat_tools.rs"]
 mod tools;
-pub use native_chat::{
-    prepare_native_chat, response_from_chat, NativeChatRequest, NativeChatStreamAdapter,
-};
+pub use native_chat::{prepare_native_chat, response_from_chat, NativeChatStreamAdapter};
 pub use output::{models, ollama_show, response_from_responses};
-pub use request::{count_tokens_request, prepare_request};
+pub use request::prepare_request;
 pub use stream::CompatStreamAdapter;
 pub(super) use tool_search::lower_for_function_backend as lower_claude_tool_search;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
