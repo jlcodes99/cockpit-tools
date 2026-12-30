@@ -105,7 +105,8 @@ fn antigravity(source: &crate::models::Account) -> Snapshot {
 // freshness policy. An old CLI balance is only for the labelled local UI.
 pub(super) fn current_cli_balance(cli: &WorkbuddyCliCredits) -> Option<f64> {
     cli.updated_at?;
-    if cli.stale || cli.error.is_some() || cli.login_unavailable {
+    // A local queue timeout never touched billing or invalidated the login.
+    if cli.stale || cli.error.is_some_and(|e| e != "queue_timeout") || cli.login_unavailable {
         return None;
     }
     cli.remaining.filter(|n| n.is_finite() && *n >= 0.0)
@@ -461,6 +462,12 @@ mod tests {
             stale: false,
             ..Default::default()
         };
+        cli.error = Some("queue_timeout");
+        assert_eq!(current_cli_balance(&cli), Some(19.95));
+        cli.stale = true;
+        assert_eq!(current_cli_balance(&cli), None);
+        cli.error = None;
+        cli.stale = false;
         let driver = AcpLaunchPlatform::Workbuddy;
         let mut pool = Pool::default();
         pool.add(

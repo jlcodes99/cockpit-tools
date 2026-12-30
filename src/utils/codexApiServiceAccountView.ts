@@ -5,6 +5,7 @@ import type { WorkbuddyAccount } from '../types/workbuddy';
 import { antigravityApiServiceAccounts } from './antigravityApiServiceAccounts';
 import { workbuddyApiServiceAccounts } from './workbuddyApiServiceAccounts';
 import { getWorkbuddyCredits } from './workbuddyCredits';
+import { currentWorkbuddyCliBalance, type WorkbuddyCliMembers } from './workbuddyCliQuota';
 
 const ANTIGRAVITY_PREFIX = 'antigravity-oauth:';
 const WORKBUDDY_PREFIX = 'workbuddy-oauth:';
@@ -41,6 +42,7 @@ export function buildCodexApiServiceAccountView(
   sources: {
     antigravityAccounts: readonly Account[];
     workbuddyAccounts: readonly WorkbuddyAccount[];
+    workbuddyCli?: WorkbuddyCliMembers;
     antigravityChecked: boolean;
     workbuddyChecked: boolean;
   },
@@ -60,7 +62,17 @@ export function buildCodexApiServiceAccountView(
   for (const account of sources.workbuddyAccounts) {
     const id = WORKBUDDY_PREFIX + account.id;
     let issue: CodexAccount['service_source_issue'];
-    if (account.status === 'reauth_required' || account.status === 'reauthorization_required'
+    if (sources.workbuddyCli) {
+      const cli = sources.workbuddyCli.get(id);
+      // Desktop OAuth health is unrelated to the independent model login.
+      // A billing-only failure is not a model authorization failure either.
+      if (!cli || account.enterprise_id?.trim()) issue = 'unavailable';
+      else if (cli.setupError === 'auth_required' || cli.setupError === 'identity_mismatch') issue = 'auth';
+      else if (cli.setupError === 'identity_unverified') issue = 'unconfirmed';
+      else if (cli.setupError === 'cooldown') issue = 'cooldown';
+      else if (cli.setupError) issue = 'unavailable';
+      else if (currentWorkbuddyCliBalance(cli) === 0) issue = 'quota';
+    } else if (account.status === 'reauth_required' || account.status === 'reauthorization_required'
       || account.quota_query_last_error === 'WORKBUDDY_REAUTH_REQUIRED') issue = 'auth';
     else if (account.enterprise_id?.trim()) issue = 'unavailable';
     else if (account.quota_query_last_error) issue = 'unconfirmed';
@@ -98,7 +110,12 @@ export function buildCodexApiServiceAccountView(
     // The member picker retains placeholders so broken references can be removed.
     // Only rows backed by a platform account count as present in health diagnostics.
     healthAccounts: [...codexAccounts, ...healthRows
-      .map(row => ({ ...row, service_source_issue: sourceIssues.get(row.id) }))],
+      .map(row => ({
+        ...row,
+        service_source_issue: sourceIssues.get(row.id),
+        ...(sources.workbuddyCli && row.id.startsWith(WORKBUDDY_PREFIX) &&
+          { service_source_cli_bound: sources.workbuddyCli.has(row.id) }),
+      }))],
     unconfirmedAccountIds,
   };
 }

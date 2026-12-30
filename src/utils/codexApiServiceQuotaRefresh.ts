@@ -9,6 +9,8 @@ export async function refreshCodexApiServiceQuotas(
     codex: (ids: string[]) => Promise<number>;
     antigravity: (id: string) => Promise<void>;
     workbuddy: (id: string) => Promise<unknown>;
+    /** undefined: not a CLI binding. A failed CLI attempt never falls back. */
+    workbuddyCli?: (id: string) => Promise<boolean> | undefined;
     reloadWorkbuddy: () => Promise<void>;
   },
 ) {
@@ -36,10 +38,19 @@ export async function refreshCodexApiServiceQuotas(
     }
   }
   // Keep the existing five-account batch limit, including mixed-platform pools.
+  let desktopQueried = false;
   const pending = sources.values();
   await Promise.all(Array.from({ length: Math.min(5, sources.length) }, async () => {
     for (const source of pending) {
       try {
+        if (source.platform === 'workbuddy') {
+          const cli = refresh.workbuddyCli?.(source.id);
+          if (cli !== undefined) {
+            if (await cli) success++;
+            continue;
+          }
+          desktopQueried = true;
+        }
         await refresh[source.platform](source.id);
         success++;
       } catch (error) {
@@ -47,7 +58,7 @@ export async function refreshCodexApiServiceQuotas(
       }
     }
   }));
-  if (sources.some(source => source.platform === 'workbuddy')) await refresh.reloadWorkbuddy();
+  if (desktopQueried) await refresh.reloadWorkbuddy();
   if (!success && firstError != null) throw firstError;
   return { success, total };
 }

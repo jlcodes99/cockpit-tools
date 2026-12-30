@@ -57,3 +57,27 @@ test('all failed refreshes preserve the error and reload the affected WorkBuddy 
   }), /offline/);
   assert.equal(reloaded, true);
 });
+
+test('bound WorkBuddy service refresh waits for CLI results and only unbound members use desktop', async () => {
+  const calls: string[] = [];
+  const refresh = {
+    codex: async () => 0,
+    antigravity: async () => {},
+    workbuddy: async (id: string) => { calls.push('desktop:' + id); },
+    workbuddyCli: (id: string) => {
+      if (id === 'other') return undefined;
+      calls.push('cli:' + id);
+      return Promise.resolve(id === 'active');
+    },
+    reloadWorkbuddy: async () => { calls.push('reload'); },
+  };
+  const result = await refreshCodexApiServiceQuotas(
+    ['active', 'denied', 'active', 'other'].map(id => 'workbuddy-oauth:' + id), [], refresh,
+  );
+  assert.deepEqual(result, { success: 2, total: 3 });
+  assert.deepEqual(calls, ['cli:active', 'cli:denied', 'desktop:other', 'reload']);
+  calls.length = 0;
+  assert.deepEqual(await refreshCodexApiServiceQuotas(['workbuddy-oauth:denied'], [], refresh),
+    { success: 0, total: 1 });
+  assert.deepEqual(calls, ['cli:denied']);
+});

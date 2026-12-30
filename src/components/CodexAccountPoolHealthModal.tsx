@@ -68,6 +68,7 @@ interface HealthIssue {
   planClass: string | null;
   quotaItems: Array<{ key: string; label: string; valueText: string; quotaClass: string }>;
   kind: HealthIssueKind;
+  cliBound?: boolean;
   health: CodexLocalAccessAccountHealth | null;
 }
 
@@ -282,6 +283,7 @@ export function CodexAccountPoolHealthModal({
             quotaClass: item.quotaClass,
           })),
         kind,
+        cliBound: account?.service_source_cli_bound,
         health,
       }];
     });
@@ -341,6 +343,15 @@ export function CodexAccountPoolHealthModal({
         "codex.localAccess.accountPoolHealth.dialog.missingDetail",
         "账号已不在当前账号列表中",
       );
+    }
+    if (issue.cliBound === false && issue.kind === "unavailable") {
+      return t("codex.apiService.workbuddyCli.notBound");
+    }
+    if (issue.cliBound && issue.kind === "auth") {
+      return "WorkBuddy CLI · " + t("codex.apiService.workbuddyCli.authRequired");
+    }
+    if (issue.cliBound && issue.kind === "cooldown" && !issue.health?.cooldowns.length) {
+      return t("codex.localAccess.accountPoolHealth.dialog.quotaDetail");
     }
     if (issue.kind === "cooldown" && issue.health) {
       if (hasQuotaCooldown(issue.health)) {

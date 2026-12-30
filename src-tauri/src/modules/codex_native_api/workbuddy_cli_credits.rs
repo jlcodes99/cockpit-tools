@@ -1,5 +1,6 @@
 //! Per-profile billing observations. The scheduler only reads this cache:
 //! starting a model turn must never wait for CLI startup or a billing request.
+use super::super::workbuddy_delegate_runtime::METADATA_SLOTS;
 use super::{health::Hold, installation, Binding, Profile, PREFIX};
 use crate::models::codex_local_access::{WorkbuddyCliCreditRow, WorkbuddyCliCredits};
 use crate::modules::{
@@ -8,22 +9,39 @@ use crate::modules::{
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
+use tokio::sync::{Notify, Semaphore, SemaphorePermit};
 
 const DAY: i64 = 86_400_000;
 const MANUAL_GAP: Duration = Duration::from_secs(15);
+const QUEUE_LIMIT: Duration = Duration::from_secs(45);
+const QUERY_LIMIT: Duration = Duration::from_secs(80);
 const MIN_AUTO_MINUTES: i32 = 5;
 
 #[derive(Default)]
 pub(super) struct CreditState {
     state: Mutex<State>,
+    finished: Notify,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Idle,
+    Queued,
+    Running,
 }
 
 #[derive(Default)]
 struct State {
     last: Option<Observation>,
     error: Option<&'static str>,
-    refreshing: bool,
-    attempted: Option<Instant>,
+    phase: Phase,
+    last_started: Option<Instant>,
+    previous_view: Option<WorkbuddyCliCredits>,
+    #[cfg(test)]
+    queue_count: usize,
+    #[cfg(test)]
+    start_count: usize,
 }
 
 struct Observation {
@@ -51,7 +69,8 @@ fn auth_error(code: &str) -> bool {
 impl State {
     fn view(&self, generation: Option<&str>, at: i64) -> WorkbuddyCliCredits {
         let mut view = WorkbuddyCliCredits {
-            refreshing: self.refreshing,
+            refreshing: self.phase != Phase::Idle,
+            queued: self.phase == Phase::Queued,
             error: self.error,
             ..Default::default()
         };
@@ -63,7 +82,9 @@ impl State {
         view.remaining = Some(last.data.remaining);
         view.updated_at = Some(last.updated_at);
         let age = at.saturating_sub(last.updated_at);
-        view.stale = self.error.is_some() || age < 0 || age >= last.valid_for;
+        view.stale = self.error.is_some_and(|code| code != "queue_timeout")
+            || age < 0
+            || age >= last.valid_for;
         let mut soon = 0.0;
         for &(expiry, amount) in &last.data.expirations {
             if expiry <= at {
@@ -87,35 +108,134 @@ impl State {
         view
     }
 
-    fn claim(&mut self, auto: Option<Duration>, instant: Instant) -> bool {
-        if self.refreshing
-            || auto.is_some() && self.error.is_some_and(auth_error)
-            || self.attempted.is_some_and(|last| {
-                instant.saturating_duration_since(last) < auto.unwrap_or(MANUAL_GAP)
-            })
+    fn projection(
+        &mut self,
+        generation: Option<&str>,
+        at: i64,
+        hold: Option<Hold>,
+    ) -> WorkbuddyCliCredits {
+        let mut next = apply_login(self.view(generation, at), hold);
+        // Last-success time alone cannot order waiting, started and failed
+        // notifications. Do not advance the sequence on unchanged polls.
+        if let Some(previous) = &self.previous_view {
+            next.revision = previous.revision;
+            if next == *previous {
+                return next;
+            }
+        }
+        next.revision = next.revision.saturating_add(1);
+        self.previous_view = Some(next.clone());
+        next
+    }
+
+    fn claim(&mut self, automatic: bool, instant: Instant) -> bool {
+        if self.phase != Phase::Idle
+            || automatic && self.error.is_some_and(auth_error)
+            || self
+                .last_started
+                .is_some_and(|last| instant.saturating_duration_since(last) < MANUAL_GAP)
         {
             return false;
         }
-        self.refreshing = true;
-        self.attempted = Some(instant);
+        self.phase = Phase::Queued;
+        if self.error == Some("queue_timeout") {
+            self.error = None;
+        }
         true
     }
 }
 
-// Drop must release a reservation even if the request or application closes.
 struct Refresh<'a> {
-    credit: &'a CreditState,
+    profile: &'a Profile,
     armed: bool,
 }
+
+impl<'a> Refresh<'a> {
+    fn claim(profile: &'a Profile, automatic: bool) -> Option<Self> {
+        let claimed = profile.credits.lock().claim(automatic, Instant::now());
+        claimed.then(|| Self {
+            profile,
+            armed: true,
+        })
+    }
+
+    async fn admit<'s>(&self, slots: &'s Semaphore) -> Result<SemaphorePermit<'s>, &'static str> {
+        // Tokio queues acquire() in FIFO order. There is at most one pending
+        // ticket per configured profile, and no CLI or credential while waiting.
+        let permit = match slots.try_acquire() {
+            Ok(permit) => permit,
+            Err(_) => {
+                #[cfg(test)]
+                {
+                    self.profile.credits.lock().queue_count += 1;
+                }
+                publish(&row(self.profile));
+                tokio::time::timeout(QUEUE_LIMIT, slots.acquire())
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .ok_or("queue_timeout")?
+            }
+        };
+        {
+            let mut state = self.profile.credits.lock();
+            state.phase = Phase::Running;
+            state.last_started = Some(Instant::now());
+            #[cfg(test)]
+            {
+                state.start_count += 1;
+            }
+        }
+        publish(&row(self.profile));
+        Ok(permit)
+    }
+
+    fn finish(mut self, result: Result<Observation, &'static str>) -> WorkbuddyCliCreditRow {
+        {
+            let mut state = self.profile.credits.lock();
+            match result {
+                Ok(observation) => {
+                    state.last = Some(observation);
+                    state.error = None;
+                }
+                Err("inactive") => {}
+                Err("queue_timeout") => {
+                    // No upstream attempt: keep a valid balance usable, and
+                    // do not clear a previous billing/authorization error.
+                    state.error.get_or_insert("queue_timeout");
+                }
+                Err(error) => {
+                    if error == "identity_mismatch" {
+                        state.last = None;
+                    }
+                    state.error = Some(error);
+                }
+            }
+            state.phase = Phase::Idle;
+            self.armed = false;
+            self.profile.credits.finished.notify_waiters();
+        }
+        let latest = row(self.profile);
+        publish(&latest);
+        latest
+    }
+}
+
 impl Drop for Refresh<'_> {
     fn drop(&mut self) {
         if !self.armed {
             return;
         }
-        let mut state = self.credit.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.refreshing {
-            state.refreshing = false;
-            state.error = Some("quota_unavailable");
+        {
+            let mut state = self.profile.credits.lock();
+            if state.phase == Phase::Running {
+                state.error = Some("quota_unavailable");
+            }
+            state.phase = Phase::Idle;
+            self.profile.credits.finished.notify_waiters();
+        }
+        if crate::get_app_handle().is_some() {
+            publish(&row(self.profile));
         }
     }
 }
@@ -141,30 +261,54 @@ fn apply_login(mut view: WorkbuddyCliCredits, hold: Option<Hold>) -> WorkbuddyCl
 }
 
 impl CreditState {
-    pub(super) fn view(&self, profile: &Profile, at: i64) -> WorkbuddyCliCredits {
-        apply_login(self.observation(profile, at), profile.activity.current())
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn observation(&self, profile: &Profile, at: i64) -> WorkbuddyCliCredits {
-        let observed = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if state.last.is_none() {
-                return state.view(None, at);
+    pub(super) fn view(&self, profile: &Profile, at: i64) -> WorkbuddyCliCredits {
+        self.observe(profile, at, || current_generation(profile))
+    }
+
+    fn observe(
+        &self,
+        profile: &Profile,
+        at: i64,
+        mut read_generation: impl FnMut() -> Option<String>,
+    ) -> WorkbuddyCliCredits {
+        let mut state = self.lock();
+        // Never hold the credit lock during index I/O. A refresh can commit
+        // in between: pair its new balance with a new identity/time sample
+        // rather than publishing a higher-revision stale observation.
+        for _ in 0..2 {
+            let Some(last) = &state.last else {
+                return state.projection(None, at, profile.activity.current());
+            };
+            let observed = (last.generation.clone(), last.updated_at);
+            drop(state);
+            let generation = read_generation();
+            state = self.lock();
+            if !state
+                .last
+                .as_ref()
+                .is_some_and(|s| s.generation == observed.0 && s.updated_at == observed.1)
+            {
+                continue;
             }
-            state.last.as_ref().map(|s| s.generation.clone())
-        };
-        // Recheck against the identity index, not the desktop OAuth file.
-        // A removed/replaced account must not see another account's credits.
-        let generation = current_generation(profile);
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if generation.is_some()
-            && generation != observed
-            && state.last.as_ref().map(|s| &s.generation) == observed.as_ref()
-        {
-            state.last = None;
-            state.error = Some("identity_unverified");
+            if generation
+                .as_ref()
+                .is_some_and(|current| current != &observed.0)
+            {
+                state.last = None;
+                state.error = Some("identity_unverified");
+            }
+            return state.projection(
+                generation.as_deref(),
+                at.max(now()),
+                profile.activity.current(),
+            );
         }
-        state.view(generation.as_deref(), at)
+        // If identity is still changing, never reveal an unverified balance.
+        state.projection(None, at, profile.activity.current())
     }
 }
 
@@ -215,7 +359,13 @@ pub(crate) fn notify_login_change(member: &str) {
 async fn fetch(
     profile: &Profile,
     automatic: bool,
-) -> Result<(String, CreditSnapshot), &'static str> {
+    permit: SemaphorePermit<'_>,
+    requested: Option<&str>,
+) -> Result<Observation, &'static str> {
+    // An automatic refresh can outlive a pause or opt-out while queued.
+    if automatic && (!auto_enabled() || !active_member(profile).await) {
+        return Err("inactive");
+    }
     let member = profile.member_id.clone();
     let cli: Arc<Binding> = tokio::task::spawn_blocking(move || super::catalog_binding(&member))
         .await
@@ -226,61 +376,45 @@ async fn fetch(
         })?
         .ok_or("profile_unavailable")?;
     let generation = cli.generation.clone();
-    let data = super::super::workbuddy_delegate_runtime::cli_billing::query(cli, automatic).await?;
+    if requested != Some(generation.as_str()) {
+        return Err("identity_mismatch");
+    }
+    let data = super::super::workbuddy_delegate_runtime::cli_billing::query(cli, automatic, permit)
+        .await?;
     if current_generation(profile).as_deref() != Some(generation.as_str()) {
         return Err("identity_mismatch");
     }
-    Ok((generation, data))
-}
-
-async fn refresh(profile: &'static Profile, auto: Option<Duration>) -> WorkbuddyCliCreditRow {
-    let state = &profile.credits;
-    let claimed = state
-        .state
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .claim(auto, Instant::now());
-    if !claimed {
-        return row(profile);
-    }
-    let mut guard = Refresh {
-        credit: state,
-        armed: true,
-    };
-    publish(&row(profile));
-    let result = tokio::time::timeout(Duration::from_secs(80), fetch(profile, auto.is_some()))
-        .await
-        .unwrap_or(Err("timeout"));
     let minutes = config::get_user_config().workbuddy_auto_refresh_minutes;
     let valid_for =
         auto_gap(minutes).map_or(3_600_000, |v| (v.as_millis() as i64 * 2).max(1_800_000));
-    {
-        let mut s = state.state.lock().unwrap_or_else(|e| e.into_inner());
-        match result {
-            Ok((generation, data)) => {
-                s.last = Some(Observation {
-                    generation,
-                    updated_at: now(),
-                    valid_for,
-                    data,
-                });
-                s.error = None;
-            }
-            Err("inactive") => {} // automatic refresh was disabled while the CLI was starting
-            Err(error) => {
-                if error == "identity_mismatch" {
-                    s.last = None;
-                }
-                s.error = Some(error);
-            }
+    Ok(Observation {
+        generation,
+        updated_at: now(),
+        valid_for,
+        data,
+    })
+}
+
+async fn refresh(profile: &Profile, automatic: bool) -> WorkbuddyCliCreditRow {
+    let finished = profile.credits.finished.notified();
+    let Some(ticket) = Refresh::claim(profile, automatic) else {
+        if !automatic && profile.credits.lock().phase != Phase::Idle {
+            // Manual clicks from another window share the running result.
+            let _ = tokio::time::timeout(QUEUE_LIMIT + QUERY_LIMIT, finished).await;
         }
-        s.refreshing = false;
-        guard.armed = false;
-    }
-    drop(guard);
-    let latest = row(profile);
-    publish(&latest);
-    latest
+        return row(profile);
+    };
+    let requested = current_generation(profile);
+    let result = match ticket.admit(&METADATA_SLOTS).await {
+        Ok(permit) => tokio::time::timeout(
+            QUERY_LIMIT,
+            fetch(profile, automatic, permit, requested.as_deref()),
+        )
+        .await
+        .unwrap_or(Err("timeout")),
+        Err(error) => Err(error),
+    };
+    ticket.finish(result)
 }
 
 pub(crate) async fn manual(member: String) -> Result<WorkbuddyCliCreditRow, String> {
@@ -288,52 +422,65 @@ pub(crate) async fn manual(member: String) -> Result<WorkbuddyCliCreditRow, Stri
         .and_then(Result::ok)
         .and_then(|s| s.profile(&member))
         .ok_or("WORKBUDDY_CLI_NOT_BOUND")?;
-    Ok(refresh(profile, None).await)
+    Ok(refresh(profile, false).await)
 }
 
-/// Triggered by the existing WorkBuddy refresh cycle, not by API requests.
-/// Do not wake paused or unshared profiles, or stack multiple batch jobs.
+fn auto_enabled() -> bool {
+    config::get_user_config().workbuddy_auto_refresh_minutes > 0
+}
+
+async fn active_member(profile: &Profile) -> bool {
+    tokio::task::spawn_blocking(codex_local_access::configured_active_pool_member_ids)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .is_some_and(|ids| ids.contains(&profile.member_id))
+}
+
+// The application already owns the configured interval. Throttling each
+// account by that full period a second time loses an entire cycle when the
+// preceding members complete a little sooner. Limit only the batch frequency.
+fn sweep_delay(last: Option<Instant>, at: Instant) -> Duration {
+    let floor = Duration::from_secs(MIN_AUTO_MINUTES as u64 * 60);
+    last.map_or(Duration::ZERO, |t| {
+        floor.saturating_sub(at.saturating_duration_since(t))
+    })
+}
+
 pub(crate) fn schedule() {
-    if !cfg!(feature = "workbuddy-cli-preview") || cfg!(test) {
+    if !cfg!(feature = "workbuddy-cli-preview") || cfg!(test) || !auto_enabled() {
         return;
     }
-    let Some(gap) = auto_gap(config::get_user_config().workbuddy_auto_refresh_minutes) else {
-        return;
-    };
-    static BATCH: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-    let Ok(permit) = BATCH.try_acquire() else {
+    // Coalesce concurrent ticks, including an early tick waiting for the
+    // minimum interval. No timer is registered outside the existing sweep.
+    static BATCH: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+    let Ok(mut last) = BATCH.try_lock() else {
         return;
     };
     tauri::async_runtime::spawn(async move {
-        let _permit = permit;
         let Some(Ok(cli)) = installation() else {
             return;
         };
+        let delay = sweep_delay(*last, Instant::now());
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        if !auto_enabled() {
+            return;
+        }
+        *last = Some(Instant::now());
         for profile in &cli.config.profiles {
-            let Ok(Ok(members)) =
-                tokio::task::spawn_blocking(codex_local_access::configured_active_pool_member_ids)
-                    .await
-            else {
-                return;
-            };
-            if !members.contains(&profile.member_id)
-                || matches!(
-                    profile.activity.current(),
-                    Some(Hold::SignedOut | Hold::Mismatch | Hold::Unverified)
-                )
-                || profile
-                    .credits
-                    .state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .error
-                    .is_some_and(auth_error)
-            {
+            if !auto_enabled() {
+                break;
+            }
+            let blocked = matches!(
+                profile.activity.current(),
+                Some(Hold::SignedOut | Hold::Mismatch | Hold::Unverified)
+            ) || profile.credits.lock().error.is_some_and(auth_error);
+            if blocked || !active_member(profile).await {
                 continue;
             }
-            // Stop this sweep on a new authorization failure. The held
-            // profile is skipped in later sweeps until manually repaired.
-            if refresh(profile, Some(gap))
+            if refresh(profile, true)
                 .await
                 .credits
                 .error
@@ -346,35 +493,28 @@ pub(crate) fn schedule() {
 }
 
 #[cfg(test)]
+#[path = "workbuddy_cli_credit_queue_tests.rs"]
+mod queue_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn cli_credits_bounds_refresh_and_recovers_after_cancellation() {
+    fn cli_credits_bounds_refresh_and_respects_auth_holds() {
         let clock = Instant::now();
         assert_eq!(auto_gap(0), None);
         assert_eq!(auto_gap(-1), None);
         assert_eq!(auto_gap(1).unwrap().as_secs(), 300);
         assert_eq!(auto_gap(12).unwrap().as_secs(), 720);
-        let credit = CreditState::default();
-        assert!(credit.state.lock().unwrap().claim(None, clock));
-        let g = Refresh {
-            credit: &credit,
-            armed: true,
+        let mut s = State {
+            last_started: Some(clock),
+            ..Default::default()
         };
-        assert!(!credit
-            .state
-            .lock()
-            .unwrap()
-            .claim(None, clock + Duration::from_secs(40)));
-        drop(g);
-        let mut s = credit.state.lock().unwrap();
-        assert!(!s.refreshing);
-        assert_eq!(s.error, Some("quota_unavailable"));
-        assert!(!s.claim(None, clock + Duration::from_secs(5)));
+        assert!(!s.claim(false, clock + Duration::from_secs(5)));
         s.error = Some("quota_denied");
-        assert!(!s.claim(auto_gap(10), clock + Duration::from_secs(900)));
-        assert!(s.claim(None, clock + Duration::from_secs(900)));
+        assert!(!s.claim(true, clock + Duration::from_secs(900)));
+        assert!(s.claim(false, clock + Duration::from_secs(900)));
     }
 
     #[test]

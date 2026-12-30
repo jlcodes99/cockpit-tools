@@ -62,7 +62,7 @@ pub(super) const TOOL_IDLE: Duration = Duration::from_secs(30 * 60);
 const ANTIGRAVITY_READY_IDLE: Duration = Duration::from_secs(60 * 60);
 const WORKBUDDY_READY_IDLE: Duration = Duration::from_secs(15 * 60);
 const PROCESS_GROUP_GRACE: Duration = Duration::from_millis(300);
-static METADATA_SLOTS: Semaphore = Semaphore::const_new(2);
+pub(super) static METADATA_SLOTS: Semaphore = Semaphore::const_new(2);
 
 fn metadata_slot() -> Result<tokio::sync::SemaphorePermit<'static>, ServiceError> {
     METADATA_SLOTS.try_acquire().map_err(|_| {

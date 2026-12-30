@@ -67,11 +67,25 @@ credits. CLI balances are observations, not a running subtraction of model
 receipts. Ordinary desktop operations and the independent CLI can have
 different login states.
 
+In Codex, the WorkBuddy pool reports CLI and desktop balances separately.
+Read the coverage beside each value: it counts members with confirmed data
+among the active members. A desktop login failure does not invalidate a
+fresh CLI balance. The two amounts may refer to the same accounts; do not
+add them. A paused member does not contribute to either total. With no
+independent bindings the original desktop view is unchanged.
+
+- Manual refreshes share two CLI metadata slots with model discovery. When
+  both are occupied, the next profile shows **Queued** and starts as soon
+  as a slot is released. Only one check per profile can wait or run; clicks
+  during it share the result. Once admitted, a check has its own 80-second
+  deadline and a 15-second duplicate guard. A 45-second queue timeout does
+  not consume that guard or invalidate an otherwise current balance. Retry
+  that account directly; no new sign-in is needed for a queue timeout.
 - On startup and on the existing WorkBuddy full refresh cycle, the preview
-  checks active shared members serially. It respects disabled auto-refresh;
-  the automatic minimum interval is five minutes. Manual checks are
-  single-account and coalesced for 15 seconds. No billing request is made
-  on the model dispatch path.
+  checks active shared members serially. It respects disabled auto-refresh.
+  The five-minute minimum applies to the batch, not to each member's start
+  time, so small differences in CLI startup times cannot skip an entire
+  subsequent cycle. No billing request is made on the model dispatch path.
 - The independent query starts a bounded private metadata process, verifies
   the configured personal identity and uses only its transient, in-memory
   authorization for the existing Tencent HTTPS billing endpoints. It does not
@@ -119,6 +133,15 @@ exactly one matching personal member. Set `COCKPIT_WB_CLI_BILLING` to
 `verify-one-personal-profile` for `cli_credits_live_one_account_only`.
 The latter calls the billing service but sends no model messages. Stop on
 an authorization error. Never log or export the private CLI reply.
+
+For a separately authorized three-account queue check, supply exactly three
+distinct personal profiles in the desired order. Set
+`COCKPIT_WB_CLI_BILLING=three-personal-balances-once` and run only
+`cli_credit_queue_live_three_personal_profiles`. It calls the manual refresh
+path once per member, verifies that the third waited, and compares the
+resulting summary with the individual balances. It does not send model
+messages or change the live service. An authorization error stops outstanding
+work; do not retry the batch without permission.
 
 The ignored tests require explicit authorization, `COCKPIT_WB_CLI_LIVE=1`,
 an absolute `COCKPIT_WB_CLI_TEST_CONFIG` and an isolated Cockpit data directory

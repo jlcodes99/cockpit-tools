@@ -148,3 +148,92 @@ test('no CLI binding leaves the desktop account UI alone and StrictMode detaches
   f.view.unmount();
   assert.equal(f.stops(), 2);
 });
+
+test('queue, execution and completion share one revision order even when the last balance time is unchanged', async () => {
+  const f = fixture();
+  const next = (revision: number, changes: Partial<WorkbuddyCliCredits> = {}) => ({
+    memberId: a, credits: { ...row(a, 1800, 1234).credits, revision, queued: false, ...changes },
+  });
+  f.service(next(1));
+  const first = f.refresh(a);
+  const queued = next(2, { queued: true, refreshing: true });
+  f.send(queued);
+  f.initial.resolve([next(1, { error: 'busy' })]);
+  await settlePromises();
+  assert.equal(f.read(a)?.queued, true);
+  await f.refresh(a);
+  assert.equal(f.calls.length, 1);
+  f.service(next(3, { refreshing: true }));
+  f.send(queued);
+  assert.equal(f.read(a)?.queued, false);
+  assert.equal(f.read(a)?.refreshing, true);
+  f.send(next(4, { error: 'queue_timeout' }));
+  assert.equal(f.read(a)?.refreshing, false);
+  assert.equal(f.read(a)?.stale, false);
+  assert.equal(f.read(a)?.remaining, 1800);
+  const retry = f.refresh(a);
+  assert.equal(f.calls.length, 2);
+  f.send(next(5, { queued: true, refreshing: true }));
+  f.requests[0].resolve(next(4, { error: 'queue_timeout' }));
+  await first;
+  assert.equal(f.read(a)?.queued, true);
+  f.send(next(6, { refreshing: true }));
+  f.requests[1].resolve(next(7, { remaining: 1799.05, updatedAt: 1235 }));
+  await retry;
+  f.service(next(4, { error: 'queue_timeout' }));
+  f.send(next(6, { refreshing: true }));
+  assert.equal(f.read(a)?.error, null);
+  assert.equal(f.read(a)?.remaining, 1799.05);
+  assert.equal(f.read(a)?.refreshing, false);
+  assert.equal(f.read(a)?.queued, false);
+  f.view.unmount();
+});
+
+test('two consumers subscribe once, share updates and reject a delayed pre-logout observation', async () => {
+  const snapshots = deferred<WorkbuddyCliCreditRow[]>();
+  let listener!: (event: { payload: WorkbuddyCliCreditRow }) => void;
+  let subscriptions = 0;
+  let reads = 0;
+  let stops = 0;
+  const view = loadHookModule(new URL('./useWorkbuddyCliCredits.ts', import.meta.url), {
+    '@tauri-apps/api/core': { invoke: async () => { reads++; return snapshots.promise; } },
+    '../utils/tauriEventListener': {
+      listenSafely: async (_: string, cb: typeof listener) => {
+        listener = cb;
+        subscriptions++;
+        return () => { stops++; };
+      },
+    },
+  });
+  const seed = { ...row(a, 10, 10), credits: { ...row(a, 10, 10).credits, revision: 1 } };
+  view.render(() => [view.exports.useWorkbuddyCliCredits(), view.exports.useWorkbuddyCliCredits([seed])]);
+  await settlePromises();
+  assert.equal(subscriptions, 1);
+  assert.equal(reads, 1);
+  listener({ payload: { memberId: a, credits: { ...seed.credits, revision: 3, remaining: null, updatedAt: null, error: 'identity_mismatch' } } });
+  snapshots.resolve([seed]);
+  await settlePromises();
+  listener({ payload: { memberId: a, credits: { ...seed.credits, revision: 2 } } });
+  for (const subscriber of view.flush()) {
+    assert.equal(subscriber.lookup(a)?.remaining, null);
+    assert.equal(subscriber.lookup(a)?.error, 'identity_mismatch');
+  }
+  view.unmount();
+  assert.equal(stops, 1);
+});
+
+test('a newer command reply clears an intervening warning but a later old snapshot cannot revive it', async () => {
+  const f = fixture();
+  const base = row(a, 3, 102);
+  f.initial.resolve([{ ...base, credits: { ...base.credits, revision: 1 } }]);
+  await settlePromises();
+  const action = f.refresh(a);
+  const timeout = { memberId: a, credits: { ...base.credits, revision: 2, error: 'queue_timeout' } };
+  f.send(timeout);
+  f.requests[0].resolve({ memberId: a, credits: { ...base.credits, revision: 3, remaining: 2.5 } });
+  await action;
+  f.service(timeout);
+  assert.equal(f.read(a)?.remaining, 2.5);
+  assert.equal(f.read(a)?.error, null);
+  f.view.unmount();
+});

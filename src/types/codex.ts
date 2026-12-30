@@ -128,7 +128,9 @@ export interface CodexAccount {
   /** View-only subscription badge copied from an explicitly linked source. Never credentials or quota. */
   service_source_plan_badge?: CodexPlanBadgePresentation;
   /** Display-only source status for API pool health, never used for routing. */
-  service_source_issue?: "auth" | "quota" | "unavailable" | "unconfirmed";
+  service_source_issue?: "auth" | "quota" | "cooldown" | "unavailable" | "unconfirmed";
+  /** Health reporting only: absent in desktop mode; false means no CLI binding. */
+  service_source_cli_bound?: boolean;
   /** Backend-owned historical service attribution; display only, never route authorization. */
   api_service_source_account_id?: string;
   subscription_active_until?: string;

@@ -28,7 +28,13 @@ test('CLI credits distinguish a true zero, masked failures and a missing value',
   assert.match(incomplete, /1,200.25.*expiryHours.*workbuddy.credits.empty/);
   assert.doesNotMatch(incomplete, /nearestExpiry|<bdi>0/);
   const pending = render({ refreshing: true });
-  assert.match(pending, /aria-busy="true".*disabled="".*lastSuccessfulQuery/);
+  assert.match(pending, /aria-busy="true".*creditRefreshing.*disabled="".*lastSuccessfulQuery/);
+  const queued = render({ refreshing: true, queued: true, error: 'queue_timeout' });
+  assert.match(queued, /aria-busy="true".*creditQueued.*disabled="".*lastSuccessfulQuery/);
+  assert.doesNotMatch(queued, /creditBusy|creditQueueTimeout|creditRefreshing/);
+  const timedOut = render({ stale: false, refreshing: false, queued: false, error: 'queue_timeout' });
+  assert.match(timedOut, /1,200.25.*lastSuccessfulQuery.*creditQueueTimeout/);
+  assert.doesNotMatch(timedOut, /cachedData|disabled=""|creditBusy/);
   for (const [code, key] of [
     ['quota_denied', 'creditDenied'], ['auth_required', 'authRequired'],
     ['identity_mismatch', 'identityMismatch'], ['identity_unverified', 'identityUnverified'],

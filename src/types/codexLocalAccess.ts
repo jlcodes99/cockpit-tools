@@ -710,6 +710,9 @@ export interface CodexServiceMemberAccess {
 }
 
 export interface WorkbuddyCliCredits {
+  /** Changes on queue, identity and freshness transitions, not only successful billing requests. */
+  revision?: number;
+  queued?: boolean;
   remaining: number | null;
   expiring24h: number | null;
   nextExpiryAt: number | null;
@@ -717,6 +720,13 @@ export interface WorkbuddyCliCredits {
   stale: boolean;
   refreshing: boolean;
   error: string | null;
+}
+
+export interface WorkbuddyCliMember {
+  memberId: string;
+  inPool: boolean;
+  setupError: string | null;
+  credits?: WorkbuddyCliCredits | null;
 }
 
 export interface WorkbuddyCliCreditRow {
@@ -734,7 +744,7 @@ export interface CodexLocalAccessState {
     version: string | null;
     setupError: string | null;
     /** In the same order as the local CLI sign-in entries. */
-    members?: Array<{ memberId: string; inPool: boolean; setupError: string | null; credits?: WorkbuddyCliCredits | null }>;
+    members?: WorkbuddyCliMember[];
   } | null;
   collection: CodexLocalAccessCollection | null;
   /** Logical source identity is separate from the credential endpoint. */

@@ -12,6 +12,7 @@ const messages: Record<string, string> = {
   unsupported: 'creditUnsupported',
   timeout: 'creditTimeout',
   busy: 'creditBusy',
+  queue_timeout: 'creditQueueTimeout',
 };
 
 export function WorkbuddyCliCreditSummary({ credits, onRefresh, compact = false }: {
@@ -29,26 +30,30 @@ export function WorkbuddyCliCreditSummary({ credits, onRefresh, compact = false 
     ? t('codex.apiService.workbuddyCli.' + (Object.prototype.hasOwnProperty.call(messages, credits.error) ? messages[credits.error] : 'creditFailed'))
     : credits.stale && credits.updatedAt != null ? t('codex.apiService.workbuddyCli.creditStale') : null;
   const refresh = t('codex.apiService.workbuddyCli.creditRefresh');
+  const busy = credits.queued || credits.refreshing;
+  const status = credits.queued ? t('codex.apiService.workbuddyCli.creditQueued')
+    : credits.refreshing ? t('codex.apiService.workbuddyCli.creditRefreshing') : null;
   const soon = credits.expiring24h;
   return (
-    <div className={`wb-cli-credit${compact ? ' is-compact' : ''}`} aria-busy={credits.refreshing}>
+    <div className={`wb-cli-credit${compact ? ' is-compact' : ''}`} aria-busy={busy}>
       <div className="wb-cli-credit-heading">
         <span>
           {t('codex.apiService.workbuddyCli.creditTitle')}
-          {credits.remaining != null && (credits.error || credits.stale) && (
+          {credits.remaining != null && (credits.stale || (credits.error && credits.error !== 'queue_timeout')) && (
             <> · {t('common.shared.quota.cachedData')}</>
           )}
         </span>
         <button type="button" onClick={onRefresh} className="wb-cli-credit-refresh"
-          aria-label={refresh} title={refresh} disabled={credits.refreshing}>
-          <RefreshCw size={13} aria-hidden="true" className={credits.refreshing ? 'loading-spinner' : undefined} />
-          {credits.refreshing ? t('common.loading') : t('common.refresh')}
+          aria-label={status ?? refresh} title={status ?? refresh} disabled={busy}>
+          {credits.queued ? <Clock3 size={13} aria-hidden="true" />
+            : <RefreshCw size={13} aria-hidden="true" className={busy ? 'loading-spinner' : undefined} />}
+          {status ?? t('common.refresh')}
         </button>
       </div>
       <div className="wb-cli-credit-value">
         {credits.remaining != null
           ? <strong dir="auto">{number.format(credits.remaining)}</strong>
-          : <span>{credits.refreshing || credits.error ? '—' : t('codex.apiService.workbuddyCli.creditPending')}</span>}
+          : <span>{busy || credits.error ? '—' : t('codex.apiService.workbuddyCli.creditPending')}</span>}
         {soon == null && credits.remaining != null && (
           <span className="wb-cli-credit-none">{t('workbuddy.credits.expiryHours')} · {t('workbuddy.credits.empty')}</span>
         )}
@@ -63,7 +68,7 @@ export function WorkbuddyCliCreditSummary({ credits, onRefresh, compact = false 
       {credits.updatedAt != null && <span className="wb-cli-credit-time">
         {t('common.shared.quota.lastSuccessfulQuery', { time: time.format(credits.updatedAt) })}
       </span>}
-      {warning && !credits.refreshing && <span className="wb-cli-credit-warning" role="status">
+      {warning && !busy && <span className="wb-cli-credit-warning" role="status">
         <AlertCircle size={13} aria-hidden="true" /> {warning}
       </span>}
     </div>

@@ -1997,9 +1997,12 @@ pub struct WorkbuddyCliMemberStatus {
 
 /// Only numeric billing facts, observation time and a public error category
 /// leave the Rust process. The desktop OAuth account is a separate source.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkbuddyCliCredits {
+    /// Per-profile sequence for ordering command replies, events and polls.
+    pub revision: u64,
+    pub queued: bool,
     /// Authentication failures on the inference channel affect eligibility;
     /// a billing-only permission denial does not.
     #[serde(skip)]

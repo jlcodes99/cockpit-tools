@@ -1,7 +1,7 @@
 //! Read-only billing handshake for a separately authenticated personal CLI.
 //! Do not create a session, send prompts, invoke login/renewal, or pass its
 //! account response through the conversation actor's generic RPC cache.
-use super::{cli_identity, cli_process, metadata_slot, normalize_path, workbuddy_cli, MAX_FRAME};
+use super::{cli_identity, cli_process, normalize_path, workbuddy_cli, MAX_FRAME};
 use crate::modules::{
     automation::workbuddy_credits::{from_cli_resource, CreditSnapshot},
     platform_account_proxy, workbuddy_oauth,
@@ -205,8 +205,37 @@ async fn handshake(
     Ok(frame)
 }
 
-async fn verified_identity(cli: &workbuddy_cli::Binding) -> Result<Frame> {
-    let _slot = metadata_slot().map_err(|_| "busy")?;
+// Test-only guard for the opt-in three-member check. A failed handshake
+// must stop queued launches even while that child is still being reaped.
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static STOP_PROBE: std::cell::Cell<bool>;
+}
+
+#[cfg(test)]
+fn check_probe() -> Result<()> {
+    if STOP_PROBE.try_with(|s| s.get()).unwrap_or(false) {
+        return Err("probe_stopped");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+fn record_probe_error(error: &str) {
+    if matches!(
+        error,
+        "identity_unverified" | "identity_mismatch" | "auth_required" | "quota_denied"
+    ) {
+        let _ = STOP_PROBE.try_with(|s| s.set(true));
+    }
+}
+
+async fn verified_identity(
+    cli: &workbuddy_cli::Binding,
+    _slot: tokio::sync::SemaphorePermit<'_>,
+) -> Result<Frame> {
+    #[cfg(test)]
+    check_probe()?;
     workbuddy_cli::check_launch(cli).map_err(|_| "profile_unavailable")?;
     let scratch = tempfile::Builder::new()
         .prefix("cockpit-cli-credits-")
@@ -228,6 +257,10 @@ async fn verified_identity(cli: &workbuddy_cli::Binding) -> Result<Frame> {
     })
     .await
     .unwrap_or(Err("timeout"));
+    #[cfg(test)]
+    if let Err(code) = &result {
+        record_probe_error(code);
+    }
     // Only the private Windows job or this owned child handle is affected.
     drop(lifetime);
     if !matches!(
@@ -271,8 +304,11 @@ fn permission_still_valid(
 pub(crate) async fn query(
     cli: Arc<workbuddy_cli::Binding>,
     automatic: bool,
+    slot: tokio::sync::SemaphorePermit<'_>,
 ) -> Result<CreditSnapshot> {
-    let frame = verified_identity(&cli).await?;
+    // Only CLI metadata processes consume this shared resource. Release the
+    // permit on process exit, before the separate HTTPS billing call.
+    let frame = verified_identity(&cli, slot).await?;
     let access = checked_access(&frame, &cli.subject)?;
     let id = cli
         .member_id
@@ -280,10 +316,17 @@ pub(crate) async fn query(
         .ok_or("identity_mismatch")?;
     let data = platform_account_proxy::with_route("workbuddy", id, async {
         permission_still_valid(&cli, automatic)?;
+        #[cfg(test)]
+        check_probe().map_err(str::to_owned)?;
         workbuddy_oauth::read_cli_credits(access, &cli.subject).await
     })
     .await
-    .map_err(|e| billing_error(&e))?;
+    .map_err(|e| {
+        let code = billing_error(&e);
+        #[cfg(test)]
+        record_probe_error(code);
+        code
+    })?;
     drop(frame);
     from_cli_resource(&data, chrono::Utc::now().timestamp_millis()).ok_or(UNAVAILABLE)
 }
@@ -291,6 +334,19 @@ pub(crate) async fn query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cli_billing_probe_stops_before_next_launch_on_auth_failure() {
+        STOP_PROBE
+            .scope(std::cell::Cell::new(false), async {
+                record_probe_error("busy");
+                assert!(check_probe().is_ok());
+                record_probe_error("auth_required");
+                assert_eq!(check_probe(), Err("probe_stopped"));
+            })
+            .await;
+        assert!(check_probe().is_ok());
+    }
 
     #[test]
     fn cli_billing_rejects_mixed_identity_and_sanitizes_provider_errors() {
@@ -402,7 +458,8 @@ mod tests {
         let cli = workbuddy_cli::binding()
             .map_err(|e| e.code)?
             .ok_or("no login")?;
-        let _ = verified_identity(&cli).await?;
+        let slot = super::super::metadata_slot().map_err(|_| "busy")?;
+        let _ = verified_identity(&cli, slot).await?;
         Ok(())
     }
 }
