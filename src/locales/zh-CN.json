@@ -6621,6 +6621,15 @@
         "savePolicy": "保存策略",
         "policySaved": "Key 策略已保存"
       },
+      "workbuddyCli": {
+        "preview": "预览版 · WorkBuddy 独立 CLI",
+        "hint": "WorkBuddy 仅使用绑定的 CLI 账号，失败时不会切回桌面版。",
+        "invalidConfig": "配置无效",
+        "cliUnavailable": "启动程序不可用",
+        "profileUnavailable": "登录目录不可用",
+        "accountUnavailable": "绑定账号不可用",
+        "notInPool": "未加入账号池"
+      },
       "acpSessions": {
         "title": "ACP 会话",
         "scope": "WorkBuddy 与 Antigravity 共用这些名额，不影响普通 GPT 请求。",

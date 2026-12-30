@@ -299,6 +299,7 @@ fn classify(name: &str, inherited: Kind) -> Kind {
         | "codex_local_access_sidecar"
         | "identity.antigravity-sessions"
         | "identity.workbuddy-sessions"
+        | "identity.workbuddy-cli-sessions"
         | "codex_provider_gateway_sidecars" => Kind::Runtimes,
         "cache"
         | "Cache"

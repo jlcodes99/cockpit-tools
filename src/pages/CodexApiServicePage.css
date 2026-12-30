@@ -148,6 +148,24 @@
   color: var(--primary);
 }
 
+.codex-api-service-status.codex-workbuddy-cli {
+  gap: 5px;
+  min-height: 24px;
+  padding-inline: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.codex-workbuddy-cli.codex-api-service-current-tag {
+  color: var(--text-info);
+}
+
+.codex-workbuddy-cli svg {
+  flex: none;
+}
+
 .codex-api-service-status.running,
 .codex-api-service-pill.success {
   border-color: color-mix(in srgb, var(--success) 24%, transparent);

@@ -6318,6 +6318,15 @@
         "lastUsed": "最終使用",
         "routingAccounts": "ルーティングアカウント"
       },
+      "workbuddyCli": {
+        "preview": "プレビュー版 · WorkBuddy 単体 CLI",
+        "hint": "WorkBuddy は連携済みの CLI アカウントのみを使用し、失敗してもデスクトップ版に切り替えません。",
+        "invalidConfig": "設定が無効です",
+        "cliUnavailable": "CLI を利用できません",
+        "profileUnavailable": "CLI プロファイルを利用できません",
+        "accountUnavailable": "連携アカウントを利用できません",
+        "notInPool": "連携アカウントがプールにありません"
+      },
       "acpSessions": {
         "title": "ACP セッション",
         "scope": "WorkBuddy と Antigravity で枠を共有します。通常の GPT リクエストには影響しません。",

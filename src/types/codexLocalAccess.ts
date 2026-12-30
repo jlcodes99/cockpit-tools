@@ -712,6 +712,13 @@ export interface CodexServiceMemberAccess {
 export interface CodexLocalAccessState {
   projectStateDeferred?: boolean;
   terminalLaunchError?: string;
+  /** Present only when this build routes WorkBuddy through a standalone CLI. */
+  workbuddyCli?: {
+    memberId: string | null;
+    inPool: boolean;
+    version: string | null;
+    setupError: string | null;
+  } | null;
   collection: CodexLocalAccessCollection | null;
   /** Logical source identity is separate from the credential endpoint. */
   serviceMembers?: CodexServiceMemberAccess[];

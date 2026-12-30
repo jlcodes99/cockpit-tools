@@ -6318,6 +6318,15 @@
         "lastUsed": "最近使用",
         "routingAccounts": "路由帳號"
       },
+      "workbuddyCli": {
+        "preview": "預覽版 · WorkBuddy 獨立 CLI",
+        "hint": "WorkBuddy 僅使用綁定的 CLI 帳號，失敗時不會切回桌面版。",
+        "invalidConfig": "設定無效",
+        "cliUnavailable": "啟動程式無法使用",
+        "profileUnavailable": "登入目錄無法使用",
+        "accountUnavailable": "綁定帳號無法使用",
+        "notInPool": "未加入帳號池"
+      },
       "acpSessions": {
         "title": "ACP 工作階段",
         "scope": "WorkBuddy 與 Antigravity 共用這些名額，不影響一般 GPT 請求。",

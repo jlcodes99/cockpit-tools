@@ -6318,6 +6318,15 @@
         "lastUsed": "Последнее использование",
         "routingAccounts": "Аккаунты маршрутизации"
       },
+      "workbuddyCli": {
+        "preview": "Предпросмотр · Отдельный CLI WorkBuddy",
+        "hint": "WorkBuddy использует только привязанный аккаунт CLI. При ошибке переключения на настольное приложение не будет.",
+        "invalidConfig": "Неверная конфигурация",
+        "cliUnavailable": "CLI недоступен",
+        "profileUnavailable": "Профиль CLI недоступен",
+        "accountUnavailable": "Привязанный аккаунт недоступен",
+        "notInPool": "Привязанный аккаунт вне пула"
+      },
       "acpSessions": {
         "title": "Сеансы ACP",
         "scope": "WorkBuddy и Antigravity используют общие слоты. На обычные запросы GPT эти ограничения не влияют.",

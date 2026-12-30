@@ -36,6 +36,7 @@ async fn live_acp_multistep_usage() {
         model: route.route.model,
         effort: route.effort,
         access_token: route.access_token,
+        standalone_cli: route.standalone_cli,
         domestic: route.domestic,
         antigravity_source: route.antigravity_source,
         turn_id: None,

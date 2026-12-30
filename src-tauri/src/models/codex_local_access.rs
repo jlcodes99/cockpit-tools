@@ -1937,6 +1937,8 @@ pub struct CodexLocalAccessProfileAttachment {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexLocalAccessState {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workbuddy_cli: Option<WorkbuddyCliStatus>,
     pub project_state_deferred: bool,
     /// Only set on the activation response. The service and profile were already switched.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1971,6 +1973,15 @@ pub struct CodexLocalAccessState {
     #[serde(default)]
     pub recovery_suppressed_account_ids: Vec<String>,
     pub quota_reserve_status: Option<CodexLocalAccessQuotaReserveStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliStatus {
+    pub member_id: Option<String>,
+    pub in_pool: bool,
+    pub version: Option<String>,
+    pub setup_error: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

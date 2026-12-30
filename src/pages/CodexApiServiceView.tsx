@@ -19,6 +19,7 @@ import { CodexPoolAccountCard } from "../components/codex/CodexPoolAccountCard";
 import { CodexPoolAccountConcurrency } from "../components/codex/CodexPoolAccountConcurrency";
 import { CodexLargeUploadQueue } from "../components/codex/CodexLargeUploadQueue";
 import { CodexAcpSessions } from "../components/codex/CodexAcpSessions";
+import { WorkbuddyCliBadge } from "../components/codex/WorkbuddyCliBadge";
 import { CodexPoolQuotaFloor } from "../components/codex/CodexPoolQuotaFloor";
 import { CodexModelPriceEditor } from "../components/codex/CodexModelPriceEditor";
 import { CodexPoolMemberSpeed } from "../components/codex/CodexPoolMemberSpeed";
@@ -408,6 +409,9 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                       ? t("instances.status.starting", "启动中")
                       : t(CODEX_LOCAL_ACCESS_STATUS_KEYS[localAccessStatus])}
                   </span>
+                  {state?.workbuddyCli && (
+                    <WorkbuddyCliBadge source={state.workbuddyCli} paused={collection?.pausedAccountIds} mask={maskAccountText} />
+                  )}
                   {state?.preparing && state.preparationTotal > 0 && (
                     <span className="codex-api-service-current-tag">
                       {t("common.loading", "加载中...")} {state.preparationCompleted}/
@@ -506,7 +510,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
         </section>
 
         {props.active && !memberModalOpen && collection && acpRuntimeMembers(
-          collection.accountIds, collection.pausedAccountIds,
+          collection.accountIds, collection.pausedAccountIds, state?.workbuddyCli,
         ).map(platform => <AcpRuntimeHelp key={platform} platform={platform} />)}
         {(error || notice || inspectionNoticeKey || state?.lastError || state?.statsSnapshotPending || state?.recovering || pricingRepriceActive) && (
           <div className="codex-api-service-message-stack">

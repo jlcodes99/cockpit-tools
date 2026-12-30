@@ -200,7 +200,7 @@ async fn dispatch_with_retry(
     let mut stop = state.stop.clone();
     let (thread, _) = super::identity::acp_ids(&input.headers, &input.body)?;
     let previous = continuation(state, input, local).await?;
-    let can_balance = selection.shared_model_catalog && !member_required && !compact
+    let can_balance = selection.standalone_cli.is_none() && selection.shared_model_catalog && !member_required && !compact
         && previous.is_none() && !has_native_reference(&input.body) && !has_assistant_history(&input.body)
         && prediction.is_none();
     let owner = Owner {
@@ -233,7 +233,8 @@ async fn dispatch_with_retry(
             // while queued. Revalidate the exact reservation, never redirect it.
             let current = Box::pin(refresh_member(state, &input.caller, &model, effort,
                 &selection.route.account_id, true, antigravity, &excluded)).await?;
-            if current.route.owner_id != selection.route.owner_id || !keeps_effort(effort, &selection, &current) {
+            if current.route.owner_id != selection.route.owner_id || !keeps_effort(effort, &selection, &current)
+                || super::workbuddy_cli::crossing(&selection.source_generation, &current.source_generation) {
                 return Err(ServiceError::new(409, "thread_account_unavailable",
                     "The queued ACP grant changed").with_upstream_not_sent(true));
             }
@@ -263,7 +264,8 @@ async fn dispatch_with_retry(
                 tools.retain(allowed);
             }
         }
-        let shared = selection.shared_model_catalog;
+        // A CLI login is pinned. Its rejection must not rotate the pool.
+        let shared = selection.shared_model_catalog && selection.standalone_cli.is_none();
         let retry = retry_status.zip(excluded.first().map(String::as_str));
         let result = dispatch_inner(state, input, selection, compact, progress, local, retry, &owner, turn).await;
         drop(admission);
@@ -483,6 +485,10 @@ async fn dispatch_inner(
     let (thread, turn_id) = super::identity::acp_ids(&input.headers, &input.body)?;
     let previous = continuation(state, input, local).await?;
     let native_reference = has_native_reference(&input.body);
+    if previous.is_none() && selection.standalone_cli.is_some() && native_reference {
+        // A lost desktop checkpoint must never silently become a CLI turn.
+        return Err(super::workbuddy_cli::source_changed());
+    }
     if previous.is_none() && (native_reference || has_assistant_history(&input.body)) {
         let items = protocol::input_items(&input.body)?;
         // Native authorization is already resolved. If the response index has
@@ -505,6 +511,9 @@ async fn dispatch_inner(
             return Err(ServiceError::new(409, "workbuddy_continuation_conflict", "The ACP thread changed during admission"));
         }
         let changed = previous.account_id != selection.route.account_id;
+        if super::workbuddy_cli::crossing(&previous.source_generation, &selection.source_generation) {
+            return Err(super::workbuddy_cli::source_changed());
+        }
         if (changed && !selection.shared_model_catalog && local.is_none())
             || (!changed && !previous.source_generation.is_empty() && previous.source_generation != selection.source_generation
                 && !runtime::legacy_workbuddy_scope(&previous.source_generation, &selection.source_generation)
@@ -586,6 +595,7 @@ async fn dispatch_inner(
         Ok(current.access_token)
     });
     let config = LaunchConfig {
+        standalone_cli: selection.standalone_cli.clone(),
         turn_idle_timeout: super::retry::execution_policy(state).await?.idle_timeout,
         inline_summary,
         local: local.cloned(),
@@ -715,6 +725,33 @@ pub(crate) async fn workbuddy_delegate_catalog_for_source(
     workbuddy_delegate_catalog_for_model(source, String::new()).await
 }
 
+pub(crate) async fn standalone_workbuddy_catalog(
+    cli: Arc<super::workbuddy_cli::Binding>,
+    model_id: Option<String>,
+) -> Result<Value, String> {
+    let (_sender, receiver) = tokio::sync::watch::channel(false);
+    runtime::catalog(
+        LaunchConfig {
+            account_id: cli.member_id.clone(),
+            source_generation: cli.generation.clone(),
+            standalone_cli: Some(cli),
+            turn_idle_timeout: std::time::Duration::from_secs(300),
+            inline_summary: false,
+            local: None,
+            shared_pool: false,
+            image_context: None,
+            model: model_id.unwrap_or_default(),
+            effort: String::new(),
+            access_token: String::new(),
+            domestic: true,
+            antigravity_source: None,
+            turn_id: None,
+        },
+        super::lifecycle::StopSignal(receiver),
+        false,
+    ).await.map_err(|error| error.message)
+}
+
 pub(crate) async fn workbuddy_delegate_catalog_for_model(
     source: crate::models::workbuddy::WorkbuddyAccount,
     model_id: String,
@@ -751,6 +788,7 @@ pub(crate) async fn workbuddy_delegate_catalog_for_model(
             image_context: None,
             account_id: source.id,
             source_generation: "catalog-only".into(),
+            standalone_cli: None,
             model: model_id,
             effort: String::new(),
             access_token: source.access_token,
@@ -777,6 +815,7 @@ pub(crate) async fn antigravity_delegate_catalog(source: crate::models::Account,
             shared_pool: false,
             image_context: None,
             account_id: source.id.clone(), source_generation: "catalog-only".into(),
+            standalone_cli: None,
             model: String::new(), effort: String::new(), access_token: String::new(),
             domestic: false, antigravity_source: Some(source), turn_id: None,
         },

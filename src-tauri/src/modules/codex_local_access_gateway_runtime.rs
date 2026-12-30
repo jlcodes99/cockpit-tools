@@ -938,6 +938,7 @@ fn prepare_state_snapshot(
             })
             .unwrap_or_else(supported_codex_model_ids);
         CodexLocalAccessState {
+            workbuddy_cli: crate::modules::codex_native_api::workbuddy_cli::status(collection.as_ref()),
             project_state_deferred: false,
             terminal_launch_error: None,
             service_members: collection.as_ref().map(service_member_snapshot).unwrap_or_default(),

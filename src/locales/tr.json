@@ -6318,6 +6318,15 @@
         "lastUsed": "Son kullanım",
         "routingAccounts": "Yönlendirme hesapları"
       },
+      "workbuddyCli": {
+        "preview": "Önizleme · Bağımsız WorkBuddy CLI",
+        "hint": "WorkBuddy yalnızca bağlı CLI hesabını kullanır. Hata durumunda masaüstü uygulamasına geçiş yapılmaz.",
+        "invalidConfig": "Geçersiz yapılandırma",
+        "cliUnavailable": "CLI kullanılamıyor",
+        "profileUnavailable": "CLI profili kullanılamıyor",
+        "accountUnavailable": "Bağlı hesap kullanılamıyor",
+        "notInPool": "Bağlı hesap havuzda değil"
+      },
       "acpSessions": {
         "title": "ACP oturumları",
         "scope": "WorkBuddy ve Antigravity bu kontenjanı paylaşır. Normal GPT istekleri etkilenmez.",

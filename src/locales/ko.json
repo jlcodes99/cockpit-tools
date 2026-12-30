@@ -6318,6 +6318,15 @@
         "lastUsed": "최근 사용",
         "routingAccounts": "라우팅 계정"
       },
+      "workbuddyCli": {
+        "preview": "미리 보기 · WorkBuddy 독립형 CLI",
+        "hint": "WorkBuddy는 연결된 CLI 계정만 사용하며, 실패해도 데스크톱 앱으로 전환하지 않습니다.",
+        "invalidConfig": "잘못된 설정",
+        "cliUnavailable": "CLI 사용 불가",
+        "profileUnavailable": "CLI 프로필 사용 불가",
+        "accountUnavailable": "연결된 계정 사용 불가",
+        "notInPool": "연결된 계정이 풀에 없음"
+      },
       "acpSessions": {
         "title": "ACP 세션",
         "scope": "WorkBuddy와 Antigravity가 슬롯을 공유합니다. 일반 GPT 요청에는 영향을 주지 않습니다.",

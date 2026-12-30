@@ -181,8 +181,19 @@ impl Registry {
         {
             return Ok(files);
         }
-        self.locate(owner, &self.root(ag, local), &self.root(!ag, local))
-            .await
+        let root = self.root(ag, local);
+        if !ag && workbuddy_cli::separate_sessions() {
+            // Don't reconstruct a desktop ACP conversation under a new login
+            // simply because the caller resent all messages instead of an ID.
+            let old = root.with_extension("workbuddy-sessions");
+            let desktop = SessionFiles::new(&old, &owner.caller_id, &owner.thread_id);
+            if tokio::fs::try_exists(desktop.dir.join("checkpoint.json"))
+                .await.map_err(|_| antigravity_session::storage_error())?
+            {
+                return Err(workbuddy_cli::source_changed());
+            }
+        }
+        self.locate(owner, &root, &self.root(!ag, local)).await
     }
 
     pub(in super::super) async fn start_pool_turn(

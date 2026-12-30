@@ -6366,6 +6366,15 @@
         "lastUsed": "Terakhir dipakai",
         "routingAccounts": "Akun routing"
       },
+      "workbuddyCli": {
+        "preview": "Pratinjau · CLI mandiri WorkBuddy",
+        "hint": "WorkBuddy hanya menggunakan akun CLI tertaut. Jika gagal, permintaan tidak dialihkan ke aplikasi desktop.",
+        "invalidConfig": "Konfigurasi tidak valid",
+        "cliUnavailable": "CLI tidak tersedia",
+        "profileUnavailable": "Profil CLI tidak tersedia",
+        "accountUnavailable": "Akun tertaut tidak tersedia",
+        "notInPool": "Akun tertaut tidak ada di grup"
+      },
       "acpSessions": {
         "title": "Sesi ACP",
         "scope": "WorkBuddy dan Antigravity berbagi slot ini. Permintaan GPT biasa tidak terpengaruh.",

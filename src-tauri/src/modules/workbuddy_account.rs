@@ -146,6 +146,22 @@ fn load_account_index_checked() -> Result<WorkbuddyAccountIndex, String> {
     )
 }
 
+/// Stand-alone CLI authentication is separate from desktop credentials. Only
+/// consult the identity index; never load/refresh an OAuth session for this.
+pub(crate) fn cli_personal_subject(id: &str) -> Option<String> {
+    use crate::modules::antigravity_account_index_store::IndexRead;
+    let id = normalize_account_id(id).ok()?;
+    let index = match index_store().ok()?.load().ok()? {
+        IndexRead::Active(index) | IndexRead::Legacy(index) => index,
+        _ => return None,
+    };
+    let identity = index.accounts.into_iter().find(|row| row.id == id)?.query_identity?;
+    if identity.version != 1 || identity.platform != "workbuddy" || identity.tenant.is_some() {
+        return None;
+    }
+    identity.subject.filter(|uid| !uid.trim().is_empty())
+}
+
 fn save_account_index(index: &WorkbuddyAccountIndex) -> Result<(), String> {
     crate::modules::provider_account_index::save(&get_accounts_index_path()?, index)
 }

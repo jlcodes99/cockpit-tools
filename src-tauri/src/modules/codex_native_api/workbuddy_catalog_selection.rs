@@ -37,7 +37,7 @@ impl Actor {
         effort: &str,
     ) -> Result<(), ServiceError> {
         match self.apply_selection(model, effort).await {
-            Err(failure) if !self.antigravity && !model.is_empty() => {
+            Err(failure) if !self.antigravity && self.standalone_cli.is_none() && !model.is_empty() => {
                 Err(selection_failure(&self.profile_dir, model, failure).await)
             }
             other => other,

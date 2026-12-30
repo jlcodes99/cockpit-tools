@@ -2328,7 +2328,7 @@ export function CodexLocalAccessModal({
 
           <div className="modal-body codex-local-access-modal-body">
             {isOpen && pageActive && acpRuntimeMembers(
-              isMembersMode ? selected : collection?.accountIds ?? [], collection?.pausedAccountIds,
+              isMembersMode ? selected : collection?.accountIds ?? [], collection?.pausedAccountIds, state?.workbuddyCli,
             ).map(platform => <AcpRuntimeHelp key={platform} platform={platform}
               reported={isMembersMode && failedRuntimes.includes(platform)}
               onReady={() => setFailedRuntimes(current => current.filter(id => id !== platform))} />)}

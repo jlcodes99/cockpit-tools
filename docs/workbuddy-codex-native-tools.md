@@ -1,5 +1,62 @@
 # WorkBuddy and Antigravity in Codex
 
+## Optional Windows preview: official standalone CodeBuddy Code CLI
+
+For an existing **personal** WorkBuddy member, a separate local build can
+delegate through a dedicated, independently signed-in CodeBuddy Code profile.
+This changes the source of WorkBuddy inference and catalog refresh only.
+The account page and its quota checks still refer to the desktop account.
+The API Service badge shows the configured source, not a live authentication
+result. The default build does not read this preview configuration.
+
+1. Use a user-private location for the executable, CLI and login profile.
+   Install `@tencent-ai/codebuddy-code@2.192.0` alongside Node.js. In an empty
+   directory, use the [official interactive China-site login](https://www.workbuddy.cn/docs/cli/quickstart)
+   for the same personal account. Set `HOME` and `USERPROFILE` to the dedicated
+   profile home, `CODEBUDDY_CONFIG_DIR` to its `.codebuddy` subdirectory and
+   `CODEBUDDY_INTERNET_ENVIRONMENT=internal`. Do not copy a desktop access token.
+2. Build the UI, then build `cockpit-tools` with Cargo features
+   `tauri/custom-protocol,workbuddy-cli-preview`. Place a private
+   `workbuddy-cli.json` next to the executable. This file selects executable
+   code: do not obtain it from another user or put it in a shared directory.
+
+   ```json
+   {
+     "memberId": "workbuddy-oauth:EXISTING_MEMBER_ID",
+     "nodePath": "X:/private/node/node.exe",
+     "packageDir": "X:/private/cli/node_modules/@tencent-ai/codebuddy-code",
+     "profileHome": "X:/private/cli-login"
+   }
+   ```
+
+3. Exit the other build from the tray. Start the preview and check the CLI
+   badge in Codex API Service. Use a **new** chat or subagent. The existing
+   key, member and model restrictions still apply. Only the specified
+   WorkBuddy member can serve requests; other platforms retain their routes.
+   Existing pool entries keep their model allowlists. The CLI must confirm
+   its identity, selected model and effort before processing a turn. If it
+   cannot, correct the profile or sign in to the same CLI account and restart.
+   A failed CLI check never switches to a desktop login.
+
+Local file and shell actions are delegated to the client. Native web search
+is allowed only for eligible client requests. The preview keeps its own
+WorkBuddy ACP checkpoints; the official CLI may also store conversations
+inside its profile. Treat both locations as private. This build shares
+Cockpit settings and ports with the stock application; do not run both.
+To revert, exit the preview from the tray, start the stock executable and
+open a new conversation. Do not resume CLI test threads on the stock build.
+To update, recheck CLI login, identity response, delegated tools, model
+selection, usage and continuation against the new versions before rebuilding.
+The version check applies only to this build, not to an official installation.
+
+The offline gateway test uses a local Node fixture and a temporary loopback
+listener. The two ignored tests in `workbuddy_cli_live_tests.rs` additionally
+require explicit authorization, `COCKPIT_WB_CLI_LIVE=1`, an absolute
+`COCKPIT_WB_CLI_TEST_CONFIG` and an isolated Cockpit data directory with
+the matching account identity summary. The catalog check sends no prompt.
+The two-model continuation test uses real credits. Run each test explicitly;
+do not enable ignored tests as a group.
+
 ## Launch
 
 1. Sign in to the source platform in Cockpit. WorkBuddy requires a personal account and its installed CLI. Antigravity uses the saved Google authorization and its CLI.

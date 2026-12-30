@@ -6318,6 +6318,15 @@
         "lastUsed": "Dernière utilisation",
         "routingAccounts": "Comptes de routage"
       },
+      "workbuddyCli": {
+        "preview": "Aperçu · CLI autonome de WorkBuddy",
+        "hint": "WorkBuddy utilise uniquement le compte lié à la CLI. En cas d’échec, il ne bascule pas sur l’application de bureau.",
+        "invalidConfig": "Configuration incorrecte",
+        "cliUnavailable": "CLI indisponible",
+        "profileUnavailable": "Profil CLI indisponible",
+        "accountUnavailable": "Compte associé indisponible",
+        "notInPool": "Compte associé hors du pool"
+      },
       "acpSessions": {
         "title": "Sessions ACP",
         "scope": "WorkBuddy et Antigravity partagent ces places. Les requêtes GPT classiques ne sont pas concernées.",

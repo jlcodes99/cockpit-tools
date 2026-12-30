@@ -6318,6 +6318,15 @@
         "lastUsed": "Naposledy použito",
         "routingAccounts": "Směrovací účty"
       },
+      "workbuddyCli": {
+        "preview": "Náhled · Samostatné CLI WorkBuddy",
+        "hint": "WorkBuddy používá jen propojený účet CLI. Při chybě nepřejde na desktopovou aplikaci.",
+        "invalidConfig": "Neplatné nastavení",
+        "cliUnavailable": "CLI není dostupné",
+        "profileUnavailable": "Profil CLI není dostupný",
+        "accountUnavailable": "Propojený účet není dostupný",
+        "notInPool": "Propojený účet není ve fondu"
+      },
       "acpSessions": {
         "title": "Relace ACP",
         "scope": "WorkBuddy a Antigravity sdílejí tato místa. Běžných požadavků GPT se omezení netýká.",

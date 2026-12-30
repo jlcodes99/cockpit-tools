@@ -6366,6 +6366,15 @@
         "lastUsed": "آخر استخدام",
         "routingAccounts": "حسابات التوجيه"
       },
+      "workbuddyCli": {
+        "preview": "معاينة · واجهة WorkBuddy CLI المستقلة",
+        "hint": "يستخدم WorkBuddy حساب CLI المرتبط فقط، ولا ينتقل إلى تطبيق سطح المكتب عند الفشل.",
+        "invalidConfig": "إعدادات غير صالحة",
+        "cliUnavailable": "واجهة CLI غير متاحة",
+        "profileUnavailable": "ملف تعريف CLI غير متاح",
+        "accountUnavailable": "الحساب المرتبط غير متاح",
+        "notInPool": "الحساب المرتبط خارج المجموعة"
+      },
       "acpSessions": {
         "title": "جلسات ACP",
         "scope": "يتشارك WorkBuddy وAntigravity هذه الخانات. ولا تتأثر طلبات GPT العادية.",

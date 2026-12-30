@@ -6621,6 +6621,15 @@
         "savePolicy": "Save Policy",
         "policySaved": "API key policy saved"
       },
+      "workbuddyCli": {
+        "preview": "Preview · WorkBuddy standalone CLI",
+        "hint": "Only the linked CLI account handles WorkBuddy requests. Failures never switch to the desktop app.",
+        "invalidConfig": "Invalid configuration",
+        "cliUnavailable": "CLI unavailable",
+        "profileUnavailable": "CLI profile unavailable",
+        "accountUnavailable": "Linked account unavailable",
+        "notInPool": "Linked account not in pool"
+      },
       "acpSessions": {
         "title": "ACP sessions",
         "scope": "WorkBuddy and Antigravity share these slots. Regular GPT requests are unaffected.",

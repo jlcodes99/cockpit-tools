@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { deferred, loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
 import { acpRuntimeIssue, acpRuntimeMembers } from '../../utils/acpRuntime';
+import type { CodexLocalAccessState } from '../../types/codexLocalAccess';
 
 test('runtime advice is scoped to the affected platforms and active members', () => {
   assert.deepEqual(acpRuntimeMembers(['antigravity-oauth:a','workbuddy-oauth:b','workbuddy-oauth:c','other'],['antigravity-oauth:a']),['workbuddy']);
@@ -9,6 +11,44 @@ test('runtime advice is scoped to the affected platforms and active members', ()
   assert.equal(acpRuntimeIssue('antigravity_acp_http_required'), 'antigravity');
   for (const code of ['acp_member_rejected','acp_model_unavailable','ANTIGRAVITY_ACP_SOURCE_UNAVAILABLE','WORKBUDDY_DELEGATE_CATALOG_UNAVAILABLE']) {
     assert.equal(acpRuntimeIssue(code), undefined);
+  }
+});
+
+test('standalone WorkBuddy shows the bound nickname or a setup warning, not a desktop install prompt', (t) => {
+  type Source = NonNullable<CodexLocalAccessState['workbuddyCli']>;
+  const source: Source = { memberId: 'workbuddy-oauth:bound', version: '2.192.0', inPool: true, setupError: null };
+  const members = ['workbuddy-oauth:bound', 'antigravity-oauth:other'];
+  assert.deepEqual(acpRuntimeMembers(members, [], null), ['workbuddy', 'antigravity']);
+  assert.deepEqual(acpRuntimeMembers(members, [], source), ['antigravity']);
+  assert.deepEqual(acpRuntimeMembers(members, [], { ...source, setupError: 'cli_unavailable' }), ['antigravity']);
+
+  const accounts = [{ id: 'other', nickname: 'Other' }, { id: 'bound', nickname: 'Example' }];
+  const ui = loadHookModule(new URL('./WorkbuddyCliBadge.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '../../stores/useWorkbuddyAccountStore': {
+      useWorkbuddyAccountStore: (select: (store: { accounts: typeof accounts }) => unknown) => select({ accounts }),
+    },
+  });
+  t.after(ui.unmount);
+  const render = (change: Partial<Source> = {}, paused: string[] = []) =>
+    renderToStaticMarkup(ui.render(() => ui.exports.WorkbuddyCliBadge({
+      source: { ...source, ...change }, paused, mask: (name: string) => name.slice(0, 1) + '***',
+    })));
+  const badge = render();
+  assert.match(badge, /workbuddyCli\.preview/);
+  assert.match(badge, /2\.192\.0/);
+  assert.match(badge, /E\*\*\*/);
+  assert.doesNotMatch(badge, /workbuddy-oauth|Example|Other|stopped/);
+  assert.doesNotMatch(render({ memberId: 'workbuddy-oauth:missing' }), /missing|E\*\*\*/);
+  assert.match(render({}, members), /accountPoolHealth\.paused/);
+  assert.match(render({ inPool: false }), /workbuddyCli\.notInPool/);
+  for (const [setupError, label] of [
+    ['invalid_config', 'invalidConfig'], ['cli_unavailable', 'cliUnavailable'],
+    ['profile_unavailable', 'profileUnavailable'], ['account_unavailable', 'accountUnavailable'],
+  ]) {
+    const warning = render({ setupError, inPool: false });
+    assert.ok(warning.includes('workbuddyCli.' + label) && warning.includes('stopped'));
+    assert.doesNotMatch(warning, /workbuddy-oauth|E\*\*\*|notInPool/);
   }
 });
 

@@ -6318,6 +6318,15 @@
         "lastUsed": "Dùng gần nhất",
         "routingAccounts": "Tài khoản định tuyến"
       },
+      "workbuddyCli": {
+        "preview": "Bản xem trước · CLI độc lập của WorkBuddy",
+        "hint": "WorkBuddy chỉ sử dụng tài khoản CLI đã liên kết. Nếu có lỗi, hệ thống không chuyển sang ứng dụng máy tính.",
+        "invalidConfig": "Cấu hình không hợp lệ",
+        "cliUnavailable": "CLI không khả dụng",
+        "profileUnavailable": "Hồ sơ CLI không khả dụng",
+        "accountUnavailable": "Tài khoản liên kết không khả dụng",
+        "notInPool": "Tài khoản liên kết chưa có trong nhóm"
+      },
       "acpSessions": {
         "title": "Phiên ACP",
         "scope": "WorkBuddy và Antigravity dùng chung các suất này. Các yêu cầu GPT thông thường không bị ảnh hưởng.",

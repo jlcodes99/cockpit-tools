@@ -230,9 +230,11 @@ impl LocalProfile {
         self.root.join(Self::sessions_dir(antigravity))
     }
 
-    fn sessions_dir(antigravity: bool) -> &'static str {
+    pub(super) fn sessions_dir(antigravity: bool) -> &'static str {
         if antigravity {
             "identity.antigravity-sessions"
+        } else if super::workbuddy_cli::separate_sessions() {
+            "identity.workbuddy-cli-sessions"
         } else {
             "identity.workbuddy-sessions"
         }
