@@ -3400,6 +3400,7 @@ pub fn confirm_codex_batch_import(
             if apply_portable_account_metadata(&mut account, &cached.metadata) {
                 save_account(&account)?;
             }
+            crate::modules::codex_local_access::invalidate_routing_quota_observation(&account.id);
             Ok(account)
         })();
         match result {

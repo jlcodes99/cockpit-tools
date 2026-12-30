@@ -344,6 +344,7 @@ pub fn update_account_note(
     drop(guard);
 
     if account.account_id != previous_chatgpt_account_id {
+        crate::modules::codex_local_access::invalidate_routing_quota_observation(&account.id);
         if let Err(error) =
             crate::modules::codex_local_access::sync_sidecar_auth_file_for_account(&account)
         {

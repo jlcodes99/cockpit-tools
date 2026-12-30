@@ -1727,7 +1727,7 @@ fn sidecar_account_manifest_value_with_proxy(
         "chatgptAccountId": account.account_id.as_deref().unwrap_or_default(),
         "upstreamApiKey": account.openai_api_key.as_deref().unwrap_or_default(),
         "planRank": resolve_plan_rank(account),
-        "remainingQuota": resolve_remaining_quota(account),
+        "remainingQuota": resolve_remaining_quota(account, chrono::Utc::now().timestamp()),
         "quotaCooldown": account_quota_cooldown(account, now_ms()),
         "subscriptionExpiryMs": resolve_subscription_expiry_ms(account),
         "gptReserveAllowed": account_has_gpt_reserve_entitlement(account),

@@ -2507,6 +2507,9 @@ async fn refresh_account_quota_once(
     // Commit only quota fields against the current credential/workspace identity.
     let fresh_quota = result.quota.clone();
     let fresh_plan = result.plan_type.clone();
+    let routing_oauth = !account.is_api_key_auth()
+        && !account.is_agent_identity_auth()
+        && !account.is_web_session_auth();
     tokio::task::spawn_blocking(move || {
         codex_account::save_refreshed_quota(&account, fresh_quota, fresh_plan, quota_query_started)
     })
@@ -2515,6 +2518,11 @@ async fn refresh_account_quota_once(
     crate::modules::codex_local_access::confirm_gateway_quota_refresh(
         account_id, &result.quota, quota_query_started,
     );
+    if routing_oauth {
+        crate::modules::codex_local_access::confirm_routing_quota_refresh(
+            account_id, &result.quota, quota_query_started,
+        );
+    }
     crate::modules::codex_local_access::clear_native_quota_cooldown_after_refresh(
         account_id, &result.quota, quota_query_started,
     ).await;
@@ -2646,6 +2654,14 @@ pub async fn refresh_freshly_authorized_account_quota(
     codex_account::save_refreshed_quota(
         &account, result.quota.clone(), result.plan_type.clone(), query_started,
     )?;
+    if !account.is_api_key_auth()
+        && !account.is_agent_identity_auth()
+        && !account.is_web_session_auth()
+    {
+        crate::modules::codex_local_access::confirm_routing_quota_refresh(
+            account_id, &result.quota, query_started,
+        );
+    }
 
     crate::modules::codex_local_access::reevaluate_bound_oauth_quota_reserve_after_refresh(
         account_id, true,

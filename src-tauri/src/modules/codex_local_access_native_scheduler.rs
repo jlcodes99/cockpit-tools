@@ -11,15 +11,16 @@ fn native_account_routing_rule<'a>(
         .find(|rule| rule.account_id == account.id)
 }
 
-fn native_account_rank(
+fn native_account_rank_with_quota(
     account: &CodexAccount,
     collection: &CodexLocalAccessCollection,
     key: Option<&CodexLocalAccessApiKey>,
     now: i64,
+    quota: Option<i32>,
 ) -> NativeAccountRank {
     native_member_rank(&account.id, collection, key, NativeMemberMetrics {
         plan: resolve_plan_rank(account),
-        quota: resolve_remaining_quota(account),
+        quota,
         expiry: resolve_subscription_expiry_ms(account),
         reset: resolve_five_hour_reset_at(account, now),
         weekly_reset: resolve_weekly_reset_at(account, now),
@@ -97,7 +98,45 @@ fn native_sort_accounts_scoped(
 ) {
     let instant = chrono::Utc::now();
     let now = instant.timestamp();
-    let rank = |account: &CodexAccount| native_account_rank(account, collection, key, now);
+    let now_ms = instant.timestamp_millis();
+    let effective_quotas = snapshot_effective_account_quotas(accounts, now, now_ms);
+    native_sort_accounts_scoped_with_quotas(
+        host,
+        accounts,
+        collection,
+        key,
+        namespace,
+        &effective_quotas,
+        now,
+        now_ms,
+    );
+}
+
+fn native_sort_accounts_scoped_with_quotas(
+    host: &NativeHostBridge,
+    accounts: &mut [CodexAccount],
+    collection: &CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    namespace: &str,
+    effective_quotas: &HashMap<String, EffectiveAccountQuota>,
+    now: i64,
+    now_ms: i64,
+) {
+    // Capture every account's rank once from the immutable quota snapshot so
+    // concurrent header observations cannot mutate sort keys mid-comparison.
+    let ranks: HashMap<String, NativeAccountRank> = accounts
+        .iter()
+        .map(|account| {
+            let quota = effective_quotas
+                .get(&account.id)
+                .and_then(EffectiveAccountQuota::remaining_percent_i32);
+            (
+                account.id.clone(),
+                native_account_rank_with_quota(account, collection, key, now, quota),
+            )
+        })
+        .collect();
+    let rank = |account: &CodexAccount| ranks[&account.id];
     native_sort_ranked_with_ties(
         host,
         accounts,
@@ -106,7 +145,6 @@ fn native_sort_accounts_scoped(
         |account| &account.id,
         rank,
         |sorted, head, turns| {
-            let now_ms = instant.timestamp_millis();
             native_auto_expiry_ties(sorted, head, turns, |account| {
                 let plan = normalize_plan_key(account.plan_type.as_deref());
                 let rank = rank(account);
