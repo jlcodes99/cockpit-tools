@@ -131,6 +131,10 @@ fn command(
     }
     #[cfg(windows)]
     {
+        // With a deep per-thread TEMP, Node 24.12 can spin in
+        // enableCompileCache() before the CLI reads the first ACP frame.
+        // Keep isolated scratch paths; opt out only for this CLI process.
+        cmd.env("CODEBUDDY_DISABLE_COMPILE_CACHE", "1");
         for key in ["SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"] {
             if let Some(value) = std::env::var_os(key) {
                 cmd.env(key, value);
@@ -194,6 +198,12 @@ mod tests {
             values["CODEBUDDY_CONFIG_DIR"],
             Some(cli.home.join(".codebuddy").as_os_str())
         );
+        #[cfg(windows)]
+        assert_eq!(
+            values["CODEBUDDY_DISABLE_COMPILE_CACHE"],
+            Some(std::ffi::OsStr::new("1"))
+        );
+        assert_eq!(values["TMP"], Some(temp.as_os_str()));
         let args = native
             .get_args()
             .map(|s| s.to_string_lossy().to_string())

@@ -1,4 +1,4 @@
-//! A single, explicit login owned by the official CodeBuddy Code CLI.
+//! Each personal account is bound to a distinct official CodeBuddy Code login.
 //! The preview has no fallback to a desktop token, including on setup failure.
 //! No changes to the shared account pool or the user's regular CLI settings.
 use std::{
@@ -7,7 +7,12 @@ use std::{
 };
 
 use super::contract::ServiceError;
-use crate::models::codex_local_access::{CodexLocalAccessCollection, WorkbuddyCliStatus};
+use crate::models::codex_local_access::{
+    CodexLocalAccessCollection, WorkbuddyCliMemberStatus, WorkbuddyCliStatus,
+};
+#[path = "workbuddy_cli_health.rs"]
+mod health;
+use health::Activity;
 use serde::Deserialize;
 
 #[path = "workbuddy_cli_identity.rs"]
@@ -22,10 +27,30 @@ const VERIFIED_VERSION: &str = "2.192.0";
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Config {
-    member_id: String,
     node_path: PathBuf,
     package_dir: PathBuf,
+    profiles: Vec<Profile>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Profile {
+    member_id: String,
     profile_home: PathBuf,
+    #[serde(skip)]
+    activity: Arc<Activity>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
+enum ConfigFile {
+    Pool(Config),
+    Single {
+        node_path: PathBuf,
+        package_dir: PathBuf,
+        member_id: String,
+        profile_home: PathBuf,
+    },
 }
 
 #[derive(Deserialize)]
@@ -48,6 +73,7 @@ pub(crate) struct Binding {
     pub(super) entry: PathBuf,
     pub(super) home: PathBuf,
     subject: String,
+    pub(crate) activity: Arc<Activity>,
 }
 
 #[derive(Clone, Copy)]
@@ -79,22 +105,64 @@ impl Setup {
     }
 }
 
+fn profile_key(path: &Path) -> PathBuf {
+    // Compare physical names too: a junction must not turn two slots into
+    // a shared login. Preserve the original path for old checkpoint scopes.
+    let normalized = path
+        .canonicalize()
+        .unwrap_or_else(|_| path.components().collect());
+    #[cfg(windows)]
+    let normalized = PathBuf::from(normalized.to_string_lossy().to_lowercase());
+    normalized
+}
+
 fn parse_config(data: &[u8]) -> Result<Config, Setup> {
-    let cfg: Config = serde_json::from_slice(data).map_err(|_| Setup::Invalid)?;
-    let member = cfg.member_id.strip_prefix(PREFIX).ok_or(Setup::Invalid)?;
-    if member.is_empty()
-        || member.len() > 180
-        || member.contains("..")
-        || !member
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
-        || !cfg.node_path.is_absolute()
-        || !cfg.package_dir.is_absolute()
-        || !cfg.profile_home.is_absolute()
+    let config = match serde_json::from_slice(data).map_err(|_| Setup::Invalid)? {
+        ConfigFile::Pool(config) => config,
+        ConfigFile::Single {
+            node_path,
+            package_dir,
+            member_id,
+            profile_home,
+        } => Config {
+            node_path,
+            package_dir,
+            profiles: vec![Profile {
+                member_id,
+                profile_home,
+                activity: Default::default(),
+            }],
+        },
+    };
+    if !config.node_path.is_absolute()
+        || !config.package_dir.is_absolute()
+        || config.profiles.is_empty()
+        || config.profiles.len() > 32
     {
         return Err(Setup::Invalid);
     }
-    Ok(cfg)
+    let mut ids = std::collections::HashSet::new();
+    let mut paths = std::collections::HashSet::new();
+    for p in &config.profiles {
+        let id = p.member_id.strip_prefix(PREFIX).ok_or(Setup::Invalid)?;
+        if id.is_empty()
+            || id.len() > 180
+            || id.contains("..")
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+            || !ids.insert(id.to_ascii_lowercase())
+            || !p.profile_home.is_absolute()
+            || p.profile_home
+                .components()
+                .any(|part| part == std::path::Component::ParentDir)
+            || !paths.insert(profile_key(&p.profile_home))
+            || !paths.insert(profile_key(&p.profile_home.join(".codebuddy")))
+        {
+            return Err(Setup::Invalid);
+        }
+    }
+    Ok(config)
 }
 
 fn read_installation(file: &Path) -> Result<Installation, Setup> {
@@ -103,7 +171,9 @@ fn read_installation(file: &Path) -> Result<Installation, Setup> {
     if !config.node_path.is_file() {
         return Err(Setup::MissingCli);
     }
-    if !config.profile_home.join(".codebuddy").is_dir() {
+    // A not-yet-signed-in second account must not prevent the first from
+    // serving. Check each login directory again when granting that account.
+    if config.profiles.len() == 1 && !config.profiles[0].profile_home.join(".codebuddy").is_dir() {
         return Err(Setup::MissingProfile);
     }
     Ok(Installation { config, version })
@@ -155,11 +225,42 @@ fn installation() -> Option<Result<&'static Installation, Setup>> {
         .map(|r| r.as_ref().map_err(|e| *e))
 }
 
+fn member_error() -> ServiceError {
+    ServiceError::new(
+        403,
+        "workbuddy_cli_member_mismatch",
+        "This member has no independent CLI profile. Check the account binding.",
+    )
+    .with_upstream_not_sent(true)
+}
+
+// A blocked peer must not turn an unrelated account's admission wait into
+// a credential failure. Global installation or caller errors still propagate.
+pub(super) fn member_unavailable(code: &str) -> bool {
+    matches!(
+        code,
+        "workbuddy_cli_login_required"
+            | "workbuddy_cli_identity_mismatch"
+            | "workbuddy_cli_identity_unverified"
+            | "workbuddy_cli_member_cooldown"
+            | "workbuddy_cli_profile_missing"
+            | "workbuddy_cli_account_unavailable"
+    )
+}
+
 pub(crate) fn eligible_member(member: &str) -> bool {
     match installation() {
         None => true,
-        Some(Ok(cli)) => member == cli.config.member_id,
+        Some(Ok(cli)) => cli.profile(member).is_some(),
         Some(Err(_)) => false,
+    }
+}
+
+pub(crate) fn configured() -> Result<bool, ServiceError> {
+    match installation() {
+        None => Ok(false),
+        Some(Ok(_)) => Ok(true),
+        Some(Err(error)) => Err(error.error()),
     }
 }
 
@@ -170,80 +271,176 @@ pub(super) fn separate_sessions() -> bool {
 pub(super) fn check_launch(binding: &Binding) -> Result<(), ServiceError> {
     let Some(setup) = installation() else {
         #[cfg(test)]
-        if binding.generation == "wbcli1:test" {
+        if binding.generation.starts_with("wbcli1:test:") {
             return Ok(());
         }
         return Err(Setup::Invalid.error());
     };
-    let config = &setup.map_err(Setup::error)?.config;
-    if binding.member_id != config.member_id
-        || binding.home != config.profile_home
-        || binding.entry != config.package_dir.join("bin/codebuddy")
-        || binding.node != config.node_path
+    let cli = setup.map_err(Setup::error)?;
+    let profile = cli.profile(&binding.member_id).ok_or_else(member_error)?;
+    if binding.home != profile.profile_home
+        || binding.entry != cli.config.package_dir.join("bin/codebuddy")
+        || binding.node != cli.config.node_path
     {
         return Err(source_changed());
     }
-    check_package(&config.package_dir).map_err(Setup::error)?;
+    cli.check_home(profile).map_err(Setup::error)?;
+    check_package(&cli.config.package_dir).map_err(Setup::error)?;
     Ok(())
 }
 
 impl Installation {
-    fn bind(&self) -> Result<Arc<Binding>, Setup> {
-        let config = &self.config;
-        let id = config
+    fn profile(&self, member: &str) -> Option<&Profile> {
+        self.config.profiles.iter().find(|p| p.member_id == member)
+    }
+
+    fn check_home(&self, profile: &Profile) -> Result<(), Setup> {
+        let store = profile.profile_home.join(".codebuddy");
+        if !store.is_dir() {
+            return Err(Setup::MissingProfile);
+        }
+        // A missing profile can be created after startup. Refuse aliases
+        // introduced since parsing, without disabling unrelated members.
+        let login = profile_key(&store);
+        if self.config.profiles.iter().any(|other| {
+            other.member_id != profile.member_id
+                && profile_key(&other.profile_home.join(".codebuddy")) == login
+        }) {
+            return Err(Setup::Invalid);
+        }
+        Ok(())
+    }
+
+    fn bind(&self, profile: &Profile) -> Result<Arc<Binding>, Setup> {
+        self.check_home(profile)?;
+        let id = profile
             .member_id
             .strip_prefix(PREFIX)
             .ok_or(Setup::Invalid)?;
         let subject = crate::modules::workbuddy_account::cli_personal_subject(id)
             .ok_or(Setup::MissingAccount)?;
-        let entry = config.package_dir.join("bin/codebuddy");
-        if !config.node_path.is_file()
-            || !entry.is_file()
-            || check_package(&config.package_dir).is_err()
-        {
+        let entry = self.config.package_dir.join("bin/codebuddy");
+        if !self.config.node_path.is_file() || check_package(&self.config.package_dir).is_err() {
             return Err(Setup::MissingCli);
         }
-        if !config.profile_home.join(".codebuddy").is_dir() {
-            return Err(Setup::MissingProfile);
-        }
-        // A checkpoint must be tied to its account *and* CLI profile. Do not
-        // embed the local path or user identifier in the persisted scope.
-        let scope = serde_json::json!([config.member_id, subject, config.profile_home]);
+        let scope = serde_json::json!([profile.member_id, subject, profile.profile_home]);
         let generation = format!(
             "{GENERATION_PREFIX}{}",
             crate::modules::codex_local_access::workbuddy_delegate_hash(&scope.to_string())
         );
         Ok(Arc::new(Binding {
-            member_id: config.member_id.clone(),
+            member_id: profile.member_id.clone(),
             generation,
-            node: config.node_path.clone(),
+            node: self.config.node_path.clone(),
             entry,
-            home: config.profile_home.clone(),
+            home: profile.profile_home.clone(),
             subject,
+            activity: profile.activity.clone(),
         }))
     }
 }
 
-pub(crate) fn binding() -> Result<Option<Arc<Binding>>, ServiceError> {
-    installation()
-        .map(|i| i.and_then(Installation::bind).map_err(Setup::error))
-        .transpose()
+// A catalog probe is the explicit way to recheck a repaired login. It still
+// verifies the same subject before the CLI is asked for any model metadata.
+pub(crate) fn catalog_binding(member: &str) -> Result<Option<Arc<Binding>>, ServiceError> {
+    #[cfg(test)]
+    if let Ok(fixture) =
+        TEST_PROFILES.try_with(|profiles| profiles.iter().find(|p| p.member_id == member).cloned())
+    {
+        return fixture.map(Some).ok_or_else(member_error);
+    }
+    let Some(setup) = installation() else {
+        return Ok(None);
+    };
+    let cli = setup.map_err(Setup::error)?;
+    let profile = cli.profile(member).ok_or_else(member_error)?;
+    cli.bind(profile).map(Some).map_err(Setup::error)
+}
+
+pub(crate) fn binding_for(member: &str) -> Result<Option<Arc<Binding>>, ServiceError> {
+    let binding = catalog_binding(member)?;
+    if let Some(cli) = &binding {
+        cli.activity.check()?;
+    }
+    Ok(binding)
+}
+
+pub(crate) fn load(member: &str) -> Option<usize> {
+    #[cfg(test)]
+    if let Ok(load) = TEST_PROFILES.try_with(|profiles| {
+        profiles
+            .iter()
+            .find(|p| p.member_id == member)
+            .map(|p| p.activity.running())
+    }) {
+        return load;
+    }
+    let slot = installation()?.ok()?.profile(member)?;
+    Some(slot.activity.running())
 }
 
 pub(crate) fn status(
     collection: Option<&CodexLocalAccessCollection>,
 ) -> Option<WorkbuddyCliStatus> {
     let setup = installation()?;
-    let member_id = setup.ok().map(|i| i.config.member_id.clone());
-    let in_pool = member_id.as_ref().is_some_and(|id| {
-        collection.is_some_and(|c| c.account_ids.contains(id) && !c.paused_account_ids.contains(id))
-    });
+    let mut members = Vec::new();
+    if let Ok(cli) = setup {
+        for profile in &cli.config.profiles {
+            let id = &profile.member_id;
+            let in_pool = collection
+                .is_some_and(|c| c.account_ids.contains(id) && !c.paused_account_ids.contains(id));
+            let setup_error = cli
+                .bind(profile)
+                .err()
+                .map(Setup::label)
+                .or_else(|| profile.activity.current().map(|s| s.label()));
+            members.push(WorkbuddyCliMemberStatus {
+                member_id: id.clone(),
+                in_pool,
+                setup_error,
+            });
+        }
+    }
+    let single = members.first().filter(|_| members.len() == 1);
     Some(WorkbuddyCliStatus {
-        member_id,
-        in_pool,
+        member_id: single.map(|s| s.member_id.clone()),
+        in_pool: members.iter().any(|m| m.in_pool),
         version: setup.ok().map(|i| i.version.clone()),
-        setup_error: setup.and_then(Installation::bind).err().map(Setup::label),
+        setup_error: setup
+            .err()
+            .map(Setup::label)
+            .or_else(|| single.and_then(|s| s.setup_error)),
+        members,
     })
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static TEST_PROFILES: Vec<Arc<Binding>>;
+}
+
+#[cfg(test)]
+pub(crate) fn test_profiles() -> Result<Vec<Arc<Binding>>, ServiceError> {
+    let cli = installation()
+        .ok_or_else(member_error)?
+        .map_err(Setup::error)?;
+    cli.config
+        .profiles
+        .iter()
+        .map(|p| cli.bind(p).map_err(Setup::error))
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn binding() -> Result<Option<Arc<Binding>>, ServiceError> {
+    if installation().is_none() {
+        return Ok(None);
+    }
+    let profiles = test_profiles()?;
+    if profiles.len() != 1 {
+        return Err(member_error());
+    }
+    Ok(profiles.into_iter().next())
 }
 
 pub(super) fn crossing(old: &str, next: &str) -> bool {
@@ -258,13 +455,18 @@ pub(super) fn source_changed() -> ServiceError {
 #[cfg(test)]
 impl Binding {
     pub(crate) fn fixture(member_id: &str) -> Arc<Self> {
+        Self::fixture_with_subject(member_id, "test-member")
+    }
+
+    pub(crate) fn fixture_with_subject(member_id: &str, subject: &str) -> Arc<Self> {
         Arc::new(Self {
             member_id: member_id.into(),
-            generation: "wbcli1:test".into(),
+            generation: format!("wbcli1:test:{member_id}"),
+            activity: Default::default(),
             node: PathBuf::new(),
             entry: PathBuf::new(),
             home: PathBuf::new(),
-            subject: "test-member".into(),
+            subject: subject.into(),
         })
     }
 }
@@ -315,6 +517,51 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(read_installation(&config), Err(Setup::MissingCli)));
+    }
+
+    #[test]
+    fn standalone_pool_rejects_duplicate_slots_and_preserves_valid_siblings() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        let first = root.join("one");
+        let second = root.join("two");
+        std::fs::create_dir_all(first.join(".codebuddy")).unwrap();
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("node"), "fixture").unwrap();
+        std::fs::write(root.join("bin/codebuddy"), "fixture").unwrap();
+        std::fs::write(
+            root.join("package.json"),
+            r#"{"name":"@tencent-ai/codebuddy-code","version":"2.192.0"}"#,
+        )
+        .unwrap();
+        let mut doc = serde_json::json!({
+            "nodePath":root.join("node"), "packageDir":root,
+            "profiles":[{"memberId":"workbuddy-oauth:one","profileHome":first},
+                {"memberId":"workbuddy-oauth:two","profileHome":second}]
+        });
+        let file = root.join("profiles.json");
+        std::fs::write(&file, doc.to_string()).unwrap();
+        let cli = read_installation(&file).ok().unwrap();
+        assert!(cli.check_home(&cli.config.profiles[0]).is_ok());
+        assert!(matches!(
+            cli.check_home(&cli.config.profiles[1]),
+            Err(Setup::MissingProfile)
+        ));
+        assert!(cli.profile("workbuddy-oauth:three").is_none());
+        std::fs::create_dir_all(second.join(".codebuddy")).unwrap();
+        assert!(cli.check_home(&cli.config.profiles[1]).is_ok());
+        let invalid =
+            |d: &serde_json::Value| assert!(parse_config(d.to_string().as_bytes()).is_err());
+        doc["memberId"] = serde_json::json!("workbuddy-oauth:one");
+        invalid(&doc);
+        doc.as_object_mut().unwrap().remove("memberId");
+        doc["profiles"][1]["profileHome"] = serde_json::json!(first.join("."));
+        invalid(&doc);
+        doc["profiles"][1]["profileHome"] = serde_json::json!(second);
+        doc["profiles"][1]["memberId"] = serde_json::json!("workbuddy-oauth:ONE");
+        invalid(&doc);
+        doc["profiles"] = serde_json::json!([]);
+        invalid(&doc);
     }
 
     #[test]

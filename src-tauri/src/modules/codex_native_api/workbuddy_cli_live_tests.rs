@@ -8,7 +8,10 @@ use super::{
     },
     server,
 };
-use crate::modules::codex_local_access::standalone_cli_test_route;
+use crate::modules::codex_local_access::{standalone_cli_test_route, StandaloneTestPool};
+
+#[path = "workbuddy_cli_pool_tests.rs"]
+mod pool_tests;
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
@@ -23,6 +26,8 @@ type Check<T> = Result<T, &'static str>;
 // Use the settlement report rather than assuming the client-facing context
 // gauge is a bill. Keep identifiers, responses and authorization data out.
 struct Receipt {
+    member: String,
+    thread: Option<String>,
     model: &'static str,
     credits: f64,
     start_ms: i64,
@@ -64,6 +69,8 @@ impl Receipt {
             attempt.latency_ms
         );
         Ok(Self {
+            member: report.account_id,
+            thread: attempts.client_thread_id.clone(),
             model,
             credits,
             start_ms: attempt.started_at_ms,
@@ -73,6 +80,8 @@ impl Receipt {
 }
 
 struct Probe {
+    delayed_grant: Option<Arc<pool_tests::DelayedGrant>>,
+    multi: Option<StandaloneTestPool>,
     fixture: Option<Arc<super::workbuddy_cli::Binding>>,
     key: String,
     receipts: mpsc::Sender<Check<Receipt>>,
@@ -113,7 +122,7 @@ impl Host for Probe {
 
     fn workbuddy_delegate_route<'a>(
         &'a self,
-        _: &'a Caller,
+        caller: &'a Caller,
         model: &'a str,
         member: Option<&'a str>,
         required: bool,
@@ -124,12 +133,18 @@ impl Host for Probe {
             // No reassignment, catalog retries, or other model/provider.
             if !matches!(model, DEEPSEEK | MINIMAX)
                 || effort != Some("low")
-                || required
+                || (required && member.is_none())
                 || !excluded.is_empty()
             {
                 return Err(refused());
             }
-            let s = if let Some(cli) = &self.fixture {
+            let s = if let Some(pool) = &self.multi {
+                if model != DEEPSEEK {
+                    return Err(refused());
+                }
+                pool.select(caller, model, member, required, effort, excluded)
+                    .await?
+            } else if let Some(cli) = &self.fixture {
                 crate::modules::codex_local_access::standalone_fixture_route(
                     cli.clone(),
                     model,
@@ -147,6 +162,9 @@ impl Host for Probe {
                 || Some(s.route.model.as_str()) != model.strip_prefix("workbuddy/")
             {
                 return Err(refused());
+            }
+            if let Some(barrier) = &self.delayed_grant {
+                barrier.pause_first().await?;
             }
             Ok(Some(s))
         })
@@ -167,6 +185,7 @@ async fn ask(
     model: &'static str,
     code: &str,
     previous: Option<&str>,
+    new_thread: Option<&str>,
 ) -> Check<String> {
     let prompt = if previous.is_some() {
         "请只复述第一条消息中的代号，不要调用任何工具。".to_owned()
@@ -182,7 +201,12 @@ async fn ask(
     if let Some(id) = previous {
         body["previous_response_id"] = json!(id);
     } else {
-        request = request.header("thread-id", Uuid::new_v4().to_string());
+        request = request.header(
+            "thread-id",
+            new_thread
+                .map(str::to_owned)
+                .unwrap_or_else(|| Uuid::new_v4().to_string()),
+        );
     }
     let response = request
         .json(&body)
@@ -242,13 +266,13 @@ async fn exercise(url: &str, key: &str, mut receipts: mpsc::Receiver<Check<Recei
     let deep = format!("A-{}", &Uuid::new_v4().simple().to_string()[..8]);
     let mini = format!("B-{}", &Uuid::new_v4().simple().to_string()[..8]);
     let (first, other) = tokio::try_join!(
-        ask(&client, url, key, DEEPSEEK, &deep, None),
-        ask(&client, url, key, MINIMAX, &mini, None),
+        ask(&client, url, key, DEEPSEEK, &deep, None, None),
+        ask(&client, url, key, MINIMAX, &mini, None, None),
     )?;
     let a = receipt(&mut receipts).await?;
     let b = receipt(&mut receipts).await?;
     let spent = check_pair(&first, &other, &a, &b)?;
-    let last = ask(&client, url, key, DEEPSEEK, &deep, Some(&first)).await?;
+    let last = ask(&client, url, key, DEEPSEEK, &deep, Some(&first), None).await?;
     let c = receipt(&mut receipts).await?;
     if c.model != DEEPSEEK || last == first || last == other {
         return Err("invalid continuation");
@@ -275,12 +299,16 @@ fn check_pair(first: &str, other: &str, a: &Receipt, b: &Receipt) -> Check<f64> 
 #[test]
 fn followup_requires_distinct_overlapping_turns_below_the_credit_limit() {
     let a = Receipt {
+        member: "first".into(),
+        thread: None,
         model: MINIMAX,
         credits: 2.0,
         start_ms: 10,
         end_ms: 20,
     };
     let mut b = Receipt {
+        member: "second".into(),
+        thread: None,
         model: DEEPSEEK,
         credits: 3.0,
         start_ms: 9,
@@ -315,6 +343,8 @@ async fn gateway_check(fixture: Option<Arc<super::workbuddy_cli::Binding>>) -> C
     let key = Uuid::new_v4().to_string();
     let (tx, rx) = mpsc::channel(3);
     let host = Arc::new(Probe {
+        delayed_grant: None,
+        multi: None,
         fixture,
         key: key.clone(),
         receipts: tx,

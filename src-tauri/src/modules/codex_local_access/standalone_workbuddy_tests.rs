@@ -40,6 +40,169 @@ fn isolated_pool(member: &str) -> CodexLocalAccessCollection {
     pool
 }
 
+/// A private pool with production routing rules and an ephemeral cursor.
+/// Login sources are either explicit offline peers or the authorized CLI config.
+pub(crate) struct StandaloneTestPool {
+    bridge: NativeHostBridge,
+    pub(crate) pool: CodexLocalAccessCollection,
+    fixtures: Option<Vec<Arc<Binding>>>,
+}
+
+impl StandaloneTestPool {
+    pub(crate) fn new(members: &[Arc<Binding>], offline: bool) -> Self {
+        let first = &members[0].member_id;
+        let mut pool = isolated_pool(first);
+        pool.max_account_concurrency = 1;
+        pool.account_concurrency_wait_ms = 2000;
+        for member in &members[1..] {
+            pool.account_ids.push(member.member_id.clone());
+            pool.workbuddy_account_models.insert(
+                member.member_id.clone(),
+                pool.workbuddy_account_models[first].clone(),
+            );
+        }
+        Self {
+            bridge: NativeHostBridge::default(),
+            pool,
+            fixtures: offline.then(|| members.to_vec()),
+        }
+    }
+
+    pub(crate) async fn select(
+        &self,
+        caller: &native_contract::Caller,
+        model: &str,
+        member: Option<&str>,
+        required: bool,
+        effort: Option<&str>,
+        excluded: &[String],
+    ) -> Result<native_contract::WorkbuddyDelegateSelection, native_contract::ServiceError> {
+        let route = native_acp_pool_selection(
+            &self.bridge,
+            caller,
+            &self.pool,
+            None,
+            model,
+            member,
+            required,
+            effort,
+            excluded,
+        );
+        let selected = match &self.fixtures {
+            Some(bindings) => {
+                native_api::workbuddy_cli::TEST_PROFILES
+                    .scope(bindings.clone(), route)
+                    .await
+            }
+            None => route.await,
+        };
+        selected.ok_or_else(workbuddy_cli_member_error)?
+    }
+}
+
+#[tokio::test]
+async fn standalone_expiry_first_keeps_priority_until_capacity_is_reached() {
+    let a = Binding::fixture(MEMBER);
+    let b = Binding::fixture(OTHER);
+    let _busy = a.activity.enter();
+    let mut test = StandaloneTestPool::new(&[a.clone(), b.clone()], true);
+    test.pool.max_account_concurrency = 3;
+    test.pool.routing_strategy = CodexLocalAccessRoutingStrategy::ExpirySoonFirst;
+    let metrics = HashMap::from([
+        (
+            MEMBER.into(),
+            NativeMemberMetrics {
+                expiry: Some(100),
+                ..Default::default()
+            },
+        ),
+        (
+            OTHER.into(),
+            NativeMemberMetrics {
+                expiry: Some(200),
+                ..Default::default()
+            },
+        ),
+    ]);
+    native_api::workbuddy_cli::TEST_PROFILES
+        .scope(vec![a.clone(), b], async {
+            let mut candidates = acp_pool_models(&test.pool, None);
+            candidates.retain(|(_, _, m)| m.id == FLASH);
+            candidates.reverse();
+            order_acp_members(
+                &test.bridge,
+                &test.pool,
+                None,
+                "expiry",
+                &mut candidates,
+                None,
+                &metrics,
+            );
+            assert_eq!(candidates[0].1, MEMBER);
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn standalone_auto_load_and_failed_logins_do_not_override_pins_or_restrictions() {
+    let a = Binding::fixture(MEMBER);
+    let b = Binding::fixture(OTHER);
+    let c = Binding::fixture("workbuddy-oauth:third");
+    let mut pool = StandaloneTestPool::new(&[a.clone(), b.clone(), c.clone()], true);
+    let caller = native_contract::Caller {
+        id: "local".into(),
+        label: "local".into(),
+    };
+    let model = "workbuddy/deepseek-v4.1-flash";
+    let busy = a.activity.enter();
+    let next = pool
+        .select(&caller, model, None, false, Some("low"), &[])
+        .await
+        .unwrap();
+    assert_eq!(next.route.account_id, OTHER);
+    let pinned = pool
+        .select(&caller, model, Some(MEMBER), true, Some("low"), &[])
+        .await
+        .unwrap();
+    assert_eq!(pinned.route.account_id, MEMBER);
+    drop(busy);
+    let auth = native_error(401, "workbuddy_cli_login_required", "fixture");
+    a.activity.rejected(&auth);
+    assert_eq!(
+        pool.select(&caller, model, Some(MEMBER), true, Some("low"), &[])
+            .await
+            .err()
+            .unwrap()
+            .code,
+        auth.code
+    );
+    pool.pool.paused_account_ids.push(OTHER.into());
+    let next = pool
+        .select(&caller, model, None, false, Some("low"), &[])
+        .await
+        .unwrap();
+    assert_eq!(next.route.account_id, c.member_id);
+    c.activity
+        .rejected(&native_error(429, "acp_pool_member_rejected", "quota"));
+    assert!(pool
+        .select(&caller, model, None, false, Some("low"), &[])
+        .await
+        .is_err());
+    a.activity.catalog_verified();
+    assert_eq!(
+        pool.select(&caller, model, None, false, Some("low"), &[])
+            .await
+            .unwrap()
+            .route
+            .account_id,
+        MEMBER
+    );
+    assert!(pool
+        .select(&caller, model, None, false, Some("high"), &[])
+        .await
+        .is_err());
+}
+
 // Opt-in HTTP fixture: use the production selection policy without loading
 // a local API service, its keys, or any of the user's other pool members.
 pub(crate) async fn standalone_cli_test_route(

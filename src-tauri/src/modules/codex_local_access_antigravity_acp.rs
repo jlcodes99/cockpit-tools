@@ -309,7 +309,7 @@ async fn native_acp_pool_selection(
     // A broken opt-in binding hides all WorkBuddy entries. Report the
     // configuration failure instead of suggesting the model was removed.
     if workbuddy && candidates.is_empty() {
-        if let Err(error) = native_api::workbuddy_cli::binding() {
+        if let Err(error) = native_api::workbuddy_cli::configured() {
             return Some(Err(error));
         }
     }
@@ -380,7 +380,7 @@ async fn native_acp_pool_selection(
 #[path = "codex_local_access/standalone_workbuddy_tests.rs"]
 mod standalone_workbuddy_acp_instance_tests;
 #[cfg(test)]
-pub(crate) use standalone_workbuddy_acp_instance_tests::{standalone_cli_test_route, standalone_fixture_route};
+pub(crate) use standalone_workbuddy_acp_instance_tests::{standalone_cli_test_route, standalone_fixture_route, StandaloneTestPool};
 
 fn is_acp_pool_model(slug: &str, key: Option<&CodexLocalAccessApiKey>) -> bool {
     let bare = key

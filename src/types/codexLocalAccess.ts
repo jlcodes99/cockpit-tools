@@ -718,6 +718,8 @@ export interface CodexLocalAccessState {
     inPool: boolean;
     version: string | null;
     setupError: string | null;
+    /** In the same order as the local CLI sign-in entries. */
+    members?: Array<{ memberId: string; inPool: boolean; setupError: string | null }>;
   } | null;
   collection: CodexLocalAccessCollection | null;
   /** Logical source identity is separate from the credential endpoint. */

@@ -1628,6 +1628,14 @@ impl Actor {
             }
             drop(bootstrap);
             while let Some(frame) = receive.recv().await {
+                #[cfg(test)]
+                if frame["method"] == "session/prompt" {
+                    let Some(actor) = writer_actor.upgrade() else { break };
+                    if actor.standalone_cli.as_ref().is_some_and(|cli| !cli.activity.take_prompt()) {
+                        actor.fail(error(403, "cli_probe_prompt_budget", "CLI probe stopped before an extra prompt"));
+                        break;
+                    }
+                }
                 if mcp_writer.as_ref().is_some_and(|bridge| bridge.deliver(&frame)) { continue; }
                 let mut bytes = match serde_json::to_vec(&frame) {
                     Ok(bytes) => bytes,
@@ -1942,6 +1950,11 @@ impl Actor {
     }
 
     async fn rpc(&self, method: &str, params: Value) -> Result<Value, ServiceError> {
+        #[cfg(test)]
+        if let Some(cli) = &self.standalone_cli {
+            let slot = cli.activity.probe_slot.load(std::sync::atomic::Ordering::Relaxed);
+            if slot != 0 { eprintln!("CLI_STAGE slot={slot} rpc={method}"); }
+        }
         let prefix = if method == cli_identity::METHOD { cli_identity::ID_PREFIX } else { "wb_rpc_" };
         let id = format!("{prefix}{}", uuid::Uuid::new_v4());
         self.core
@@ -2001,6 +2014,18 @@ impl Actor {
         .map_err(|_| {
             if compact {
                 return error(504, "acp_compaction_timeout", "ACP context compaction timed out");
+            }
+            if self.standalone_cli.is_some() {
+                let stage = match method {
+                    "initialize" => "initialization",
+                    cli_identity::METHOD => "login verification",
+                    "session/new" => "session creation",
+                    "session/load" | "session/resume" => "session restore",
+                    "_codebuddy.ai/delegateToolsChanged" => "tool registration",
+                    _ => "session configuration",
+                };
+                return ServiceError::new(504, "workbuddy_start_timeout", format!(
+                    "CodeBuddy CLI timed out during {stage} after {} seconds", START_TIMEOUT.as_secs()));
             }
             error(
                 504,

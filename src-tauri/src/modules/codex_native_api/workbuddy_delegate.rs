@@ -200,7 +200,7 @@ async fn dispatch_with_retry(
     let mut stop = state.stop.clone();
     let (thread, _) = super::identity::acp_ids(&input.headers, &input.body)?;
     let previous = continuation(state, input, local).await?;
-    let can_balance = selection.standalone_cli.is_none() && selection.shared_model_catalog && !member_required && !compact
+    let can_balance = selection.shared_model_catalog && !member_required && !compact
         && previous.is_none() && !has_native_reference(&input.body) && !has_assistant_history(&input.body)
         && prediction.is_none();
     let owner = Owner {
@@ -209,15 +209,19 @@ async fn dispatch_with_retry(
     };
     loop {
         let turn = state.workbuddy_delegate.start_pool_turn(&owner, local.is_some(), stop.clone()).await?;
-        // The preceding turn may have selected a peer while we waited. Keep
-        // its owner for deduplication; never override an explicit account.
+        // A peer may have completed after initial selection but before this
+        // turn took the lock. For CLI profiles only the committed owner may
+        // continue, including when acquiring the lock did not have to wait.
         let mut refreshed = false;
-        if turn.waited && !member_required && selection.shared_model_catalog && excluded.is_empty() {
+        let mut cli_owned = false;
+        if (turn.waited || selection.standalone_cli.is_some()) && !member_required
+            && selection.shared_model_catalog && excluded.is_empty() {
             if let Some(saved) = continuation(state, input, local).await? {
+                cli_owned = selection.standalone_cli.is_some();
                 if let Some(member) = saved.preferred.filter(|m| m != &selection.route.account_id) {
-                    // A prior turn is a preference. Only compaction must use the
-                    // member that owns the existing session.
-                    let required = compact && saved.account_id == member;
+                    // An independent login owns its history even if a concurrent
+                    // turn was admitted on a different member than expected.
+                    let required = (compact || selection.standalone_cli.is_some()) && saved.account_id == member;
                     selection = Box::pin(refresh_member(state, &input.caller, &model, effort,
                         &member, required, antigravity, &excluded)).await?;
                     refreshed = true;
@@ -225,7 +229,7 @@ async fn dispatch_with_retry(
             }
         }
         let mut admission = runtime::Admission::new(state.workbuddy_delegate.clone(), owner.clone(), antigravity);
-        let balance = can_balance && !state.workbuddy_delegate.has_owner(&owner);
+        let balance = can_balance && !cli_owned && !state.workbuddy_delegate.has_owner(&owner);
         Box::pin(admit_member(state, &mut admission, &mut selection, &input.caller,
             &model, effort, &excluded, balance)).await?;
         if admission.waited || (turn.waited && !refreshed) {
@@ -240,7 +244,7 @@ async fn dispatch_with_retry(
             }
             selection = current;
         }
-        if admission.waited || turn.waited {
+        if admission.waited || turn.waited || (cli_owned && refreshed) {
             // Key rotation preserves the caller ID. Recheck the presented
             // credential itself after the wait, before starting a provider.
             recheck_caller(state, &input.headers, &input.caller).await?;
@@ -264,12 +268,20 @@ async fn dispatch_with_retry(
                 tools.retain(allowed);
             }
         }
-        // A CLI login is pinned. Its rejection must not rotate the pool.
-        let shared = selection.shared_model_catalog && selection.standalone_cli.is_none();
+        // Only count active turns, not idle CLI processes. Never replay a
+        // sent prompt across logins, even if there is no visible output yet.
+        let cli = selection.standalone_cli.clone();
+        let shared = selection.shared_model_catalog && cli.is_none();
+        let running = cli.as_ref().map(|binding| binding.activity.enter());
         let retry = retry_status.zip(excluded.first().map(String::as_str));
         let result = dispatch_inner(state, input, selection, compact, progress, local, retry, &owner, turn).await;
+        drop(running);
         drop(admission);
         let Err(error) = result else { return result };
+        if let Some(binding) = cli {
+            binding.activity.rejected(&error);
+            return Err(error);
+        }
         if !antigravity && error.status == 401
             && matches!(error.code, "acp_authentication_failed" | "acp_pool_member_rejected")
         {
@@ -410,6 +422,7 @@ async fn admit_member(
         match peer {
             Ok(Some(next)) if next.shared_model_catalog
                 && next.antigravity_source.is_some() == selection.antigravity_source.is_some()
+                && next.standalone_cli.is_some() == selection.standalone_cli.is_some()
                 && !unavailable.contains(&next.route.owner_id)
                 && keeps_effort(effort, selection, &next) => {
                 *selection = next;
@@ -418,7 +431,9 @@ async fn admit_member(
             Err(error) if !matches!(error.code, "workbuddy_acp_model_unavailable"
                 | "antigravity_acp_model_unavailable" | "workbuddy_acp_effort_unavailable"
                 | "antigravity_acp_effort_unavailable" | "workbuddy_delegate_source_unavailable"
-                | "antigravity_acp_source_unavailable") => return Err(error),
+                | "antigravity_acp_source_unavailable")
+                && !(selection.standalone_cli.is_some() && super::workbuddy_cli::member_unavailable(error.code))
+                => return Err(error),
             _ => {}
         }
         if admission.acquire_or_wait(&selection.route.owner_id, true, Some(&unavailable[..busy_count]), stop.clone()).await? {
@@ -730,11 +745,11 @@ pub(crate) async fn standalone_workbuddy_catalog(
     model_id: Option<String>,
 ) -> Result<Value, String> {
     let (_sender, receiver) = tokio::sync::watch::channel(false);
-    runtime::catalog(
+    let result = runtime::catalog(
         LaunchConfig {
             account_id: cli.member_id.clone(),
             source_generation: cli.generation.clone(),
-            standalone_cli: Some(cli),
+            standalone_cli: Some(cli.clone()),
             turn_idle_timeout: std::time::Duration::from_secs(300),
             inline_summary: false,
             local: None,
@@ -749,7 +764,12 @@ pub(crate) async fn standalone_workbuddy_catalog(
         },
         super::lifecycle::StopSignal(receiver),
         false,
-    ).await.map_err(|error| error.message)
+    ).await;
+    match &result {
+        Ok(_) => cli.activity.catalog_verified(),
+        Err(error) => cli.activity.rejected(error),
+    }
+    result.map_err(|error| error.message)
 }
 
 pub(crate) async fn workbuddy_delegate_catalog_for_model(

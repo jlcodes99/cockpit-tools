@@ -2,41 +2,59 @@
 
 ## Optional Windows preview: official standalone CodeBuddy Code CLI
 
-For an existing **personal** WorkBuddy member, a separate local build can
-delegate through a dedicated, independently signed-in CodeBuddy Code profile.
-This changes the source of WorkBuddy inference and catalog refresh only.
-The account page and its quota checks still refer to the desktop account.
-The API Service badge shows the configured source, not a live authentication
-result. The default build does not read this preview configuration.
+The optional Windows build can keep multiple **personal** WorkBuddy logins
+available at once. Each member signs in separately using Tencent's CLI. The
+regular build does not read this configuration. The WorkBuddy account page
+and its quota checks still use the desktop login; the API Service panel shows
+profile setup, membership and observed failures, not a live sign-in guarantee.
 
-1. Use a user-private location for the executable, CLI and login profile.
-   Install `@tencent-ai/codebuddy-code@2.192.0` alongside Node.js. In an empty
-   directory, use the [official interactive China-site login](https://www.workbuddy.cn/docs/cli/quickstart)
-   for the same personal account. Set `HOME` and `USERPROFILE` to the dedicated
-   profile home, `CODEBUDDY_CONFIG_DIR` to its `.codebuddy` subdirectory and
-   `CODEBUDDY_INTERNET_ENVIRONMENT=internal`. Do not copy a desktop access token.
-2. Build the UI, then build `cockpit-tools` with Cargo features
-   `tauri/custom-protocol,workbuddy-cli-preview`. Place a private
-   `workbuddy-cli.json` next to the executable. This file selects executable
-   code: do not obtain it from another user or put it in a shared directory.
+1. Keep the app, Node.js, `@tencent-ai/codebuddy-code@2.192.0` and profile
+   directories private. Use a different absolute home for each account. Do not
+   duplicate an existing profile or copy a desktop access token. The CLI
+   package is shared; login storage is not.
+2. Build the frontend, then build the desktop app with Cargo features
+   `tauri/custom-protocol,workbuddy-cli-preview`. Put a private
+   `workbuddy-cli.json` beside the executable. This file selects executable
+   code; do not accept a configuration or launcher supplied by another user.
+   The original one-member format (top-level `memberId`, `profileHome`)
+   still works. To add accounts move those two fields into the first slot
+   without changing either value, then add new slots. Use one format only.
 
    ```json
    {
-     "memberId": "workbuddy-oauth:EXISTING_MEMBER_ID",
      "nodePath": "X:/private/node/node.exe",
      "packageDir": "X:/private/cli/node_modules/@tencent-ai/codebuddy-code",
-     "profileHome": "X:/private/cli-login"
+     "profiles": [
+       { "memberId": "workbuddy-oauth:PERSONAL_A", "profileHome": "X:/private/home-a" },
+       { "memberId": "workbuddy-oauth:PERSONAL_B", "profileHome": "X:/private/home-b" }
+     ]
    }
    ```
 
-3. Exit the other build from the tray. Start the preview and check the CLI
-   badge in Codex API Service. Use a **new** chat or subagent. The existing
-   key, member and model restrictions still apply. Only the specified
-   WorkBuddy member can serve requests; other platforms retain their routes.
-   Existing pool entries keep their model allowlists. The CLI must confirm
-   its identity, selected model and effort before processing a turn. If it
-   cannot, correct the profile or sign in to the same CLI account and restart.
-   A failed CLI check never switches to a desktop login.
+3. Create each private home. Copy `scripts/workbuddy_cli_login.cjs` to
+   `scripts/` beside the executable. From that application directory run
+   `node scripts/workbuddy_cli_login.cjs 2` with the configured Node binary
+   to sign in to slot #2. Use [China-site interactive login](https://www.workbuddy.cn/docs/cli/quickstart)
+   and close the terminal normally, without signing out. Repeat for each new
+   account, not the first profile if it is already signed in.
+4. Exit the older build from the tray before starting this one. Under Codex
+   API Service, open the independent CLI status. Slot numbers follow file
+   order. Add the intended members to the account pool and save. Adding a
+   slot alone does **not** grant access: pool membership, key scope, pauses,
+   model restrictions and concurrency limits still apply. Adding a member
+   to a shared pool lets authorized clients spend its credits.
+
+In Auto mode, new sessions favor a less busy member within the same priority
+tier; ties retain the existing rotation. Other strategies, including
+earliest-expiry-first, keep their configured order even if another login is
+less busy. A saturated member can be skipped before dispatch. A continuation, compaction or tool reply stays with its
+original CLI login. Never migrate a CLI conversation or replay a sent
+prompt on another account. If its owner is unavailable, restore that account
+or open a new conversation. An observed account-specific quota rejection
+temporarily sidelines that member for new requests. A missing or mismatched
+login cannot use a desktop credential or a peer's profile. After signing in
+again, explicitly refresh that member's model catalog or restart the preview.
+Changing profile paths or the list of bindings requires a restart.
 
 Local file and shell actions are delegated to the client. Native web search
 is allowed only for eligible client requests. The preview keeps its own
@@ -48,14 +66,23 @@ open a new conversation. Do not resume CLI test threads on the stock build.
 To update, recheck CLI login, identity response, delegated tools, model
 selection, usage and continuation against the new versions before rebuilding.
 The version check applies only to this build, not to an official installation.
+On Windows the preview sets `CODEBUDDY_DISABLE_COMPILE_CACHE=1` only for
+its CLI processes. With a long per-session temporary path, Node 24.12.0 can
+stall in `enableCompileCache()` before the first ACP handshake. This opt-out
+keeps per-thread scratch directories and the original startup deadline.
 
-The offline gateway test uses a local Node fixture and a temporary loopback
-listener. The two ignored tests in `workbuddy_cli_live_tests.rs` additionally
-require explicit authorization, `COCKPIT_WB_CLI_LIVE=1`, an absolute
-`COCKPIT_WB_CLI_TEST_CONFIG` and an isolated Cockpit data directory with
-the matching account identity summary. The catalog check sends no prompt.
-The two-model continuation test uses real credits. Run each test explicitly;
-do not enable ignored tests as a group.
+The offline tests use local Node fixtures and temporary loopback gateways.
+The ignored tests require explicit authorization, `COCKPIT_WB_CLI_LIVE=1`,
+an absolute `COCKPIT_WB_CLI_TEST_CONFIG` and an isolated Cockpit data directory
+with matching account identity summaries. Run individual tests only.
+`standalone_pool_verify_catalogs` checks the selected profiles without model
+prompts. `standalone_pool_live_startup_only` runs both first profiles through
+the gateway with a write barrier that blocks every ACP prompt before stdin.
+`standalone_pool_live_pair` additionally requires
+`COCKPIT_WB_MULTI_LIVE=two-profiles-three-prompts`. It sends one low-effort
+DeepSeek request each to the first two profiles and allows one continuation
+only after two distinct overlapping successes costing less than five credits
+in total. This is a stop-before-continuation threshold, not a hard billing cap.
 
 ## Launch
 
@@ -87,6 +114,8 @@ When the agent reports a normal end of turn without a final answer, Cockpit asks
 Add source accounts separately to API Service to share them with other clients. Use the model names returned by the service, including the `workbuddy/` or `antigravity/` prefix. Removing a Codex connection does not delete the source account or its separate API Service membership.
 
 ### Routing and continuity
+
+The rules below describe the standard desktop integration. The optional independent CLI preview above has stricter account pinning and does not transfer WorkBuddy sessions between logins.
 
 The shared API Service selects eligible accounts for the same platform, model and reasoning level within the caller’s API key scope. Automatic routing rotates new conversations among equally ranked accounts. An existing conversation prefers its original member. A dedicated instance continues to use only its configured account.
 

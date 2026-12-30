@@ -52,6 +52,52 @@ test('standalone WorkBuddy shows the bound nickname or a setup warning, not a de
   }
 });
 
+test('standalone CLI reports each numbered member without exposing account IDs, paths or login details', (t) => {
+  type Source = NonNullable<CodexLocalAccessState['workbuddyCli']>;
+  const accounts = [
+    { id: 'first-id', nickname: 'Nick' },
+    { id: 'second-id', nickname: 'workbuddy-oauth:second-id' },
+    { id: 'third-id', nickname: 'third-id' },
+    { id: 'fourth-id', nickname: 'person@example.invalid' },
+  ];
+  const translate = (key: string, values?: { ready: number; total: number }) =>
+    values ? `${key} ${values.ready}/${values.total}` : key;
+  const ui = loadHookModule(new URL('./WorkbuddyCliBadge.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: translate }) },
+    '../../stores/useWorkbuddyAccountStore': {
+      useWorkbuddyAccountStore: (select: (store: { accounts: typeof accounts }) => unknown) => select({ accounts }),
+    },
+  });
+  t.after(ui.unmount);
+  const member = (id: string, inPool = true, setupError: string | null = null) =>
+    ({ memberId: 'workbuddy-oauth:' + id, inPool, setupError });
+  const source: Source = { memberId: null, version: '2.192.0', inPool: true, setupError: null };
+  const render = (members: Source['members'], paused: string[] = [], error: string | null = null) =>
+    renderToStaticMarkup(ui.render(() => ui.exports.WorkbuddyCliBadge({
+      source: { ...source, members, setupError: error }, paused, mask: (name: string) => name[0] + '***',
+    })));
+  const rows = [
+    member('first-id'), member('second-id', true, 'identity_mismatch'),
+    member('third-id', false), member('fourth-id', false, 'auth_required'),
+  ];
+  const mixed = render(rows, [rows[2].memberId]);
+  assert.match(mixed, /<summary[^>]*>.*workbuddyCli\.ready 1\/4.*<\/summary>/);
+  assert.match(mixed, /#1.*N\*\*\*.*workbuddyCli\.inPool.*#2.*identityMismatch.*#3.*accountPoolHealth\.paused.*#4.*notInPool.*authRequired/);
+  assert.match(mixed, /workbuddyCli\.loginHint/);
+  assert.doesNotMatch(mixed, /workbuddy-oauth|Nick|first-id|second-id|third-id|fourth-id|person@|example\.invalid/);
+  const pending = render([member('first-id', true, 'identity_unverified'), member('second-id', true, 'cooldown')]);
+  assert.match(pending, /ready 0\/2.*identityUnverified.*cooldown/);
+  const healthy = [member('first-id'), member('second-id')];
+  assert.match(render(healthy), /is-ready.*ready 2\/2/);
+  const invalid = render(healthy, [], 'unexpected: X:/private/login');
+  assert.match(invalid, /ready 0\/2.*invalidConfig/);
+  assert.doesNotMatch(invalid, /unexpected|private|X:/);
+  const single = render([rows[0]]);
+  assert.match(single, /N\*\*\*/);
+  assert.match(single, /workbuddyCli\.loginHint/);
+  assert.doesNotMatch(single, /<details|workbuddy-oauth/);
+});
+
 test('API checks do not block rendering, and a late response cannot undo a successful recheck', async () => {
   const window = new EventTarget();
   const initial = deferred<boolean>();

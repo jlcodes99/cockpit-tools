@@ -7,6 +7,7 @@ const home = process.env.HOME;
 const flag = name => process.argv[process.argv.indexOf(name) + 1];
 const model = process.argv.includes('--model') ? flag('--model') : 'deepseek-v4.1-flash';
 const sessionId = 'isolated-' + model;
+if (process.platform === 'win32') assert.equal(process.env.CODEBUDDY_DISABLE_COMPILE_CACHE, '1');
 assert.equal(process.env.CODEBUDDY_AUTH_TOKEN, undefined);
 assert.equal(process.env.CODEBUDDY_API_KEY, undefined);
 assert.equal(process.env.ELECTRON_RUN_AS_NODE, undefined);
@@ -32,7 +33,9 @@ readline.createInterface({input: process.stdin}).on('line', async line => {
       }});
     case '_codebuddy.ai/getUserInfo':
       verified = !fs.existsSync(path.join(home, 'account-changed'));
-      return reply(id, {userInfo:{userId:verified ? 'test-member' : 'someone-else'}});
+      const identityFile = path.join(home, 'fixture-user');
+      const userId = fs.existsSync(identityFile) ? fs.readFileSync(identityFile, 'utf8') : 'test-member';
+      return reply(id, {userInfo:{userId:verified ? userId : 'someone-else'}});
     case 'session/new':
       assert.ok(verified);
       assert.equal(path.resolve(params.cwd).toLowerCase(), process.cwd().toLowerCase());
@@ -53,7 +56,9 @@ readline.createInterface({input: process.stdin}).on('line', async line => {
       const prompt = JSON.stringify(params.prompt);
       if (!turns) marker = prompt.match(/[AB]-[a-f0-9]{8}/)?.[0];
       assert.ok(marker);
-      assert.equal(marker.startsWith('A-'),model.startsWith('deepseek'));
+      if (!fs.existsSync(path.join(home, 'fixture-user'))) {
+        assert.equal(marker.startsWith('A-'),model.startsWith('deepseek'));
+      }
       fs.appendFileSync(path.join(home,'prompts'), model + '\n');
       turns += 1;
       await new Promise(resolve => setTimeout(resolve,160));

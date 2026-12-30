@@ -182,11 +182,26 @@ fn order_acp_members(
     // Reserve the next turn under a short lock. Do not hold this across credential I/O.
     let _selection = host.acp_selection.lock().unwrap_or_else(|e| e.into_inner());
     let now = chrono::Utc::now().timestamp();
+    // Snapshot once: concurrent arrivals must not change the comparator
+    // during sorting. Respect explicit priorities, key scope and other policies.
+    let loads: HashMap<_, _> = if collection.routing_strategy == Strategy::Auto && pinned.is_none() {
+        candidates.iter().filter_map(|(_, id, _)| {
+            native_api::workbuddy_cli::load(id).map(|n| (id.to_string(), n))
+        }).collect()
+    } else {
+        HashMap::new()
+    };
     let rank = |c: &AcpCandidate<'_>| {
         let mut data = metrics.get(c.1).copied().unwrap_or_default();
         data.reset = data.reset.filter(|at| *at > now);
         data.weekly_reset = data.weekly_reset.filter(|at| *at > now);
-        native_member_rank(c.1, collection, key, data)
+        let mut rank = native_member_rank(c.1, collection, key, data);
+        if let Some(&running) = loads.get(c.1) {
+            // Auto leaves the last tie-breaker free. Equally busy members
+            // still go through the existing round-robin cursor.
+            rank.2.2 = running as i64;
+        }
+        rank
     };
     if collection.routing_strategy == Strategy::SingleAccount {
         candidates.sort_by_key(rank);

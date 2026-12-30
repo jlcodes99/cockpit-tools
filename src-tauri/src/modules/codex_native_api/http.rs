@@ -198,8 +198,10 @@ async fn dispatch_inner(
     let member = choice.as_deref().or_else(|| continuation.as_ref().and_then(|entry| entry.preferred.as_deref()));
     // A native compaction acts on an existing upstream session. A different
     // member can take the next prompt, but has no such session to compact.
-    let require_member = choice.is_some() || (compact && continuation.as_ref()
-        .is_some_and(|entry| member == Some(entry.account_id.as_str())));
+    let require_member = choice.is_some() || continuation.as_ref().is_some_and(|entry| {
+        member == Some(entry.account_id.as_str())
+            && (compact || entry.source_generation.starts_with(super::workbuddy_cli::GENERATION_PREFIX))
+    });
     super::desktop_effort::map_workbuddy_desktop_effort(&input.headers, &mut input.body);
     let effort = input.body.pointer("/reasoning/effort").and_then(Value::as_str);
     let mut native_stop = state.stop.clone();

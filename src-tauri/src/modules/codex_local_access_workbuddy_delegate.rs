@@ -116,7 +116,7 @@ async fn select_workbuddy_acp_source(
 ) -> Result<native_contract::WorkbuddyDelegateSelection, native_contract::ServiceError> {
     // The CLI owns this login. Never reconcile or renew the desktop session,
     // even if its independently maintained quota snapshot has expired.
-    if let Some(cli) = native_api::workbuddy_cli::binding()? {
+    if let Some(cli) = native_api::workbuddy_cli::binding_for(member)? {
         return standalone_workbuddy_selection(cli, member, model, effort, shared_catalog);
     }
     let source_id = member.strip_prefix(WORKBUDDY_ACP_SOURCE_PREFIX).unwrap_or_default();
@@ -511,10 +511,8 @@ async fn load_workbuddy_delegate_catalog(
     workbuddy_account_id: String,
     model_id: Option<String>,
 ) -> Result<Value, String> {
-    if let Some(cli) = native_api::workbuddy_cli::binding().map_err(|e| e.code.to_owned())? {
-        if cli.member_id != format!("{WORKBUDDY_ACP_SOURCE_PREFIX}{workbuddy_account_id}") {
-            return Err(workbuddy_cli_member_error().code.to_owned());
-        }
+    let member = format!("{WORKBUDDY_ACP_SOURCE_PREFIX}{workbuddy_account_id}");
+    if let Some(cli) = native_api::workbuddy_cli::catalog_binding(&member).map_err(|e| e.code.to_owned())? {
         return native_api::standalone_workbuddy_catalog(cli, model_id).await;
     }
     let source = load_workbuddy_acp_source(&workbuddy_account_id).await?;

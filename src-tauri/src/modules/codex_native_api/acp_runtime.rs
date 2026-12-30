@@ -28,9 +28,9 @@ pub(super) fn message(platform: Platform) -> String {
 async fn check(platform: Platform, force: bool) -> Result<bool, String> {
     match platform {
         Platform::Workbuddy => tokio::task::spawn_blocking(|| {
-            match super::workbuddy_cli::binding() {
-                Ok(None) => Ok(discover_cli().is_ok()),
-                Ok(Some(_)) => Ok(true),
+            match super::workbuddy_cli::configured() {
+                Ok(false) => Ok(discover_cli().is_ok()),
+                Ok(true) => Ok(true),
                 // The API view displays a CLI-specific setup warning. Do
                 // not offer the unrelated desktop installer on startup.
                 Err(_) => Err("WORKBUDDY_STANDALONE_CLI_SETUP_FAILED".to_string()),

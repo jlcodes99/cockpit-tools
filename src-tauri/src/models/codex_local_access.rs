@@ -1978,9 +1978,19 @@ pub struct CodexLocalAccessState {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkbuddyCliStatus {
+    // Retain the original one-profile status for existing clients.
     pub member_id: Option<String>,
     pub in_pool: bool,
     pub version: Option<String>,
+    pub setup_error: Option<&'static str>,
+    pub members: Vec<WorkbuddyCliMemberStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliMemberStatus {
+    pub member_id: String,
+    pub in_pool: bool,
     pub setup_error: Option<&'static str>,
 }
 

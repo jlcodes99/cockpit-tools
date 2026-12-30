@@ -350,6 +350,10 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
   const lanBaseUrl = state?.lanBaseUrl;
   const localAccessStatus = resolveCodexLocalAccessRuntimeStatus(collection, state);
   const keyRecoveryRequired = isCodexGatewayKeyRecoveryError(state?.lastError);
+  const cliStatus = state?.workbuddyCli && (
+    <WorkbuddyCliBadge source={state.workbuddyCli} paused={collection?.pausedAccountIds} mask={maskAccountText} />
+  );
+  const multiCli = (state?.workbuddyCli?.members?.length ?? 0) > 1;
   return (
     <div className="codex-api-service-page" data-section={activeTab}>
       <AccountPageHeader platform={currentPlatformId} pages={serviceTabs.map(tab => ({
@@ -409,9 +413,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                       ? t("instances.status.starting", "启动中")
                       : t(CODEX_LOCAL_ACCESS_STATUS_KEYS[localAccessStatus])}
                   </span>
-                  {state?.workbuddyCli && (
-                    <WorkbuddyCliBadge source={state.workbuddyCli} paused={collection?.pausedAccountIds} mask={maskAccountText} />
-                  )}
+                  {!multiCli && cliStatus}
                   {state?.preparing && state.preparationTotal > 0 && (
                     <span className="codex-api-service-current-tag">
                       {t("common.loading", "加载中...")} {state.preparationCompleted}/
@@ -503,6 +505,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 : t("codex.localAccess.enableService", "启用服务")}
             </button>
           </div>
+          {multiCli && cliStatus}
           <div className="codex-api-service-hero-speed">
             <CodexSpeedControl scope="api" disabled={busy || activating || sidecarRestarting}
               onError={(message) => props.setError(message ?? "")} showHint={activeTab === 'overview'} />
