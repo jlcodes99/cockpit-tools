@@ -103,6 +103,7 @@ interface UpsertFromCredentialInput {
 let providerIdCounter = 0;
 let keyIdCounter = 0;
 let cachedProviders: CodexModelProvider[] | null = null;
+let providersCacheRevision = 0;
 let providerMutationTail: Promise<unknown> = Promise.resolve();
 
 function serializeProviderMutation<T>(operation: () => Promise<T>): Promise<T> {
@@ -574,7 +575,11 @@ async function saveProvidersToDisk(providers: CodexModelProvider[]): Promise<voi
 
 async function ensureProvidersLoaded(): Promise<CodexModelProvider[]> {
   if (cachedProviders !== null) return cloneProviders(cachedProviders);
+  const loadRevision = providersCacheRevision;
   const loadResult = await loadProvidersFromDisk();
+  if (loadRevision !== providersCacheRevision) {
+    return ensureProvidersLoaded();
+  }
   const loadedProviders = loadResult.providers;
   let loaded = loadedProviders.filter((provider) => {
     // 兼容清理：移除旧版本自动注入但未配置 API Key 的默认预设项
@@ -606,7 +611,12 @@ async function ensureProvidersLoaded(): Promise<CodexModelProvider[]> {
     loadResult.removedImageGenerationSetting ||
     loadResult.migratedSupportsWebsockets
   ) {
-    await saveProvidersToDisk(loaded).catch(() => { });
+    await saveProvidersToDisk(loaded).catch(() => {
+      console.warn('[Codex] Could not persist provider migration');
+    });
+  }
+  if (loadRevision !== providersCacheRevision) {
+    return ensureProvidersLoaded();
   }
   cachedProviders = loaded;
   return cloneProviders(cachedProviders);
@@ -614,8 +624,11 @@ async function ensureProvidersLoaded(): Promise<CodexModelProvider[]> {
 
 async function writeProviders(providers: CodexModelProvider[]): Promise<void> {
   const next = cloneProviders(providers);
+  const writeRevision = ++providersCacheRevision;
   await saveProvidersToDisk(next);
-  cachedProviders = next;
+  if (writeRevision === providersCacheRevision) {
+    cachedProviders = next;
+  }
 }
 
 export async function listCodexModelProviders(): Promise<CodexModelProvider[]> {
@@ -747,6 +760,7 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
 });
 
 export function invalidateCodexModelProviderCache(): void {
+  providersCacheRevision += 1;
   cachedProviders = null;
 }
 

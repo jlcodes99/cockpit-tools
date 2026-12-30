@@ -48,6 +48,27 @@ const EMPTY_STATE: CodexWakeupState = {
 };
 
 let loadAllInFlight: Promise<void> | null = null;
+// Sequence at dispatch, but advance each field's revision only on success.
+// A failed write must not invalidate the initial snapshot or a previous save.
+let requestSequence = 0;
+let pendingSaves = 0;
+let activeRun = 0;
+let activeTest = 0;
+let stateRevision = 0;
+let runtimeRevision = 0;
+
+function acceptChanges(revision: number, state?: CodexWakeupState, runtime?: CodexCliStatus) {
+  const patch: Partial<CodexWakeupStoreState> = {};
+  if (state && revision > stateRevision) {
+    patch.state = state;
+    stateRevision = revision;
+  }
+  if (runtime && revision > runtimeRevision) {
+    patch.runtime = runtime;
+    runtimeRevision = revision;
+  }
+  return patch;
+}
 
 export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => ({
   runtime: null,
@@ -69,16 +90,19 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
       loading: current.runtime === null && current.state.tasks.length === 0,
       error: null,
     }));
+    const startStateRevision = stateRevision;
+    const startRuntimeRevision = runtimeRevision;
     loadAllInFlight = (async () => {
       try {
         const overview = await codexWakeupService.getCodexWakeupOverview();
-        set({
-          runtime: overview.runtime,
-          state: overview.state,
+        set((current) => ({
+          runtime: startRuntimeRevision === runtimeRevision ? overview.runtime : current.runtime,
+          state: startStateRevision === stateRevision ? overview.state : current.state,
           loading: false,
-        });
+        }));
       } catch (error) {
-        set({ loading: false, error: String(error) });
+        set(startStateRevision === stateRevision && startRuntimeRevision === runtimeRevision
+          ? { loading: false, error: String(error) } : { loading: false });
       } finally {
         loadAllInFlight = null;
       }
@@ -86,6 +110,7 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
     return loadAllInFlight;
   },
   refreshRuntime: async (runtimeConfig) => {
+    const revision = ++requestSequence;
     try {
       const runtime = runtimeConfig
         ? await codexWakeupService.updateCodexWakeupRuntimeConfig(
@@ -93,13 +118,15 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
             runtimeConfig.nodePath,
           )
         : await codexWakeupService.getCodexWakeupCliStatus();
-      set({ runtime });
+      set(acceptChanges(revision, undefined, runtime));
     } catch (error) {
-      set({ error: String(error) });
+      if (revision > runtimeRevision) set({ error: String(error) });
       throw error;
     }
   },
   saveState: async (enabled, tasks, modelPresets) => {
+    const revision = ++requestSequence;
+    pendingSaves++;
     set({ saving: true, error: null });
     try {
       const currentMigrations = useCodexWakeupStore.getState().state.model_preset_migrations;
@@ -109,14 +136,18 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
         modelPresets,
         currentMigrations,
       );
-      set({ state, saving: false });
+      set(acceptChanges(revision, state));
       return state;
     } catch (error) {
-      set({ saving: false, error: String(error) });
+      if (revision > stateRevision) set({ error: String(error) });
       throw error;
+    } finally {
+      set({ saving: --pendingSaves > 0 });
     }
   },
   runTask: async (taskId, runId) => {
+    const revision = ++requestSequence;
+    activeRun = revision;
     set({ runningTaskId: taskId, error: null });
     try {
       const result = await codexWakeupService.runCodexWakeupTask(taskId, runId);
@@ -124,11 +155,13 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
         codexWakeupService.getCodexWakeupState(),
         codexWakeupService.getCodexWakeupCliStatus(),
       ]);
-      set({ state, runtime, runningTaskId: null });
+      set(acceptChanges(revision, state, runtime));
       return result;
     } catch (error) {
-      set({ runningTaskId: null, error: String(error) });
+      if (activeRun === revision) set({ error: String(error) });
       throw error;
+    } finally {
+      if (activeRun === revision) set({ runningTaskId: null });
     }
   },
   runTest: async (
@@ -140,6 +173,8 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
     modelReasoningEffort,
     cancelScopeId,
   ) => {
+    const revision = ++requestSequence;
+    activeTest = revision;
     set({ testing: true, error: null });
     try {
       const result = await codexWakeupService.testCodexWakeup(
@@ -152,11 +187,13 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
         cancelScopeId,
       );
       const runtime = await codexWakeupService.getCodexWakeupCliStatus();
-      set({ runtime, testing: false });
+      set(acceptChanges(revision, undefined, runtime));
       return result;
     } catch (error) {
-      set({ testing: false, error: String(error) });
+      if (activeTest === revision) set({ error: String(error) });
       throw error;
+    } finally {
+      if (activeTest === revision) set({ testing: false });
     }
   },
   cancelTestScope: async (cancelScopeId) => {
@@ -166,14 +203,18 @@ export const useCodexWakeupStore = create<CodexWakeupStoreState>((set, get) => (
     await codexWakeupService.releaseCodexWakeupScope(cancelScopeId);
   },
   cancelStaggerRound: async (taskId) => {
+    const revision = ++requestSequence;
+    pendingSaves++;
     set({ saving: true, error: null });
     try {
       const state = await codexWakeupService.cancelCodexWakeupStaggerRound(taskId);
-      set({ state, saving: false });
+      set(acceptChanges(revision, state));
       return state;
     } catch (error) {
-      set({ saving: false, error: String(error) });
+      if (revision > stateRevision) set({ error: String(error) });
       throw error;
+    } finally {
+      set({ saving: --pendingSaves > 0 });
     }
   },
   clearHistory: async () => {
