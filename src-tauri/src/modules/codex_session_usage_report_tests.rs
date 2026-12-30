@@ -256,6 +256,68 @@ fn rebuild_keeps_previous_report_until_every_source_is_readable() {
 }
 
 #[test]
+fn refresh_imports_appends_with_unchanged_mtime_once() {
+    use std::io::Write;
+
+    let _sync = sync_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let event = |timestamp: &str, input: u64, output: u64| {
+        serde_json::json!({"timestamp":timestamp,"type":"event_msg","payload":{
+            "type":"token_count","info":{"total_token_usage":{
+                "input_tokens":input,"output_tokens":output,"total_tokens":input + output
+            }}
+        }})
+    };
+    let first = event("2026-01-01T00:00:00Z", 11, 3);
+    let next = event("2026-01-01T00:01:00Z", 17, 4);
+
+    // One changed rollout uses the serial path. Two can be parsed in parallel.
+    for count in [1, 2] {
+        let (temp, store, _conn) = make_store();
+        let sessions = temp.path().join("sessions");
+        fs::create_dir(&sessions).unwrap();
+        let instances = [UsageInstance {
+            id: "instance".into(),
+            name: "Instance".into(),
+            data_dir: temp.path().to_owned(),
+        }];
+        let totals = || {
+            let report = store
+                .query_for_instances(&Default::default(), vec![])
+                .unwrap();
+            (report.event_count, report.totals.total_tokens)
+        };
+        let mut files = Vec::new();
+        for i in 0..count {
+            let id = format!("0195a10e-1b23-7c45-8d67-{i:012}");
+            let file = sessions.join(format!("rollout-2026-01-01T00-00-00-{id}.jsonl"));
+            let meta = serde_json::json!({"type":"session_meta","payload":{"id":id}});
+            fs::write(&file, format!("{meta}\n{first}\n")).unwrap();
+            files.push(file);
+        }
+        store.sync(true, &instances).unwrap();
+        assert_eq!(totals(), (count, 14 * count));
+
+        for file in files {
+            let modified = fs::metadata(&file).unwrap().modified().unwrap();
+            let mut writer = fs::OpenOptions::new().append(true).open(&file).unwrap();
+            writeln!(writer, "{next}").unwrap();
+            writer.set_modified(modified).unwrap();
+            drop(writer);
+            assert_eq!(fs::metadata(file).unwrap().modified().unwrap(), modified);
+        }
+        let refresh = store.sync(false, &instances).unwrap();
+        assert!(refresh.errors.is_empty());
+        assert_eq!(refresh.deferred_files, 0);
+        assert_eq!(refresh.imported, count as u32);
+        assert_eq!(totals(), (2 * count, 21 * count));
+        assert_eq!(store.sync(false, &instances).unwrap().imported, 0);
+        assert_eq!(totals(), (2 * count, 21 * count));
+        store.sync(true, &instances).unwrap();
+        assert_eq!(totals(), (2 * count, 21 * count));
+    }
+}
+
+#[test]
 fn missing_ancestor_keeps_new_continuation_usage_without_recounting_history() {
     use std::io::Write;
     let _sync = sync_lock().lock().unwrap_or_else(|e| e.into_inner());
