@@ -1774,10 +1774,13 @@ fn renderer_project_owner_from_auth(
         .or_else(|| claims["account_id"].as_str());
     Ok(match (user, account) {
         (Some(user), Some(account)) if !user.is_empty() && !account.is_empty() => {
-            let identity = serde_json::to_vec(&serde_json::json!([user, account]))
-                .map_err(|e| e.to_string())?;
-            Some(Some(format!("{:x}", Sha256::digest(identity))))
+            Some(Some(desktop_renderer_owner_id(user, account)))
         }
         _ => None,
     })
+}
+
+pub(super) fn desktop_renderer_owner_id(user: &str, account: &str) -> String {
+    let identity = serde_json::json!([user, account]).to_string();
+    format!("{:x}", Sha256::digest(identity.as_bytes()))
 }

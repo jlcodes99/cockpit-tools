@@ -781,14 +781,18 @@ async fn apply_launch_speed_and_catalog_after_auth(
     bind_account_id: Option<&str>,
     speed: CodexAppSpeed,
     desktop: bool,
+    model_routing: Option<&CodexInstanceModelRouting>,
 ) -> Result<(), String> {
     let profile_dir = profile_dir.to_path_buf();
-    let api_service_binding = bind_account_id
-        .is_some_and(modules::codex_instance::is_api_service_bind_account_id);
-    let account_id = bind_account_id.map(|id| {
-        modules::codex_instance::parse_provider_gateway_bind_account_id(id)
-            .unwrap_or_else(|| id.to_string())
-    });
+    let api_service_binding =
+        bind_account_id.is_some_and(modules::codex_instance::is_api_service_bind_account_id);
+    let gateway_id =
+        bind_account_id.and_then(modules::codex_instance::parse_provider_gateway_bind_account_id);
+    let direct_desktop = desktop
+        && !api_service_binding
+        && gateway_id.is_none()
+        && !model_routing.is_some_and(|routing| routing.enabled);
+    let account_id = gateway_id.or_else(|| bind_account_id.map(str::to_owned));
     tauri::async_runtime::spawn_blocking(move || {
         modules::codex_model_catalog_capabilities::prepare_managed_catalog(&profile_dir)?;
         if api_service_binding && desktop {
@@ -800,8 +804,13 @@ async fn apply_launch_speed_and_catalog_after_auth(
             }
         }
         // DeepSeek deliberately removes service_tier as an unsupported option.
-        if account_id.as_deref().and_then(modules::codex_account::load_account)
-            .is_some_and(|account| modules::codex_account::is_deepseek_account(&account)) {
+        let account = account_id
+            .as_deref()
+            .and_then(modules::codex_account::load_account);
+        if account
+            .as_ref()
+            .is_some_and(modules::codex_account::is_deepseek_account)
+        {
             return Ok(());
         }
         let speed = if api_service_binding {
@@ -815,6 +824,9 @@ async fn apply_launch_speed_and_catalog_after_auth(
                 return Err(format!("无法准备超高速请求能力: {error}"));
             }
             modules::logger::log_warn(&format!("[Codex Speed] {error}"));
+        }
+        if let Some(account) = account.as_ref().filter(|_| direct_desktop) {
+            modules::codex_speed::sync_launch_speed(&profile_dir, account, &speed);
         }
         Ok(())
     }).await.map_err(|error| error.to_string())?
@@ -2726,7 +2738,14 @@ async fn codex_start_instance_internal(
         // Auth/provider restoration can restore a previous service_tier. Apply
         // the selected speed afterwards, before the gateway reads its defaults.
         if !client_init {
-            apply_launch_speed_and_catalog_after_auth(&default_dir, default_bind_account_id.as_deref(), default_settings.app_speed.clone(), default_settings.launch_mode != InstanceLaunchMode::Cli).await?;
+            apply_launch_speed_and_catalog_after_auth(
+                &default_dir,
+                default_bind_account_id.as_deref(),
+                default_settings.app_speed.clone(),
+                launch_mode_uses_desktop_runtime(&default_settings.launch_mode),
+                default_settings.model_routing.as_ref(),
+            )
+            .await?;
         }
         let refreshed_oauth_account = oauth_account_id
             .as_deref()
@@ -3094,7 +3113,14 @@ async fn codex_start_instance_internal(
         flow_started.elapsed().as_millis()
     ));
     if !client_init {
-        apply_launch_speed_and_catalog_after_auth(instance_dir, instance.bind_account_id.as_deref(), instance.app_speed.clone(), instance.launch_mode != InstanceLaunchMode::Cli).await?;
+        apply_launch_speed_and_catalog_after_auth(
+            instance_dir,
+            instance.bind_account_id.as_deref(),
+            instance.app_speed.clone(),
+            launch_mode_uses_desktop_runtime(&instance.launch_mode),
+            instance.model_routing.as_ref(),
+        )
+        .await?;
     }
     let refreshed_oauth_account = oauth_account_id
         .as_deref()

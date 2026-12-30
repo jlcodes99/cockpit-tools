@@ -6,6 +6,9 @@ use toml_edit::{value, Document};
 
 use crate::models::codex::{CodexAppSpeed, CodexAppSpeedConfig};
 
+mod desktop;
+pub(crate) use desktop::sync_launch_speed;
+
 pub(crate) const CLIENT_SERVICE_TIER_HEADER: &str = "x-cockpit-service-tier";
 pub(crate) const CLIENT_SERVICE_TIER_VALUE: &str = "client";
 
