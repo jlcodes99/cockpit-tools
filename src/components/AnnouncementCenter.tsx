@@ -129,19 +129,22 @@ function AnnouncementSurface({
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const [handledPopupId, setHandledPopupId] = useState<string | null>(null);
   const [popupRetryRevision, setPopupRetryRevision] = useState(0);
-  const refreshInFlightRef = useRef(false);
+  const refreshInFlightRef = useRef<{ force: boolean } | null>(null);
   const lastBackgroundRefreshAtRef = useRef(0);
 
   const refreshAnnouncements = useCallback(
-    async (forceRefresh: boolean) => {
-      if (refreshInFlightRef.current) {
+    async (reason: 'startup' | 'background' | 'language') => {
+      const pending = refreshInFlightRef.current;
+      if (pending && reason !== 'language') {
         return;
       }
-      refreshInFlightRef.current = true;
+      // A read captures the locale at startup. Supersede it without downgrading a forced refresh.
+      const request = { force: reason === 'background' || pending?.force === true };
+      refreshInFlightRef.current = request;
       try {
-        await fetchState(forceRefresh);
+        await fetchState(request.force);
       } finally {
-        refreshInFlightRef.current = false;
+        if (refreshInFlightRef.current === request) refreshInFlightRef.current = null;
       }
     },
     [fetchState],
@@ -153,7 +156,7 @@ function AnnouncementSurface({
     }
 
     lastBackgroundRefreshAtRef.current = Date.now();
-    void refreshAnnouncements(false);
+    void refreshAnnouncements('startup');
 
     const refreshIfDue = () => {
       if (document.visibilityState !== 'visible') {
@@ -167,10 +170,10 @@ function AnnouncementSurface({
         return;
       }
       lastBackgroundRefreshAtRef.current = now;
-      void refreshAnnouncements(true);
+      void refreshAnnouncements('background');
     };
     const handleLanguageChanged = () => {
-      void refreshAnnouncements(false);
+      void refreshAnnouncements('language');
     };
 
     window.addEventListener('focus', refreshIfDue);

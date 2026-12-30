@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { deferred } from '../../tests/helpers/reactHookHarness';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import type { AnnouncementState } from '../types/announcement';
 import { useAnnouncementStore as store } from './useAnnouncementStore';
 
@@ -20,6 +21,92 @@ test.beforeEach(() => {
 test.afterEach(() => {
   clearMocks();
   Reflect.deleteProperty(globalThis, 'window');
+});
+
+function mountHost() {
+  store.setState({ state: feed() });
+  let now = 0;
+  const window = Object.assign(new EventTarget(), { setInterval() {}, clearInterval() {} });
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible', querySelector: () => null });
+  const view = loadHookModule(new URL('../components/AnnouncementCenter.tsx', import.meta.url), {
+    '../stores/useAnnouncementStore': {
+      useAnnouncementStore: (select: (state: ReturnType<typeof store.getState>) => unknown) => select(store.getState()),
+    },
+    '../hooks/useApiKeyFunCampaign': { useApiKeyFunCampaign: () => false },
+    '../hooks/useEscClose': { useEscCloseTopmost() {} },
+    '../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
+    'react-dom': { createPortal: (node: unknown) => node },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+  }, { window, document, Date: class extends Date { static now() { return now; } } });
+  const host = view.exports.AnnouncementHost({ onNavigate() {} });
+  view.render(() => host.type(host.props));
+  return {
+    change(language: string) {
+      window.dispatchEvent(new CustomEvent('general-language-updated', { detail: { language } }));
+    },
+    focusAfterInterval() {
+      now += 15 * 60_000;
+      window.dispatchEvent(new Event('focus'));
+    },
+    popup: () => renderToStaticMarkup(view.flush()),
+    unmount: view.unmount,
+  };
+}
+
+test('a language change supersedes a pending startup announcement before it can pop up', async t => {
+  const startup = deferred<AnnouncementState>();
+  let language = 'en';
+  mockIPC(command => {
+    assert.equal(command, 'announcement_get_state');
+    return language === 'en' ? startup.promise : feed('更新说明');
+  });
+  const host = mountHost();
+  t.after(host.unmount);
+  language = 'zh-cn';
+  host.change(language);
+  await settlePromises();
+  const pendingPopup = host.popup();
+  startup.resolve(feed('Release notes'));
+  await settlePromises();
+  assert.equal(store.getState().state.announcements[0]?.title, '更新说明');
+  assert.match(pendingPopup, /aria-label="更新说明"/);
+  assert.match(host.popup(), /aria-label="更新说明"/);
+});
+
+test('changing language during a background refresh still requests fresh announcements', async t => {
+  const refresh = deferred<AnnouncementState>();
+  let language = 'en';
+  mockIPC(command => {
+    if (command === 'announcement_get_state') return feed();
+    assert.equal(command, 'announcement_force_refresh');
+    return language === 'en' ? refresh.promise : feed('新公告');
+  });
+  const host = mountHost();
+  t.after(host.unmount);
+  await settlePromises();
+  host.focusAfterInterval();
+  language = 'zh-cn';
+  host.change(language);
+  refresh.resolve(feed('New announcement'));
+  await settlePromises();
+  assert.equal(store.getState().state.popupAnnouncement?.title, '新公告');
+});
+
+test('announcements follow language changes after startup and stop refreshing on unmount', async () => {
+  let language = 'en';
+  mockIPC(() => feed(language));
+  const host = mountHost();
+  await settlePromises();
+  assert.deepEqual(store.getState().state.unreadIds, ['en']);
+  language = 'fr';
+  host.change(language);
+  await settlePromises();
+  assert.deepEqual(store.getState().state.unreadIds, ['fr']);
+  host.unmount();
+  language = 'ja';
+  host.change(language);
+  await settlePromises();
+  assert.deepEqual(store.getState().state.unreadIds, ['fr']);
 });
 
 test('an older fetch cannot bring back a just-read popup or discard newly delivered announcements', async () => {
