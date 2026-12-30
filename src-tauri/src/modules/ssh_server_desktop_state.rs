@@ -29,7 +29,7 @@ fn sqlite_error(error: rusqlite::Error) -> &'static str {
     }
 }
 
-fn open_sqlite(profile: &Path, flags: OpenFlags) -> StateResult<Option<Connection>> {
+pub(super) fn open_sqlite(profile: &Path, flags: OpenFlags) -> StateResult<Option<Connection>> {
     let path = profile.join(DATABASE);
     if !path.try_exists().map_err(|_| UNAVAILABLE)? {
         return Ok(None);
