@@ -87,6 +87,17 @@ fn names(value: &Value, used: &mut HashSet<String>, depth: usize) -> Result<(), 
 }
 
 pub(super) fn prepare(body: &mut Value) -> Result<Context, ServiceError> {
+    prepare_inner(body, 0)
+}
+
+/// Public providers may already accept tools outside the plan allow-list.
+/// Validate newly promoted tools without imposing plan policy on existing ones.
+pub(super) fn prepare_public(body: &mut Value) -> Result<Context, ServiceError> {
+    let existing = body.get("tools").and_then(Value::as_array).map_or(0, Vec::len);
+    prepare_inner(body, existing)
+}
+
+fn prepare_inner(body: &mut Value, existing: usize) -> Result<Context, ServiceError> {
     let mut context = Context {
         original_tools: body.get("tools").cloned(),
         original_choice: body.get("tool_choice").cloned(),
@@ -95,7 +106,12 @@ pub(super) fn prepare(body: &mut Value) -> Result<Context, ServiceError> {
     let promoted = discovery::promote(body)?;
     // A discovered declaration is untrusted input too. Never promote a hosted
     // capability merely because it arrived in a tool result instead of tools.
-    super::chatgpt_plan_wire::validate_tools_at(body.get("tools"), "tools", 0)?;
+    if existing == 0 {
+        super::chatgpt_plan_wire::validate_tools_at(body.get("tools"), "tools", 0)?;
+    } else if let Some(tools) = body.get("tools").and_then(Value::as_array) {
+        let added = Value::Array(tools.iter().skip(existing).cloned().collect());
+        super::chatgpt_plan_wire::validate_tools_at(Some(&added), "tools", 0)?;
+    }
     if promoted.active() {
         let mut used = HashSet::new();
         names(body, &mut used, 0)?;
