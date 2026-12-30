@@ -126,20 +126,16 @@ fn resolve_plan_rank(account: &CodexAccount) -> Option<i32> {
     Some(rank)
 }
 
-fn resolve_remaining_quota(account: &CodexAccount) -> Option<i32> {
-    let quota = account.quota.as_ref()?;
-    let mut percentages = Vec::new();
-    if quota.hourly_window_present.unwrap_or(true) {
-        percentages.push(quota.hourly_percentage.clamp(0, 100));
-    }
-    if quota.weekly_window_present.unwrap_or(true) {
-        percentages.push(quota.weekly_percentage.clamp(0, 100));
-    }
-    let remaining = percentages.into_iter().min();
-    if remaining == Some(0) && quota_has_usable_credits(quota) {
-        return Some(1);
-    }
-    remaining
+fn resolve_remaining_quota(account: &CodexAccount, now_secs: i64) -> Option<i32> {
+    let ids = [account.id.as_str()];
+    let observations = snapshot_routing_observations(&ids);
+    resolve_effective_account_quota(
+        account,
+        observations.get(&account.id),
+        now_secs,
+        now_secs.saturating_mul(1000),
+    )
+    .remaining_percent_i32()
 }
 
 fn resolve_subscription_expiry_ms(account: &CodexAccount) -> Option<i64> {
@@ -190,7 +186,11 @@ fn resolve_quota_reset_at(account: &CodexAccount, now: i64, window: i64) -> Opti
 }
 
 fn build_routing_candidates(ordered_account_ids: &[String]) -> Vec<RoutingCandidate> {
-    let now = chrono::Utc::now().timestamp();
+    let instant = chrono::Utc::now();
+    let now = instant.timestamp();
+    let now_ms = instant.timestamp_millis();
+    let ids: Vec<&str> = ordered_account_ids.iter().map(String::as_str).collect();
+    let observations = snapshot_routing_observations(&ids);
     ordered_account_ids
         .iter()
         .map(|account_id| {
@@ -199,7 +199,15 @@ fn build_routing_candidates(ordered_account_ids: &[String]) -> Vec<RoutingCandid
             RoutingCandidate {
                 account_id: account_id.clone(),
                 plan_rank: account.as_ref().and_then(resolve_plan_rank),
-                remaining_quota: account.as_ref().and_then(resolve_remaining_quota),
+                remaining_quota: account.as_ref().and_then(|account| {
+                    resolve_effective_account_quota(
+                        account,
+                        observations.get(&account.id),
+                        now,
+                        now_ms,
+                    )
+                    .remaining_percent_i32()
+                }),
                 subscription_expiry_ms: account.as_ref().and_then(resolve_subscription_expiry_ms),
                 weekly_reset_at: account.as_ref().and_then(|account| resolve_weekly_reset_at(account, now)),
                 five_hour_reset_at: account

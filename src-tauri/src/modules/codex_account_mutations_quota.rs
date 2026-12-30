@@ -340,7 +340,7 @@ pub fn update_account_note(
         }
         account.account_id = normalized_chatgpt_account_id;
     }
-    save_account_with_tombstone_guard(&account)?;
+    save_account_after_workspace_update(&mut account, previous_chatgpt_account_id.as_deref())?;
     drop(guard);
 
     if account.account_id != previous_chatgpt_account_id {

@@ -1001,8 +1001,9 @@ where
         return Ok((current, false));
     }
     let previous_expiry = current.subscription_active_until.clone();
+    let previous_workspace = current.account_id.clone();
     update(&mut current);
-    save_account_with_tombstone_guard(&current)?;
+    save_account_after_workspace_update(&mut current, previous_workspace.as_deref())?;
     sync_token_subscription_index(previous_expiry.as_deref(), &current);
     Ok((current, true))
 }

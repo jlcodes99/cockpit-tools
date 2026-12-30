@@ -599,6 +599,10 @@ fn native_is_reserve_model(model: &str) -> bool {
     model.trim().eq_ignore_ascii_case("gpt-reserve")
 }
 
+fn native_is_ordinary_quota_model(model: &str) -> bool {
+    !native_is_reserve_model(model) && !native_is_spark_model(model)
+}
+
 fn native_model_quota_allows(
     collection: &CodexLocalAccessCollection,
     account: &CodexAccount,
@@ -967,7 +971,21 @@ impl native_contract::Host for NativeHostBridge {
         ))
     }
     fn observe_rate_limits(&self, account_id: &str, snapshot: QuotaSnapshot, model: &str, started: Instant) {
-        observe_gateway_quota(account_id, snapshot, started, !native_is_reserve_model(model));
+        observe_gateway_quota(account_id, snapshot.clone(), started, !native_is_reserve_model(model));
+        if native_is_ordinary_quota_model(model)
+            && self
+                .account_overrides
+                .get(account_id)
+                .cloned()
+                .or_else(|| try_get_cached_account_for_routing(account_id))
+                .is_none_or(|account| {
+                    !account.is_api_key_auth()
+                        && !account.is_agent_identity_auth()
+                        && !account.is_web_session_auth()
+                })
+        {
+            observe_routing_quota(account_id, snapshot, started);
+        }
     }
     fn quota_request_started(&self, account_id: &str) {
         note_gateway_quota_request(account_id);

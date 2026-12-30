@@ -185,6 +185,47 @@ fn observe_reset_credit_summary(account: &CodexAccount, original: &CodexAccount,
     }
 }
 
+// A new workspace cannot inherit remaining allowance or a failure from a
+// different workspace. Resolving a missing ID for the first time is not a move.
+fn discard_previous_workspace_quota(account: &mut CodexAccount, previous: Option<&str>) {
+    if previous.is_some() && previous != account.account_id.as_deref() {
+        account.quota = None;
+        account.quota_error = None;
+        account.usage_updated_at = None;
+    }
+}
+
+#[test]
+fn workspace_change_drops_old_quota_but_not_an_unchanged_or_newly_discovered_id() {
+    let mut account = CodexAccount::new("fixture".into(), "a@example.invalid".into(), CodexTokens {
+        id_token: String::new(), access_token: String::new(), refresh_token: None,
+    });
+    account.account_id = Some("current".into());
+    account.usage_updated_at = Some(123);
+    account.quota = Some(serde_json::from_value(serde_json::json!({
+        "hourly_percentage": 80, "weekly_percentage": 35,
+    })).unwrap());
+    discard_previous_workspace_quota(&mut account, None);
+    discard_previous_workspace_quota(&mut account, Some("current"));
+    assert_eq!(account.quota.as_ref().unwrap().weekly_percentage, 35);
+    assert_eq!(account.usage_updated_at, Some(123));
+    discard_previous_workspace_quota(&mut account, Some("different"));
+    assert!(account.quota.is_none());
+    assert!(account.usage_updated_at.is_none());
+}
+
+fn save_account_after_workspace_update(
+    account: &mut CodexAccount,
+    previous: Option<&str>,
+) -> Result<(), String> {
+    discard_previous_workspace_quota(account, previous);
+    save_account_with_tombstone_guard(account)?;
+    if previous != account.account_id.as_deref() {
+        crate::modules::codex_local_access::invalidate_routing_quota_observation(&account.id);
+    }
+    Ok(())
+}
+
 fn quota_request_identity_matches(current: &CodexAccount, original: &CodexAccount) -> bool {
     current.token_generation == original.token_generation
         && current.created_at == original.created_at
@@ -365,7 +406,7 @@ pub(crate) fn save_subscription_refresh(
     current.subscription_query_next_retry_at = refreshed.subscription_query_next_retry_at;
     current.subscription_query_last_error = refreshed.subscription_query_last_error.clone();
 
-    save_account_with_tombstone_guard(&current)?;
+    save_account_after_workspace_update(&mut current, original.account_id.as_deref())?;
     if current.plan_type != previous_plan
         || current.subscription_active_until != original.subscription_active_until
     {

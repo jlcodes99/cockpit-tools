@@ -12,6 +12,7 @@
 
 ### 修复
 
+- Codex API 选账号时会参考网关最近收到的实时额度。已到明确重置时间的窗口只在排序时按额度恢复估算，原有用量记录和保底线规则不变。 [#4178](https://github.com/jlcodes99/cockpit-tools/pull/4178)
 - 公告加载期间切换语言，随后弹出的公告会使用新选择的语言。 [#4154](https://github.com/jlcodes99/cockpit-tools/pull/4154)
 - 旧会话切换到 Antigravity 或 WorkBuddy 后，已被后续轮次取代的加密代理消息不再阻止对话继续。当前轮消息仍需提供可读取的内容。 [#4157](https://github.com/jlcodes99/cockpit-tools/pull/4157)
 - Codex 唤醒任务和模型供应商更新后，较早发起的刷新不再覆盖新设置。保存失败时仍可看到上次成功保存的内容。 [#4180](https://github.com/jlcodes99/cockpit-tools/pull/4180)

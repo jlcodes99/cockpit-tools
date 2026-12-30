@@ -1517,8 +1517,30 @@ async fn native_select_route_once<'a>(
         &plan.account_ids,
         request.target_account_id.as_deref(),
     );
+    let route_instant = chrono::Utc::now();
+    let route_now_secs = route_instant.timestamp();
+    let route_now_ms = route_instant.timestamp_millis();
+    let effective_quotas = snapshot_effective_account_quotas_with_filter(
+        &accounts,
+        |account| {
+            quota_candidates
+                .get(&account.id)
+                .is_some_and(|(upstream, ..)| native_is_ordinary_quota_model(upstream))
+        },
+        route_now_secs,
+        route_now_ms,
+    );
     if !soft_fallback {
-        native_sort_accounts_scoped(host, &mut accounts, &collection, key, &routing_namespace);
+        native_sort_accounts_scoped_with_quotas(
+            host,
+            &mut accounts,
+            &collection,
+            key,
+            &routing_namespace,
+            &effective_quotas,
+            route_now_secs,
+            route_now_ms,
+        );
     }
     let search = request.auxiliary.as_deref() == Some("search");
     if !soft_fallback && (search || plan.automatic) {
@@ -1602,11 +1624,10 @@ async fn native_select_route_once<'a>(
         if let Some(position) = accounts.iter().position(|account| &account.id == preferred) {
             // A hard opaque/recovery pin overrides scheduling. A soft cached
             // account does not bypass the preferred/regular/backup tier policy.
-            let now = chrono::Utc::now().timestamp();
             if request.preferred_account_id.is_some()
                 || (!soft_fallback
-                    && native_account_rank(&accounts[position], &collection, key, now).0
-                        == native_account_rank(&accounts[0], &collection, key, now).0)
+                    && account_usage_priority(native_account_routing_rule(&accounts[position], &collection))
+                        == account_usage_priority(native_account_routing_rule(&accounts[0], &collection)))
             {
                 accounts.swap(0, position);
             }

@@ -30,7 +30,7 @@ fn persist_codex_account_profile(
     let mut current =
         load_account(&account.id).ok_or_else(|| "CODEX_STALE_ACCOUNT".to_string())?;
     if merge_codex_account_profile(&mut current, account, name, structure, remote_id) {
-        save_account_with_tombstone_guard(&current)?;
+        save_account_after_workspace_update(&mut current, account.account_id.as_deref())?;
     }
     Ok(current)
 }
@@ -584,7 +584,8 @@ fn upsert_account_with_hints_and_reauth_target(
         acc.user_id = user_id;
         acc.plan_type = plan_type.clone();
         acc.subscription_active_until = subscription_active_until.clone();
-        acc.account_id = account_id.clone();
+        let previous_workspace = std::mem::replace(&mut acc.account_id, account_id.clone());
+        discard_previous_workspace_quota(&mut acc, previous_workspace.as_deref());
         acc.organization_id = organization_id.clone();
         acc.update_last_used();
         acc

@@ -28,6 +28,7 @@ struct QuotaAccountRuntime {
 #[derive(Default)]
 struct QuotaReserveCoordinator {
     pool_floors: HashMap<String, PoolQuotaObservation>,
+    routing_observations: HashMap<String, RoutingQuotaObservation>,
     accounts: HashMap<String, QuotaAccountRuntime>,
     watched_account: Option<String>,
     watched_reserve: Option<CodexLocalAccessQuotaReserve>,

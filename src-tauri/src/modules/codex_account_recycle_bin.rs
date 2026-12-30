@@ -194,6 +194,7 @@ pub fn restore_recycled_account(id: &str) -> Result<(), String> {
     // Publish the new generation only after both the detail and index exist.
     // On any earlier failure the snapshot remains recoverable and tombstoned.
     save_account_unchecked(&account)?;
+    crate::modules::codex_local_access::invalidate_routing_quota_observation(&account.id);
     save_account_index(&index)?;
     write_account_tombstone(
         account_id,
