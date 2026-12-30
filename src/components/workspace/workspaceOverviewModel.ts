@@ -64,21 +64,26 @@ const quotaWindows = new Set<PlatformId>([
   'codex', 'antigravity', 'antigravity_ide', 'claude_manager', 'github-copilot', 'windsurf', 'grok',
 ]);
 
+export function quotaResetMs(id: PlatformId, source: PlatformId | undefined, metric: UnifiedQuotaMetric) {
+  // Linked rows use their source platform's timestamp semantics.
+  if (!quotaWindows.has(id) || (source && !quotaWindows.has(source))) return null;
+  const value = metric.resetAt;
+  if (!value || metric.key === 'new_api_quota' || metric.key === 'balance') return null;
+  const numeric = typeof value === 'number' || /^\d+$/.test(value);
+  const raw = numeric ? Number(value) : Date.parse(value);
+  const time = numeric && raw < 1e12 ? raw * 1000 : raw;
+  return Number.isFinite(time) && time > 0 && time <= 8.64e15 ? time : null;
+}
+
 export function workspaceResets(current: readonly WorkspaceAccount[], now: number) {
   const events: { id: PlatformId; metric: UnifiedQuotaMetric; time: number }[] = [];
   for (const account of current) {
     const id = account.platformId;
     if (!quotaWindows.has(id)) continue;
     const info = account.present();
-    // A linked account still reports timestamps in the source platform's units and semantics.
-    if (info.planPlatform && !quotaWindows.has(info.planPlatform)) continue;
     for (const metric of info.quotaItems) {
-      const value = metric.resetAt;
-      if (!value || metric.key === 'new_api_quota' || metric.key === 'balance') continue;
-      const numeric = typeof value === 'number' || /^\d+$/.test(value);
-      const raw = numeric ? Number(value) : Date.parse(value);
-      const time = numeric && raw < 1e12 ? raw * 1000 : raw;
-      if (Number.isFinite(time) && time > now && time <= 8.64e15) events.push({ id, metric, time });
+      const time = quotaResetMs(id, info.planPlatform, metric);
+      if (time !== null && time > now) events.push({ id, metric, time });
     }
   }
   return events.sort((a, b) => a.time - b.time).slice(0, 5);

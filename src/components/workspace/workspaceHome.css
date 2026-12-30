@@ -286,6 +286,26 @@
 }
 
 .workspace-meter { display: grid; gap: 6px; min-width: 0; }
+.workspace-meter:has(.workspace-countdown) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  container-type: inline-size;
+  row-gap: 3px;
+}
+.workspace-meter:has(.workspace-countdown) > .workspace-meter-text { flex: 1 1 auto; flex-wrap: wrap; row-gap: 2px; }
+.workspace-meter:has(.workspace-countdown) .model-pct { max-width: 100%; }
+.workspace-meter > .mini-progress-track { flex-basis: 100%; }
+.workspace-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+@container (max-width: 70px) {
+  .workspace-countdown { display: none; }
+}
 .workspace-meter-text { gap: 6px; white-space: nowrap; justify-content: space-between; }
 .workspace-meter-text .model-pct { min-width: 0; font: 600 13px/1.35 var(--font-sans); font-variant-numeric: tabular-nums; flex: none; max-width: 68%; }
 

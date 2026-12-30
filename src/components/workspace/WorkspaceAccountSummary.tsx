@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowRightLeft, RotateCw, Tag } from 'lucide-react';
+import { ArrowRightLeft, Clock3, RotateCw, Tag } from 'lucide-react';
 import { createContext, useContext, type ReactNode } from 'react';
+import { formatResetTime } from '../../utils/account';
 import { WorkspaceActionMode, WorkspaceQuickAction } from './WorkspaceQuickAction';
 import type { PlatformId } from '../../types/platform';
 import { platformPlanBadgeClasses } from '../../presentation/platformPlanBadge';
@@ -47,16 +48,24 @@ export function WorkspaceIdentity({ info, mask, platform }: IdentityProps) {
   );
 }
 
-export function WorkspaceMeter({ item }: { item: UnifiedQuotaMetric }) {
+export function WorkspaceMeter({ item, reset = null, now = 0 }: {
+  item: UnifiedQuotaMetric; reset?: number | null; now?: number;
+}) {
+  const { t } = useTranslation();
+  const countdown = reset && reset > now
+    ? formatResetTime(new Date(reset).toISOString(), t, now).split(' ', 2).join(' ') : '';
   const value = item.progressPercent ?? item.percentage;
   const label = item.localizedLabel ?? item.label;
-  const hint = [label, item.valueText, item.hintText, item.resetText].filter(Boolean).join(' · ');
+  const resetHint = reset === null ? item.resetText
+    : t('common.shared.quota.resetAt', { time: new Date(reset).toLocaleString() });
+  const hint = [label, item.valueText, item.hintText, resetHint].filter(Boolean).join(' · ');
   return (
     <span className="workspace-meter" title={hint}>
       <span className="workspace-meter-text">
         <span className="workspace-truncate" title={label}>{label}</span>
         <strong className={`model-pct workspace-truncate ${item.quotaClass}`}>{item.valueText || '—'}</strong>
       </span>
+      {countdown && <span className="workspace-countdown" aria-label={resetHint}><Clock3 size={11} aria-hidden />{countdown}</span>}
       {item.showProgress !== false && Number.isFinite(value) && (
         <span className="mini-progress-track" aria-hidden>
           <span className={`mini-progress-bar ${item.quotaClass}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
