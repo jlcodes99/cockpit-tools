@@ -388,6 +388,28 @@ impl EffectiveAccountQuota {
         }
         remaining
     }
+
+    fn usable_headroom_f64(&self, floors: Option<CodexLocalAccessQuotaFloors>) -> Option<f64> {
+        let hourly = self.hourly.map(|value| {
+            let floor = f64::from(
+                floors
+                    .and_then(|f| f.hourly_percent)
+                    .unwrap_or(0)
+                    .clamp(0, 100),
+            );
+            (value - floor).max(0.0)
+        });
+        let weekly = self.weekly.map(|value| {
+            let floor = f64::from(
+                floors
+                    .and_then(|f| f.weekly_percent)
+                    .unwrap_or(0)
+                    .clamp(0, 100),
+            );
+            (value - floor).max(0.0)
+        });
+        [hourly, weekly].into_iter().flatten().reduce(f64::min)
+    }
 }
 
 fn snapshot_routing_observations(ids: &[&str]) -> HashMap<String, RoutingQuotaObservation> {

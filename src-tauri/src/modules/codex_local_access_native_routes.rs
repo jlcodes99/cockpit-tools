@@ -1543,20 +1543,28 @@ async fn native_select_route_once<'a>(
         );
     }
     let search = request.auxiliary.as_deref() == Some("search");
+    let relay_flags: HashMap<String, bool> = if search || plan.automatic {
+        accounts
+            .iter()
+            .map(|account| {
+                (
+                    account.id.clone(),
+                    native_account_relay_flag(account, &collection, search, plan.automatic),
+                )
+            })
+            .collect()
+    } else {
+        HashMap::new()
+    };
     if !soft_fallback && (search || plan.automatic) {
         // Prefer the native transport within each configured account priority.
         accounts.sort_by_cached_key(|account| {
             let priority = account_usage_priority(native_account_routing_rule(account, &collection));
-            let relay = if search {
-                account.is_api_key_auth()
-            } else {
-                automatic_api_service_provider_route_eligible(account, || {
-                    native_automatic_upstream_models(&collection, account)
-                }) && !codex_account::is_grok_upstream_provider(account)
-            };
+            let relay = relay_flags.get(&account.id).copied().unwrap_or(false);
             (std::cmp::Reverse(priority), relay)
         });
     }
+    let mut audio_deferred = HashSet::new();
     if !soft_fallback && !plan.provider && request.model == "gpt-6.3-astra"
         && request.preferred_account_id.is_none() && request.target_account_id.is_none()
         && request.soft_preferred_account_id.is_none()
@@ -1565,11 +1573,11 @@ async fn native_select_route_once<'a>(
         && collection.routing_strategy == CodexLocalAccessRoutingStrategy::Auto
         && !native_api::execution::has_thread_choice()
     {
-        let deferred = host.audio_hints.lock().ok()
+        audio_deferred = host.audio_hints.lock().ok()
             .map(|mut hints| hints.for_caller(&caller.id, Instant::now()))
             .unwrap_or_default();
-        if !deferred.is_empty() {
-            native_order_astra_audio(&mut accounts, &collection, key, &deferred, |account| {
+        if !audio_deferred.is_empty() {
+            native_order_astra_audio(&mut accounts, &collection, key, &audio_deferred, |account| {
                 quota_candidates.get(&account.id).is_some_and(|(model, ..)| model == "gpt-6.3-astra")
             });
         }
@@ -1604,22 +1612,146 @@ async fn native_select_route_once<'a>(
         .session_affinity
         .then(|| parent_id.map(|id| native_soft_binding_key(&caller.id, &request.model, id)))
         .flatten();
-    let mut bindings = host.bindings.lock().await;
-    let binding_epoch = host.binding_epoch.load(Ordering::Acquire);
-    let affinity_enabled = host.session_affinity_enabled.load(Ordering::Acquire);
-    bindings.prune(
+    let can_balance_pool = collection.session_affinity
+        && request.preferred_account_id.is_none()
+        && request.target_account_id.is_none()
+        && request.capability_fallback_from.is_none()
+        && !soft_fallback
+        && !native_api::execution::has_thread_choice()
+        && collection.routing_strategy != CodexLocalAccessRoutingStrategy::SingleAccount
+        && accounts.len() > 1;
+    let can_spread_child_strategy = matches!(
+        collection.routing_strategy,
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst | CodexLocalAccessRoutingStrategy::Auto
+    );
+    let leading_priority =
+        account_usage_priority(native_account_routing_rule(&accounts[0], &collection));
+    let account_affinity_reusable = |id: &str| {
+        !soft_fallback
+            && !confirmed_quota_failover
+            && accounts.iter().any(|account| {
+                account.id == id
+                    && account_usage_priority(native_account_routing_rule(account, &collection))
+                        == leading_priority
+            })
+    };
+    let (
         binding_epoch,
         affinity_enabled,
-        collection.session_affinity_ttl_ms.max(60_000),
-    );
-    let mut from_parent = false;
-    let preferred = request.preferred_account_id.clone().or_else(|| {
-        binding_keys.iter().chain(parent_key.iter()).find_map(|key| {
-            let entry = bindings.entries.get(key.as_str())?;
-            from_parent = Some(key) == parent_key.as_ref();
-            Some(entry.account.clone())
-        })
-    });
+        binding_snapshot,
+        local_preferred,
+        parent_preferred,
+        active_counts,
+    ) = {
+        let mut bindings = host.bindings.lock().await;
+        let binding_epoch = host.binding_epoch.load(Ordering::Acquire);
+        let affinity_enabled = host.session_affinity_enabled.load(Ordering::Acquire);
+        bindings.prune(
+            binding_epoch,
+            affinity_enabled,
+            collection.session_affinity_ttl_ms.max(60_000),
+        );
+        let binding_snapshot: Vec<Option<uuid::Uuid>> = binding_keys
+            .iter()
+            .map(|key| bindings.entries.get(key.as_str()).map(|entry| entry.id))
+            .collect();
+        // Verify local binding is actually reusable in the current leading tier;
+        // otherwise fall through to parent affinity or cold-session balancing.
+        let local_preferred = if request.preferred_account_id.is_none() {
+            binding_keys
+                .iter()
+                .find_map(|key| bindings.entries.get(key.as_str()).map(|e| e.account.clone()))
+                .filter(|id| account_affinity_reusable(id))
+        } else {
+            None
+        };
+        let parent_preferred =
+            if request.preferred_account_id.is_none() && local_preferred.is_none() {
+                parent_key
+                    .as_ref()
+                    .and_then(|key| bindings.entries.get(key.as_str()).map(|e| e.account.clone()))
+                    .filter(|id| account_affinity_reusable(id))
+            } else {
+                None
+            };
+        let need_active_counts = can_balance_pool
+            && affinity_enabled
+            && local_preferred.is_none()
+            && (collection.routing_strategy == CodexLocalAccessRoutingStrategy::QuotaHighFirst
+                || (can_spread_child_strategy && parent_preferred.is_some()));
+        let active_counts = if need_active_counts {
+            let candidate_ids: HashSet<&str> =
+                accounts.iter().map(|account| account.id.as_str()).collect();
+            bindings.active_session_counts(
+                route_now_ms,
+                NATIVE_ACTIVE_SESSION_BALANCE_WINDOW_MS,
+                Some(&candidate_ids),
+            )
+        } else {
+            HashMap::new()
+        };
+        (
+            binding_epoch,
+            affinity_enabled,
+            binding_snapshot,
+            local_preferred,
+            parent_preferred,
+            active_counts,
+        )
+    };
+    let can_balance = can_balance_pool && affinity_enabled;
+    let has_capacity = if can_balance
+        && local_preferred.is_none()
+        && (collection.routing_strategy == CodexLocalAccessRoutingStrategy::QuotaHighFirst
+            || (can_spread_child_strategy && parent_preferred.is_some()))
+    {
+        Some(native_accounts_with_capacity(host, &collection, &accounts))
+    } else {
+        None
+    };
+    let child_spread_peers = if can_balance
+        && !confirmed_quota_failover
+        && can_spread_child_strategy
+        && request.requires_permit
+    {
+        parent_preferred
+            .as_deref()
+            .zip(has_capacity.as_ref())
+            .map(|(parent_id, capacity)| {
+                native_child_spread_eligible_ids(
+                    parent_id,
+                    &accounts,
+                    &collection,
+                    key,
+                    &effective_quotas,
+                    capacity,
+                    &relay_flags,
+                    &audio_deferred,
+                    route_now_ms,
+                )
+            })
+            .filter(|peers| !peers.is_empty())
+    } else {
+        None
+    };
+    let spread_parent = child_spread_peers
+        .as_ref()
+        .and_then(|_| parent_preferred.as_deref());
+    let from_parent = request.preferred_account_id.is_none()
+        && local_preferred.is_none()
+        && parent_preferred.is_some()
+        && spread_parent.is_none();
+    let preferred = request
+        .preferred_account_id
+        .clone()
+        .or(local_preferred)
+        .or_else(|| {
+            if spread_parent.is_none() {
+                parent_preferred.clone()
+            } else {
+                None
+            }
+        });
     if let Some(preferred) = preferred.as_ref() {
         if let Some(position) = accounts.iter().position(|account| &account.id == preferred) {
             // A hard opaque/recovery pin overrides scheduling. A soft cached
@@ -1627,7 +1759,7 @@ async fn native_select_route_once<'a>(
             if request.preferred_account_id.is_some()
                 || (!soft_fallback
                     && account_usage_priority(native_account_routing_rule(&accounts[position], &collection))
-                        == account_usage_priority(native_account_routing_rule(&accounts[0], &collection)))
+                        == leading_priority)
             {
                 accounts.swap(0, position);
             }
@@ -1635,13 +1767,43 @@ async fn native_select_route_once<'a>(
             return Err(native_binding_unavailable_error(closest_cooldown));
         }
     }
-    let soft_affinity_selected = !soft_fallback && !confirmed_quota_failover
-        && preferred.as_ref().is_some_and(|id| accounts.first().is_some_and(|account| &account.id == id));
+    let soft_affinity_selected = !soft_fallback
+        && !confirmed_quota_failover
+        && preferred
+            .as_ref()
+            .is_some_and(|id| accounts.first().is_some_and(|account| &account.id == id));
+    if let (Some(parent_id), Some(eligible_ids)) = (spread_parent, child_spread_peers.as_ref()) {
+        // Restrict single-concurrency child spread strictly to eligible same-tier
+        // peers first, falling back directly to parent (preserving Parent source)
+        // before any other pool member.
+        native_child_spread_reorder(
+            &mut accounts,
+            parent_id,
+            eligible_ids,
+            &collection,
+            &effective_quotas,
+            &active_counts,
+        );
+    } else if can_balance
+        && !soft_affinity_selected
+        && collection.routing_strategy == CodexLocalAccessRoutingStrategy::QuotaHighFirst
+    {
+        if let Some(capacity) = has_capacity.as_ref() {
+            native_balance_cold_quota_high_first(
+                &mut accounts,
+                &collection,
+                key,
+                &effective_quotas,
+                &active_counts,
+                capacity,
+                &relay_flags,
+            );
+        }
+    }
     let has_ready_backups = accounts.len() > 1;
     if request.preferred_account_id.is_some() {
         accounts.truncate(1);
     }
-    drop(bindings);
     let admission_deadline = Instant::now() + native_account_concurrency_wait(&collection);
     let mut admission_settings = None;
     let mut use_affinity = soft_affinity_selected;
@@ -1902,6 +2064,8 @@ async fn native_select_route_once<'a>(
     }
     let source = if request.preferred_account_id.is_some() || request.target_account_id.is_some() {
         CodexAffinitySource::Pinned
+    } else if spread_parent == Some(route.account_id.as_str()) {
+        CodexAffinitySource::Parent
     } else if !use_affinity || preferred.as_deref() != Some(route.account_id.as_str()) {
         CodexAffinitySource::Assigned
     } else if from_parent {
@@ -1922,11 +2086,266 @@ async fn native_select_route_once<'a>(
         if publish && host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
             let mut bindings = host.bindings.lock().await;
             if host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
-                return bindings.publish(host, binding_keys, &account_id, source, now_ms());
+                return bindings.commit_publish_if_current(
+                    host,
+                    binding_keys,
+                    &binding_snapshot,
+                    parent_key.as_deref(),
+                    &account_id,
+                    source,
+                    now_ms(),
+                );
             }
         }
         None
     })))
+}
+
+const NATIVE_ACTIVE_SESSION_BALANCE_WINDOW_MS: i64 = 15 * 60 * 1000;
+const NATIVE_COLD_LOW_HEADROOM_PERCENT: i32 = 20;
+
+fn native_accounts_with_capacity(
+    host: &NativeHostBridge,
+    collection: &CodexLocalAccessCollection,
+    accounts: &[CodexAccount],
+) -> HashSet<String> {
+    let gates = host.gates.lock().ok();
+    if gates.as_ref().is_none_or(|map| map.is_empty()) {
+        return accounts.iter().map(|account| account.id.clone()).collect();
+    }
+    let map = gates.as_ref().expect("checked non-empty");
+    accounts
+        .iter()
+        .filter(|account| {
+            let limit = effective_account_concurrency_limit(collection, &account.id);
+            limit == 0
+                || map
+                    .get(&format!("{}:{}", account.id, limit))
+                    .map_or(true, |gate| gate.available_permits() > 0)
+        })
+        .map(|account| account.id.clone())
+        .collect()
+}
+
+fn native_account_relay_flag(
+    account: &CodexAccount,
+    collection: &CodexLocalAccessCollection,
+    search: bool,
+    automatic: bool,
+) -> bool {
+    if search {
+        account.is_api_key_auth()
+    } else if automatic {
+        automatic_api_service_provider_route_eligible(account, || {
+            native_automatic_upstream_models(collection, account)
+        }) && !codex_account::is_grok_upstream_provider(account)
+    } else {
+        false
+    }
+}
+
+fn native_is_native_oauth_subscription(account: &CodexAccount) -> bool {
+    !account.is_api_key_auth()
+        && !account.is_agent_identity_auth()
+        && !account.is_web_session_auth()
+}
+
+fn native_is_pro_or_higher_plan(account: &CodexAccount) -> bool {
+    let key = normalize_plan_key(account.plan_type.as_deref());
+    matches!(
+        key.as_str(),
+        "pro" | "enterprise" | "edu" | "health" | "gov" | "teachers"
+    ) || normalize_auth_file_plan_type(account.auth_file_plan_type.as_deref()).is_some()
+        || normalize_auth_file_plan_type(account.plan_type.as_deref()).is_some()
+}
+
+fn native_strict_non_pro_plan_rank(account: &CodexAccount, now_ms: i64) -> Option<i32> {
+    // Require explicit, recognizable non-Pro plan metadata for child spread;
+    // never coerce missing/blank/unknown plans to Free here.
+    let raw = account.plan_type.as_deref()?.trim();
+    if raw.is_empty() || native_is_pro_or_higher_plan(account) {
+        return None;
+    }
+    let normalized = raw.to_ascii_lowercase();
+    let rank = if normalized.contains("business")
+        || normalized.contains("team")
+        || normalized.contains("plus")
+    {
+        300
+    } else if normalized.contains("go") {
+        200
+    } else if normalized.contains("free") {
+        100
+    } else {
+        return None;
+    };
+    if rank > 100
+        && !codex_account::is_pending_oauth_account(account)
+        && resolve_subscription_expiry_ms(account).is_some_and(|expiry| expiry <= now_ms)
+    {
+        return Some(100);
+    }
+    Some(rank)
+}
+
+fn native_child_spread_eligible_ids(
+    parent_account_id: &str,
+    accounts: &[CodexAccount],
+    collection: &CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    effective_quotas: &HashMap<String, EffectiveAccountQuota>,
+    has_capacity: &HashSet<String>,
+    relay_flags: &HashMap<String, bool>,
+    audio_deferred: &HashSet<String>,
+    route_now_ms: i64,
+) -> HashSet<String> {
+    if accounts.len() < 2 {
+        return HashSet::new();
+    }
+    let Some(parent) = accounts.iter().find(|account| account.id == parent_account_id) else {
+        return HashSet::new();
+    };
+    if !native_is_native_oauth_subscription(parent)
+        || effective_account_concurrency_limit(collection, &parent.id) != 1
+    {
+        return HashSet::new();
+    }
+    let Some(parent_rank) = native_strict_non_pro_plan_rank(parent, route_now_ms) else {
+        return HashSet::new();
+    };
+    let pinned = |id: &str| {
+        key.and_then(|k| k.priority_account_ids.iter().position(|v| v == id))
+            .unwrap_or(usize::MAX)
+    };
+    let relay = |id: &str| relay_flags.get(id).copied().unwrap_or(false);
+    let leading = &accounts[0];
+    let leading_tier = (
+        account_usage_priority(native_account_routing_rule(leading, collection)),
+        relay(&leading.id),
+        pinned(&leading.id),
+        audio_deferred.contains(&leading.id),
+    );
+    let parent_tier = (
+        account_usage_priority(native_account_routing_rule(parent, collection)),
+        relay(&parent.id),
+        pinned(&parent.id),
+        audio_deferred.contains(&parent.id),
+    );
+    // Active child spread may only promote peers that match the scheduler's
+    // full leading tier (priority, native-over-relay, API-key pin, audio hint).
+    if parent_tier != leading_tier {
+        return HashSet::new();
+    }
+
+    accounts
+        .iter()
+        .filter(|peer| {
+            if peer.id == parent.id
+                || !native_is_native_oauth_subscription(peer)
+                || !has_capacity.contains(&peer.id)
+            {
+                return false;
+            }
+            let peer_tier = (
+                account_usage_priority(native_account_routing_rule(peer, collection)),
+                relay(&peer.id),
+                pinned(&peer.id),
+                audio_deferred.contains(&peer.id),
+            );
+            if peer_tier != parent_tier {
+                return false;
+            }
+            if native_strict_non_pro_plan_rank(peer, route_now_ms) != Some(parent_rank) {
+                return false;
+            }
+            let floors = configured_pool_quota_floors(collection, peer);
+            effective_quotas
+                .get(&peer.id)
+                .and_then(|quota| quota.usable_headroom_f64(floors))
+                .is_some_and(|usable| usable >= f64::from(NATIVE_COLD_LOW_HEADROOM_PERCENT))
+        })
+        .map(|peer| peer.id.clone())
+        .collect()
+}
+
+fn native_child_spread_reorder(
+    accounts: &mut Vec<CodexAccount>,
+    parent_id: &str,
+    eligible_ids: &HashSet<String>,
+    collection: &CodexLocalAccessCollection,
+    effective_quotas: &HashMap<String, EffectiveAccountQuota>,
+    active_counts: &HashMap<String, usize>,
+) {
+    let mut eligible = Vec::new();
+    let mut parent = Vec::with_capacity(1);
+    let mut others = Vec::new();
+    for (idx, account) in accounts.drain(..).enumerate() {
+        if eligible_ids.contains(&account.id) {
+            eligible.push((idx, account));
+        } else if account.id == parent_id {
+            parent.push(account);
+        } else {
+            others.push(account);
+        }
+    }
+    let use_quota_buckets =
+        collection.routing_strategy == CodexLocalAccessRoutingStrategy::QuotaHighFirst;
+    eligible.sort_by_cached_key(|(idx, account)| {
+        let active = active_counts.get(&account.id).copied().unwrap_or(0);
+        let bucket = if use_quota_buckets {
+            let floors = configured_pool_quota_floors(collection, account);
+            let usable = effective_quotas
+                .get(&account.id)
+                .and_then(|q| q.usable_headroom_f64(floors));
+            usable.map_or(1, |value| -((value.floor() as i32) / 5))
+        } else {
+            0
+        };
+        (active, bucket, *idx)
+    });
+    accounts.extend(eligible.into_iter().map(|(_, account)| account));
+    accounts.extend(parent);
+    accounts.extend(others);
+}
+
+fn native_balance_cold_quota_high_first(
+    accounts: &mut [CodexAccount],
+    collection: &CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    effective_quotas: &HashMap<String, EffectiveAccountQuota>,
+    active_counts: &HashMap<String, usize>,
+    has_capacity: &HashSet<String>,
+    relay_flags: &HashMap<String, bool>,
+) {
+    accounts.sort_by_cached_key(|account| {
+        let priority = account_usage_priority(native_account_routing_rule(account, collection));
+        // Preserve upstream native-over-relay precedence for search/automatic
+        // requests before API-key pin order.
+        let relay = relay_flags.get(&account.id).copied().unwrap_or(false);
+        let pinned = key
+            .and_then(|k| k.priority_account_ids.iter().position(|v| v == &account.id))
+            .unwrap_or(usize::MAX);
+        let busy = !has_capacity.contains(&account.id);
+        let floors = configured_pool_quota_floors(collection, account);
+        let usable = effective_quotas
+            .get(&account.id)
+            .and_then(|q| q.usable_headroom_f64(floors));
+        let low_headroom =
+            usable.map_or(true, |value| value < f64::from(NATIVE_COLD_LOW_HEADROOM_PERCENT));
+        let active = active_counts.get(&account.id).copied().unwrap_or(0);
+        let usable_bucket = usable.map_or(1, |value| -((value.floor() as i32) / 5));
+        let high_plan = -i64::from(resolve_plan_rank(account).unwrap_or(-1));
+        (
+            std::cmp::Reverse(priority),
+            relay,
+            pinned,
+            busy,
+            low_headroom,
+            active,
+            usable_bucket,
+            high_plan,
+        )
+    });
 }
 
 // Keep genuine service/model-scope failures separate from a pool whose
