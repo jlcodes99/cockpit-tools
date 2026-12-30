@@ -1168,7 +1168,11 @@ fn collect_rollout_directory(
         }) {
             continue;
         }
-        let metadata = if kind.is_symlink() {
+        // On Windows, directory entries can still report the old length while
+        // a writer holds a rollout open. Check the file before trusting the cursor.
+        let metadata = if kind.is_symlink()
+            || (cfg!(windows) && is_rollout && !is_compressed_rollout(&path))
+        {
             fs::metadata(&path)
         } else {
             entry.metadata()
@@ -1451,7 +1455,8 @@ fn sync_instance_files(
             (checkpoint, checkpoint_exists)
         };
 
-        if file.size >= last_size.max(0) as u64
+        // A writer can append while the filesystem still reports the previous mtime.
+        if file.size == last_size.max(0) as u64
             && file.modified <= last_modified
             && last_offset > 0
             && (checkpoint.as_ref().is_some_and(|c| c.complete)
@@ -2133,7 +2138,7 @@ fn sync_single_file(
                 |r| r.get::<_, bool>(0),
             )
             .map_err(|e| e.to_string())?;
-    if file_size >= last_size.max(0) as u64
+    if file_size == last_size.max(0) as u64
         && file_modified <= last_modified
         && last_offset > 0
         && (checkpoint.as_ref().is_some_and(|c| c.complete) || (!compressed && !checkpoint_exists))
