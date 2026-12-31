@@ -52,6 +52,9 @@ fn normalize_plan_key(plan_type: Option<&str>) -> String {
     if normalized.contains("teacher") {
         return "teachers".to_string();
     }
+    if normalized == "self_serve_business_prolite" {
+        return "business_prolite".to_string();
+    }
     if normalized.contains("business") {
         return "business".to_string();
     }
@@ -104,6 +107,7 @@ fn resolve_plan_rank(account: &CodexAccount) -> Option<i32> {
             Some("prolite") => 500,
             _ => 500,
         },
+        "business_prolite" => 400,
         "business" => 300,
         "team" => 300,
         "plus" => 300,
