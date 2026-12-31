@@ -1,17 +1,16 @@
 import { CodexCardInlineValues } from './CodexCardInlineValues';
 import {
-  estimateCodexWindowFullCostUsd, formatCodexWindowAccountEstimate, formatCodexWindowCostUsd,
+  formatCodexWindowAccountEstimate, formatCodexWindowCostUsd,
   formatCodexWindowRequestCount, formatCodexWindowTokenCount, type CodexWindowStats,
 } from '../../utils/codexWindowStats';
 import { CodexCardPopover } from './CodexCardPopover';
 
-export function CodexCardWindowStats({ stats, percent, label, t }: {
+export function CodexCardWindowStats({ stats, fullCostUsd, label, t }: {
   stats: CodexWindowStats;
-  percent: number;
+  fullCostUsd: number | null;
   label: string;
   t: (key: string) => string;
 }) {
-  const full = estimateCodexWindowFullCostUsd(stats, percent);
   const fields: { label: string; value: string; short?: string; hint?: string }[] = [
     { label: t('codex.sessionUsage.cards.requests'), value: stats.requestCount.toLocaleString(),
       short: formatCodexWindowRequestCount(stats.requestCount) + ' req' },
@@ -19,7 +18,7 @@ export function CodexCardWindowStats({ stats, percent, label, t }: {
       short: formatCodexWindowTokenCount(stats.totalTokens) },
     { label: t('codex.localAccess.stats.estimatedCost'), value: formatCodexWindowAccountEstimate(stats.estimatedCostUsd),
       hint: t('codex.quota.windowAccountCostHint') },
-    ...(full == null ? [] : [{ label: t('codex.card.fullCost'), value: '≈' + formatCodexWindowCostUsd(full),
+    ...(fullCostUsd == null ? [] : [{ label: t('codex.card.fullCost'), value: '≈' + formatCodexWindowCostUsd(fullCostUsd),
       hint: t('codex.quota.windowEstimatedFullCostHint') }]),
     ...(stats.userCostUsd == null ? [] : [{ label: t('codex.quota.windowUserCostHint'),
       value: 'U ' + formatCodexWindowCostUsd(stats.userCostUsd) }]),

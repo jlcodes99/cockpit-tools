@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- The Codex 0% quota filter now checks only reported windows. When the weekly limit is reached, the five-hour estimate still uses that window’s own consumption. [#4216](https://github.com/jlcodes99/cockpit-tools/pull/4216)
 - Codex API account ranking now uses recent quota reports from the gateway. A window past its known reset time is treated as replenished for ranking only. This leaves saved usage and quota floors unchanged. [#4178](https://github.com/jlcodes99/cockpit-tools/pull/4178)
 - Switching languages while announcements load now opens the announcement in the selected language. [#4154](https://github.com/jlcodes99/cockpit-tools/pull/4154)
 - Conversations moved to Antigravity or WorkBuddy can continue past superseded encrypted agent messages. Active messages still require readable content. [#4157](https://github.com/jlcodes99/cockpit-tools/pull/4157)

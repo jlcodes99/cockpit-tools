@@ -90,11 +90,8 @@ function CodexQuotaMiniRow({
 }) {
   const stats = item.windowStats;
   const showProgress = item.showProgress !== false;
-  // 额度百分比是「剩余可用比例」，折算时用 100 - 剩余 得到已消耗比例。
-  const estimatedFullCostUsd = estimateCodexWindowFullCostUsd(
-    stats,
-    item.percentage,
-  );
+  // 周额度可能限制当前可用比例，满额估值只取本窗口的原始读数。
+  const estimatedFullCostUsd = estimateCodexWindowFullCostUsd(stats, item.windowRemainingPercent);
   if (!showProgress) {
     if (card && item.key === "monthly_credits" && item.amountText) {
       return (
@@ -126,7 +123,7 @@ function CodexQuotaMiniRow({
           {item.label}
         </span>
         {stats && card ? (
-          <CodexCardWindowStats stats={stats} percent={item.percentage} label={item.label} t={t} />
+          <CodexCardWindowStats stats={stats} fullCostUsd={estimatedFullCostUsd} label={item.label} t={t} />
         ) : stats ? (
           <div
             className="codex-quota-mini-right"

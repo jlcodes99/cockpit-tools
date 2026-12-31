@@ -177,6 +177,7 @@ export interface UnifiedQuotaMetric {
   hintText?: string;
   windowStatsText?: string;
   windowStats?: import('../utils/codexWindowStats').CodexWindowStats;
+  windowRemainingPercent?: number | null;
 }
 
 export interface UnifiedAccountPresentation {
@@ -956,6 +957,7 @@ export function buildCodexAccountPresentation(
             localizedLabel: window.label === '5h' ? t('workspaceUi.left5h')
               : window.label === 'Weekly' ? t('workspaceUi.leftWeek') : windowTitle,
             percentage: window.percentage,
+            windowRemainingPercent: window.remainingPercent,
             quotaClass: getCodexQuotaClass(window.percentage),
             valueText: `${window.percentage}%`,
             resetText: window.resetTime

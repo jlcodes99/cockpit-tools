@@ -3,6 +3,7 @@ import { getCodexAccountQuotaError } from "./codexProxyRuntimeError";
 import type { TFunction } from "i18next";
 import type { CodexAccount } from "../types/codex";
 import {
+  getCodexEffectiveQuotaPercentages,
   getCodexMonthlyCreditUsage,
   getCodexPlanFilterKey,
   getCodexQuotaWindows,
@@ -11,6 +12,7 @@ import {
   isCodexChatgptPlanAccount,
   isCodexNewApiAccount,
   isCodexPendingOAuthAccount,
+  isCodexQuotaWindowPresent,
 } from "../types/codex";
 import type { CodexAccountGroup } from "../services/codexAccountGroupService";
 import { splitValidityFilterValues } from "./accountValidityFilter";
@@ -127,15 +129,13 @@ export function isCodexOverviewAccountZeroQuota(account: CodexAccount): boolean 
   if (isCodexApiKeyAccount(account)) {
     return false;
   }
-  const hourly = account.quota?.hourly_percentage;
-  const weekly = account.quota?.weekly_percentage;
-  const hasHourly = typeof hourly === "number" && Number.isFinite(hourly);
-  const hasWeekly = typeof weekly === "number" && Number.isFinite(weekly);
-  if (!hasHourly && !hasWeekly) return false;
-  // Treat as zero-quota when every reported window is fully used.
-  if (hasHourly && hourly! > 0) return false;
-  if (hasWeekly && weekly! > 0) return false;
-  return true;
+  const { quota } = account;
+  if (!quota) return false;
+  const { hourly, weekly } = getCodexEffectiveQuotaPercentages(quota);
+  // Each reported window must have a valid, exhausted effective allowance.
+  if (isCodexQuotaWindowPresent(quota, "hourly") && hourly !== 0) return false;
+  if (isCodexQuotaWindowPresent(quota, "weekly") && weekly !== 0) return false;
+  return hourly === 0 || weekly === 0;
 }
 
 export function isCodexOverviewAccountSubscriptionExpired(
