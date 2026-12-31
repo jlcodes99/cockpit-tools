@@ -821,6 +821,21 @@ mod merge_checkpoint_tests {
     }
 
     #[test]
+    fn orca_mail_preserves_replay_and_does_not_mask_unpaired_calls() {
+        let mail = json!({"type":"function_call_output","namespace":"agent","name":"orca_mail",
+            "output":"Synthetic worker status"});
+        let call = json!({"type":"function_call","call_id":"real","name":"fixture","arguments":"{}"});
+        let result = json!({"type":"function_call_output","call_id":"real","output":"done"});
+        let history = [mail.clone(), call.clone(), result.clone(), mail.clone()];
+        assert_eq!(replay(&history).as_deref(), Some(history.as_slice()));
+        assert!(replay(&[call, mail.clone()]).is_none());
+        assert!(replay(&[mail.clone(), result]).is_none());
+        let mut unpaired = mail;
+        unpaired["call_id"] = json!("missing");
+        assert!(replay(&[unpaired]).is_none());
+    }
+
+    #[test]
     fn scheduled_heartbeat_without_call_id_is_replayable() {
         let heartbeat = json!({
             "type": "function_call_output",
