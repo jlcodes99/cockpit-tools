@@ -536,7 +536,7 @@ fn normalize_windows_candidate_path(raw: &str) -> Option<std::path::PathBuf> {
     }
 
     let mut normalized = text.trim_matches('"').trim_matches('\'').trim().to_string();
-    let lowered = normalized.to_lowercase();
+    let lowered = normalized.to_ascii_lowercase();
     if let Some(index) = lowered.find(".exe") {
         normalized.truncate(index + 4);
     }
