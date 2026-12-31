@@ -1489,6 +1489,7 @@ pub async fn codex_test_model_provider_connection(
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(CODEX_MODEL_PROVIDER_TEST_TIMEOUT_SECS))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("CREATE_HTTP_CLIENT_FAILED: {}", e))?;
     let started = Instant::now();
@@ -1589,6 +1590,7 @@ pub async fn codex_model_provider_chat_test_batch(
     let total = cleaned_targets.len();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(CODEX_MODEL_PROVIDER_TEST_TIMEOUT_SECS))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("CREATE_HTTP_CLIENT_FAILED: {}", e))?;
     codex_local_access::register_model_provider_chat_test_run(&run_id);
@@ -1794,6 +1796,7 @@ async fn query_model_provider_usage(
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(CODEX_MODEL_PROVIDER_TEST_TIMEOUT_SECS))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("CREATE_HTTP_CLIENT_FAILED: {}", e))?;
 
