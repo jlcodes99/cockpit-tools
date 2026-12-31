@@ -222,7 +222,7 @@ export function useCodexApiKeyUsageFormatting(
       }
       if (
         Number.isFinite(numeric) &&
-        ["intervalExpiresAt", "dailyExpiresAt", "weeklyExpiresAt", "monthlyExpiresAt"].includes(item.key)
+        ["intervalExpiresAt", "dailyExpiresAt", "weeklyExpiresAt", "monthlyExpiresAt", "codeMonthlyExpiresAt"].includes(item.key)
       ) {
         return numeric > 0 ? formatDate(numeric * 1000) : "-";
       }

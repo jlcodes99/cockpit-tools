@@ -40,7 +40,7 @@ import {
   persistCodexLaunchPreviewLastInstanceId,
   readCodexLaunchPreviewLastInstanceId,
 } from "../utils/codexLaunchPreviewInstancePreference";
- import { canShowCodexProviderBalance, isApiKeyFunUsageAccount, isDeepSeekAccount, isMoonshotBalanceUrl, isCodexApiKeyUsageQueryEligible, resolveCodexProviderBindAccountId } from "../utils/codexDeepSeekAccess";
+ import { canShowCodexProviderBalance, isApiKeyFunUsageAccount, isDeepSeekAccount, isKimiCodeUrl, isMoonshotBalanceUrl, isCodexApiKeyUsageQueryEligible, resolveCodexProviderBindAccountId } from "../utils/codexDeepSeekAccess";
 import { contextWindowDraftsFromRecord, parseContextWindowDrafts } from "../utils/codexModelContextWindows";
 import type { CodexAccount } from "../types/codex";
 import type { CodexAccountRefreshOutcome } from "../utils/codexQuotaRefreshFeedback";
@@ -3101,7 +3101,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         if (state?.unavailable) {
           return (
             (isDeepSeekAccount(account) || isOpenAIOfficialUsageAccount(account) || isApiKeyFunUsageAccount(account) ||
-              isMoonshotBalanceUrl(account.api_base_url)) &&
+              isKimiCodeUrl(account.api_base_url) || isMoonshotBalanceUrl(account.api_base_url)) &&
             !state.summary &&
             !deepSeekUsageRetryIdsRef.current.has(account.id)
           );
@@ -3172,7 +3172,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         const provider = resolveUsageProviderForApiKeyAccount(account);
         if (!shouldAutoRefreshApiKeyUsage(account, provider)) continue;
         if (isDeepSeekAccount(account) || isOpenAIOfficialUsageAccount(account) || isApiKeyFunUsageAccount(account) ||
-          isMoonshotBalanceUrl(account.api_base_url)) {
+          isKimiCodeUrl(account.api_base_url) || isMoonshotBalanceUrl(account.api_base_url)) {
           deepSeekUsageRetryIdsRef.current.add(account.id);
         }
         void refreshApiKeyUsage(account, provider);

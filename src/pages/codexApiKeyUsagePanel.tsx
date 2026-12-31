@@ -196,6 +196,7 @@ export function renderCodexApiKeyUsagePanel({
       { key: "interval", label: t("codex.localAccess.quotaPool.hourlyShort") },
       { key: "weekly", label: t("codex.localAccess.quotaPool.weeklyShort") },
       { key: "monthly", label: t("codex.localAccess.statsRange.monthly") },
+      { key: "codeMonthly", label: `Code · ${t("codex.localAccess.statsRange.monthly")}` },
     ].flatMap(({ key, label }) => {
       const value = findApiKeyUsageDetail(summary, `${key}RemainingPercent`)?.value.trim();
       const remaining = value ? Number(value) : NaN;
@@ -212,7 +213,7 @@ export function renderCodexApiKeyUsagePanel({
         resetText: resetText !== "-" ? resetText : undefined,
       }];
     });
-    if (windows.length > 1) {
+    if (windows.length > 1 || (windows.length === 1 && summary.planName === "Kimi Code")) {
       return (
         <div className="codex-api-key-quota-item token-plan" title={summary.planName ?? undefined}>
           <CodexQuotaMiniRows items={windows} t={t} />
