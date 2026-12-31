@@ -19,6 +19,7 @@ fn escape_applescript(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
+        .replace('\r', "\\r")
         .replace('\n', "\\n")
 }
 
@@ -284,10 +285,10 @@ fn build_macos_codex_terminal_launch_plan(
 }
 
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
-fn build_linux_codex_terminal_launch_plan(
-    command: &str,
+pub(crate) fn resolve_linux_terminal_launch(
     terminal: &str,
-) -> CodexTerminalLaunchPlan {
+    shell_command: &str,
+) -> (String, Vec<String>) {
     let normalized = terminal.trim();
     let use_system_terminal = normalized.is_empty() || normalized.eq_ignore_ascii_case("system");
     let program = if use_system_terminal {
@@ -295,25 +296,54 @@ fn build_linux_codex_terminal_launch_plan(
     } else {
         normalized
     };
-    let shell_command = format!("{}; exec bash", command);
     let args = match program {
-        "gnome-terminal" => vec!["--", "bash", "-lc", shell_command.as_str()],
-        "kitty" => vec!["bash", "-lc", shell_command.as_str()],
-        "xfce4-terminal" => vec!["-x", "bash", "-lc", shell_command.as_str()],
-        _ => vec!["-e", "bash", "-lc", shell_command.as_str()],
+        "gnome-terminal" => vec!["--", "bash", "-lc", shell_command],
+        "kitty" => vec!["bash", "-lc", shell_command],
+        "xfce4-terminal" => vec!["-x", "bash", "-lc", shell_command],
+        _ => vec!["-e", "bash", "-lc", shell_command],
     };
-    let args = args.into_iter().map(str::to_string).collect::<Vec<_>>();
+    (
+        program.to_string(),
+        args.into_iter().map(str::to_string).collect(),
+    )
+}
+
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+fn build_linux_codex_terminal_launch_plan(
+    command: &str,
+    terminal: &str,
+) -> CodexTerminalLaunchPlan {
+    let normalized = terminal.trim();
+    let use_system_terminal = normalized.is_empty() || normalized.eq_ignore_ascii_case("system");
+    let shell_command = format!("{}; exec bash", command);
+    let (program, args) = resolve_linux_terminal_launch(terminal, &shell_command);
     let terminal_name = if use_system_terminal {
-        "系统终端"
+        "系统终端".to_string()
     } else {
-        program
+        program.clone()
     };
 
     CodexTerminalLaunchPlan {
-        program: program.to_string(),
-        display_command: format_terminal_display_command(program, &args),
+        display_command: format_terminal_display_command(&program, &args),
+        program,
         args,
-        terminal_name: terminal_name.to_string(),
+        terminal_name,
+    }
+}
+
+#[cfg(test)]
+mod terminal_escaping_tests {
+    use super::{escape_applescript, resolve_linux_terminal_launch};
+
+    #[test]
+    fn escapes_cr_in_applescript_and_preserves_custom_linux_terminals() {
+        assert_eq!(escape_applescript("a\rb\nc\"d\\e"), r#"a\rb\nc\"d\\e"#);
+        let (prog, args) = resolve_linux_terminal_launch("gnome-terminal", "echo hi; exec bash");
+        assert_eq!(prog, "gnome-terminal");
+        assert_eq!(args[0], "--");
+        let (custom, custom_args) = resolve_linux_terminal_launch("my-term", "echo hi; exec bash");
+        assert_eq!(custom, "my-term");
+        assert_eq!(custom_args[0], "-e");
     }
 }
 

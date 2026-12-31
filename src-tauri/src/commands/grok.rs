@@ -241,7 +241,12 @@ pub fn grok_execute_cli_install_command(terminal: Option<String>) -> Result<(), 
                 .map_err(|error| error.to_string())
         };
         if terminal != "system" && !terminal.is_empty() {
-            return open(&terminal, &["-e", "bash", "-lc", &shell_command])
+            let (program, args) = super::codex_instance::terminal::resolve_linux_terminal_launch(
+                &terminal,
+                &shell_command,
+            );
+            let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            return open(&program, &arg_refs)
                 .map_err(|error| format!("打开终端失败 ({}): {}", terminal, error));
         }
         return open(

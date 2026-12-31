@@ -43,6 +43,7 @@ fn escape_applescript(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
+        .replace('\r', "\\r")
         .replace('\n', "\\n")
 }
 
@@ -196,6 +197,7 @@ pub(crate) fn execute_claude_cli_command(
                 escape_applescript(command)
             )
         } else if is_ghostty {
+            let shell_command = format!("/bin/bash -lc '{}'", command.replace('\'', "'\\''"));
             format!(
                 "tell application \"Ghostty\"
                     activate
@@ -203,7 +205,7 @@ pub(crate) fn execute_claude_cli_command(
                     set command of cfg to \"{}\"
                     new window with configuration cfg
                 end tell",
-                escape_applescript(command)
+                escape_applescript(&shell_command)
             )
         } else {
             return Err(format!(
@@ -263,13 +265,14 @@ pub(crate) fn execute_claude_cli_command(
         use crate::commands::linux_terminal::command as terminal_command;
 
         let shell_command = format!("{}; exec bash", command);
-        let mut cmd = if terminal == "system" || terminal.is_empty() {
-            terminal_command("x-terminal-emulator")
-        } else {
-            terminal_command(&terminal)
-        };
+        let (program, args) =
+            super::codex_instance::terminal::resolve_linux_terminal_launch(
+                &terminal,
+                &shell_command,
+            );
+        let mut cmd = terminal_command(&program);
 
-        cmd.args(["-e", "bash", "-lc", &shell_command])
+        cmd.args(&args)
             .spawn()
             .or_else(|_| {
                 if terminal == "system" || terminal.is_empty() {
