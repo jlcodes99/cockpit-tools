@@ -77,6 +77,7 @@
     "tourRemote": "Navigation shows supported remote platforms. Press {{shortcut}} to open platform tools, 2FA or logs.",
     "left5h": "5h left",
     "leftWeek": "Week left",
+    "leftMonth": "Month left",
     "used5h": "5h used",
     "usedWeek": "Week used",
     "firstAccount": "Add your first account",

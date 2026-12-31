@@ -77,6 +77,7 @@
     "tourRemote": "导航区显示远程环境支持的平台。按 {{shortcut}} 可前往平台功能、两步验证或日志。",
     "left5h": "5 小时剩余",
     "leftWeek": "每周剩余",
+    "leftMonth": "月度剩余",
     "used5h": "5 小时已用",
     "usedWeek": "每周已用",
     "firstAccount": "从第一个账号开始",

@@ -195,11 +195,12 @@ export function renderCodexApiKeyUsagePanel({
     );
   }
   if (variant === "card" && summary && isTokenPlanUsage) {
+    const kimi = summary.planName === "Kimi Code";
     const windows = summary.quotaUnlimited ? [] : [
-      { key: "interval", label: t("codex.localAccess.quotaPool.hourlyShort") },
-      { key: "weekly", label: t("codex.localAccess.quotaPool.weeklyShort") },
-      { key: "monthly", label: t("codex.localAccess.statsRange.monthly") },
-      { key: "codeMonthly", label: `Code · ${t("codex.localAccess.statsRange.monthly")}` },
+      { key: "interval", label: kimi ? t("workspaceUi.left5h") : t("codex.localAccess.quotaPool.hourlyShort") },
+      { key: "weekly", label: kimi ? t("workspaceUi.leftWeek") : t("codex.localAccess.quotaPool.weeklyShort") },
+      { key: "monthly", label: kimi ? t("workspaceUi.leftMonth") : t("codex.localAccess.statsRange.monthly") },
+      { key: "codeMonthly", label: `Code ${t("workspaceUi.leftMonth")}` },
     ].flatMap(({ key, label }) => {
       const value = findApiKeyUsageDetail(summary, `${key}RemainingPercent`)?.value.trim();
       const remaining = value ? Number(value) : NaN;
@@ -217,7 +218,6 @@ export function renderCodexApiKeyUsagePanel({
         resetText: resetText !== "-" ? resetText : undefined,
       }];
     });
-    const kimi = summary.planName === "Kimi Code";
     if (windows.length > 1 || (windows.length === 1 && kimi)) {
       return (
         <div className="codex-api-key-quota-item token-plan" title={summary.planName ?? undefined}>

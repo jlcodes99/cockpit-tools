@@ -77,6 +77,7 @@
     "tourRemote": "Gezinti alanı desteklenen uzak platformları gösterir. Araçlar, 2FA veya günlükler için {{shortcut}} tuşlarına basın.",
     "left5h": "5 sa. kalan",
     "leftWeek": "Haftalık kalan",
+    "leftMonth": "Aylık kalan",
     "used5h": "5 sa. kullanım",
     "usedWeek": "Haftalık kullanım",
     "firstAccount": "İlk hesabınızı ekleyin",
