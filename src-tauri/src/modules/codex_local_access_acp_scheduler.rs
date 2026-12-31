@@ -34,20 +34,35 @@ fn acp_notice_windows(model: &str) -> &'static [&'static str] {
 
 fn read_acp_metrics(member: &str, model: &str) -> Option<NativeMemberMetrics> {
     let (platform, id) = member.split_once(':')?;
+    let wb = platform == "workbuddy-oauth";
+    let now = now_ms();
+    if wb && native_api::workbuddy_cli::configured().ok()? {
+        let cli = native_api::workbuddy_cli::credits::routing_snapshot(member, now)?;
+        return Some(cli_routing_metrics(member, cli, now, || {
+            let path = crate::modules::workbuddy_account::resolve_account_file_path(id).ok()?;
+            std::fs::metadata(path).ok()
+        }));
+    }
     if !antigravity_acp_model_id(id) || id.contains(['/', ':']) {
         return None;
     }
-    let wb = platform == "workbuddy-oauth";
-    let now = now_ms();
-    let desktop = desktop_acp_metrics(member, model, id, wb, now);
-    // The independent login can refresh, expire or fail without changing
-    // the desktop account file. Overlay that observation after the cache.
-    if wb {
-        if let Some(cli) = native_api::workbuddy_cli::credit_status(member, now) {
-            return Some(apply_cli_metrics(desktop.unwrap_or_default(), &cli, now));
-        }
-    }
-    desktop
+    desktop_acp_metrics(member, model, id, wb, now)
+}
+
+fn cli_routing_metrics(
+    member: &str,
+    cli: native_api::workbuddy_cli::credits::RoutingSnapshot,
+    now: i64,
+    metadata: impl FnOnce() -> Option<std::fs::Metadata>,
+) -> NativeMemberMetrics {
+    // Never open an account detail to fill a cache miss. An indexed plan
+    // remains usable even before either login has reported a balance.
+    let key = (member.to_owned(), cli.generation);
+    let mut metrics = cached_acp_metrics(&key, now, metadata).unwrap_or_default();
+    metrics.plan = metrics
+        .plan
+        .or_else(|| acp_plan_rank(cli.plan_type.as_deref()));
+    apply_cli_metrics(metrics, &cli.credits, now)
 }
 
 fn apply_cli_metrics(
@@ -55,7 +70,7 @@ fn apply_cli_metrics(
     cli: &crate::models::codex_local_access::WorkbuddyCliCredits,
     now: i64,
 ) -> NativeMemberMetrics {
-    if cli.updated_at.is_none() && !cli.login_unavailable {
+    if acp_pool_quota::can_use_initial_desktop(cli) {
         return metrics;
     }
     let balance = acp_pool_quota::current_cli_balance(cli);
@@ -92,6 +107,85 @@ fn workbuddy_desktop_metrics(
     metrics
 }
 
+#[derive(Clone, Copy)]
+struct CachedAcpMetrics {
+    stamp: (std::time::SystemTime, u64),
+    valid_until_ms: Option<i64>,
+    metrics: NativeMemberMetrics,
+}
+
+type AcpMetricsCache = HashMap<(String, String), CachedAcpMetrics>;
+static ACP_METRICS_CACHE: std::sync::LazyLock<Mutex<AcpMetricsCache>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn cached_acp_metrics(
+    key: &(String, String),
+    now: i64,
+    metadata: impl FnOnce() -> Option<std::fs::Metadata>,
+) -> Option<NativeMemberMetrics> {
+    let cached = *ACP_METRICS_CACHE.lock().ok()?.get(key)?;
+    if cached.valid_until_ms.is_some_and(|end| end <= now) {
+        return None;
+    }
+    let metadata = metadata()?;
+    (cached.stamp == (metadata.modified().ok()?, metadata.len())).then_some(cached.metrics)
+}
+
+fn cache_acp_metrics(key: (String, String), cached: CachedAcpMetrics) {
+    if let Ok(mut cache) = ACP_METRICS_CACHE.lock() {
+        if cache.len() >= NATIVE_ROUTING_CURSOR_LIMIT {
+            cache.clear();
+        }
+        cache.insert(key, cached);
+    }
+}
+
+fn workbuddy_metrics_snapshot(
+    source: &crate::models::workbuddy::WorkbuddyAccount,
+    stamp: (std::time::SystemTime, u64),
+    now: i64,
+) -> CachedAcpMetrics {
+    let metrics = workbuddy_desktop_metrics(source, now);
+    let valid_until_ms = metrics
+        .expiry
+        .into_iter()
+        .chain(acp_pool_quota::desktop_deadline(source).filter(|at| *at > now))
+        .min();
+    CachedAcpMetrics {
+        stamp,
+        valid_until_ms,
+        metrics,
+    }
+}
+
+/// Reuse the ordinary list/refresh read for bound profiles only. A changed
+/// UID, profile home or detail file invalidates the old observation.
+pub(crate) fn observe_workbuddy_desktop(
+    source: &crate::models::workbuddy::WorkbuddyAccount,
+    metadata: &std::fs::Metadata,
+) {
+    if !cfg!(feature = "workbuddy-cli-preview")
+        || source
+            .enterprise_id
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty())
+    {
+        return;
+    }
+    let member = format!("{WORKBUDDY_ACP_SOURCE_PREFIX}{}", source.id);
+    let (Some(uid), Ok(modified)) = (source.uid.as_deref(), metadata.modified()) else {
+        return;
+    };
+    let Some(generation) = native_api::workbuddy_cli::credits::desktop_generation(&member, uid)
+    else {
+        return;
+    };
+    cache_acp_metrics(
+        (member, generation),
+        workbuddy_metrics_snapshot(source, (modified, metadata.len()), now_ms()),
+    );
+}
+
 fn desktop_acp_metrics(
     member: &str,
     model: &str,
@@ -107,36 +201,19 @@ fn desktop_acp_metrics(
     };
     let metadata = std::fs::metadata(path).ok()?;
     let stamp = (metadata.modified().ok()?, metadata.len());
-    struct CachedMetrics {
-        stamp: (std::time::SystemTime, u64),
-        valid_until_ms: Option<i64>,
-        metrics: NativeMemberMetrics,
-    }
-    type MetricsCache = HashMap<(String, String), CachedMetrics>;
-    static CACHE: std::sync::LazyLock<Mutex<MetricsCache>> =
-        std::sync::LazyLock::new(Default::default);
     let key = (
         member.to_owned(),
         if wb { String::new() } else { model.to_owned() },
     );
-    if let Some(cached) = CACHE.lock().ok()?.get(&key) {
-        if cached.stamp == stamp && cached.valid_until_ms.is_none_or(|end| end > now) {
-            return Some(cached.metrics);
-        }
+    if let Some(cached) = cached_acp_metrics(&key, now, || Some(metadata)) {
+        return Some(cached);
     }
-    let mut valid_until_ms = None;
-    let metrics = if wb {
+    let cached = if wb {
         let source = workbuddy_account::load_account(id)?;
         if source.id != id {
             return None;
         }
-        let metrics = workbuddy_desktop_metrics(&source, now);
-        valid_until_ms = metrics
-            .expiry
-            .into_iter()
-            .chain(acp_pool_quota::desktop_deadline(&source).filter(|at| *at > now))
-            .min();
-        metrics
+        workbuddy_metrics_snapshot(&source, stamp, now)
     } else {
         let source = account::load_account(id).ok()?;
         let data = source.quota.as_ref()?;
@@ -171,21 +248,14 @@ fn desktop_acp_metrics(
                 }
             }
         }
-        values
-    };
-    let mut cache = CACHE.lock().ok()?;
-    if cache.len() >= NATIVE_ROUTING_CURSOR_LIMIT {
-        cache.clear();
-    }
-    cache.insert(
-        key,
-        CachedMetrics {
+        CachedAcpMetrics {
             stamp,
-            valid_until_ms,
-            metrics,
-        },
-    );
-    Some(metrics)
+            valid_until_ms: None,
+            metrics: values,
+        }
+    };
+    cache_acp_metrics(key, cached);
+    Some(cached.metrics)
 }
 
 async fn acp_member_metrics(
@@ -302,6 +372,71 @@ fn order_acp_members(
 #[cfg(test)]
 mod acp_scheduler_tests {
     use super::*;
+
+    #[test]
+    fn workbuddy_cli_routing_only_reuses_current_same_identity_desktop_metrics() {
+        use crate::models::codex_local_access::WorkbuddyCliCredits;
+        use native_api::workbuddy_cli::credits::RoutingSnapshot;
+        let member = "workbuddy-oauth:cached-routing";
+        let now = now_ms();
+        let snapshot = |generation: &str, credits| RoutingSnapshot {
+            generation: generation.into(),
+            plan_type: Some("Advanced".into()),
+            credits,
+        };
+        let cold = cli_routing_metrics(member, snapshot("first", Default::default()), now, || {
+            panic!("a cold CLI route must not touch the desktop account")
+        });
+        assert_eq!(cold.plan, Some(3));
+        assert!(cold.quota.is_none() && cold.expiry.is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("account.json");
+        std::fs::write(&path, "not a readable account").unwrap();
+        let metadata = || std::fs::metadata(&path).ok();
+        let stamp = metadata().unwrap();
+        let desktop = serde_json::from_value(json!({
+            "id":"cached-routing", "email":"fixture@example.invalid", "access_token":"fixture",
+            "created_at":1, "last_used":1,
+            "quota_raw":{"userResource":{"data":{"resources":[{
+                "PackageCode":"TCACA_code_029_6wCGEWquYy",
+                "CycleCapacityRemainPrecise":10, "DeductionEndTime":now+60_000
+            }]}}}
+        }))
+        .unwrap();
+        cache_acp_metrics(
+            (member.into(), "first".into()),
+            workbuddy_metrics_snapshot(&desktop, (stamp.modified().unwrap(), stamp.len()), now),
+        );
+        let route = |generation, credits, at| {
+            cli_routing_metrics(member, snapshot(generation, credits), at, metadata)
+        };
+        let warm = route("first", Default::default(), now);
+        assert_eq!(warm.quota, Some(1000));
+        assert_eq!(warm.expiry, Some(now + 60_000));
+        assert!(route("other", Default::default(), now).quota.is_none());
+        assert!(route("first", Default::default(), now + 60_000)
+            .quota
+            .is_none());
+        let mut cli = WorkbuddyCliCredits {
+            remaining: Some(2.5),
+            next_expiry_at: Some(now + 5000),
+            updated_at: Some(now),
+            ..Default::default()
+        };
+        let observed = route("first", cli.clone(), now);
+        assert_eq!(observed.quota, Some(250));
+        assert_eq!(observed.expiry, Some(now + 5000));
+        cli.stale = true;
+        assert!(route("first", cli, now).quota.is_none());
+        let failed = WorkbuddyCliCredits {
+            error: Some("timeout"),
+            ..Default::default()
+        };
+        assert!(route("first", failed, now).quota.is_none());
+        std::fs::write(&path, "changed").unwrap();
+        assert!(route("first", Default::default(), now).quota.is_none());
+    }
 
     #[test]
     fn workbuddy_expiry_prefers_the_nearest_usable_lot_and_respects_owner_and_key() {

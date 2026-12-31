@@ -103,6 +103,12 @@ fn antigravity(source: &crate::models::Account) -> Snapshot {
 
 // Both the chooser and the footer must select observations with the same
 // freshness policy. An old CLI balance is only for the labelled local UI.
+pub(super) fn can_use_initial_desktop(cli: &WorkbuddyCliCredits) -> bool {
+    cli.updated_at.is_none()
+        && !cli.login_unavailable
+        && matches!(cli.error, None | Some("queue_timeout"))
+}
+
 pub(super) fn current_cli_balance(cli: &WorkbuddyCliCredits) -> Option<f64> {
     cli.updated_at?;
     // A local queue timeout never touched billing or invalidated the login.
@@ -165,8 +171,7 @@ fn workbuddy(source: &WorkbuddyAccount, now: i64) -> Snapshot {
 
 fn with_cli_credits(desktop: Option<Snapshot>, cli: &WorkbuddyCliCredits) -> Snapshot {
     let mut result = desktop.unwrap_or_default();
-    if !cli.login_unavailable
-        && cli.updated_at.is_none()
+    if can_use_initial_desktop(cli)
         && !result.unavailable
         && !result.stale
         && result.credits.is_some()
@@ -490,6 +495,13 @@ mod tests {
         };
         let fallback = with_cli_credits(Some(healthy), &WorkbuddyCliCredits::default());
         assert_eq!(fallback.credits, Some(11.5));
+        let failed = WorkbuddyCliCredits {
+            error: Some("quota_unavailable"),
+            ..Default::default()
+        };
+        assert!(with_cli_credits(Some(fallback.clone()), &failed)
+            .credits
+            .is_none());
         cli.login_unavailable = true;
         let blocked = with_cli_credits(Some(fallback), &cli);
         assert!(blocked.unavailable && blocked.credits.is_none());

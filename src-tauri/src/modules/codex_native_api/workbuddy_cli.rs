@@ -66,6 +66,7 @@ struct Manifest {
 
 struct Installation {
     config: Config,
+    profile_by_member: std::collections::HashMap<String, usize>,
     version: String,
 }
 
@@ -182,7 +183,17 @@ fn read_installation(file: &Path) -> Result<Installation, Setup> {
     if config.profiles.len() == 1 && !config.profiles[0].profile_home.join(".codebuddy").is_dir() {
         return Err(Setup::MissingProfile);
     }
-    Ok(Installation { config, version })
+    let profile_by_member = config
+        .profiles
+        .iter()
+        .enumerate()
+        .map(|(index, profile)| (profile.member_id.clone(), index))
+        .collect();
+    Ok(Installation {
+        config,
+        profile_by_member,
+        version,
+    })
 }
 
 fn check_package(directory: &Path) -> Result<String, Setup> {
@@ -307,7 +318,9 @@ impl Profile {
 
 impl Installation {
     fn profile(&self, member: &str) -> Option<&Profile> {
-        self.config.profiles.iter().find(|p| p.member_id == member)
+        self.config
+            .profiles
+            .get(*self.profile_by_member.get(member)?)
     }
 
     fn check_home(&self, profile: &Profile) -> Result<(), Setup> {
@@ -575,6 +588,14 @@ mod tests {
         let file = root.join("profiles.json");
         std::fs::write(&file, doc.to_string()).unwrap();
         let cli = read_installation(&file).ok().unwrap();
+        assert_eq!(
+            cli.profile("workbuddy-oauth:two").unwrap().profile_home,
+            second
+        );
+        assert_eq!(
+            cli.profile("workbuddy-oauth:one").unwrap().profile_home,
+            first
+        );
         assert!(cli.check_home(&cli.config.profiles[0]).is_ok());
         assert!(matches!(
             cli.check_home(&cli.config.profiles[1]),

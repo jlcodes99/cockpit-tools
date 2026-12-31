@@ -55,12 +55,27 @@ pub(super) fn read_for_account_list<T: DeserializeOwned>(
     path: &Path,
     id: &str,
 ) -> Option<T> {
-    if !path.is_file() {
+    read_for_account_list_observing(root, path, id, |_, _| {})
+}
+
+/// The list may show a recovered backup, but it must not become a current
+/// routing snapshot. Pair only a primary read with its pre-read file stamp.
+pub(super) fn read_for_account_list_observing<T: DeserializeOwned>(
+    root: &Path,
+    path: &Path,
+    id: &str,
+    on_current: impl FnOnce(&T, &fs::Metadata),
+) -> Option<T> {
+    let metadata = fs::metadata(path).ok()?;
+    if !metadata.is_file() {
         return None;
     }
     let key = local_vault_key_path(root);
     match read_account_file_readonly(path, &key) {
-        Ok(account) => Some(account),
+        Ok(account) => {
+            on_current(&account, &metadata);
+            Some(account)
+        }
         Err(_) => {
             // Keep the existing backup readable without replacing the detail
             // during account enumeration. Verify that it belongs to this ID.
@@ -339,7 +354,12 @@ mod provider_list_storage_tests {
         let backup = crate::modules::atomic_write::build_backup_path(&primary).unwrap();
         fs::write(&primary, "invalid").unwrap();
         fs::write(&backup, r#"{"id":"test","email":"test@example.invalid"}"#).unwrap();
-        let account = read_for_account_list::<serde_json::Value>(dir.path(), &primary, "test");
+        let account = read_for_account_list_observing::<serde_json::Value>(
+            dir.path(),
+            &primary,
+            "test",
+            |_, _| panic!("backup is not a current observation"),
+        );
         assert_eq!(account.unwrap()["email"], "test@example.invalid");
         assert_eq!(fs::read_to_string(&primary).unwrap(), "invalid");
         assert!(

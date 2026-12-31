@@ -109,8 +109,12 @@ independent bindings the original desktop view is unchanged.
   balance is marked stale. A changed identity suppresses the old balance.
   Fresh data is not used past a known expiry or the observation lifetime
   (two refresh periods, at least 30 minutes; one hour in manual-only mode).
-  A healthy desktop snapshot may supply initial routing data before the
-  first CLI observation.
+  When routing by plan, credits or expiry, the preview looks up the member
+  by ID in the account index. Before the first CLI observation it can reuse
+  a still-valid desktop snapshot for the same identity from an account list
+  or refresh. With no such snapshot, the balance and expiry stay unknown.
+  Routing does not open every desktop account file to fill in missing data.
+  Refresh CLI credits before sending if the first choice depends on expiry.
 - For earliest-expiry-first, each positive, unexpired reward or add-on lot
   contributes its real deadline. The earliest usable lot ranks the member;
   monthly refresh times and exhausted packages do not. Existing key scopes,
@@ -135,6 +139,9 @@ stall in `enableCompileCache()` before the first ACP handshake. This opt-out
 keeps per-thread scratch directories and the original startup deadline.
 
 The offline tests use local Node fixtures and temporary loopback gateways.
+With the live-test environment variables unset, run
+`npm run test:rust -- login_source -- --test-threads=1` for login switches and
+`npm run test:rust -- cli_routing -- --test-threads=1` for routing snapshots.
 For a separately approved, read-only check, use a test configuration with
 exactly one matching personal member. Set `COCKPIT_WB_CLI_BILLING` to
 `check-native-quota-only` for `cli_billing_native_method_one_profile`, or

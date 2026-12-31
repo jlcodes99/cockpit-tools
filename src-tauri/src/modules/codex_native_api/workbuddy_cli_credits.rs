@@ -322,6 +322,52 @@ pub(crate) fn credit_status(member: &str, at: i64) -> Option<WorkbuddyCliCredits
     Some(profile.credits.view(profile, at))
 }
 
+pub(crate) struct RoutingSnapshot {
+    pub generation: String,
+    pub plan_type: Option<String>,
+    pub credits: WorkbuddyCliCredits,
+}
+
+pub(crate) fn desktop_generation(member: &str, uid: &str) -> Option<String> {
+    let profile = installation()?.ok()?.profile(member)?;
+    Some(profile.generation(&uid.trim().to_lowercase()))
+}
+
+pub(crate) fn routing_snapshot(member: &str, at: i64) -> Option<RoutingSnapshot> {
+    let profile = installation()?.ok()?.profile(member)?;
+    let id = member.strip_prefix(PREFIX)?;
+    routing_snapshot_for(profile, at, || workbuddy_account::cli_personal_summary(id))
+}
+
+fn routing_snapshot_for(
+    profile: &Profile,
+    at: i64,
+    mut lookup: impl FnMut() -> Option<workbuddy_account::CliPersonalSummary>,
+) -> Option<RoutingSnapshot> {
+    // Sample the plan and the validated identity together. If a refresh
+    // commits during the lookup, observe repeats both against its new balance.
+    let mut read = || {
+        let row = lookup()?;
+        Some((profile.generation(&row.subject), row.plan_type))
+    };
+    let mut indexed = None;
+    let credits = profile.credits.observe(profile, at, || {
+        indexed = read();
+        indexed.as_ref().map(|(generation, _)| generation.clone())
+    });
+    let (generation, plan_type) = match indexed {
+        Some(row) => row,
+        // With no prior observation, observe skips the identity lookup.
+        None if !credits.login_unavailable => read()?,
+        None => return None,
+    };
+    Some(RoutingSnapshot {
+        generation,
+        plan_type,
+        credits,
+    })
+}
+
 fn row(profile: &Profile) -> WorkbuddyCliCreditRow {
     WorkbuddyCliCreditRow {
         member_id: profile.member_id.clone(),
@@ -499,6 +545,49 @@ mod queue_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_routing_rechecks_the_indexed_identity_before_using_a_balance() {
+        let at = now();
+        let profile = Profile {
+            member_id: "workbuddy-oauth:member".into(),
+            profile_home: Default::default(),
+            activity: Default::default(),
+            credits: Default::default(),
+        };
+        let read = |subject: &str| {
+            let mut reads = 0;
+            let snapshot = routing_snapshot_for(&profile, at, || {
+                reads += 1;
+                Some(workbuddy_account::CliPersonalSummary {
+                    subject: subject.into(),
+                    plan_type: Some("Pro".into()),
+                })
+            })
+            .unwrap();
+            assert_eq!(reads, 1);
+            snapshot
+        };
+        let cold = read("first");
+        assert_eq!(cold.plan_type.as_deref(), Some("Pro"));
+        assert!(cold.credits.remaining.is_none());
+        profile.credits.lock().last = Some(Observation {
+            generation: cold.generation,
+            updated_at: at,
+            valid_for: 60_000,
+            data: CreditSnapshot {
+                remaining: 4.5,
+                expiry_complete: true,
+                expirations: vec![(at + 30_000, 4.5)],
+            },
+        });
+        assert_eq!(read("first").credits.remaining, Some(4.5));
+        assert!(routing_snapshot_for(&profile, at, || None).is_none());
+        let changed = read("second");
+        assert!(changed.credits.login_unavailable);
+        assert!(changed.credits.remaining.is_none());
+        assert!(profile.credits.lock().last.is_none());
+    }
 
     #[test]
     fn cli_credits_bounds_refresh_and_respects_auth_holds() {
