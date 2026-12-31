@@ -1121,7 +1121,9 @@ fn chat_discovery_uses_client_declarations_for_live_and_attached_catalogs() {
         "function".into(), CodexLocalAccessCapabilitySupport::Supported);
     check(&responses, &chat, true);
     use native_contract::ResponsesSearch::{Disabled, FunctionFallback, Native};
-    let policy = |pool, model| responses_tool_declaration(pool, &chat, model).0;
+    let policy = |pool: &CodexLocalAccessCollection, model: &str| {
+        responses_tool_declaration(pool, &chat, model).0
+    };
     assert_eq!(policy(&responses, "glm-5.4"), Some(FunctionFallback));
     assert_eq!(policy(&responses, "glm-5.3"), None);
     assert_eq!(policy(&responses, "gpt-6.3-astra"), None);
