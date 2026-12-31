@@ -573,11 +573,94 @@ mod websocket_tests {
             (Ipv4Addr::LOCALHOST, port).into()
         );
     }
+    #[test]
+    fn origin_policy_allows_ide_and_desktop_origins() {
+        assert!(super::is_allowed_ws_origin("vscode-webview://switch-client"));
+        assert!(super::is_allowed_ws_origin("vscode-file://vscode-app"));
+        assert!(super::is_allowed_ws_origin("tauri://localhost"));
+        assert!(!super::is_allowed_ws_origin("https://untrusted.example"));
+        assert!(!super::is_allowed_ws_origin(""));
+    }
+
+    #[tokio::test]
+    async fn handshake_allows_no_origin_and_trusted_origin_but_rejects_web_origin() {
+        let (listener, _port) = bind_plugin_listener(0).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            for _ in 0..3 {
+                let (stream, peer) = listener.accept().await.unwrap();
+                let _ = super::accept_ws_with_origin_check(stream, peer).await;
+            }
+        });
+
+        let url = format!("ws://{addr}");
+        let req_no_origin = tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(url.as_str()).unwrap();
+        assert!(tokio_tungstenite::connect_async(req_no_origin).await.is_ok());
+
+        let mut req_trusted = tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(url.as_str()).unwrap();
+        req_trusted.headers_mut().insert(
+            "Origin",
+            "vscode-webview://switch-client".parse().unwrap(),
+        );
+        assert!(tokio_tungstenite::connect_async(req_trusted).await.is_ok());
+
+        let mut req_untrusted = tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(url.as_str()).unwrap();
+        req_untrusted.headers_mut().insert(
+            "Origin",
+            "https://untrusted.example".parse().unwrap(),
+        );
+        assert!(tokio_tungstenite::connect_async(req_untrusted).await.is_err());
+
+        server_task.await.unwrap();
+    }
+}
+
+/// Allow non-browser local clients (no Origin header) and trusted desktop/IDE
+/// webview origins while rejecting arbitrary browser origins (CSWSH defense).
+fn is_allowed_ws_origin(origin: &str) -> bool {
+    let normalized = origin.trim().to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+    normalized.starts_with("vscode-webview://")
+        || normalized.starts_with("vscode-file://")
+        || normalized == "tauri://localhost"
+}
+
+async fn accept_ws_with_origin_check(
+    stream: TcpStream,
+    addr: SocketAddr,
+) -> Result<
+    tokio_tungstenite::WebSocketStream<TcpStream>,
+    tokio_tungstenite::tungstenite::Error,
+> {
+    tokio_tungstenite::accept_hdr_async(
+        stream,
+        |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+         resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+            if let Some(origin) = req.headers().get("origin") {
+                let origin_str = origin.to_str().unwrap_or("");
+                if !is_allowed_ws_origin(origin_str) {
+                    crate::modules::logger::log_warn(&format!(
+                        "[WS] 拒绝非可信 Origin 握手 {}: {}",
+                        addr, origin_str
+                    ));
+                    let err = tokio_tungstenite::tungstenite::http::Response::builder()
+                        .status(403)
+                        .body(Some("Forbidden origin".to_string()))
+                        .unwrap();
+                    return Err(err);
+                }
+            }
+            Ok(resp)
+        },
+    )
+    .await
 }
 
 /// 处理单个客户端连接
 async fn handle_connection(server: Arc<WsServer>, stream: TcpStream, addr: SocketAddr) {
-    let ws_stream = match tokio_tungstenite::accept_async(stream).await {
+    let ws_stream = match accept_ws_with_origin_check(stream, addr).await {
         Ok(ws) => ws,
         Err(e) => {
             crate::modules::logger::log_error(&format!("[WS] 握手失败 {}: {}", addr, e));
