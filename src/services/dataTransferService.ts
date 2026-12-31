@@ -473,6 +473,13 @@ function buildAccountRef(platform: PlatformId, account: TransferAccountRecord): 
       ref.apiProviderId = normalizeString(account.api_provider_id) ?? undefined;
       ref.apiProviderName = normalizeString(account.api_provider_name) ?? undefined;
       break;
+    case 'claude_manager':
+      ref.email = normalizeString(account.email) ?? undefined;
+      ref.accountId = normalizeString(account.account_uuid) ?? undefined;
+      ref.organizationId = normalizeString(account.organization_uuid) ?? undefined;
+      ref.apiProviderId = normalizeString(account.api_provider_id) ?? undefined;
+      ref.apiBaseUrl = normalizeString(account.api_base_url) ?? undefined;
+      break;
     case 'zed':
       ref.email = normalizeString(account.email) ?? undefined;
       ref.userId = normalizeString(account.user_id) ?? undefined;
@@ -567,6 +574,31 @@ function scoreAccountRef(ref: DataTransferAccountRef, account: TransferAccountRe
       addStringScore(ref.apiProviderId, account.api_provider_id, 8);
       addStringScore(ref.apiBaseUrl, account.api_base_url, 6);
       break;
+    case 'claude_manager':
+      if (ref.accountId && account.account_uuid && !stringEquals(ref.accountId, account.account_uuid)) {
+        return 0;
+      }
+      if (
+        ref.organizationId &&
+        account.organization_uuid &&
+        !stringEquals(ref.organizationId, account.organization_uuid)
+      ) {
+        return 0;
+      }
+      if (ref.email && account.email && !stringEquals(ref.email, account.email)) {
+        return 0;
+      }
+      if (!ref.accountId && !ref.email && !ref.apiProviderId && !ref.apiBaseUrl) {
+        return 0;
+      }
+      // Require an account-level match; a shared organization_uuid alone must never match.
+      addStringScore(ref.accountId, account.account_uuid, 24);
+      addStringScore(ref.email, account.email, 10);
+      addStringScore(ref.apiProviderId, account.api_provider_id, 8);
+      addStringScore(ref.apiBaseUrl, account.api_base_url, 6);
+      if (score <= 0) return 0;
+      addStringScore(ref.organizationId, account.organization_uuid, 12);
+      break;
     case 'zed':
       addStringScore(ref.userId, account.user_id, 24);
       addStringScore(ref.githubLogin, account.github_login, 14);
@@ -654,6 +686,8 @@ function resolveAccountRef(
 
   return bestId;
 }
+
+export { buildAccountRef, scoreAccountRef, resolveAccountRef, buildAccountRegistry };
 
 function mapAccountIdsToRefs(
   platform: PlatformId,
