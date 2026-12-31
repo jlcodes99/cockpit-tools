@@ -431,7 +431,14 @@ fn update_codex_groups(
         let data = serde_json::to_string(&groups)
             .map_err(|_| Failure::new("operation_failed", "common.automation.operationFailed"))?;
         match store.replace_json(&data, Some(snapshot.revision)) {
-            Ok(revision) => return Ok(json!({"groups": groups, "revision": revision})),
+            Ok(revision) => {
+                if let Some(app) = crate::get_app_handle() {
+                    if let Err(error) = app.emit("codex:account-groups-changed", revision) {
+                        logger::log_warn(&format!("[Codex Groups] notify failed: {error}"));
+                    }
+                }
+                return Ok(json!({"groups": groups, "revision": revision}));
+            }
             Err(error) if error == account_groups_store::CONFLICT => continue,
             Err(error) => return Err(Failure::host(error)),
         }
