@@ -106,9 +106,10 @@ async fn parity22_runtime_compact_cooldown_matches_default_go_conductor() {
         if !case["cooled"].as_bool().unwrap() {
             let go_calls = case["calls"].as_u64().unwrap() as usize;
             let actual_calls = calls.load(Ordering::SeqCst);
-            if matches!(status, 502 | 503) {
-                let max_retries = usize::from(super::super::overload::MAX_RETRIES);
-                assert!((go_calls + 1..=go_calls + max_retries).contains(&actual_calls));
+            if matches!(status, 500 | 502 | 503) {
+                // Deliberate divergence from Go: a generic /compact failure is
+                // ambiguous. Preserve cooldown parity but never re-dispatch it.
+                assert_eq!(actual_calls, 1, "ambiguous compact status {status}");
             } else {
                 assert_eq!(actual_calls, go_calls);
             }

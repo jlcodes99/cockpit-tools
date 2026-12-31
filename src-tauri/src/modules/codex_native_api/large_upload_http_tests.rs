@@ -30,6 +30,9 @@ const DEFAULT_STRESS_MIB: f64 = 54.6;
 const REQUEST_WATCHDOG: Duration = Duration::from_secs(360);
 const CASE_WATCHDOG: Duration = Duration::from_secs(360);
 
+#[path = "admission_loopback_tests.rs"]
+mod admission_loopback_tests;
+
 fn update_max(target: &AtomicUsize, value: usize) {
     let mut current = target.load(Ordering::Relaxed);
     while value > current {
@@ -58,6 +61,8 @@ fn event_completed(compact: bool) -> Value {
 /// from the downstream response stream.  A stream can stay open after the
 /// upload lease is released without inflating `pre_header_active`.
 struct UpstreamState {
+    audit_bodies: Mutex<Option<Vec<Value>>>,
+    synthetic_slow_headers: AtomicBool,
     reject_ultra: AtomicBool,
     disconnect_once: AtomicBool,
     reject_once: AtomicBool,
@@ -79,6 +84,8 @@ struct UpstreamState {
 impl UpstreamState {
     fn new(stream_hold: Duration, initial_blocked_large: usize) -> Arc<Self> {
         Arc::new(Self {
+            audit_bodies: Mutex::new(None),
+            synthetic_slow_headers: AtomicBool::new(false),
             reject_ultra: AtomicBool::new(false),
             disconnect_once: AtomicBool::new(false),
             reject_once: AtomicBool::new(false),
@@ -151,6 +158,9 @@ async fn upstream(State(state): State<Arc<UpstreamState>>, request: Request) -> 
         .expect("loopback upstream request body must be readable")
         .to_bytes();
     let size = bytes.len();
+    if let Some(v) = state.audit_bodies.lock().unwrap().as_mut() {
+        v.push(serde_json::from_slice(&bytes).expect("synthetic body"));
+    }
     drop(bytes);
     state.records.lock().unwrap().push((path.clone(), size));
 
@@ -166,6 +176,8 @@ async fn upstream(State(state): State<Arc<UpstreamState>>, request: Request) -> 
         state.started.notify_waiters();
         if large_index.is_some_and(|index| index < state.initial_blocked_large) {
             state.wait_for_initial_headers().await;
+        } else if state.synthetic_slow_headers.load(Ordering::Acquire) {
+            tokio::time::sleep(Duration::from_secs(35)).await;
         } else {
             tokio::time::sleep(Duration::from_millis(80)).await;
         }
@@ -450,6 +462,91 @@ fn shared_payload(size_mib: f64) -> Bytes {
 
 fn small_payload() -> Bytes {
     Bytes::from_static(br#"{"model":"model","input":[],"stream":true}"#)
+}
+
+#[tokio::test]
+async fn duplicate_during_headers_has_one_wire_send() {
+    let f = Fixture::start(Duration::ZERO, 1).await;
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(25)).build().unwrap();
+    let url = format!("http://{}/v1/responses", f.handle.addr);
+    let payload = shared_payload(20.1);
+    let post = || client.post(&url).bearer_auth("large-upload-fixture")
+        .header("x-cockpit-request-id", "untrusted-inbound")
+        .header("content-type", "application/json")
+        .header("idempotency-key", "blocked-at-headers")
+        .body(payload.clone()).send();
+    let (original, ()) = tokio::join!(post(), async {
+        tokio::time::timeout(Duration::from_secs(20), f.wait_large(1)).await.unwrap();
+        let duplicate = post().await.unwrap();
+        assert_eq!(duplicate.status(), 409);
+        assert!(uuid::Uuid::parse_str(duplicate.headers()["x-cockpit-request-id"].to_str().unwrap()).is_ok());
+        assert_eq!(duplicate.headers()["x-should-retry"], "false");
+        assert!(duplicate.text().await.unwrap().contains("request_in_progress"));
+        f.upstream.release_initial_headers();
+        f.upstream.release_initial_streams();
+    });
+    let original = original.unwrap();
+    assert_eq!(original.status(), 200);
+    let first_id = original.headers()["x-cockpit-request-id"].to_str().unwrap().to_string();
+    assert!(original.text().await.unwrap().contains("response.completed"));
+    f.wait_reports(2).await;
+    assert_eq!(f.upstream.records.lock().unwrap().len(), 1);
+    assert!(f.host.reports.lock().unwrap().iter().any(|r| r.success &&
+        r.diagnostics.as_ref().is_some_and(|ctx| ctx.request_id==first_id)));
+    f.finish().await;
+}
+
+#[tokio::test]
+#[ignore = "real local 30s admission boundary, no upstream should be reached"]
+async fn http_keyed_queue_deadline_returns_a_trace_and_no_second_wait() {
+    let f = Fixture::start(Duration::ZERO, 0).await;
+    let q = f.handle.upload_queue();
+    q.minimum_wait_for_test();
+    let a = q.reserve_test_retry(22 * MIB as u64).await;
+    let b = q.reserve_test_retry(22 * MIB as u64).await;
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(45)).build().unwrap();
+    let url = format!("http://{}/v1/responses", f.handle.addr);
+    let payload = shared_payload(22.0);
+    let mut ids = std::collections::HashSet::new();
+    for i in 0..3 {
+        let before = Instant::now();
+        let r = client.post(&url).bearer_auth("large-upload-fixture")
+            .header("content-type","application/json")
+            .header("idempotency-key","queue-timeout")
+            .body(payload.clone()).send().await.unwrap();
+        let id = r.headers()["x-cockpit-request-id"].to_str().unwrap().to_string();
+        assert!(uuid::Uuid::parse_str(&id).is_ok() && ids.insert(id));
+        assert_eq!(r.headers()["x-should-retry"], "false");
+        if i == 0 {
+            assert!(before.elapsed() >= Duration::from_secs(30));
+            assert_eq!(r.status(), 429);
+            assert_eq!(r.headers()["retry-after"], "10");
+            let body = r.text().await.unwrap();
+            assert_eq!(body.len(), 167);
+            assert!(body.contains("large_upload_queue_timeout"));
+        } else {
+            assert!(before.elapsed() < Duration::from_secs(5));
+            assert_eq!(r.status(), 409);
+            assert!(r.text().await.unwrap().contains("local_queue_budget_spent"));
+        }
+        assert_eq!(f.handle.upload_waiting_bytes(), 0);
+    }
+    f.wait_reports(3).await;
+    {
+        let reports = f.host.reports.lock().unwrap();
+        assert_eq!(reports.len(),3);
+        for r in reports.iter() {
+            let ctx = r.diagnostics.as_ref().unwrap();
+            assert!(!r.success && ctx.attempts.is_empty() && ctx.payloads.is_empty());
+            assert!(ids.remove(&ctx.request_id));
+            if r.status == 429 { assert_eq!(ctx.failure_phase.as_deref(), Some("preparation")); }
+        }
+        assert!(ids.is_empty());
+    }
+    assert!(f.upstream.records.lock().unwrap().is_empty());
+    drop((a,b));
+    assert_eq!(f.handle.upload_counters(), (0,0,2));
+    f.finish().await;
 }
 
 async fn submit(
@@ -891,7 +988,7 @@ async fn large_upload_http_retry_does_not_deadlock_two_account_waiters() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn large_upload_reopen_after_visible_metadata_rejoins_queue() {
+async fn large_upload_after_visible_metadata_never_resubmits_ambiguous_work() {
     let fixture = Fixture::start(Duration::ZERO, 0).await;
     fixture
         .upstream
@@ -919,10 +1016,12 @@ async fn large_upload_reopen_after_visible_metadata_rejoins_queue() {
     assert_eq!(fixture.handle.upload_counters(), (0, 0, 1));
     fixture.upstream.release_initial_streams();
     let output = response.text().await.unwrap();
-    assert!(output.contains("response.completed"), "{output}");
+    assert!(!output.contains("response.completed"), "{output}");
+    assert!(output.contains("error") || output.contains("failed"), "{output}");
     fixture.wait_reports(1).await;
-    assert_eq!(fixture.upstream.large_seen.load(Ordering::Acquire), 2);
-    assert_eq!(fixture.handle.upload_counters(), (0, 0, 2));
+    assert_eq!(fixture.upstream.large_seen.load(Ordering::Acquire), 1);
+    assert_eq!(fixture.handle.upload_counters(), (0, 0, 1));
+    assert!(!fixture.host.reports.lock().unwrap()[0].success);
     fixture.finish().await;
 }
 

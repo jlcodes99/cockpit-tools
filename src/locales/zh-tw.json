@@ -7689,6 +7689,7 @@
       "latencyPair": "耗時 {{total}} · 首響 {{first}}",
       "phases": {
         "selection": "帳號篩選",
+        "preparation": "本機請求准入與排隊",
         "upstream_connect": "上游連線",
         "upstream_response": "上游回應",
         "stream_read": "串流讀取",

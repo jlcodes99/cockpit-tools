@@ -7943,6 +7943,7 @@
       "latencyPair": "用时 {{total}} · 首响 {{first}}",
       "phases": {
         "selection": "账号筛选",
+        "preparation": "本地请求准入与排队",
         "upstream_connect": "上游连接",
         "upstream_response": "上游响应",
         "stream_read": "流读取",

@@ -7689,6 +7689,7 @@
       "latencyPair": "Всего {{total}} · Первый {{first}}",
       "phases": {
         "selection": "Выбор аккаунта",
+        "preparation": "Локальный допуск запроса",
         "upstream_connect": "Подключение к серверу",
         "upstream_response": "Ответ сервера",
         "stream_read": "Чтение потока",

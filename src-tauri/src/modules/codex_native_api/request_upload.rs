@@ -22,6 +22,7 @@ pub(super) const MIN_BYTES: usize = 8 * 1024 * 1024;
 const CHUNK_BYTES: usize = 64 * 1024;
 
 struct Credit {
+    polled: Option<(u64, u64)>,
     used: Duration,
     limit: Duration,
     base: Instant,
@@ -50,6 +51,7 @@ impl Opening {
         Self {
             base: total.cap(base),
             credit: Arc::new(Mutex::new(Credit {
+                polled: None,
                 used: Duration::ZERO,
                 limit: extra,
                 base: total.cap(base),
@@ -114,6 +116,12 @@ impl Opening {
         unreachable!("the last send always returns")
     }
 
+    // Hyper polling is local progress only. It cannot establish receipt,
+    // model execution or safety to replay.
+    pub(super) fn progress(&self) -> Option<(u64, u64)> {
+        self.credit.lock().unwrap_or_else(|e| e.into_inner()).polled
+    }
+
     pub(super) fn track(&self, mut request: reqwest::Request) -> reqwest::Request {
         let Some(bytes) = request.body().and_then(reqwest::Body::as_bytes) else {
             return request;
@@ -122,6 +130,7 @@ impl Opening {
             return request;
         }
         let len = bytes.len() as u64;
+        self.credit.lock().unwrap_or_else(|e| e.into_inner()).polled = Some((0, len));
         let body = request.body_mut().take().expect("in-memory request body");
         *request.body_mut() = Some(reqwest::Body::wrap(ProgressBody {
             inner: body,
@@ -218,6 +227,10 @@ impl ProgressBody {
         let now = Instant::now();
         {
             let mut credit = self.credit.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((sent, total)) = &mut credit.polled {
+                *sent = total.saturating_sub(self.remaining)
+                    .saturating_add(self.pending.len().min(CHUNK_BYTES) as u64);
+            }
             // A late poll cannot revive an expired opening. Do not park the
             // body here: early response headers can legitimately precede the
             // last upload frame, after the opening future has already returned.

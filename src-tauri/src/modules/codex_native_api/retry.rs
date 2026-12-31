@@ -116,6 +116,31 @@ pub(super) fn stream_bootstrap_can_retry(
     policy: &ExecutionPolicy,
 ) -> bool {
     tracker.stream_bootstrap_retries < policy.bootstrap_retries && !tracker.stream_metadata_retry
+        && !tracker.delivery.as_ref().is_some_and(|d| d.protected)
+}
+
+fn confirmed_admission_rejection(value: &Value) -> bool {
+    let error = super::diagnostics::error_object(value);
+    [error.get("code"), error.get("type"), value.get("code")]
+        .into_iter().flatten().filter_map(Value::as_str)
+        .any(|code| matches!(code, "server_is_overloaded" | "server_overloaded"
+            | "model_is_at_capacity" | "model_at_capacity" | "queue_full" | "flex_unavailable"))
+}
+
+// A generic 429 does not establish that a different credential may be
+// used. A positive wait on a capacity rejection applies to this request.
+// A distinct, authenticated account with confirmed exhausted quota is
+// handled by quota_exhaustion, including that account's own reset timer.
+fn respect_throttle(status: u16, wait: Option<Duration>, quota: bool, model_capacity: bool) -> bool {
+    if quota {
+        return false;
+    }
+    let delayed = wait.is_some_and(|duration| !duration.is_zero());
+    match status {
+        429 => delayed || !model_capacity,
+        502..=504 => delayed,
+        _ => false,
+    }
 }
 
 fn responses_upstream_supports_search(route: &Route) -> bool {
@@ -518,12 +543,14 @@ async fn send_inner(
         let mut quota = tracker.check_quota_before_send();
         if quota.is_ok() && tokio::time::Instant::now() < open_deadline {
             if let Some(upload) = tracker.large_upload.as_mut() {
+                if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::WireQueue); }
                 let (slot, waited) = match upload.reserve_send(&state.large_uploads, state.stop.clone(), deadline).await {
                     Ok(admission) => admission,
                     Err(error) if matches!(error.code, "large_upload_retry_busy" | "upstream_total_timeout") =>
                         return Err(last_upstream_failure.unwrap_or(error)),
                     Err(error) => return Err(error),
                 };
+                if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::Routing); }
                 if !waited.is_zero() {
                     open_deadline = deadline.cap(open_deadline + waited);
                     prepared.execution.open_deadline = open_deadline;
@@ -624,7 +651,11 @@ async fn send_inner(
                     let response = opening.run_if(progress_opening, async {
                         tracker.begin_attempt("http");
                         tracker.upstream_reasoning(reasoning);
-                        tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &next, reasoning);
+                        // Metadata is not proof that a dispatched turn was unexecuted.
+                        // Do not capture a replay body for guarded Responses calls.
+                        if !tracker.delivery.as_ref().is_some_and(|d| d.protected) {
+                            tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &next, reasoning);
+                        }
                         tracker.upstream_request_bytes(request_bytes);
                         if first {
                             tracker.capability_fallback(prepared.capability_fallback.clone());
@@ -636,6 +667,10 @@ async fn send_inner(
                         }
                         opening.execute(&client, next).await
                     }).await.map_err(|_| OpenError::Timeout)?.map_err(OpenError::Transport)?;
+                    if let Some(d) = &mut tracker.delivery {
+                        d.progress(opening.progress());
+                        d.headers(response.status().as_u16());
+                    }
                     if let Some(slot) = send_slot.take() {
                         slot.finish(response.status().is_success(), false);
                     }
@@ -655,12 +690,14 @@ async fn send_inner(
                     if !safe { return Ok(response); }
                     tracker.network_recovery.check().map_err(OpenError::Local)?;
                     if let Some(upload) = tracker.large_upload.as_mut() {
+                        if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::WireQueue); }
                         let (slot, waited) = match upload.reserve_send(&state.large_uploads, state.stop.clone(), deadline).await {
                             Ok(admission) => admission,
                             Err(err) if matches!(err.code, "large_upload_retry_busy" | "upstream_total_timeout") => return Ok(response),
                             Err(err) => return Err(OpenError::Local(err)),
                         };
                         opening.pause_for_queue(waited, deadline);
+                        if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::Routing); }
                         tracker.network_recovery.check().map_err(OpenError::Local)?;
                         if !waited.is_zero() && tracker.check_quota_before_send().is_err() {
                             return Ok(response);
@@ -697,6 +734,7 @@ async fn send_inner(
         let mut response = match result {
             Ok(value) => value,
             Err(error) => {
+                if let Some(d) = &mut tracker.delivery { d.progress(opening.progress()); }
                 if let Some(slot) = send_slot.take() {
                     slot.finish(false, error.transport_failure_kind().is_some());
                 }
@@ -724,6 +762,13 @@ async fn send_inner(
                 }
                 if tokio::time::Instant::now() >= deadline {
                     return Err(total_timeout());
+                }
+                // A body read timeout, reset or EOF before response headers
+                // is not proof that upstream never received the request.
+                // Continue only after the typed connect path really rolled back
+                // this dispatch. Explicit server rejections use their own logic.
+                if !discarded && tracker.delivery.as_ref().is_some_and(|d| d.protected) {
+                    return Err(error);
                 }
                 let unsent_recovery = recoverable_connect
                     && discarded
@@ -904,6 +949,7 @@ async fn send_inner(
         let mut audio_rejection = false;
         let mut official_failure = None;
         let mut explicit_capacity = false;
+        let mut confirmed_capacity = false;
         let mut model_capacity = false;
         let mut image_admission_rejected = false;
         let mut capacity_excluded = false;
@@ -953,6 +999,7 @@ async fn send_inner(
             }
             exhausted = inspected.10.as_ref().and_then(super::quota_exhaustion::code);
             explicit_capacity = inspected.10.as_ref().is_some_and(super::overload::event);
+            confirmed_capacity = inspected.10.as_ref().is_some_and(confirmed_admission_rejection);
             model_capacity = inspected.10.as_ref().is_some_and(super::transient_rate_limit::applies);
             image_admission_rejected = prepared.image_route_request.is_some()
                 && inspected.10.as_ref().and_then(super::bootstrap::image_admission_status).is_some();
@@ -968,7 +1015,15 @@ async fn send_inner(
                 .with_error_details(serde_json::json!({"code":code,"message":message}))
                 .with_credential_scope(inspected.1)
                 .with_retry_after(wait));
-            if match prepared.route.wire_api {
+            let has_execution = inspected.9 || prepared.image_route_request.is_some()
+                && inspected.10.as_ref().is_some_and(super::bootstrap::image_execution_observed);
+            if has_execution {
+                if let Some(d) = &mut tracker.delivery {
+                    d.execution_observed = true;
+                }
+            }
+            if !(has_execution && tracker.delivery.as_ref().is_some_and(|d| d.protected))
+                && match prepared.route.wire_api {
                 WireApi::Responses => !prepared.route.chatgpt_plan,
                 WireApi::Chat => !prepared.route.chatgpt,
                 WireApi::Anthropic => false,
@@ -996,8 +1051,7 @@ async fn send_inner(
                 super::request_compat::audio_rejection(prepared, status.as_u16(), error)
             });
             official_failure = inspected.7;
-            execution_observed = inspected.9 || prepared.image_route_request.is_some()
-                && inspected.10.as_ref().is_some_and(super::bootstrap::image_execution_observed);
+            execution_observed = has_execution;
             tracker.capture_request_fault(request_scoped);
             tracker.attempt_result(status.as_u16(), false, Some(if audio_rejection {
                 "upstream_audio_unsupported"
@@ -1016,9 +1070,26 @@ async fn send_inner(
         if let Some(code) = exhausted {
             super::quota_exhaustion::record(state, tracker, &prepared.route, code, status.as_u16(), wait, deadline).await?;
         }
+        if tracker.delivery.as_ref().is_some_and(|d| d.protected)
+            && (execution_observed || (matches!(status.as_u16(), 408 | 500..=599)
+                && !confirmed_capacity && !image_admission_rejected && exhausted.is_none()))
+        {
+            // Generic gateway errors and textual capacity hints do not prove
+            // non-execution. Return the original response, including Retry-After.
+            return Ok(response);
+        }
         if !status.is_success() {
             tracker.capture_transient_rate_limit(image_admission_rejected
                 || last_upstream_failure.as_ref().is_some_and(|error| error.transient_rate_limit));
+        }
+        if tracker.delivery.as_ref().is_some_and(|d| d.protected)
+            && respect_throttle(status.as_u16(), wait, exhausted.is_some(), model_capacity)
+        {
+            if !prepared.route.chatgpt_plan && !request_scoped {
+                note_failed(state, tracker, prepared, status.as_u16(), wait, credential_scope,
+                    failure_message.as_deref(), model_capacity, deadline).await?;
+            }
+            return Ok(response);
         }
         let official_fallback_considered =
             prepared.route.chatgpt_plan && official_failure.is_some();
@@ -1843,6 +1914,14 @@ pub(super) async fn recover_before_output(
     let recoverable_capacity = event_overload || model_capacity;
     let execution_observed = !super::bootstrap::pre_execution(event)
         || image_request && super::bootstrap::image_execution_observed(event);
+    // An indeterminate failure can arrive as an SSE event over HTTP 200.
+    // Do not use generic transport labels (or error text) as replay proof.
+    if tracker.delivery.as_ref().is_some_and(|d| d.protected)
+        && matches!(status, 408 | 500..=599)
+        && exhausted.is_none() && !image_admission_rejected && !confirmed_admission_rejection(event)
+    {
+        return Ok(false);
+    }
     if (prepared.route.chatgpt_plan && exhausted.is_none() && !recoverable_capacity)
         || (!recoverable_capacity && (prepared.raw_chat.is_some() || prepared.route.wire_api != WireApi::Responses))
         || execution_observed
@@ -1871,6 +1950,15 @@ pub(super) async fn recover_before_output(
     tracker.attempt_result(status,false,Some(error.code));
     tracker.set_retry_after(wait);
     let (message,scope)=super::diagnostics::upstream_error_metadata_status(status,event);
+    if tracker.delivery.as_ref().is_some_and(|d| d.protected)
+        && respect_throttle(status, wait, exhausted.is_some(), model_capacity)
+    {
+        if !prepared.route.chatgpt_plan {
+            note_failed(state, tracker, prepared, status, wait, scope,
+                message.as_deref(), model_capacity, deadline).await?;
+        }
+        return Ok(false);
+    }
     let overload = (policy.continuous_overload_retry || !error.transient_rate_limit)
         && event_overload;
     let mut failed_route = prepared.route.clone();

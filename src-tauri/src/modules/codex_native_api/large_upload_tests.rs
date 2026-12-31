@@ -85,7 +85,7 @@ async fn retry_with_only_account_permit_can_send_while_next_request_prepares() {
     let mut first = Upload {
         bytes: 50 * MIB,
         retained_by: None,
-        settings,
+        remaining_wait: settings.wait(),
         policy: None,
         preparation: q.admit(50 * MIB, stop.clone()).await.unwrap(),
     };
@@ -110,7 +110,7 @@ async fn retry_with_only_account_permit_can_send_while_next_request_prepares() {
     let mut b = Upload {
         bytes: 50 * MIB,
         retained_by: None,
-        settings,
+        remaining_wait: settings.wait(),
         policy: None,
         preparation: Some(preparing),
     };
@@ -149,7 +149,7 @@ async fn shorter_total_deadline_interrupts_each_wait_and_removes_its_ticket() {
     let mut retry = Upload {
         bytes: 50 * MIB,
         retained_by: None,
-        settings,
+        remaining_wait: settings.wait(),
         policy: None,
         preparation: None,
     };
@@ -373,7 +373,7 @@ async fn delayed_output_pauses_only_new_preparation_and_releases_once() {
     let mut current = Upload {
         bytes: 20 * MIB,
         retained_by: None,
-        settings,
+        remaining_wait: settings.wait(),
         policy: None,
         preparation: q.admit(20 * MIB, stop.clone()).await.unwrap(),
     };
@@ -403,7 +403,7 @@ async fn delayed_output_pauses_only_new_preparation_and_releases_once() {
     let mut cancelled = Upload {
         bytes: 20 * MIB,
         retained_by: None,
-        settings,
+        remaining_wait: settings.wait(),
         policy: None,
         preparation: next,
     };
@@ -458,7 +458,7 @@ async fn unsent_quota_skip_retains_first_send_budget_and_releases_wire_slot() {
     let q = Queue::new(settings);
     let (_tx, stop) = signal();
     let mut upload = Upload {
-        settings,
+        remaining_wait: settings.wait(),
         bytes: 22 * MIB,
         retained_by: None,
         policy: None,

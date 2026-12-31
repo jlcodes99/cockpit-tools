@@ -15,6 +15,48 @@ fn executed_rejections() -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn guarded_codex_never_repeats_503_with_tool_or_usage_evidence() {
+    for error in executed_rejections() {
+        let (host, mut handle, task, _temp) = fixture(Scenario {
+            http_status: 503, error, allow_alternates: true, delayed: false,
+            retry_max_delay: Some(Duration::from_millis(20)), ..Default::default()
+        }).await;
+        let r = client().post(format!("http://{}/v1/responses",handle.addr))
+            .header("originator","codex_cli_rs").bearer_auth("fixture")
+            .json(&input(false)).send().await.unwrap();
+        assert_eq!(r.status(),503);
+        assert_eq!(r.headers()["x-should-retry"],"false");
+        assert!(!r.text().await.unwrap().contains("response.completed"));
+        handle.shutdown(Duration::from_secs(2)).await.unwrap();
+        task.abort();
+        assert_eq!(host.inner.requests.lock().unwrap().len(),1);
+    }
+}
+
+#[tokio::test]
+async fn guarded_codex_reports_ambiguous_stream_end_and_never_reopens() {
+    for error in [
+        json!({"type":"response.incomplete","response":{"id":"r1","status":"incomplete",
+            "output":[],"incomplete_details":{"reason":"unknown"},"usage":{"total_tokens":0}}}),
+        json!({"type":"error","status":503,"error":{"code":"bad_gateway","message":"unknown result"}}),
+    ] {
+        let (host, mut handle, task, _temp)=fixture(Scenario {
+            error, allow_alternates:true, delayed:true, ..Default::default()
+        }).await;
+        let r=client().post(format!("http://{}/v1/responses",handle.addr))
+            .header("originator","codex_cli_rs").bearer_auth("fixture")
+            .json(&input(true)).send().await.unwrap();
+        let data=r.text().await.unwrap();
+        assert!(!data.contains("response.completed"));
+        assert!(data.contains("response.failed") || data.contains("error"));
+        handle.shutdown(Duration::from_secs(2)).await.unwrap();
+        task.abort();
+        assert_eq!(host.inner.requests.lock().unwrap().len(),1);
+        assert!(host.inner.reports.lock().unwrap().iter().all(|r|!r.success));
+    }
+}
+
+#[tokio::test]
 async fn buffered_gateway_error_recovers_even_when_its_body_contains_output_evidence() {
     for error in executed_rejections() {
         for allow_alternates in [false, true] {

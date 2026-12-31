@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CodexTokenBreakdown } from '../types/codexLocalAccess';
-import { accountQueueTimeout, requestUsageStatus } from './codexRequestDiagnostics';
+import { accountQueueTimeout, requestUsageStatus, requestDiagnosticErrorSource, requestDiagnosticPhaseKey } from './codexRequestDiagnostics';
+import type { CodexLocalAccessRequestDetail } from '../types/codexLocalAccess';
+
+test('unsent upload preparation stays a local gateway stage', () => {
+  assert.equal(requestDiagnosticErrorSource({ failurePhase: 'preparation' } as CodexLocalAccessRequestDetail), 'gateway');
+  assert.equal(requestDiagnosticPhaseKey('preparation'), 'codex.requestDiagnostics.phases.preparation');
+});
 
 test('request usage distinguishes a tool handoff, missing usage and a confirmed zero', () => {
   const event = { accountId: 'antigravity-oauth:example', inputTokens: 0, outputTokens: 0, totalTokens: 0 };

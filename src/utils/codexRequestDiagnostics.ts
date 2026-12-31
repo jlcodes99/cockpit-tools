@@ -56,7 +56,7 @@ export function requestedServiceTierLabelKey(tier: string): string | null {
 const PHASES = new Set([
   'selection', 'upstream_connect', 'upstream_response', 'stream_read',
   'downstream_delivery', 'client_canceled', 'stream_incomplete', 'completed',
-  'routing', 'upstream',
+  'routing', 'upstream', 'preparation',
 ]);
 const PHASE_ALIASES = new Map(Object.entries({
   dial: 'upstream_connect', stream_idle: 'stream_read', total_timeout: 'stream_read',
@@ -77,7 +77,7 @@ export function requestDiagnosticPhaseKey(phase: string | null | undefined): str
 /** Classify recorded stages, never an error code shared by local and upstream errors. */
 export function requestDiagnosticErrorSource(detail: CodexLocalAccessRequestDetail | null): string {
   const phase = detail?.failurePhase;
-  if (phase === 'routing' || phase === 'selection' || phase === 'identity') return 'gateway';
+  if (phase === 'routing' || phase === 'selection' || phase === 'identity' || phase === 'preparation') return 'gateway';
   // The native engine's generic "upstream" also includes validation after route
   // selection. Only the explicit response stage is evidence of an upstream reply.
   if (phase === 'upstream_response') return 'upstream';

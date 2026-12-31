@@ -7689,6 +7689,7 @@
       "latencyPair": "合計 {{total}} · 初回 {{first}}",
       "phases": {
         "selection": "アカウント選択",
+        "preparation": "ローカルリクエストの受付",
         "upstream_connect": "上流接続",
         "upstream_response": "上流応答",
         "stream_read": "ストリーム読取",

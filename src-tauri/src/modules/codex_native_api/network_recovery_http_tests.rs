@@ -119,6 +119,8 @@ impl Host for NetworkHost {
 enum Reply {
     Disconnect,
     NoHeaders,
+    TruncatedAfterText,
+    RateLimitedWithHint,
     PayloadTooLargeWithoutBody,
     Json {
         status: u16,
@@ -131,6 +133,9 @@ enum Reply {
         chunks: usize,
     },
 }
+
+#[path = "delivery_http_tests.rs"]
+mod delivery_http_tests;
 
 fn success() -> Reply {
     Reply::Stream {
@@ -205,6 +210,16 @@ async fn read_request(
 async fn serve_reply(mut socket: TcpStream, reply: Reply) -> std::io::Result<()> {
     match reply {
         Reply::Disconnect => {}
+        Reply::TruncatedAfterText => {
+            let frame = format!("data: {}\n\ndata: {}\n\n", created(),
+                json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"unique-partial"}));
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{frame}",frame.len()+200).as_bytes()).await?;
+            tokio::time::sleep(Duration::from_millis(350)).await;
+        }
+        Reply::RateLimitedWithHint => {
+            let body=json!({"error":{"code":"rate_limit_exceeded","message":"fixture capacity"}}).to_string();
+            socket.write_all(format!("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nRetry-After: 90\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await?;
+        }
         Reply::NoHeaders => {
             // End when the gateway drops its cancelled/timed-out connection.
             let mut byte = [0];
