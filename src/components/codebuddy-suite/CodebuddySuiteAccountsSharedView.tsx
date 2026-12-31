@@ -387,7 +387,7 @@ export function CodebuddySuiteAccountsSharedView<
   } = page;
 
   const showDevtoolsOauth = platformConfig.showDevtoolsOauth === true;
-  const isDevtoolsOauth = showDevtoolsOauth && oauthMethod === "secondary";
+  const isDevtoolsOauth = showDevtoolsOauth && !platformConfig.reauthorizingAccount && oauthMethod === "secondary";
 
   // Keep the submitted text in state for IPC and error recovery, but keep the
   // native text area empty until the successful import closes the dialog.
@@ -480,7 +480,7 @@ export function CodebuddySuiteAccountsSharedView<
   }, [platformConfig.accountPlatformKey, platformConfig.pageClassName, platformConfig.quickSettingsType]);
 
   const reauthTarget = platformConfig.reauthorizingAccount;
-  const quickReauth = platformKey === "workbuddy" && !!reauthTarget;
+  const quickReauth = !!reauthTarget;
   const reauthLabel = reauthTarget ? maskAccountText(platformConfig.getDisplayEmail(reauthTarget)) : "";
 
   const grouping = usePlatformAccountGroups(platformKey, () => setSelected(new Set()));
@@ -1545,7 +1545,7 @@ export function CodebuddySuiteAccountsSharedView<
                         )}
                       </div>
                     )}
-                    {showDevtoolsOauth && (
+                    {showDevtoolsOauth && !reauthTarget && (
                       <div className="suite-oauth-methods" role="group"
                         aria-label={t("common.shared.addModal.oauth")}>
                         <button type="button" className="btn btn-secondary"

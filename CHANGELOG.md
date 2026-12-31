@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- WorkBuddy Code CN accounts can be reauthorized in place. Cockpit checks the account and organization and preserves check-in history. [#4217](https://github.com/jlcodes99/cockpit-tools/pull/4217)
+
 ### Changed
 
 - Codex API subscription ranking now places Business Pro Lite above Business, Team and Plus, and below Pro Lite. Expired subscriptions keep their existing downgrade rules. [#4215](https://github.com/jlcodes99/cockpit-tools/pull/4215)

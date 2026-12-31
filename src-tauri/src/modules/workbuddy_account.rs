@@ -218,7 +218,7 @@ fn normalize_email_identity(value: Option<&str>) -> Option<String> {
     })
 }
 
-fn account_matches_payload_identity(
+pub(crate) fn account_matches_payload_identity(
     existing_uid: Option<&String>,
     existing_email: Option<&String>,
     incoming_uid: Option<&String>,

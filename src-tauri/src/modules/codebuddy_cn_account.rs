@@ -387,7 +387,10 @@ fn apply_payload(account: &mut CodebuddyAccount, payload: CodebuddyOAuthComplete
     if payload.last_checkin_time.is_some() {
         account.last_checkin_time = payload.last_checkin_time;
     }
-    account.checkin_streak = payload.checkin_streak;
+    // OAuth returns zero for the streak when no check-in data was sent.
+    if payload.last_checkin_time.is_some() || payload.checkin_rewards.is_some() || payload.checkin_streak > 0 {
+        account.checkin_streak = payload.checkin_streak;
+    }
     if payload.checkin_rewards.is_some() {
         account.checkin_rewards = payload.checkin_rewards.clone();
     }
@@ -395,7 +398,43 @@ fn apply_payload(account: &mut CodebuddyAccount, payload: CodebuddyOAuthComplete
     account.last_used = now_ts();
 }
 
+const REAUTH_ACCOUNT_MISMATCH: &str = "CODEBUDDY_CN_REAUTH_ACCOUNT_MISMATCH";
+
+fn matches_reauthorization_target(
+    account: &CodebuddyAccount,
+    payload: &CodebuddyOAuthCompletePayload,
+) -> bool {
+    let incoming_uid = normalize_identity(payload.uid.as_deref());
+    let incoming_email = normalize_email_identity(Some(payload.email.as_str()));
+    super::workbuddy_account::account_matches_payload_identity(
+        normalize_identity(account.uid.as_deref()).as_ref(),
+        normalize_email_identity(Some(account.email.as_str())).as_ref(),
+        incoming_uid.as_ref(),
+        incoming_email.as_ref(),
+    ) && normalize_non_empty(account.enterprise_id.as_deref())
+        == normalize_non_empty(payload.enterprise_id.as_deref())
+}
+
+fn checked_reauthorization_target(
+    id: &str,
+    account: Option<CodebuddyAccount>,
+    payload: &CodebuddyOAuthCompletePayload,
+) -> Result<CodebuddyAccount, String> {
+    let account = account.ok_or("无法读取已有账号详情，请重试")?;
+    if account.id != id || !matches_reauthorization_target(&account, payload) {
+        return Err(REAUTH_ACCOUNT_MISMATCH.into());
+    }
+    Ok(account)
+}
+
 pub fn upsert_account(payload: CodebuddyOAuthCompletePayload) -> Result<CodebuddyAccount, String> {
+    upsert_account_with_target(payload, None)
+}
+
+pub fn upsert_account_with_target(
+    payload: CodebuddyOAuthCompletePayload,
+    reauth_account_id: Option<&str>,
+) -> Result<CodebuddyAccount, String> {
     let _lock = CODEBUDDY_ACCOUNT_INDEX_LOCK
         .lock()
         .map_err(|_| "获取 CodeBuddy 账号锁失败".to_string())?;
@@ -429,11 +468,16 @@ pub fn upsert_account(payload: CodebuddyOAuthCompletePayload) -> Result<Codebudd
     let mut index = crate::modules::provider_identity::matching_index(
         &index_store()?,
         &incoming,
-        &generated_id,
+        reauth_account_id.unwrap_or(&generated_id),
         load_account_index_checked,
     )?;
 
-    let (account_id, existing) = resolve_account(&index, &incoming, generated_id)?;
+    let (account_id, existing) = if let Some(id) = reauth_account_id {
+        let account = checked_reauthorization_target(id, load_account(id), &payload)?;
+        (id.to_owned(), Some(account))
+    } else {
+        resolve_account(&index, &incoming, generated_id)?
+    };
     let tags = existing.as_ref().and_then(|a| a.tags.clone());
     let created_at = existing.as_ref().map(|a| a.created_at).unwrap_or(now);
 
@@ -475,6 +519,9 @@ pub fn upsert_account(payload: CodebuddyOAuthCompletePayload) -> Result<Codebudd
         last_used: now,
     });
 
+    if reauth_account_id.is_some() {
+        account.record_quota_refresh_result(None);
+    }
     apply_payload(&mut account, payload);
     account.id = account_id;
     account.created_at = created_at;
@@ -1365,6 +1412,78 @@ mod cn_session_tests {
             "created_at":1, "last_used":1
         }))
         .unwrap()
+    }
+
+    fn payload(uid: Option<&str>, email: &str, enterprise_id: Option<&str>) -> CodebuddyOAuthCompletePayload {
+        CodebuddyOAuthCompletePayload {
+            email: email.into(),
+            uid: uid.map(str::to_owned),
+            nickname: None,
+            enterprise_id: enterprise_id.map(str::to_owned),
+            enterprise_name: None,
+            access_token: "fresh".into(),
+            refresh_token: Some("fresh-refresh".into()),
+            token_type: Some("Bearer".into()),
+            expires_at: None,
+            domain: None,
+            plan_type: None,
+            dosage_notify_code: None,
+            dosage_notify_zh: None,
+            dosage_notify_en: None,
+            payment_type: None,
+            quota_raw: None,
+            auth_raw: None,
+            profile_raw: None,
+            usage_raw: None,
+            status: None,
+            status_reason: None,
+            last_checkin_time: None,
+            checkin_streak: 0,
+            checkin_rewards: None,
+        }
+    }
+
+    #[test]
+    fn cn_reauthorization_keeps_checkin_history_when_oauth_omits_it() {
+        let mut existing = fixture();
+        existing.checkin_streak = 7;
+        existing.last_checkin_time = Some(123);
+        apply_payload(&mut existing, payload(Some("user"), "cn@example.invalid", Some("team")));
+        assert_eq!(existing.checkin_streak, 7);
+        assert_eq!(existing.last_checkin_time, Some(123));
+        assert_eq!(existing.access_token, "fresh");
+    }
+
+    #[test]
+    fn cn_reauthorization_checks_the_requested_record_before_writing() {
+        let login = payload(Some("user"), "cn@example.invalid", Some("team"));
+        assert_eq!(checked_reauthorization_target("wrong", Some(fixture()), &login)
+            .unwrap_err(), REAUTH_ACCOUNT_MISMATCH);
+        assert_ne!(checked_reauthorization_target("cn-fixture", None, &login)
+            .unwrap_err(), REAUTH_ACCOUNT_MISMATCH);
+        assert_eq!(checked_reauthorization_target("cn-fixture", Some(fixture()), &login)
+            .unwrap().id, "cn-fixture");
+    }
+
+    #[test]
+    fn cn_reauthorization_requires_same_identity_and_tenant() {
+        let account = fixture();
+        assert!(matches_reauthorization_target(
+            &account,
+            &payload(Some("user"), "cn@example.invalid", Some("team")),
+        ));
+        assert!(matches_reauthorization_target(
+            &account,
+            &payload(Some("user"), "CN@Example.invalid", Some("team")),
+        ));
+        assert!(!matches_reauthorization_target(
+            &account,
+            &payload(Some("other"), "cn@example.invalid", Some("team")),
+        ));
+        assert!(!matches_reauthorization_target(
+            &account,
+            &payload(Some("user"), "cn@example.invalid", None),
+        ));
     }
 
     #[test]

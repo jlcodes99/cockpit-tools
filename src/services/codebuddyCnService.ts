@@ -1,6 +1,7 @@
 import { accountExporter } from './accountExport';
 import { invokeProviderJsonImport, type ProviderImportProgress } from './providerJsonImport';
 import { invoke } from '@tauri-apps/api/core';
+import i18n from '../i18n';
 import type { CodebuddyAccount, CheckinStatusResponse, CheckinResponse } from '../types/codebuddy';
 import type { InjectOutcome } from './injectOutcome';
 
@@ -49,8 +50,21 @@ export async function startCodebuddyCnOAuthLogin(): Promise<CodebuddyCnOAuthLogi
   return await invoke('codebuddy_cn_oauth_login_start');
 }
 
-export async function completeCodebuddyCnOAuthLogin(loginId: string): Promise<CodebuddyAccount> {
-  return await invoke('codebuddy_cn_oauth_login_complete', { loginId });
+export async function completeCodebuddyCnOAuthLogin(
+  loginId: string,
+  reauthAccountId?: string | null,
+): Promise<CodebuddyAccount> {
+  try {
+    return await invoke('codebuddy_cn_oauth_login_complete', {
+      loginId,
+      reauthAccountId: reauthAccountId ?? null,
+    });
+  } catch (error) {
+    if (String(error) === 'CODEBUDDY_CN_REAUTH_ACCOUNT_MISMATCH') {
+      throw new Error(i18n.t('common.shared.oauth.reauthorizationAccountMismatch'));
+    }
+    throw error;
+  }
 }
 
 export async function cancelCodebuddyCnOAuthLogin(loginId?: string): Promise<void> {
