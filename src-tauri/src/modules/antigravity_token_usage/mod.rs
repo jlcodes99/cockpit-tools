@@ -35,8 +35,7 @@ pub use quota_calibration::{
 };
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -322,27 +321,8 @@ fn write_persisted_settings(
     raw.push('\n');
 
     let dest = storage_dir.join(SETTINGS_FILE_NAME);
-    let tmp = storage_dir.join(format!(
-        ".{SETTINGS_FILE_NAME}.tmp-{}-{}",
-        std::process::id(),
-        Utc::now().timestamp_subsec_nanos()
-    ));
-    let res = (|| -> std::io::Result<()> {
-        let mut f = File::create(&tmp)?;
-        f.write_all(raw.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        if fs::rename(&tmp, &dest).is_err() {
-            let _ = fs::remove_file(&dest);
-            fs::rename(&tmp, &dest)?;
-        }
-        Ok(())
-    })();
-    if let Err(err) = res {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("Failed to persist settings: {err}"));
-    }
-    Ok(())
+    crate::modules::atomic_write::write_string_atomic(&dest, &raw)
+        .map_err(|err| format!("Failed to persist settings: {err}"))
 }
 
 fn build_settings_snapshot(custom_data_dir: Option<&str>) -> AntigravityTokenUsageSettings {

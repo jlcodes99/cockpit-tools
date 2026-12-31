@@ -152,17 +152,9 @@ fn save_one_time_sanitize_state(path: &Path, state: &OneTimeSanitizeState) -> Re
             )
         })?;
     }
-    let serialized = serde_json::to_vec_pretty(state)
+    let serialized = serde_json::to_string_pretty(state)
         .map_err(|error| format!("序列化会话历史迁移状态失败: {}", error))?;
-    let temp_path = path.with_extension("json.tmp");
-    fs::write(&temp_path, serialized).map_err(|error| {
-        format!(
-            "写入会话历史迁移状态失败 ({}): {}",
-            temp_path.display(),
-            error
-        )
-    })?;
-    fs::rename(&temp_path, path)
+    crate::modules::atomic_write::write_string_atomic(path, &serialized)
         .map_err(|error| format!("更新会话历史迁移状态失败 ({}): {}", path.display(), error))
 }
 
