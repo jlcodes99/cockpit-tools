@@ -34,7 +34,7 @@ pub(super) fn storage_error(error: impl std::fmt::Display) -> String {
     format!("pelican.error.storage: {error}")
 }
 
-fn root() -> Result<PathBuf, String> {
+pub(super) fn root() -> Result<PathBuf, String> {
     // This maintenance-only lock is never held on an async runtime thread or by account reads.
     // A timed-out caller cannot cause duplicate recovery: the blocking initialization retains it.
     let mut root = ROOT.lock().map_err(storage_error)?;
@@ -228,6 +228,7 @@ pub(super) async fn cleanup_expired(
 }
 
 pub(super) async fn clear_all() -> Result<usize, String> {
+    let _commit = super::monitor::COMMIT.lock().await;
     blocking(move |root| clear_all_at(&root)).await
 }
 

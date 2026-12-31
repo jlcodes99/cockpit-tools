@@ -907,6 +907,8 @@ pub fn run() {
             commands::codex_pelican::codex_pelican_start,
             commands::codex_pelican::codex_pelican_monitor_list,
             commands::codex_pelican::codex_pelican_monitor_set,
+            commands::codex_pelican::codex_pelican_monitor_set_many,
+            commands::codex_pelican::codex_pelican_monitor_release,
             commands::codex_pelican::codex_pelican_monitor_history,
             commands::codex_pelican::codex_pelican_retry,
             commands::codex_pelican::codex_pelican_fingerprint_data_status,

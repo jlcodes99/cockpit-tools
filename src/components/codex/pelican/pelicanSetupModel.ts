@@ -1,5 +1,12 @@
-import { getCodexPlanBadgePresentation, getCodexQuotaClass, getCodexQuotaWindows, type CodexAccount } from '../../../types/codex.ts';
+import {
+  getCodexPlanBadgePresentation, getCodexQuotaClass, getCodexQuotaWindows,
+  isCodexApiKeyAccount, isCodexWebSessionAccount, type CodexAccount,
+} from '../../../types/codex.ts';
 import { CODEX_PELICAN_MAX_CONCURRENCY } from '../../../types/codexPelican.ts';
+
+export function eligiblePelicanAccounts(accounts: CodexAccount[]) {
+  return accounts.filter(account => !isCodexApiKeyAccount(account) && !isCodexWebSessionAccount(account));
+}
 
 export function parsePelicanConcurrency(value: string): number | null {
   if (!/^\d+$/.test(value.trim())) return null;

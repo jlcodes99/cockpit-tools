@@ -89,6 +89,9 @@
 .pelican-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-wrap: anywhere; }
 .pelican-section-heading h3 { margin: 0; }
 .pelican-account-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border-color, #e1e5eb); border-radius: 10px; }
+.pelican-account-list > p { padding: 10px 12px; }
+.pelican-account-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.pelican-selection-note { flex-wrap: wrap; color: var(--text-secondary, #627084); font-size: 12px; }
 .pelican-setup .pelican-account-choice { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border-color, #e1e5eb); }
 .pelican-account-choice:last-child { border-bottom: none; }
 .pelican-account-choice span { overflow-wrap: anywhere; }
@@ -498,6 +501,11 @@
 }
 .pelican-fp-bank-info strong { font-size: 12px; }
 .pelican-fp-bank-info .pelican-muted { font-size: 11px; }
+.pelican-fp-bank-bar[data-blocked] {
+  border-color: var(--warning, #cb841d);
+  background: color-mix(in srgb, var(--warning, #cb841d) 7%, var(--bg-secondary, #f6f7f9));
+}
+.pelican-fp-bank-bar[data-blocked] .pelican-muted { font-size: 12px; color: var(--text-primary); }
 
 .pelican-fp-source-tabs {
   display: flex;

@@ -266,6 +266,38 @@ mod tests {
         a
     }
     #[test]
+    fn fingerprint_exclusion_applies_to_all_and_selected_without_blocking_switch_away() {
+        let accounts = [
+            account("current", Some(0), 90),
+            account("bad", Some(100), 100),
+            account("bad-other", Some(50), 50),
+        ];
+        let blocked = HashSet::from(["current".to_owned(), "bad".to_owned()]);
+        for mode in [
+            CODEX_AUTO_SWITCH_ACCOUNT_SCOPE_ALL,
+            CODEX_AUTO_SWITCH_ACCOUNT_SCOPE_SELECTED,
+        ] {
+            let selected = vec!["current".into(), "bad".into(), "bad-other".into()];
+            let mut ids = resolve_monitored_auto_switch_account_ids(mode, &selected, &accounts);
+            exclude_fingerprint_targets(&mut ids, "current", &blocked);
+            assert!(ids.contains("current"));
+            let (options, _) = candidates(&accounts, "current", &ids, (10, 10));
+            assert_eq!(options.len(), 1);
+            assert_eq!(options[0].account.id, "bad-other");
+            assert_eq!(selected.len(), 3);
+        }
+        let mut ids = resolve_monitored_auto_switch_account_ids(
+            CODEX_AUTO_SWITCH_ACCOUNT_SCOPE_SELECTED,
+            &["current".into(), "bad".into()],
+            &accounts,
+        );
+        exclude_fingerprint_targets(&mut ids, "current", &blocked);
+        assert!(candidates(&accounts, "current", &ids, (10, 10))
+            .0
+            .is_empty());
+    }
+
+    #[test]
     fn timed_recovery_respects_scope_of_windows_and_individual_thresholds() {
         let mut a = account("a", Some(8), 0);
         a.quota.as_mut().unwrap().hourly_reset_time = Some(NOW + 120);

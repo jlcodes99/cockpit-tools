@@ -2245,33 +2245,37 @@ fn sanitize_collection_with_accounts(
     Ok((changed, valid_account_ids))
 }
 
-async fn ensure_runtime_loaded_without_start_with_profile_restore(
-    restore_disabled_profiles: bool,
-) -> Result<(), String> {
+// A background membership edit must not race a cold loader which has read an
+// older file but has not yet published it. Reserving the slot does not create
+// a service, start a listener, or run account maintenance.
+async fn reserve_cold_runtime_load() -> Option<GatewayRuntimeLoadGuard> {
     loop {
-        {
-            let runtime = gateway_runtime().lock().await;
-            if runtime.loaded {
-                drop(runtime);
-                ensure_stats_maintenance_started();
-                ensure_collection_account_sanitize_started();
-                return Ok(());
-            }
+        if gateway_runtime().lock().await.loaded {
+            return None;
         }
+        let notified = gateway_runtime_load_notify().notified();
         if GATEWAY_RUNTIME_LOAD_IN_FLIGHT
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
         {
-            break;
+            let guard = GatewayRuntimeLoadGuard;
+            // The previous loader may have finished between the read and CAS.
+            return (!gateway_runtime().lock().await.loaded).then_some(guard);
         }
-        let notified = gateway_runtime_load_notify().notified();
-        if GATEWAY_RUNTIME_LOAD_IN_FLIGHT.load(Ordering::SeqCst) {
-            notified.await;
-        }
+        notified.await;
     }
+}
+
+async fn ensure_runtime_loaded_without_start_with_profile_restore(
+    restore_disabled_profiles: bool,
+) -> Result<(), String> {
+    let Some(load_guard) = reserve_cold_runtime_load().await else {
+        ensure_stats_maintenance_started();
+        ensure_collection_account_sanitize_started();
+        return Ok(());
+    };
 
     // Publish the configuration first. Snapshot loading and SQLite maintenance run separately.
-    let load_guard = GatewayRuntimeLoadGuard;
     tauri::async_runtime::spawn_blocking(move || {
         let _load_guard = load_guard;
         let loaded_collection = load_collection_for_runtime_from_path(&local_access_file_path()?)?;

@@ -96,6 +96,8 @@ test('a pinned custom question survives presets and fresh drafts until explicitl
     '../../ModalErrorMessage': { useModalErrorState: () => error, ModalErrorMessage: () => null },
     '../../SingleSelectDropdown': { SingleSelectDropdown: () => null },
     './PelicanProviderSetup': { PelicanProviderSetup: () => null },
+    './PelicanAccountPicker': { PelicanAccountPicker: 'accounts' },
+    './PelicanFingerprintBank': { PelicanFingerprintBank: 'bank', usePelicanFingerprintBank: () => ({ ready: true }) },
   }, {
     requestAnimationFrame: (cb: () => void) => { cb(); return 0; },
   });
@@ -168,12 +170,16 @@ test('benchmark and fingerprint modes each render a single effort selector, accu
   const accounts = [{ id: 'acc-1', email: 'a@example.com' }];
   const translate = (key: string) => key;
   const error = { clear() {}, set() {} };
+  const bank = { ready: true, status: { tokenizerReady: false } };
+  let starts = 0;
+  const selectPelican = Object.assign(
+    (select: (state: ReturnType<typeof store.getState>) => unknown) => select(store.getState()),
+    { getState: () => ({ start: async () => { starts++; } }) },
+  );
 
   const h = loadHookModule(new URL('./PelicanSetup.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t: translate }) },
-    '../../../stores/useCodexPelicanStore': {
-      useCodexPelicanStore: (select: (state: ReturnType<typeof store.getState>) => unknown) => select(store.getState()),
-    },
+    '../../../stores/useCodexPelicanStore': { useCodexPelicanStore: selectPelican },
     '../../../stores/useCodexAccountStore': { useCodexAccountStore: () => accounts },
     '../../../services/codexWakeupService': { getCodexWakeupState: async () => ({ model_presets: [] }) },
     '../../../services/codexPelicanService': {
@@ -189,6 +195,8 @@ test('benchmark and fingerprint modes each render a single effort selector, accu
     '../../ModalErrorMessage': { useModalErrorState: () => error, ModalErrorMessage: () => null },
     '../../SingleSelectDropdown': { SingleSelectDropdown: () => null },
     './PelicanProviderSetup': { PelicanProviderSetup: () => null },
+    './PelicanAccountPicker': { PelicanAccountPicker: 'accounts' },
+    './PelicanFingerprintBank': { PelicanFingerprintBank: 'bank', usePelicanFingerprintBank: () => bank },
   }, {
     requestAnimationFrame: (cb: () => void) => { cb(); return 0; },
   });
@@ -255,4 +263,23 @@ test('benchmark and fingerprint modes each render a single effort selector, accu
   form.props.onSubmit({ preventDefault() {} });
   await settlePromises();
   assert.equal(store.getState().sourceMode, 'providers');
+
+  // An explicit form submission cannot bypass missing data, even with an account selected.
+  store.getState().setProviderTargets([]);
+  store.getState().setSourceMode('accounts');
+  bank.ready = false;
+  const submit = async (blocked: boolean) => {
+    const next = rerender();
+    assert.equal(next.find(node => node.props.type === 'submit')?.props.disabled, blocked);
+    next.find(node => node.type === 'form')!.props.onSubmit({ preventDefault() {} });
+    await settlePromises();
+  };
+  await submit(true);
+  bank.ready = true;
+  store.getState().updateFingerprintOptions({ tokenizer: true });
+  await submit(true);
+  assert.equal(starts, 0);
+  bank.status.tokenizerReady = true;
+  await submit(false);
+  assert.equal(starts, 1);
 });

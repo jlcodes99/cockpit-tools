@@ -28,6 +28,7 @@ include!("codex_local_access_sidecar_runtime.rs");
 include!("codex_local_access_pool_diagnostics.rs");
 include!("codex_local_access_collection.rs");
 include!("codex_local_access_named_pools.rs");
+include!("codex_local_access_fingerprint.rs");
 include!("codex_local_access_image_sources.rs");
 include!("codex_local_access_image_model_catalog.rs");
 include!("codex_local_access_model_config_transfer.rs");
@@ -46,6 +47,8 @@ include!("codex_local_access_native_transport.rs");
 include!("codex_local_access_direct_identity.rs");
 include!("codex_local_access_official_background.rs");
 include!("codex_local_access_native_routes.rs");
+#[cfg(test)]
+pub(crate) use native_owner_quota_tests::isolated_owner_test_dir;
 include!("codex_local_access_workbuddy_delegate.rs");
 include!("codex_local_access_acp_launch.rs");
 include!("codex_local_access_acp_recovery.rs");
