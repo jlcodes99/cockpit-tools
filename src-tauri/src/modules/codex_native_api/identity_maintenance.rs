@@ -431,7 +431,7 @@ fn copy_live_state_to_slim_db(
     let now_secs = timestamp();
     let cutoff = now_secs.saturating_sub(ARCHIVE_RETENTION_SECS);
     let copy_result = (|| -> rusqlite::Result<()> {
-        let tx = slim.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let tx = slim.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
         for (table, sql) in [
             (
                 "native_identity_v1",
@@ -542,6 +542,124 @@ fn copy_live_state_to_slim_db(
     Ok(())
 }
 
+fn try_swap_with_slim_db(
+    path: &Path,
+    connection: &mut Connection,
+    slim_path: &Path,
+) -> Result<bool, String> {
+    let wal_path = PathBuf::from(format!("{}-wal", path.display()));
+    let shm_path = PathBuf::from(format!("{}-shm", path.display()));
+    let slim_wal = PathBuf::from(format!("{}-wal", slim_path.display()));
+    let slim_shm = PathBuf::from(format!("{}-shm", slim_path.display()));
+
+    let cleanup_slim = || {
+        let _ = std::fs::remove_file(slim_path);
+        let _ = std::fs::remove_file(&slim_wal);
+        let _ = std::fs::remove_file(&slim_shm);
+    };
+
+    let data_version_before: i64 = connection
+        .query_row("PRAGMA data_version", [], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+
+    // Copy before acquiring EXCLUSIVE so the secondary ATTACH connection can read
+    // a consistent WAL snapshot without deadlocking on our own handle.
+    if let Err(err) = copy_live_state_to_slim_db(path, connection, slim_path) {
+        cleanup_slim();
+        if matches!(
+            err,
+            rusqlite::Error::SqliteFailure(code, _)
+                if matches!(
+                    code.code,
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                )
+        ) {
+            return Ok(false);
+        }
+        return Err(err.to_string());
+    }
+
+    // Acquire SQLite's exclusive lock before checking data_version and renaming so
+    // another writer cannot commit WAL frames between validation and replacement.
+    let lock_acquired = connection
+        .execute_batch("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;")
+        .is_ok();
+    if !lock_acquired {
+        let _ = connection.execute_batch("ROLLBACK;");
+        let _ = connection.execute_batch("PRAGMA locking_mode = NORMAL; SELECT 1;");
+        let _ = connection.busy_timeout(Duration::from_secs(2));
+        cleanup_slim();
+        return Ok(false);
+    }
+
+    let release_exclusive = |conn: &Connection| {
+        let _ = conn.execute_batch("PRAGMA locking_mode = NORMAL; SELECT 1;");
+        let _ = conn.busy_timeout(Duration::from_secs(2));
+    };
+
+    // Refuse to swap if another writer committed while copying.
+    let data_version_after: i64 = match connection.query_row("PRAGMA data_version", [], |row| row.get(0)) {
+        Ok(version) => version,
+        Err(err) => {
+            release_exclusive(connection);
+            cleanup_slim();
+            return Err(err.to_string());
+        }
+    };
+    if data_version_after != data_version_before {
+        release_exclusive(connection);
+        cleanup_slim();
+        return Ok(false);
+    }
+
+    // Verify we can fully checkpoint the WAL with busy == 0 (no active writer/reader).
+    // Never remove -wal/-shm before a confirmed exclusive checkpoint and atomic swap.
+    let checkpoint = connection.query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    });
+    let Ok((busy, _, _)) = checkpoint else {
+        release_exclusive(connection);
+        cleanup_slim();
+        return Ok(false);
+    };
+    if busy != 0 {
+        release_exclusive(connection);
+        cleanup_slim();
+        return Ok(false);
+    }
+
+    let wal_non_empty = std::fs::metadata(&wal_path)
+        .map(|meta| meta.len() > 0)
+        .unwrap_or(false);
+    if wal_non_empty {
+        release_exclusive(connection);
+        cleanup_slim();
+        return Ok(false);
+    }
+
+    let _ = std::fs::remove_file(&slim_wal);
+    let _ = std::fs::remove_file(&slim_shm);
+
+    // If rename fails, leave original database and WAL/SHM files untouched.
+    if std::fs::rename(slim_path, path).is_ok() {
+        if std::fs::metadata(&wal_path)
+            .map(|meta| meta.len() == 0)
+            .unwrap_or(false)
+        {
+            let _ = std::fs::remove_file(&wal_path);
+        }
+        let _ = std::fs::remove_file(&shm_path);
+        return Ok(true);
+    }
+    release_exclusive(connection);
+    cleanup_slim();
+    Ok(false)
+}
+
 pub(super) fn migrate_and_slim_on_open(
     path: &Path,
     mut connection: Connection,
@@ -557,37 +675,19 @@ pub(super) fn migrate_and_slim_on_open(
         || (metrics.freelist_bytes >= VACUUM_FREELIST_THRESHOLD_BYTES && metrics.auto_vacuum != 2);
 
     if needs_side_file_rebuild && path.is_file() {
-        let slim_path = path.with_extension("sqlite.slim.tmp");
-        let slim_wal = PathBuf::from(format!("{}-wal", slim_path.display()));
-        let slim_shm = PathBuf::from(format!("{}-shm", slim_path.display()));
-        match copy_live_state_to_slim_db(path, &connection, &slim_path) {
-            Ok(()) => {
-                drop(connection);
-                let wal_path = PathBuf::from(format!("{}-wal", path.display()));
-                let shm_path = PathBuf::from(format!("{}-shm", path.display()));
-                let _ = std::fs::remove_file(&wal_path);
-                let _ = std::fs::remove_file(&shm_path);
-                let _ = std::fs::remove_file(&slim_wal);
-                let _ = std::fs::remove_file(&slim_shm);
-                if std::fs::rename(&slim_path, path).is_ok() {
-                    let reopened = Connection::open(path).map_err(|e| e.to_string())?;
-                    reopened
-                        .busy_timeout(Duration::from_secs(2))
-                        .map_err(|e| e.to_string())?;
-                    initialize_clean_schema(&reopened).map_err(|e| e.to_string())?;
-                    return Ok(reopened);
-                }
-                let _ = std::fs::remove_file(&slim_path);
-                connection = Connection::open(path).map_err(|e| e.to_string())?;
-                connection
-                    .busy_timeout(Duration::from_secs(2))
-                    .map_err(|e| e.to_string())?;
-            }
-            Err(_) => {
-                let _ = std::fs::remove_file(&slim_path);
-                let _ = std::fs::remove_file(&slim_wal);
-                let _ = std::fs::remove_file(&slim_shm);
-            }
+        static SLIM_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SLIM_TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let unique_ext = format!("sqlite.slim.{}.{}.tmp", std::process::id(), seq);
+        let slim_path = path.with_extension(unique_ext);
+        let swapped = try_swap_with_slim_db(path, &mut connection, &slim_path).unwrap_or(false);
+        if swapped {
+            drop(connection);
+            let reopened = Connection::open(path).map_err(|e| e.to_string())?;
+            reopened
+                .busy_timeout(Duration::from_secs(2))
+                .map_err(|e| e.to_string())?;
+            initialize_clean_schema(&reopened).map_err(|e| e.to_string())?;
+            return Ok(reopened);
         }
     }
 
@@ -1019,5 +1119,80 @@ impl Drop for MaintenanceGuard {
         self.store
             .maintenance_running
             .store(false, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod wal_rebuild_tests {
+    use super::*;
+
+    #[test]
+    fn try_swap_with_slim_db_preserves_committed_records_when_another_writer_is_active() {
+        let temp = tempfile::tempdir().unwrap();
+        let db_path = temp.path().join("identity.sqlite");
+        let slim_path = temp.path().join("identity.sqlite.slim.tmp");
+
+        let mut primary = Connection::open(&db_path).unwrap();
+        primary.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
+        initialize_clean_schema(&primary).unwrap();
+        primary
+            .execute(
+                "INSERT INTO native_identity_v1(caller, owner, original, mapped) VALUES ('c', 'o', 'orig-1', 'map-1')",
+                [],
+            )
+            .unwrap();
+
+        // Simulate a concurrent writer that holds an active write transaction and commits a new row.
+        let mut writer = Connection::open(&db_path).unwrap();
+        writer.busy_timeout(Duration::from_secs(2)).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        writer
+            .execute(
+                "INSERT INTO native_identity_v1(caller, owner, original, mapped) VALUES ('c', 'o', 'orig-2', 'map-2')",
+                [],
+            )
+            .unwrap();
+
+        // While the other writer is active, swap must abort without touching WAL/SHM.
+        let swapped = try_swap_with_slim_db(&db_path, &mut primary, &slim_path).unwrap();
+        assert!(!swapped, "swap must abort when another writer holds a write lock");
+        assert!(!slim_path.exists(), "temp slim db must be cleaned up");
+
+        writer.execute_batch("COMMIT;").unwrap();
+        drop(writer);
+        drop(primary);
+
+        let verify = Connection::open(&db_path).unwrap();
+        let count: i64 = verify
+            .query_row("SELECT COUNT(*) FROM native_identity_v1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 2, "all committed rows from both writers must be preserved");
+    }
+
+    #[test]
+    fn try_swap_with_slim_db_succeeds_and_preserves_records_when_idle() {
+        let temp = tempfile::tempdir().unwrap();
+        let db_path = temp.path().join("identity.sqlite");
+        let slim_path = temp.path().join("identity.sqlite.slim.tmp");
+
+        let mut primary = Connection::open(&db_path).unwrap();
+        primary.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
+        initialize_clean_schema(&primary).unwrap();
+        primary
+            .execute(
+                "INSERT INTO native_identity_v1(caller, owner, original, mapped) VALUES ('c', 'o', 'orig-1', 'map-1')",
+                [],
+            )
+            .unwrap();
+
+        let swapped = try_swap_with_slim_db(&db_path, &mut primary, &slim_path).unwrap();
+        assert!(swapped, "swap should succeed when no other writer is active");
+        drop(primary);
+
+        let verify = Connection::open(&db_path).unwrap();
+        let count: i64 = verify
+            .query_row("SELECT COUNT(*) FROM native_identity_v1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
     }
 }
