@@ -258,6 +258,17 @@ jobs:
             native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time \
             native_cooldown_hints_only_schedule_waits_within_the_retry_budget \
             parity22_runtime_compact_cooldown_matches_default_go_conductor \
+            codex_auto_switch_while_running_is_opt_in_and_patchable \
+            interrupted_batch_is_single_use_and_bound_to_the_replacement_account \
+            codex_path_recovery_preserves_automatic_restart_launch_intent \
+            manual_launch_override_precedes_saved_preference \
+            automatic_desktop_launch_follows_running_state \
+            automatic_cli_preserves_existing_launch_policy \
+            automatic_runtime_plan_defers_on_probe_failure_and_propagates_missing_path \
+            automatic_desktop_recheck_defers_on_state_or_pid_change \
+            automatic_closed_stopped_selection_preserves_saved_session \
+            unix_default_desktop_targets_exclude_managed_instances \
+            close_target_guard_rejects_pid_changes_before_signalling \
             generated_device_tests --test-threads=3
           cargo test --locked --manifest-path tests/reset-credit-harness/Cargo.toml
 

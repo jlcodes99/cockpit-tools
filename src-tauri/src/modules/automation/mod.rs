@@ -1140,6 +1140,7 @@ async fn switch(
                 Some(true),
                 None,
                 None,
+                None,
             ))
             .await
             .map_err(Failure::host)?;

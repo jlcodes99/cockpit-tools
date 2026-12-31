@@ -1777,18 +1777,40 @@ fn antigravity_legacy_has_visible_window(pid: u32) -> bool {
     search.found
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn verify_unix_codex_candidates_have_exe(
+    entries: &[(u32, Option<String>)],
+) -> Result<(), String> {
+    let exe_by_pid = collect_running_process_exe_by_pid();
+    for (pid, _) in entries {
+        if !exe_by_pid.contains_key(pid) && is_pid_running(*pid) {
+            return Err(format!("无法读取运行中的 Codex 进程可执行路径 (pid={pid})"));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
-pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
+fn try_collect_codex_process_entries_unix(
+    require_expected_path_first: bool,
+) -> Result<Vec<(u32, Option<String>)>, String> {
     let expected_launch = resolve_expected_codex_launch_path_for_match();
-    if expected_launch.is_none() {
-        return Vec::new();
+    if require_expected_path_first && expected_launch.is_none() {
+        return Ok(Vec::new());
     }
 
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let probe = |command: &mut Command| {
+        let budget = deadline.saturating_duration_since(std::time::Instant::now());
+        if budget.is_zero() {
+            return Err(std::io::Error::from(std::io::ErrorKind::TimedOut));
+        }
+        crate::modules::process_timeout::output_with_timeout(command, budget)
+    };
     let mut result = Vec::new();
     let mut pids: Vec<u32> = Vec::new();
-    if let Ok(output) = Command::new("pgrep")
-        .args(["-f", "(ChatGPT|Codex)\\.app/Contents/MacOS/(ChatGPT|Codex)"])
-        .output()
+    if let Ok(output) = probe(Command::new("pgrep")
+        .args(["-f", "(ChatGPT|Codex)\\.app/Contents/MacOS/(ChatGPT|Codex)"]))
     {
         if output.status.success() {
             for line in String::from_utf8_lossy(&output.stdout).lines() {
@@ -1800,13 +1822,15 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
     }
 
     if pids.is_empty() {
-        let output = Command::new("ps")
-            .args(["-Eww", "-o", "pid=,command="])
-            .output();
-        let output = match output {
-            Ok(value) => value,
-            Err(_) => return result,
-        };
+        let output = probe(Command::new("ps")
+            .args(["-Eww", "-o", "pid=,command="]))
+            .map_err(|err| format!("读取 macOS Codex 进程列表失败: {err}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "读取 macOS Codex 进程列表失败: status={}",
+                output.status
+            ));
+        }
         let stdout = String::from_utf8_lossy(&output.stdout);
         for line in stdout.lines() {
             let line = line.trim();
@@ -1830,6 +1854,9 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
 
     pids.sort();
     pids.dedup();
+    if pids.is_empty() {
+        return Ok(Vec::new());
+    }
 
     // 受管实例的 `--user-data-dir` 一定在 `ps` 里，`CODEX_HOME` 未必。
     // 已知实例目录用于按哈希反查，但只在真的需要时才读实例存储：
@@ -1837,18 +1864,25 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
     let mut known_codex_homes: Option<Vec<String>> = None;
 
     for pid in pids {
-        let output = Command::new("ps")
-            .args(["-Eww", "-p", &pid.to_string(), "-o", "command="])
-            .output();
-        let output = match output {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
+        let output = probe(Command::new("ps")
+            .args(["-Eww", "-p", &pid.to_string(), "-o", "command="]))
+            .map_err(|err| format!("读取 macOS Codex 进程命令失败 (pid={pid}): {err}"))?;
         if !output.status.success() {
+            if !require_expected_path_first && is_pid_running(pid) {
+                return Err(format!(
+                    "无法读取运行中的 macOS Codex 进程命令 (pid={pid}, status={})",
+                    output.status
+                ));
+            }
             continue;
         }
         let cmdline = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if cmdline.is_empty() {
+            if !require_expected_path_first && is_pid_running(pid) {
+                return Err(format!(
+                    "读取运行中的 macOS Codex 进程命令为空 (pid={pid})"
+                ));
+            }
             continue;
         }
         let Some(hint) = codex_macos_profile_hint(&cmdline) else {
@@ -1874,10 +1908,26 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
         }
         result.push((pid, codex_home));
     }
-    filter_entries_by_expected_launch_path("Codex", result, expected_launch)
-        .into_iter()
-        .filter(|(pid, _)| is_pid_running(*pid))
-        .collect()
+    if result.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(expected_launch) = expected_launch else {
+        return Err(app_path_missing_error("codex"));
+    };
+    if !require_expected_path_first {
+        verify_unix_codex_candidates_have_exe(&result)?;
+    }
+    Ok(
+        filter_entries_by_expected_launch_path("Codex", result, Some(expected_launch))
+            .into_iter()
+            .filter(|(pid, _)| is_pid_running(*pid))
+            .collect(),
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
+    try_collect_codex_process_entries_unix(true).unwrap_or_default()
 }
 
 #[cfg(target_os = "macos")]
@@ -2710,24 +2760,34 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
 }
 
 #[cfg(target_os = "linux")]
-fn linux_process_env_value(pid: u32, key: &str) -> Option<String> {
-    let bytes = std::fs::read(format!("/proc/{}/environ", pid)).ok()?;
+fn try_linux_process_env_value(pid: u32, key: &str) -> Result<Option<String>, String> {
+    let bytes = match std::fs::read(format!("/proc/{}/environ", pid)) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(format!(
+                "无法读取 Linux Codex 进程环境变量 (pid={pid}): {err}"
+            ));
+        }
+    };
     let prefix = format!("{}=", key);
-    bytes.split(|byte| *byte == 0).find_map(|entry| {
+    Ok(bytes.split(|byte| *byte == 0).find_map(|entry| {
         let entry = String::from_utf8_lossy(entry);
         entry
             .strip_prefix(&prefix)
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string)
-    })
+    }))
 }
 
 #[cfg(target_os = "linux")]
-pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
+fn try_collect_codex_process_entries_unix(
+    require_expected_path_first: bool,
+) -> Result<Vec<(u32, Option<String>)>, String> {
     let expected_launch = resolve_expected_codex_launch_path_for_match();
-    if expected_launch.is_none() {
-        return Vec::new();
+    if require_expected_path_first && expected_launch.is_none() {
+        return Ok(Vec::new());
     }
 
     let mut system = System::new();
@@ -2763,13 +2823,35 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
         if is_helper_command_line(&lower) || lower.contains("crashpad_handler") {
             continue;
         }
-        entries.push((pid, linux_process_env_value(pid, "CODEX_HOME")));
+        let codex_home = match try_linux_process_env_value(pid, "CODEX_HOME") {
+            Ok(value) => value,
+            Err(_) if require_expected_path_first => None,
+            Err(err) if is_pid_running(pid) => return Err(err),
+            Err(_) => continue,
+        };
+        entries.push((pid, codex_home));
     }
 
-    filter_entries_by_expected_launch_path("Codex", entries, expected_launch)
-        .into_iter()
-        .filter(|(pid, _)| is_pid_running(*pid))
-        .collect()
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(expected_launch) = expected_launch else {
+        return Err(app_path_missing_error("codex"));
+    };
+    if !require_expected_path_first {
+        verify_unix_codex_candidates_have_exe(&entries)?;
+    }
+    Ok(
+        filter_entries_by_expected_launch_path("Codex", entries, Some(expected_launch))
+            .into_iter()
+            .filter(|(pid, _)| is_pid_running(*pid))
+            .collect(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
+    try_collect_codex_process_entries_unix(true).unwrap_or_default()
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]

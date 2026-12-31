@@ -75,15 +75,22 @@ static CODEX_SWITCH_CANCEL_REQUESTS: LazyLock<Mutex<HashSet<String>>> =
 static CODEX_AUTO_SWITCH_LAST_DEFER_KEY: LazyLock<Mutex<Option<String>>> =
     LazyLock::new(|| Mutex::new(None));
 
-fn log_codex_auto_switch_deferred(target_id: &str, reason: &str) {
+fn mark_codex_auto_switch_defer_key(target_id: &str, reason: &str) -> bool {
     let key = format!("{target_id}:{reason}");
     let mut last = CODEX_AUTO_SWITCH_LAST_DEFER_KEY
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     if last.as_deref() == Some(key.as_str()) {
-        return;
+        return false;
     }
     *last = Some(key);
+    true
+}
+
+fn log_codex_auto_switch_deferred(target_id: &str, reason: &str) {
+    if !mark_codex_auto_switch_defer_key(target_id, reason) {
+        return;
+    }
     logger::log_info(&format!(
         "[AutoSwitch][Codex] 自动切号暂缓: target_id={}, reason={}，{}秒后复检",
         target_id,
@@ -128,6 +135,7 @@ fn ensure_codex_switch_not_cancelled(account_id: &str) -> Result<(), String> {
 struct CodexSwitchProgressGuard {
     app: AppHandle,
     account_id: String,
+    retry_launch_after_switch: Option<bool>,
     completed: bool,
 }
 
@@ -136,13 +144,14 @@ impl Drop for CodexSwitchProgressGuard {
         if self.completed {
             return;
         }
-        let _ = self.app.emit(
-            "codex:switch-progress",
-            serde_json::json!({
-                "accountId": self.account_id,
-                "type": "error",
-            }),
-        );
+        let mut payload = serde_json::json!({
+            "accountId": self.account_id,
+            "type": "error",
+        });
+        if let Some(retry_launch) = self.retry_launch_after_switch {
+            payload["retryLaunchAfterSwitch"] = serde_json::Value::Bool(retry_launch);
+        }
+        let _ = self.app.emit("codex:switch-progress", payload);
     }
 }
 
@@ -831,14 +840,19 @@ fn default_switch_uses_requested_mode_before_saving_credentials() {
 async fn stop_default_codex_runtime_before_auth_commit(
     selected: Option<crate::modules::codex_app_injection::DesktopStop>,
     desktop: bool,
+    expected_desktop_pids: Option<Vec<u32>>,
 ) -> Result<(), String> {
     let codex_home = codex_account::get_codex_home();
     let instance = crate::commands::codex_instance::DEFAULT_INSTANCE_ID;
     if desktop {
         crate::modules::codex_app_injection::stop_for_profile(&codex_home);
-        tauri::async_runtime::spawn_blocking(|| process::close_codex_default(20))
+        if expected_desktop_pids.as_deref() != Some(&[][..]) {
+            tauri::async_runtime::spawn_blocking(move || {
+                process::close_codex_default_matching(expected_desktop_pids.as_deref(), 20)
+            })
             .await
             .map_err(|error| format!("停止 Codex 旧授权运行态后台任务失败: {}", error))??;
+        }
         crate::modules::codex_app_injection::record_after_desktop_stop(instance, selected).await;
         if let Err(error) = crate::modules::codex_instance::update_default_pid(None) {
             logger::log_warn(&format!(
@@ -1376,6 +1390,298 @@ fn auto_switch_profile_contention_defers_only_automatic_switches() {
     let _retry = acquire_codex_switch_lease(home.path(), true).unwrap();
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum SwitchRuntimePlan {
+    Manual { launch: bool },
+    AutoDesktopClosed,
+    AutoDesktopRunning { pids: Vec<u32> },
+    AutoCli { launch: bool },
+}
+
+impl SwitchRuntimePlan {
+    fn launch_after_switch(&self) -> bool {
+        match self {
+            Self::Manual { launch } | Self::AutoCli { launch } => *launch,
+            Self::AutoDesktopClosed => false,
+            Self::AutoDesktopRunning { .. } => true,
+        }
+    }
+
+    fn is_auto_desktop_closed(&self) -> bool {
+        matches!(self, Self::AutoDesktopClosed)
+    }
+
+    fn expected_auto_desktop_pids(&self) -> Option<&[u32]> {
+        match self {
+            Self::AutoDesktopClosed => Some(&[]),
+            Self::AutoDesktopRunning { pids } => Some(pids.as_slice()),
+            Self::Manual { .. } | Self::AutoCli { .. } => None,
+        }
+    }
+
+    fn retry_launch_after_switch(&self) -> Option<bool> {
+        match self {
+            Self::AutoDesktopClosed => Some(false),
+            Self::AutoDesktopRunning { .. } => Some(true),
+            Self::Manual { .. } | Self::AutoCli { .. } => None,
+        }
+    }
+}
+
+fn resolve_switch_runtime_plan<F>(
+    automatic: bool,
+    desktop: bool,
+    launch_override: Option<bool>,
+    configured_launch_on_switch: bool,
+    probe_default_desktop_pids: F,
+) -> Result<SwitchRuntimePlan, String>
+where
+    F: FnOnce() -> Result<Vec<u32>, String>,
+{
+    if !automatic {
+        return Ok(SwitchRuntimePlan::Manual {
+            launch: launch_override.unwrap_or(configured_launch_on_switch),
+        });
+    }
+    if !desktop {
+        return Ok(SwitchRuntimePlan::AutoCli {
+            launch: launch_override.unwrap_or(configured_launch_on_switch),
+        });
+    }
+    if let Some(launch) = launch_override {
+        return Ok(SwitchRuntimePlan::Manual { launch });
+    }
+    let mut pids = match probe_default_desktop_pids() {
+        Ok(pids) => pids,
+        Err(error) if error == "APP_PATH_NOT_FOUND:codex" => return Err(error),
+        Err(error) => {
+            logger::log_warn(&format!(
+                "[AutoSwitch][Codex] 探测默认桌面运行状态失败，暂缓自动切号: {error}"
+            ));
+            return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
+        }
+    };
+    pids.sort_unstable();
+    pids.dedup();
+    if pids.is_empty() {
+        Ok(SwitchRuntimePlan::AutoDesktopClosed)
+    } else {
+        Ok(SwitchRuntimePlan::AutoDesktopRunning { pids })
+    }
+}
+
+async fn resolve_switch_runtime_plan_async(
+    automatic: bool,
+    desktop: bool,
+    launch_override: Option<bool>,
+    configured_launch_on_switch: bool,
+) -> Result<SwitchRuntimePlan, String> {
+    let probed_pids = if automatic && desktop && launch_override.is_none() {
+        Some(
+            tauri::async_runtime::spawn_blocking(process::default_codex_desktop_pids)
+                .await
+                .map_err(|error| format!("探测 Codex 桌面运行状态后台任务失败: {error}"))
+                .and_then(|result| result),
+        )
+    } else {
+        None
+    };
+    resolve_switch_runtime_plan(
+        automatic,
+        desktop,
+        launch_override,
+        configured_launch_on_switch,
+        || probed_pids.unwrap_or_else(|| Ok(Vec::new())),
+    )
+}
+
+fn validate_auto_desktop_runtime_unchanged(
+    expected_pids: &[u32],
+    probed_pids: Result<Vec<u32>, String>,
+) -> Result<(), String> {
+    let mut current = match probed_pids {
+        Ok(pids) => pids,
+        Err(error) if error == "APP_PATH_NOT_FOUND:codex" => return Err(error),
+        Err(error) => {
+            logger::log_warn(&format!(
+                "[AutoSwitch][Codex] 切号前复核默认桌面运行状态失败，暂缓自动切号: {error}"
+            ));
+            return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
+        }
+    };
+    current.sort_unstable();
+    current.dedup();
+    if current.as_slice() != expected_pids {
+        logger::log_info(&format!(
+            "[AutoSwitch][Codex] 默认桌面运行状态发生变化 (expected={:?}, current={:?})，暂缓自动切号",
+            expected_pids, current
+        ));
+        return Err(CODEX_AUTO_SWITCH_SELECTION_CHANGED.to_string());
+    }
+    Ok(())
+}
+
+fn resolve_stopped_desktop_selection(
+    resume_selection: Option<crate::modules::codex_app_injection::DesktopStop>,
+    automatic: bool,
+    auto_desktop_closed: bool,
+) -> Option<crate::modules::codex_app_injection::DesktopStop> {
+    use crate::modules::codex_app_injection::DesktopStop;
+    match resume_selection {
+        Some(batch @ DesktopStop::AllRunning(_)) => Some(batch),
+        _ if auto_desktop_closed => None,
+        _ if automatic => Some(DesktopStop::Previous(None)),
+        other => other,
+    }
+}
+
+fn emit_codex_switch_error(
+    app: &AppHandle,
+    account_id: &str,
+    error: &str,
+    can_retry: bool,
+    retry_launch_after_switch: Option<bool>,
+) {
+    let mut payload = serde_json::json!({
+        "accountId": account_id,
+        "type": "error",
+        "error": error,
+        "canRetry": can_retry,
+    });
+    if let Some(retry_launch) = retry_launch_after_switch {
+        payload["retryLaunchAfterSwitch"] = serde_json::Value::Bool(retry_launch);
+    }
+    let _ = app.emit("codex:switch-progress", payload);
+}
+
+#[test]
+fn manual_launch_override_precedes_saved_preference() {
+    let cases = [
+        (false, None, false),
+        (true, None, true),
+        (false, Some(true), true),
+        (true, Some(true), true),
+        (false, Some(false), false),
+        (true, Some(false), false),
+    ];
+    for (configured, override_launch, expected) in cases {
+        let mut probed = false;
+        let plan = resolve_switch_runtime_plan(false, true, override_launch, configured, || {
+            probed = true;
+            Ok(vec![123])
+        })
+        .unwrap();
+        assert!(!probed);
+        assert_eq!(plan, SwitchRuntimePlan::Manual { launch: expected });
+        assert_eq!(plan.launch_after_switch(), expected);
+        assert!(!plan.is_auto_desktop_closed());
+        assert_eq!(plan.expected_auto_desktop_pids(), None);
+        assert_eq!(plan.retry_launch_after_switch(), None);
+    }
+}
+
+#[test]
+fn automatic_desktop_launch_follows_running_state() {
+    for configured in [false, true] {
+        let closed = resolve_switch_runtime_plan(true, true, None, configured, || Ok(vec![]))
+            .unwrap();
+        assert_eq!(closed, SwitchRuntimePlan::AutoDesktopClosed);
+        assert!(!closed.launch_after_switch());
+        assert!(closed.is_auto_desktop_closed());
+        assert_eq!(closed.expected_auto_desktop_pids(), Some(&[][..]));
+        assert_eq!(closed.retry_launch_after_switch(), Some(false));
+
+        let running =
+            resolve_switch_runtime_plan(true, true, None, configured, || Ok(vec![42, 10, 42]))
+                .unwrap();
+        assert_eq!(
+            running,
+            SwitchRuntimePlan::AutoDesktopRunning { pids: vec![10, 42] }
+        );
+        assert!(running.launch_after_switch());
+        assert!(!running.is_auto_desktop_closed());
+        assert_eq!(running.expected_auto_desktop_pids(), Some(&[10, 42][..]));
+        assert_eq!(running.retry_launch_after_switch(), Some(true));
+    }
+}
+
+#[test]
+fn automatic_cli_preserves_existing_launch_policy() {
+    for configured in [false, true] {
+        let mut probed = false;
+        let plan = resolve_switch_runtime_plan(true, false, None, configured, || {
+            probed = true;
+            Ok(vec![])
+        })
+        .unwrap();
+        assert!(!probed);
+        assert_eq!(plan, SwitchRuntimePlan::AutoCli { launch: configured });
+        assert_eq!(plan.launch_after_switch(), configured);
+        assert!(!plan.is_auto_desktop_closed());
+        assert_eq!(plan.retry_launch_after_switch(), None);
+    }
+}
+
+#[test]
+fn automatic_runtime_plan_defers_on_probe_failure_and_propagates_missing_path() {
+    let deferred = resolve_switch_runtime_plan(true, true, None, false, || {
+        Err("probe timeout".to_string())
+    })
+    .unwrap_err();
+    assert_eq!(deferred, CODEX_AUTO_SWITCH_WAITING_FOR_IDLE);
+    assert!(is_deferred_auto_switch(&deferred));
+
+    let missing = resolve_switch_runtime_plan(true, true, None, false, || {
+        Err("APP_PATH_NOT_FOUND:codex".to_string())
+    })
+    .unwrap_err();
+    assert_eq!(missing, "APP_PATH_NOT_FOUND:codex");
+    assert!(!is_deferred_auto_switch(&missing));
+}
+
+#[test]
+fn automatic_desktop_recheck_defers_on_state_or_pid_change() {
+    assert!(validate_auto_desktop_runtime_unchanged(&[], Ok(vec![])).is_ok());
+    assert!(validate_auto_desktop_runtime_unchanged(&[10, 42], Ok(vec![42, 10, 42])).is_ok());
+
+    for (expected, current) in [
+        (&[][..], vec![100]),
+        (&[100][..], vec![]),
+        (&[100][..], vec![200]),
+    ] {
+        let err = validate_auto_desktop_runtime_unchanged(expected, Ok(current)).unwrap_err();
+        assert_eq!(err, CODEX_AUTO_SWITCH_SELECTION_CHANGED);
+        assert!(is_deferred_auto_switch(&err));
+    }
+
+    let probe_err =
+        validate_auto_desktop_runtime_unchanged(&[100], Err("transient error".into())).unwrap_err();
+    assert_eq!(probe_err, CODEX_AUTO_SWITCH_WAITING_FOR_IDLE);
+    assert!(is_deferred_auto_switch(&probe_err));
+
+    let path_err = validate_auto_desktop_runtime_unchanged(
+        &[100],
+        Err("APP_PATH_NOT_FOUND:codex".into()),
+    )
+    .unwrap_err();
+    assert_eq!(path_err, "APP_PATH_NOT_FOUND:codex");
+}
+
+#[test]
+fn automatic_closed_stopped_selection_preserves_saved_session() {
+    use crate::modules::codex_app_injection::DesktopStop;
+    assert!(resolve_stopped_desktop_selection(None, true, true).is_none());
+    assert!(matches!(
+        resolve_stopped_desktop_selection(None, true, false),
+        Some(DesktopStop::Previous(None))
+    ));
+    let thread = uuid::Uuid::new_v4();
+    assert!(matches!(
+        resolve_stopped_desktop_selection(Some(DesktopStop::Previous(Some(thread))), false, false),
+        Some(DesktopStop::Previous(Some(saved))) if saved == thread
+    ));
+}
+
 /// Credential preparation must finish before the current runtime or routing is changed.
 async fn switch_codex_account_internal(
     app: AppHandle,
@@ -1394,11 +1700,25 @@ async fn switch_codex_account_internal(
     if let Some(plan) = automatic.as_ref() {
         require_current_auto_switch_selection(&plan.selection)?;
     }
+    let user_config = config::get_user_config();
+    let default_settings = crate::modules::codex_instance::load_default_settings()?;
+    let desktop = default_switch_uses_desktop(launch_mode.as_ref(), &default_settings.launch_mode);
+    let is_automatic = automatic.is_some();
+    let runtime_plan = resolve_switch_runtime_plan_async(
+        is_automatic,
+        desktop,
+        launch_after_switch,
+        user_config.codex_launch_on_switch,
+    )
+    .await?;
+    let launch_after_switch = runtime_plan.launch_after_switch();
+    let retry_launch_after_switch = runtime_plan.retry_launch_after_switch();
     clear_codex_switch_cancel(&account_id);
     let previous_provider = codex_session_visibility::read_target_provider(&codex_home).ok();
     let mut progress_guard = CodexSwitchProgressGuard {
         app: app.clone(),
         account_id: account_id.clone(),
+        retry_launch_after_switch,
         completed: false,
     };
     emit_codex_switch_step(
@@ -1435,12 +1755,8 @@ async fn switch_codex_account_internal(
     let credentials_need_refresh =
         !is_reauth_handoff && is_oauth_account && access_token_refresh_due;
     let initial_token_generation = initial_account.token_generation;
-    let user_config = config::get_user_config();
-    let launch_after_switch = launch_after_switch.unwrap_or(user_config.codex_launch_on_switch);
     // Country policy gates the desktop switch itself, including switches that
     // do not auto-launch. Do not mutate routing or refresh credentials first.
-    let default_settings = crate::modules::codex_instance::load_default_settings()?;
-    let desktop = default_switch_uses_desktop(launch_mode.as_ref(), &default_settings.launch_mode);
     let disable_routing = !is_oauth_account || !desktop;
     let routing_update = model_routing.filter(|_| !disable_routing)
         .map(|routing| codex_local_access::validate_mixed_model_routing_config(Some(&account_id), &routing))
@@ -1464,9 +1780,7 @@ async fn switch_codex_account_internal(
             }
             Ok::<(), String>(())
         }.await {
-            let _ = app.emit("codex:switch-progress", serde_json::json!({
-                "accountId": account_id, "type": "error", "error": error, "canRetry": true,
-            }));
+            emit_codex_switch_error(&app, &account_id, &error, true, retry_launch_after_switch);
             progress_guard.completed = true;
             return Err(error);
         }
@@ -1543,6 +1857,8 @@ async fn switch_codex_account_internal(
     let mut commit_started = false;
     let committing = &mut commit_started;
     let repair_capture_profile = (launch_after_switch && desktop).then(|| codex_home.clone());
+    let before_commit_plan = runtime_plan.clone();
+    let before_commit_launch_mode = launch_mode.clone();
     let before_commit = move || {
         let step_app = step_app.clone();
         let step_account_id = step_account_id.clone();
@@ -1550,14 +1866,18 @@ async fn switch_codex_account_internal(
             use crate::modules::codex_app_injection::DesktopStop;
             let recovery_since = automatic.as_ref().and_then(|plan| plan.recovery_since);
             let recover_active = recovery_since.is_some();
-            let retry = active_switch::take_retry(&step_account_id);
-            let mut resume_selection = if desktop && !recover_active {
-                crate::modules::codex_app_injection::capture_before_desktop_stop(
-                    crate::commands::codex_instance::DEFAULT_INSTANCE_ID,
-                ).await
-            } else {
-                None
-            };
+            let retry_can_launch =
+                automatic.is_none() && desktop && launch_after_switch && active_switch::enabled();
+            let retry = active_switch::take_retry_for_switch(&step_account_id, retry_can_launch);
+            let mut resume_selection =
+                if desktop && !recover_active && !before_commit_plan.is_auto_desktop_closed() {
+                    crate::modules::codex_app_injection::capture_before_desktop_stop(
+                        crate::commands::codex_instance::DEFAULT_INSTANCE_ID,
+                    )
+                    .await
+                } else {
+                    None
+                };
             if automatic.is_none() || recover_active {
                 if let Some(profile) = repair_capture_profile {
                     let thread = match resume_selection.as_ref().and_then(DesktopStop::selected) {
@@ -1575,14 +1895,12 @@ async fn switch_codex_account_internal(
                     });
                 }
             }
-            if automatic.is_none() && desktop && launch_after_switch && active_switch::enabled() {
-                if let Some(batch) = retry {
-                    // Never apply a failed switch snapshot to a newly running desktop.
-                    if tauri::async_runtime::spawn_blocking(|| process::resolve_codex_pid(None, None))
-                        .await.map_err(|e| e.to_string())?.is_none() {
-                        selected_desktop_thread_out.get_or_insert_with(Default::default)
-                            .active_recovery = Some(batch);
-                    }
+            if let Some(batch) = retry {
+                // Never apply a failed switch snapshot to a newly running desktop.
+                if tauri::async_runtime::spawn_blocking(|| process::resolve_codex_pid(None, None))
+                    .await.map_err(|e| e.to_string())?.is_none() {
+                    selected_desktop_thread_out.get_or_insert_with(Default::default)
+                        .active_recovery = Some(batch);
                 }
             }
             if let Some(plan) = automatic.as_ref() {
@@ -1600,7 +1918,7 @@ async fn switch_codex_account_internal(
                             .get_or_insert_with(Default::default)
                             .active_recovery = Some(recovery);
                     }
-                } else if launch_after_switch {
+                } else if desktop && launch_after_switch {
                     let thread = match resume_selection.as_ref() {
                         Some(selection) => selection.selected(),
                         None => crate::modules::codex_app_injection::capture_default_desktop_thread().await,
@@ -1668,16 +1986,44 @@ async fn switch_codex_account_internal(
                 44,
                 serde_json::json!({}),
             );
-            let mut stopped_selection = match resume_selection {
-                Some(batch @ DesktopStop::AllRunning(_)) => Some(batch),
-                _ if automatic.is_some() => Some(DesktopStop::Previous(None)),
-                other => other,
-            };
+            let mut stopped_selection = resolve_stopped_desktop_selection(
+                resume_selection,
+                automatic.is_some(),
+                before_commit_plan.is_auto_desktop_closed(),
+            );
             ensure_codex_switch_not_cancelled(&step_account_id)?;
             if desktop && automatic.is_some()
                 && !crate::modules::codex_app_injection::desktop_composers_clear().await
             {
                 return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
+            }
+            if automatic.is_some() {
+                let current_mode = tauri::async_runtime::spawn_blocking(|| {
+                    crate::modules::codex_instance::load_default_settings().map(|s| s.launch_mode)
+                })
+                .await
+                .map_err(|error| format!("读取 Codex 默认启动模式失败: {error}"))
+                .and_then(|result| result);
+                match current_mode {
+                    Ok(mode)
+                        if default_switch_uses_desktop(before_commit_launch_mode.as_ref(), &mode)
+                            == desktop => {}
+                    Ok(_) => return Err(CODEX_AUTO_SWITCH_SELECTION_CHANGED.to_string()),
+                    Err(error) => {
+                        logger::log_warn(&format!(
+                            "[AutoSwitch][Codex] 切号前复核默认启动模式失败，暂缓自动切号: {error}"
+                        ));
+                        return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
+                    }
+                }
+                if let Some(expected_pids) = before_commit_plan.expected_auto_desktop_pids() {
+                    let current_pids =
+                        tauri::async_runtime::spawn_blocking(process::default_codex_desktop_pids)
+                            .await
+                            .map_err(|error| format!("复核 Codex 桌面运行状态失败: {error}"))
+                            .and_then(|result| result);
+                    validate_auto_desktop_runtime_unchanged(expected_pids, current_pids)?;
+                }
             }
             let recovery = selected_desktop_thread_out
                 .as_mut()
@@ -1686,7 +2032,14 @@ async fn switch_codex_account_internal(
             if let Some(DesktopStop::AllRunning(Some(batch))) = stopped_selection.as_mut() {
                 batch.stop.start = stop_started;
             }
-            stop_default_codex_runtime_before_auth_commit(stopped_selection, desktop).await?;
+            stop_default_codex_runtime_before_auth_commit(
+                stopped_selection,
+                desktop,
+                before_commit_plan
+                    .expected_auto_desktop_pids()
+                    .map(|pids| pids.to_vec()),
+            )
+            .await?;
             if let Some(recovery) = recovery.filter(|_| recover_active) {
                 recovery.stop.start = stop_started;
                 recovery.stop.end = now_unix_seconds();
@@ -1751,10 +2104,7 @@ async fn switch_codex_account_internal(
             &default_bind_account_id, launch_mode, disable_routing,
             routing_update.map(|routing| (&default_settings.model_routing, routing)),
         ) {
-            let _ = app.emit("codex:switch-progress", serde_json::json!({
-                "accountId": account_id, "type": "error", "error": error,
-                "canRetry": true,
-            }));
+            emit_codex_switch_error(&app, &account_id, &error, true, retry_launch_after_switch);
             progress_guard.completed = true;
             return Err(error);
         }
@@ -1778,14 +2128,12 @@ async fn switch_codex_account_internal(
                 oauth_id.as_deref().unwrap_or(&account_id), error,
             );
             let auth_failure = formatted_error.starts_with("CODEX_SWITCH_AUTH_REQUIRED:");
-            let _ = app.emit(
-                "codex:switch-progress",
-                serde_json::json!({
-                    "accountId": account_id,
-                    "type": "error",
-                    "error": formatted_error,
-                    "canRetry": !auth_failure,
-                }),
+            emit_codex_switch_error(
+                &app,
+                &account_id,
+                &formatted_error,
+                !auth_failure,
+                retry_launch_after_switch,
             );
             progress_guard.completed = true;
             return Err(formatted_error);
@@ -1925,7 +2273,7 @@ async fn switch_codex_account_internal(
             "startClient",
             "running",
             86,
-            serde_json::json!({}),
+            serde_json::json!({ "handoffToInstanceLaunch": true }),
         );
         let launch_started = Instant::now();
         #[cfg(target_os = "macos")]
@@ -1985,18 +2333,26 @@ async fn switch_codex_account_internal(
         ));
         if let Some(error) = launch_error {
             let auth_failure = error.starts_with("CODEX_SWITCH_AUTH_REQUIRED:");
-            let _ = app.emit(
-                "codex:switch-progress",
-                serde_json::json!({
-                    "accountId": account_id,
-                    "type": "error",
-                    "error": error.clone(),
-                    "canRetry": !auth_failure,
-                }),
+            emit_codex_switch_error(
+                &app,
+                &account_id,
+                &error,
+                !auth_failure,
+                retry_launch_after_switch,
             );
             progress_guard.completed = true;
             return Err(error);
         }
+    } else if runtime_plan.is_auto_desktop_closed() {
+        logger::log_info("自动切号前 Codex 桌面端未运行，仅更新凭证并保持关闭");
+        emit_codex_switch_step(
+            &app,
+            &account_id,
+            "startClient",
+            "skipped",
+            96,
+            serde_json::json!({ "desktopWasClosed": true }),
+        );
     } else {
         logger::log_info("已关闭切换 Codex 时自动启动 Codex App");
         emit_codex_switch_step(
@@ -2146,6 +2502,30 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
     match selection {
         Ok(Some(selection)) => match active_switch::check(app, &selection).await {
             Err("switch_cancelled") => {}
+            Err("APP_PATH_NOT_FOUND:codex") => {
+                if mark_codex_auto_switch_defer_key(
+                    &selection.target_id,
+                    "APP_PATH_NOT_FOUND:codex",
+                ) {
+                    logger::log_warn(&format!(
+                        "[AutoSwitch][Codex] 自动切号缺少 Codex 应用路径，已触发路径恢复: target_id={}",
+                        selection.target_id
+                    ));
+                    let args = serde_json::json!({
+                        "accountId": selection.target_id,
+                        "automaticRetry": CodexAutomaticRetry::new(&selection),
+                        "launchAfterSwitch": true,
+                    });
+                    if let Some(payload) = codex_path_recovery_payload(
+                        "switch_codex_account",
+                        args,
+                        None,
+                        "APP_PATH_NOT_FOUND:codex",
+                    ) {
+                        let _ = app.emit("app:path_missing", payload);
+                    }
+                }
+            }
             Err(reason) => {
                 log_codex_auto_switch_deferred(&selection.target_id, reason);
                 schedule_codex_auto_switch_recheck(app);

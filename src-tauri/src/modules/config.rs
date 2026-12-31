@@ -1825,9 +1825,7 @@ pub(crate) fn global_proxy_applies(config: &UserConfig, platform: Option<&str>) 
 
 impl UserConfig {
     pub(crate) fn allows_codex_active_switch(&self) -> bool {
-        self.codex_auto_switch_enabled
-            && self.codex_auto_switch_while_running
-            && self.codex_launch_on_switch
+        self.codex_auto_switch_enabled && self.codex_auto_switch_while_running
     }
 
     pub(crate) fn platform_proxy_override(&self, platform: &str) -> Option<&PlatformProxyConfig> {

@@ -172,9 +172,16 @@ pub(super) fn remember_failure(account: String, snapshot: Interrupted) {
     *FAILED_LAUNCH.lock().unwrap_or_else(|p| p.into_inner()) = Some((account, snapshot));
 }
 
-pub(super) fn take_retry(account: &str) -> Option<Interrupted> {
-    FAILED_LAUNCH.lock().unwrap_or_else(|p| p.into_inner()).take()
-        .filter(|(id, _)| id == account).map(|(_, batch)| batch)
+pub(super) fn take_retry_for_switch(account: &str, can_launch: bool) -> Option<Interrupted> {
+    let mut slot = FAILED_LAUNCH.lock().unwrap_or_else(|p| p.into_inner());
+    if !slot.as_ref().is_some_and(|(id, _)| id == account) {
+        *slot = None;
+        return None;
+    }
+    if !can_launch {
+        return None;
+    }
+    slot.take().map(|(_, batch)| batch)
 }
 
 #[test]
@@ -184,9 +191,13 @@ fn interrupted_batch_is_single_use_and_bound_to_the_replacement_account() {
         stop: codex_session_resume::StopWindow { start: 4, end: 5, quota_since: Some(2) },
     };
     remember_failure("target".into(), batch.clone());
-    assert!(take_retry("another").is_none());
-    assert!(take_retry("target").is_none());
+    assert!(take_retry_for_switch("target", false).is_none());
+    assert_eq!(take_retry_for_switch("target", true).unwrap().stop.end, 5);
+    assert!(take_retry_for_switch("target", true).is_none());
+    remember_failure("target".into(), batch.clone());
+    assert!(take_retry_for_switch("another", false).is_none());
+    assert!(take_retry_for_switch("target", true).is_none());
     remember_failure("target".into(), batch);
-    assert_eq!(take_retry("target").unwrap().stop.end, 5);
-    assert!(take_retry("target").is_none());
+    assert!(take_retry_for_switch("another", true).is_none());
+    assert!(take_retry_for_switch("target", true).is_none());
 }

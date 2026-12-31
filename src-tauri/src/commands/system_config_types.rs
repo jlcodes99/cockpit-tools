@@ -1771,7 +1771,7 @@ fn codex_auto_switch_while_running_is_opt_in_and_patchable() {
         assert_eq!(config.codex_auto_switch_while_running, enabled);
         assert!(config.codex_auto_switch_enabled);
         config.codex_launch_on_switch = false;
-        assert!(!config.allows_codex_active_switch());
+        assert_eq!(config.allows_codex_active_switch(), enabled);
         config.codex_launch_on_switch = true;
         assert_eq!(config.allows_codex_active_switch(), enabled);
         config.codex_auto_switch_enabled = false;
