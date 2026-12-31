@@ -121,6 +121,7 @@ export function CodebuddyCnAccountsPage() {
   const [probeOpen, setProbeOpen] = useState(false);
   const [probeVersion, setProbeVersion] = useState(0);
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null);
+  const [reauthTarget, setReauthTarget] = useState<CodebuddyAccount | null>(null);
   // 注入结果用内联提示（与页面其他 role="status" 提示同一视觉语言），不用全局浮层。
   const [injectNotice, setInjectNotice] = useState<string | null>(null);
 
@@ -196,7 +197,8 @@ export function CodebuddyCnAccountsPage() {
     },
     oauthService: {
       startLogin: codebuddyCnService.startCodebuddyCnOAuthLogin,
-      completeLogin: codebuddyCnService.completeCodebuddyCnOAuthLogin,
+      completeLogin: (loginId) =>
+        codebuddyCnService.completeCodebuddyCnOAuthLogin(loginId, reauthTarget?.id),
       cancelLogin: codebuddyCnService.cancelCodebuddyCnOAuthLogin,
     },
     secondaryOauth: codebuddyCnWxideOauthService,
@@ -212,6 +214,10 @@ export function CodebuddyCnAccountsPage() {
       (account) => account.id === accountId && account.status === 'expired',
     ),
   });
+
+  useEffect(() => {
+    if (!page.showAddModal) setReauthTarget(null);
+  }, [page.showAddModal]);
 
   const launchAccount = store.accounts.find((account) => account.id === launchAccountId);
   const launchPlan = launchAccount && getCodebuddySuitePlanBadge('codebuddy_cn', launchAccount);
@@ -244,6 +250,13 @@ export function CodebuddyCnAccountsPage() {
   >(
     () => ({
       ...codebuddyCnPlatformConfig,
+      allowOauthRestartOnError: !!reauthTarget,
+      reauthorizingAccount: reauthTarget,
+      onReauthorize: (account) => {
+        page.setMessage(null);
+        setReauthTarget(account);
+        page.openAddModal('oauth');
+      },
       // 与 WorkBuddy 一致：用「总剩余额度 + 分组明细」的新版概览替换平铺资源包列表
       renderQuotaSummary: (account, variant) => {
         const groups = getCodebuddyQuotaCategoryGroups(
@@ -269,7 +282,7 @@ export function CodebuddyCnAccountsPage() {
       ),
       renderCardNotice: (account) => <WorkbuddyProbeNotice accountId={account.id} />,
     }),
-    [page.t, probeVersion],
+    [page.t, page.setMessage, page.openAddModal, probeVersion, reauthTarget],
   );
 
   return (
