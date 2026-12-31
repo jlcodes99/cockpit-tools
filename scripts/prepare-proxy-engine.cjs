@@ -23,7 +23,11 @@ async function main() {
   fs.mkdirSync(output, { recursive: true });
   const extension = manifest.assets[target].file.endsWith('.zip') ? 'zip' : 'gz';
   if (extension === 'zip') {
-    execFileSync('unzip', ['-q', archive, '-d', output], { stdio: 'inherit' });
+    if (process.platform === 'win32') {
+      execFileSync('tar', ['-xf', archive, '-C', output], { stdio: 'inherit' });
+    } else {
+      execFileSync('unzip', ['-q', archive, '-d', output], { stdio: 'inherit' });
+    }
   } else {
     await pipeline(fs.createReadStream(archive), createGunzip(), fs.createWriteStream(path.join(output, 'mihomo'), { mode: 0o700 }));
   }
