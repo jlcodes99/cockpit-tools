@@ -578,6 +578,8 @@
     "activeFilters": "Filtry · {{count}}",
     "commonSettings": "Częste ustawienia",
     "automation": {
+      "invalidImportFile": "Plik nr {{n}} musi być zwykłym plikiem z prawem odczytu.",
+      "importErrors": "Część importu się nie powiodła. Przed ponowną próbą sprawdź podsumowanie.",
       "invalidPlatform": "Nieznana platforma konta. Polecenie cockpit-cli account platforms wyświetla obsługiwane identyfikatory.",
       "hostUnavailable": "Uruchom aplikację Cockpit Tools z tym katalogiem danych i spróbuj ponownie.",
       "responseTimeout": "Cockpit Tools nie odpowiedział w wyznaczonym czasie. Sprawdź bieżący stan przed ponowieniem zmiany.",

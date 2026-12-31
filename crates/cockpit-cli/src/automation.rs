@@ -2,7 +2,7 @@ use anyhow::{anyhow, Context};
 use clap::{Subcommand, ValueEnum};
 use cockpit_core::modules::{
     automation_protocol::{
-        AccountPlatform, Operation, Outcome, PelicanProviderTarget, Reply, Request,
+        AccountPlatform, CodexAccountImport, Operation, Outcome, PelicanProviderTarget, Reply, Request,
         CODEBUDDY_CN_CLI_TARGET, CODEX_ACCOUNT_PIN_FEATURE, REQUEST_TYPE, RESPONSE_TYPE, VERSION,
     },
     config, i18n,
@@ -45,6 +45,24 @@ pub enum AccountCommand {
     },
     /// Show the bound account and runtime state of the default Codex instance
     CodexStatus,
+    /// Import local Codex account files without contacting providers
+    Import {
+        /// Local account files (repeat --file or specify several paths)
+        #[arg(long = "file", required = true, num_args = 1.., value_name = "PATH")]
+        file_paths: Vec<String>,
+        /// Skip online checks (always enabled)
+        #[arg(long, default_value_t = true)]
+        no_check: bool,
+        /// Existing group ID or unique group name
+        #[arg(long)]
+        group: Option<String>,
+        /// Tag to add (repeat for multiple tags)
+        #[arg(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
+        /// Bind a proxy without testing connectivity
+        #[arg(long, value_name = "URL")]
+        proxy: Option<String>,
+    },
     /// Add or remove tags on saved Codex accounts
     Tags {
         #[arg(required = true, value_name = "ACCOUNT_ID")]
@@ -470,10 +488,30 @@ pub(super) async fn switch_provider(account_id: &str) -> anyhow::Result<()> {
 }
 
 pub async fn run_account(command: AccountCommand, json: bool) -> anyhow::Result<()> {
-    print_outcome(
-        call_account(command).await.map_err(|error| error.detail)?,
-        json,
-    )
+    let importing = matches!(command, AccountCommand::Import { .. });
+    let result = call_account(command).await;
+    if importing && json {
+        let code = match &result {
+            Err(error) => Some(error.code),
+            Ok(Outcome::Error { code, .. }) => Some(code.as_str()),
+            Ok(Outcome::Ok { .. }) => None,
+        };
+        if let Some(code) = code {
+            println!(
+                "{}",
+                json!({"imported": [], "skipped": [], "errors": [{"code": code}]})
+            );
+        }
+    }
+    let outcome = result.map_err(|error| error.detail)?;
+    let partial = importing
+        && matches!(&outcome, Outcome::Ok { data }
+        if data["errors"].as_array().is_some_and(|errors| !errors.is_empty()));
+    print_outcome(outcome, json)?;
+    if partial {
+        return Err(anyhow!(message("common.automation.importErrors")));
+    }
+    Ok(())
 }
 
 pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, RequestError> {
@@ -558,6 +596,38 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
             account_id,
         },
         AccountCommand::CodexStatus => Operation::CodexDefaultStatus,
+        AccountCommand::Import {
+            mut file_paths,
+            no_check,
+            group,
+            tags,
+            proxy,
+        } => {
+            for (index, file) in file_paths.iter_mut().enumerate() {
+                let invalid = || {
+                    RequestError::new(
+                        "invalid_file",
+                        anyhow!(i18n::translate(
+                            &config::get_user_config().language,
+                            "common.automation.invalidImportFile",
+                            &[("n", &(index + 1).to_string())],
+                        )),
+                    )
+                };
+                let path = std::path::absolute(&*file).map_err(|_| invalid())?;
+                if !path.is_file() || std::fs::File::open(&path).is_err() {
+                    return Err(invalid());
+                }
+                *file = path.into_os_string().into_string().map_err(|_| invalid())?;
+            }
+            Operation::CodexAccountImport(CodexAccountImport {
+                file_paths,
+                no_check,
+                group,
+                tags,
+                proxy,
+            })
+        }
         AccountCommand::Tags {
             account_ids,
             add,
@@ -824,4 +894,67 @@ async fn request_with_feature(
     .await
     .with_context(|| message("common.automation.responseTimeout"))
     .map_err(|error| RequestError::new("response_timeout", error))?
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+    use crate::{Cli, Commands};
+    use clap::Parser;
+
+    #[test]
+    fn parses_codex_import_options_and_defaults_to_local_only() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["cockpit-cli", "account", "import"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["--file"]).is_err());
+        assert!(parse(&["--file", "one", "--check"]).is_err());
+        assert!(parse(&["--file", "one", "--platform", "cursor"]).is_err());
+        let single = parse(&["--file", "one"]).unwrap();
+        assert!(matches!(single.command, Some(Commands::Account {
+            command: AccountCommand::Import { file_paths, no_check: true, .. },
+        }) if file_paths == ["one"]));
+        let cli = parse(&[
+            "--file",
+            "one",
+            "two",
+            "--file",
+            "three",
+            "--no-check",
+            "--group",
+            "team",
+            "--tag",
+            "a",
+            "--tag",
+            "b",
+            "--proxy",
+            "https://proxy.invalid",
+            "--json",
+        ])
+        .unwrap();
+        assert!(cli.json);
+        let Some(Commands::Account {
+            command:
+                AccountCommand::Import {
+                    file_paths,
+                    no_check,
+                    group,
+                    tags,
+                    proxy,
+                },
+        }) = cli.command
+        else {
+            panic!("expected account import")
+        };
+        assert_eq!(file_paths, ["one", "two", "three"]);
+        assert!(no_check);
+        assert_eq!(group.as_deref(), Some("team"));
+        assert_eq!(tags, ["a", "b"]);
+        assert_eq!(proxy.as_deref(), Some("https://proxy.invalid"));
+    }
 }

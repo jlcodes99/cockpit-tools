@@ -4,7 +4,7 @@ fn fixture(workspace: &str, user: &str, org: &str, generation: &str) -> CodexTok
     fixture_with_email("same@example.invalid", workspace, user, org, generation)
 }
 
-fn fixture_with_email(
+pub(crate) fn fixture_with_email(
     email: &str,
     workspace: &str,
     user: &str,

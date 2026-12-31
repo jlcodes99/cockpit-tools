@@ -33,12 +33,361 @@ pub(crate) fn clear_workbuddy_codex_quota(original: &CodexAccount) -> Result<(),
 
 /// 从本地文件导入 Codex 账号（支持多种 JSON 格式）
 pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImportResult, String> {
+    import_from_files_with_mode(file_paths, FileImportMode::Desktop).await
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum FileImportMode<'a> {
+    Desktop,
+    Offline { proxy: Option<&'a str> },
+}
+
+/// 离线导入的结构化失败码（由自动化层映射为小写公开错误码）。
+pub(crate) const OFFLINE_IMPORT_DISK_FULL: &str = "DISK_FULL";
+pub(crate) const OFFLINE_IMPORT_NOT_PROCESSED: &str = "NOT_PROCESSED_DISK_FULL";
+pub(crate) const OFFLINE_IMPORT_PLAN_SAVE_FAILED: &str = "PLAN_TYPE_SAVE_FAILED";
+pub(crate) const OFFLINE_IMPORT_METADATA_FAILED: &str = "METADATA_SAVE_FAILED";
+
+/// 离线导入的单条记录，按 (文件序号, 记录序号) 的原输入顺序排队。
+struct OfflineImportRecord {
+    source: String,
+    auth_file_plan_type: Option<String>,
+    payload: serde_json::Value,
+}
+
+// The credential upsert already committed. Merge only the imported metadata
+// with the latest record while holding the same write lock as quota updates.
+fn merge_offline_fields(
+    current: &mut CodexAccount,
+    value: &serde_json::Value,
+    plan: Option<String>,
+) -> bool {
+    let mut changed = false;
+    if current.is_api_key_auth() {
+        apply_api_key_import_metadata(current, value);
+        changed = true;
+    } else if !current.is_agent_identity_auth() {
+        if normalize_codex_session_value(value, 0).is_some()
+            && current.token_source_mode != CODEX_TOKEN_SOURCE_WEB_SESSION
+        {
+            current.token_source_mode = CODEX_TOKEN_SOURCE_WEB_SESSION.into();
+            changed = true;
+        }
+        changed |= apply_account_note_update_if_present(current, codex_account_note_update_from_value(value));
+    }
+    changed |= apply_portable_account_metadata(current, &CodexPortableAccountMetadata::from_value(value));
+    changed | apply_auth_file_plan_type(current, plan)
+}
+
+fn save_offline_fields(
+    account: &mut CodexAccount,
+    value: &serde_json::Value,
+    plan: Option<String>,
+) -> Result<(), String> {
+    let _guard = CODEX_ACCOUNT_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
+    let mut current = load_account_checked(&account.id)?
+        .filter(|latest| latest.id == account.id && quota_request_identity_matches(latest, account))
+        .ok_or("CODEX_STALE_ACCOUNT")?;
+    let old_plan = (current.plan_type.clone(), current.subscription_active_until.clone());
+    if merge_offline_fields(&mut current, value, plan) {
+        save_account_with_tombstone_guard(&current)?;
+    }
+    *account = current;
+    if old_plan.0 != account.plan_type || old_plan.1 != account.subscription_active_until {
+        update_account_plan_type_in_index(&account.id, &account.plan_type, &account.subscription_active_until)?;
+    }
+    Ok(())
+}
+
+fn offline_import_failure(source: String, error: impl Into<String>) -> CodexFileImportFailure {
+    CodexFileImportFailure {
+        email: String::new(),
+        error: error.into(),
+        source: Some(source),
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static FILE_IMPORT_PROGRESS_EVENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn file_import_progress_event_count() -> usize {
+    FILE_IMPORT_PROGRESS_EVENTS.with(std::cell::Cell::get)
+}
+
+/// 桌面文件导入进度事件；离线 CLI 导入不发射该桌面 UI 事件。
+fn emit_file_import_progress(current: usize, total: usize, label: &str) {
+    #[cfg(test)]
+    FILE_IMPORT_PROGRESS_EVENTS.with(|count| count.set(count.get() + 1));
+    if let Some(app_handle) = crate::get_app_handle() {
+        use tauri::Emitter;
+        let _ = app_handle.emit(
+            "codex:file-import-progress",
+            serde_json::json!({
+                "current": current,
+                "total": total,
+                "email": label,
+            }),
+        );
+    }
+}
+
+/// 按输入顺序逐条落盘离线记录。任何写入失败都不会丢弃已落盘账号的汇总：
+/// 套餐类型补写失败时保留账号并记录失败；磁盘满时当前与剩余记录逐条记入失败。
+async fn import_offline_records<I, F, S>(
+    records: Vec<OfflineImportRecord>,
+    mut import: I,
+    mut save: S,
+) -> CodexFileImportResult
+where
+    I: FnMut(serde_json::Value) -> F,
+    F: std::future::Future<Output = Result<Option<CodexAccount>, String>>,
+    S: FnMut(&mut CodexAccount, &serde_json::Value, Option<String>) -> Result<(), String>,
+{
+    let mut imported = Vec::new();
+    let mut failed = Vec::new();
+    let mut records = records.into_iter();
+    while let Some(record) = records.next() {
+        let OfflineImportRecord {
+            source,
+            auth_file_plan_type,
+            payload,
+        } = record;
+        let disk_full_error = match import(payload.clone()).await {
+            Ok(Some(mut account)) => {
+                let kind = if auth_file_plan_type.is_some() && !account.is_api_key_auth() {
+                    OFFLINE_IMPORT_PLAN_SAVE_FAILED
+                } else {
+                    OFFLINE_IMPORT_METADATA_FAILED
+                };
+                let saved = save(&mut account, &payload, auth_file_plan_type);
+                imported.push(account);
+                match saved {
+                    Ok(()) => continue,
+                    Err(error) if is_disk_full_error_message(&error) => error,
+                    Err(_) => {
+                        logger::log_error(&format!("[Codex Import] source={source} error={kind}"));
+                        failed.push(offline_import_failure(source, kind));
+                        continue;
+                    }
+                }
+            }
+            Ok(None) => {
+                failed.push(offline_import_failure(source, "INVALID_IMPORT_CONTENT"));
+                continue;
+            }
+            Err(error) if is_disk_full_error_message(&error) => error,
+            Err(error) => {
+                logger::log_error(&format!("[Codex Import] failed source={source}"));
+                failed.push(offline_import_failure(source, error));
+                continue;
+            }
+        };
+        logger::log_error(&format!(
+            "Codex 导入因磁盘空间不足终止: source={}, imported={}, error={}",
+            source,
+            imported.len(),
+            disk_full_error
+        ));
+        failed.push(offline_import_failure(source, OFFLINE_IMPORT_DISK_FULL));
+        failed.extend(
+            records.map(|rest| offline_import_failure(rest.source, OFFLINE_IMPORT_NOT_PROCESSED)),
+        );
+        break;
+    }
+    CodexFileImportResult { imported, failed }
+}
+
+#[cfg(test)]
+mod offline_file_import_tests {
+    use super::*;
+
+    fn record(source: &str, plan: Option<&str>, case: &str) -> OfflineImportRecord {
+        OfflineImportRecord {
+            source: source.into(),
+            auth_file_plan_type: plan.map(str::to_owned),
+            payload: serde_json::json!({ "case": case, "id": source }),
+        }
+    }
+
+    async fn run(
+        records: Vec<OfflineImportRecord>,
+        save_error: Option<&str>,
+    ) -> (CodexFileImportResult, Vec<String>) {
+        let mut attempted = Vec::new();
+        let result = import_offline_records(
+            records,
+            |value| {
+                let id = value["id"].as_str().unwrap().to_owned();
+                attempted.push(id.clone());
+                let outcome = match value["case"].as_str().unwrap() {
+                    "ok" => Ok(Some(CodexAccount::new(
+                        id.clone(),
+                        format!("{id}@example.invalid"),
+                        CodexTokens {
+                            id_token: String::new(),
+                            access_token: String::new(),
+                            refresh_token: None,
+                        },
+                    ))),
+                    "none" => Ok(None),
+                    "disk" => Err("DISK_FULL: os error 112".to_string()),
+                    "refresh" => Err("ONLINE_IMPORT_REQUIRED".to_string()),
+                    other => panic!("unexpected case {other}"),
+                };
+                async move { outcome }
+            },
+            |account, value, plan| {
+                if merge_offline_fields(account, value, plan) {
+                    save_error.map_or(Ok(()), |error| Err(error.to_owned()))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .await;
+        (result, attempted)
+    }
+
+    fn failures(result: &CodexFileImportResult) -> Vec<(String, String, String)> {
+        result
+            .failed
+            .iter()
+            .map(|f| (f.source.clone().unwrap(), f.error.clone(), f.email.clone()))
+            .collect()
+    }
+
+    fn ids(result: &CodexFileImportResult) -> Vec<&str> {
+        result.imported.iter().map(|a| a.id.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn failed_metadata_write_does_not_hide_an_imported_account() {
+        let mut first = record("1:1", None, "ok");
+        first.payload["pinned"] = serde_json::json!(true);
+        let (result, _) = run(vec![first, record("1:2", None, "ok")], Some("file locked")).await;
+        assert_eq!(ids(&result), ["1:1", "1:2"]);
+        assert_eq!(failures(&result), [("1:1".into(), OFFLINE_IMPORT_METADATA_FAILED.into(), String::new())]);
+    }
+
+    #[test]
+    fn plan_merge_preserves_concurrent_tags_proxy_and_quota() {
+        let mut account = CodexAccount::new("a".into(), "a@example.invalid".into(), CodexTokens {
+            id_token: String::new(), access_token: String::new(), refresh_token: None,
+        });
+        account.tags = Some(vec!["latest".into()]);
+        account.egress_proxy_url = Some("https://example.invalid".into());
+        account.usage_updated_at = Some(77);
+        assert!(merge_offline_fields(&mut account, &serde_json::json!({}), Some("prolite".into())));
+        assert_eq!(account.auth_file_plan_type.as_deref(), Some("prolite"));
+        assert_eq!(account.tags.unwrap(), ["latest"]);
+        assert_eq!(account.egress_proxy_url.as_deref(), Some("https://example.invalid"));
+        assert_eq!(account.usage_updated_at, Some(77));
+    }
+
+    #[tokio::test]
+    async fn plan_type_save_failure_keeps_saved_account_and_continues() {
+        let (result, attempted) = run(
+            vec![
+                record("1:1", None, "ok"),
+                record("1:2", Some("prolite"), "ok"),
+                record("2:1", None, "refresh"),
+                record("2:2", None, "none"),
+                record("2:3", None, "ok"),
+            ],
+            Some("file locked"),
+        )
+        .await;
+        assert_eq!(attempted, ["1:1", "1:2", "2:1", "2:2", "2:3"]);
+        assert_eq!(ids(&result), ["1:1", "1:2", "2:3"]);
+        assert_eq!(
+            failures(&result),
+            [
+                (
+                    "1:2".into(),
+                    OFFLINE_IMPORT_PLAN_SAVE_FAILED.into(),
+                    String::new()
+                ),
+                ("2:1".into(), "ONLINE_IMPORT_REQUIRED".into(), String::new()),
+                ("2:2".into(), "INVALID_IMPORT_CONTENT".into(), String::new()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn disk_full_reports_current_and_remaining_records_without_dropping_imports() {
+        let (result, attempted) = run(
+            vec![
+                record("1:1", None, "ok"),
+                record("1:2", None, "disk"),
+                record("2:1", None, "ok"),
+                record("3:1", None, "ok"),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(attempted, ["1:1", "1:2"]);
+        assert_eq!(ids(&result), ["1:1"]);
+        assert_eq!(
+            failures(&result),
+            [
+                ("1:2".into(), OFFLINE_IMPORT_DISK_FULL.into(), String::new()),
+                (
+                    "2:1".into(),
+                    OFFLINE_IMPORT_NOT_PROCESSED.into(),
+                    String::new()
+                ),
+                (
+                    "3:1".into(),
+                    OFFLINE_IMPORT_NOT_PROCESSED.into(),
+                    String::new()
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn disk_full_while_saving_plan_type_keeps_account_and_stops() {
+        let (result, attempted) = run(
+            vec![
+                record("1:1", None, "ok"),
+                record("1:2", Some("promax"), "ok"),
+                record("1:3", None, "ok"),
+            ],
+            Some("DISK_FULL: os error 28"),
+        )
+        .await;
+        assert_eq!(attempted, ["1:1", "1:2"]);
+        assert_eq!(ids(&result), ["1:1", "1:2"]);
+        assert_eq!(
+            failures(&result),
+            [
+                ("1:2".into(), OFFLINE_IMPORT_DISK_FULL.into(), String::new()),
+                (
+                    "1:3".into(),
+                    OFFLINE_IMPORT_NOT_PROCESSED.into(),
+                    String::new()
+                ),
+            ]
+        );
+    }
+}
+
+pub(crate) async fn import_from_files_with_mode(
+    file_paths: Vec<String>,
+    mode: FileImportMode<'_>,
+) -> Result<CodexFileImportResult, String> {
     use std::path::Path;
 
     if file_paths.is_empty() {
         return Err("未选择任何文件".to_string());
     }
-    ensure_storage_writable_for_import()?;
+    let (offline, proxy) = match mode {
+        FileImportMode::Desktop => (false, None),
+        FileImportMode::Offline { proxy } => (true, proxy),
+    };
 
     logger::log_info(&format!(
         "Codex: 开始从 {} 个文件导入账号...",
@@ -49,11 +398,17 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
     let mut candidates: Vec<(CodexTokens, Option<String>, String, Option<String>)> = Vec::new();
     // 旧规则未识别到账号时，才用 Token/JSON 粘贴框的解析逻辑处理整个文件内容。
     let mut fallback_files: Vec<(String, String, Option<String>)> = Vec::new();
+    // 离线模式：所有记录按原输入顺序进入单一队列。
+    let mut offline_records: Vec<OfflineImportRecord> = Vec::new();
 
-    for file_path in &file_paths {
+    for (file_index, file_path) in file_paths.iter().enumerate() {
         let path = Path::new(file_path);
+        if offline && (!path.is_absolute() || !path.is_file()) {
+            return Err("INVALID_IMPORT_FILE".into());
+        }
         let content = match fs::read_to_string(path) {
             Ok(c) => c,
+            Err(_) if offline => return Err("INVALID_IMPORT_FILE".into()),
             Err(e) => {
                 logger::log_error(&format!("读取文件失败 {:?}: {}", file_path, e));
                 continue;
@@ -68,7 +423,17 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
             .to_string();
         let auth_file_plan_type = detect_auth_file_plan_type_from_path(path);
 
-        let parsed: serde_json::Value = match serde_json::from_str(&content) {
+        let parsed = if offline {
+            let rows = codex_batch_import_values_from_content(&content)
+                .map_err(|_| "INVALID_IMPORT_CONTENT")?;
+            if rows.is_empty() {
+                return Err("INVALID_IMPORT_CONTENT".into());
+            }
+            Ok(serde_json::Value::Array(rows))
+        } else {
+            serde_json::from_str(&content)
+        };
+        let parsed = match parsed {
             Ok(v) => v,
             Err(e) => {
                 logger::log_warn(&format!(
@@ -93,8 +458,14 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
                 }
             }
             serde_json::Value::Array(arr) => {
-                for item in arr {
-                    if let Some((tokens, hint)) = extract_codex_tokens_from_value(item) {
+                for (row_index, item) in arr.iter().enumerate() {
+                    if offline {
+                        offline_records.push(OfflineImportRecord {
+                            source: format!("{}:{}", file_index + 1, row_index + 1),
+                            auth_file_plan_type: auth_file_plan_type.clone(),
+                            payload: item.clone(),
+                        });
+                    } else if let Some((tokens, hint)) = extract_codex_tokens_from_value(item) {
                         let label = item
                             .get("email")
                             .and_then(|v| v.as_str())
@@ -107,13 +478,40 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
             _ => {}
         }
 
-        if candidates.len() == before_count {
+        if !offline && candidates.len() == before_count {
             logger::log_info(&format!(
                 "Codex 文件旧规则未找到账号，将尝试 Token/JSON 导入逻辑 {:?}",
                 file_path
             ));
             fallback_files.push((content, filename_label, auth_file_plan_type));
         }
+    }
+
+    if offline {
+        if offline_records.is_empty() {
+            return Err("INVALID_IMPORT_CONTENT".into());
+        }
+        ensure_storage_writable_for_import()?;
+        let result = import_offline_records(
+            offline_records,
+            move |value| async move {
+                if let Some((auth, hint)) = extract_codex_tokens_from_value(&value) {
+                    upsert_account_with_hints_and_reauth_target(
+                        auth, hint, None, None, None, proxy.map(str::to_owned),
+                    ).map(Some)
+                } else {
+                    import_account_core_from_json_value(value, mode).await
+                }
+            },
+            save_offline_fields,
+        )
+        .await;
+        logger::log_info(&format!(
+            "Codex 离线文件导入完成，成功 {} 个，失败 {} 个",
+            result.imported.len(),
+            result.failed.len()
+        ));
+        return Ok(result);
     }
 
     if candidates.is_empty() && fallback_files.is_empty() {
@@ -129,6 +527,7 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
         fallback_files.len()
     ));
 
+    ensure_storage_writable_for_import()?;
     let mut imported = Vec::new();
     let mut failed: Vec<CodexFileImportFailure> = Vec::new();
     let total = candidates.len() + fallback_files.len();
@@ -136,17 +535,7 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
 
     for (tokens, account_id_hint, label, auth_file_plan_type) in candidates {
         progress_index += 1;
-        if let Some(app_handle) = crate::get_app_handle() {
-            use tauri::Emitter;
-            let _ = app_handle.emit(
-                "codex:file-import-progress",
-                serde_json::json!({
-                    "current": progress_index,
-                    "total": total,
-                    "email": &label,
-                }),
-            );
-        }
+        emit_file_import_progress(progress_index, total, &label);
 
         match upsert_account_with_hints(tokens, account_id_hint, None) {
             Ok(mut account) => {
@@ -174,6 +563,7 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
                 failed.push(CodexFileImportFailure {
                     email: label,
                     error: e,
+                    source: None,
                 });
             }
         }
@@ -181,17 +571,7 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
 
     for (content, label, auth_file_plan_type) in fallback_files {
         progress_index += 1;
-        if let Some(app_handle) = crate::get_app_handle() {
-            use tauri::Emitter;
-            let _ = app_handle.emit(
-                "codex:file-import-progress",
-                serde_json::json!({
-                    "current": progress_index,
-                    "total": total,
-                    "email": &label,
-                }),
-            );
-        }
+        emit_file_import_progress(progress_index, total, &label);
 
         match import_from_json(&content).await {
             Ok(accounts) => {
@@ -221,6 +601,7 @@ pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImpor
                 failed.push(CodexFileImportFailure {
                     email: label,
                     error: e,
+                    source: None,
                 });
             }
         }

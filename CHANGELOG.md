@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- The CLI can import local Codex files offline. Per-record results include accounts already saved when a later metadata update fails, so you can retry just the failed items. [#4201](https://github.com/jlcodes99/cockpit-tools/pull/4201) [#4148](https://github.com/jlcodes99/cockpit-tools/issues/4148)
 - WorkBuddy Code CN accounts can be reauthorized in place. Cockpit checks the account and organization and preserves check-in history. [#4217](https://github.com/jlcodes99/cockpit-tools/pull/4217)
 
 ### Changed

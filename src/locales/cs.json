@@ -578,6 +578,8 @@
     "activeFilters": "Filtry · {{count}}",
     "commonSettings": "Běžná nastavení",
     "automation": {
+      "invalidImportFile": "Soubor č. {{n}} musí být běžný čitelný soubor.",
+      "importErrors": "Část importu se nezdařila. Před dalším pokusem zkontrolujte souhrn.",
       "invalidPlatform": "Neznámá platforma účtu. Podporovaná ID zobrazíte příkazem cockpit-cli account platforms.",
       "hostUnavailable": "Spusťte desktopovou aplikaci Cockpit Tools s tímto adresářem dat a zkuste to znovu.",
       "responseTimeout": "Cockpit Tools nevrátil výsledek v časovém limitu. Před opakováním změny ověřte aktuální stav.",

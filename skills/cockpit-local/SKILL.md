@@ -23,6 +23,8 @@ Use the connected `cockpit-tools` MCP server when available. Otherwise run the e
 
 ## Codex account tags and groups
 
+Import Codex files with `cockpit-cli account import --file <path>... [--no-check] [--group <id-or-name>] [--tag <tag>]... [--proxy <url>] --json`. Repeat `--file` for more files. Requires `codex_account_import_v1` on the desktop app. Imports always skip online checks. On partial failure, inspect `imported`, `skipped` and `errors` before retrying. A source such as `2:1` identifies the first record in the second file. Records with a `refresh_token` and no `id_token` report `online_import_required`, even when they also carry an `access_token`. After a timeout or partial failure, check the saved account list before retrying.
+
 1. Update tags on one or more Codex accounts with `update_codex_account_tags` (`cockpit-cli account tags <account-id>... [--add TAG]... [--remove TAG]... --json`). Pass at least one `--add` or `--remove`. Inputs are trimmed and lowercased; tags are limited to 20 characters and deduplicated. Other existing tags are preserved. The result lists the updated account IDs, emails, and final tags. `list_accounts` (`cockpit-cli account list <platform> [--tag TAG]... [--pinned] --json`) can filter by any matching tag and/or to pinned accounts; each account includes its tags and `pinned` boolean.
 2. List Codex groups and their member account IDs with `list_codex_account_groups` (`cockpit-cli account groups --json`). The result includes the groups and their current revision. Empty groups may omit `accountIds`; treat that as an empty member list.
 3. Change group membership with one of:

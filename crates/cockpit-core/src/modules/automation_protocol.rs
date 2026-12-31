@@ -57,6 +57,27 @@ pub const PELICAN_TESTS_FEATURE: &str = "pelican_tests_v1";
 pub const PELICAN_FINGERPRINT_FEATURE: &str = "pelican_fingerprint_v1";
 pub const CODEX_ACCOUNT_ORGANIZATION_FEATURE: &str = "codex_account_organization_v1";
 pub const CODEX_ACCOUNT_PIN_FEATURE: &str = "codex_account_pin_v1";
+pub const CODEX_ACCOUNT_IMPORT_FEATURE: &str = "codex_account_import_v1";
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CodexAccountImport {
+    pub file_paths: Vec<String>,
+    pub no_check: bool,
+    pub group: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub proxy: Option<String>,
+}
+
+impl std::fmt::Debug for CodexAccountImport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodexAccountImport")
+            .field("files", &self.file_paths.len())
+            .field("proxy_configured", &self.proxy.is_some())
+            .finish_non_exhaustive()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -161,6 +182,7 @@ pub enum Operation {
     CodexPelicanCancel {
         batch_id: String,
     },
+    CodexAccountImport(CodexAccountImport),
     CodexAccountTagsUpdate {
         account_ids: Vec<String>,
         add: Vec<String>,
@@ -212,6 +234,7 @@ impl Operation {
             Self::CodexPelicanFingerprintStart { .. } | Self::CodexPelicanProviderTargets => {
                 Some(PELICAN_FINGERPRINT_FEATURE)
             }
+            Self::CodexAccountImport(_) => Some(CODEX_ACCOUNT_IMPORT_FEATURE),
             Self::CodexAccountTagsUpdate { .. }
             | Self::CodexAccountGroupsList
             | Self::CodexAccountGroupAdd { .. }
@@ -288,6 +311,26 @@ pub enum Outcome {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn codex_account_import_round_trips_without_logging_options() {
+        let request = json!({
+            "operation": "codex_account_import",
+            "filePaths": ["one.json", "two.json"],
+            "noCheck": true, "tags": ["one", "two"], "group": "g1",
+            "proxy": "https://proxy.invalid"
+        });
+        let command: Operation = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(
+            command.required_feature(),
+            Some(CODEX_ACCOUNT_IMPORT_FEATURE)
+        );
+        assert_eq!(serde_json::to_value(&command).unwrap(), request);
+        assert!(!format!("{command:?}").contains("proxy.invalid"));
+        let mut invalid = request;
+        invalid["platform"] = json!("cursor");
+        assert!(serde_json::from_value::<Operation>(invalid).is_err());
+    }
 
     #[test]
     fn pelican_fingerprint_operations_require_their_feature() {

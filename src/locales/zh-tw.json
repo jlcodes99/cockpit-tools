@@ -578,6 +578,8 @@
     "activeFilters": "篩選 · {{count}}",
     "commonSettings": "常用設定",
     "automation": {
+      "invalidImportFile": "請確認第 {{n}} 個檔案是可讀取的一般檔案。",
+      "importErrors": "部分匯入作業失敗，請核對結果後再試。",
       "invalidPlatform": "未知的帳號平台。執行 cockpit-cli account platforms 可查看支援的平台 ID。",
       "hostUnavailable": "請啟動使用此資料目錄的 Cockpit Tools 桌面版後再試一次。",
       "responseTimeout": "Cockpit Tools 未在時限內傳回結果。再次變更前，請先確認目前狀態。",

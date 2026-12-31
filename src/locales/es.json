@@ -578,6 +578,8 @@
     "activeFilters": "Filtros · {{count}}",
     "commonSettings": "Ajustes frecuentes",
     "automation": {
+      "invalidImportFile": "El archivo {{n}} debe ser un archivo normal que se pueda leer.",
+      "importErrors": "Algunas importaciones fallaron. Revisa el resumen antes de volver a intentarlo.",
       "invalidPlatform": "Plataforma de cuenta desconocida. Ejecuta cockpit-cli account platforms para ver los ID compatibles.",
       "hostUnavailable": "Inicia la aplicación de escritorio Cockpit Tools con este directorio de datos y vuelve a intentarlo.",
       "responseTimeout": "Cockpit Tools no respondió a tiempo. Comprueba el estado actual antes de repetir un cambio.",

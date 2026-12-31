@@ -1357,6 +1357,7 @@ fn upsert_account_from_access_token_with_hints(
 
 async fn import_codex_candidate(
     candidate: CodexJsonImportCandidate,
+    mode: FileImportMode<'_>,
 ) -> Result<CodexAccount, String> {
     match candidate {
         CodexJsonImportCandidate::FullToken {
@@ -1371,13 +1372,16 @@ async fn import_codex_candidate(
                 None,
                 subscription_active_until_hint,
             )?;
-            save_account_note_update_if_present(&mut account, note_update)?;
+            if matches!(mode, FileImportMode::Desktop) {
+                save_account_note_update_if_present(&mut account, note_update)?;
+            }
             Ok(account)
         }
         CodexJsonImportCandidate::AccessToken {
             access_token,
             hints,
         } => upsert_account_from_access_token_with_hints(access_token, hints),
+        _ if matches!(mode, FileImportMode::Offline { .. }) => Err("ONLINE_IMPORT_REQUIRED".into()),
         CodexJsonImportCandidate::RefreshToken {
             refresh_token,
             note_update,
@@ -1470,7 +1474,7 @@ async fn import_accounts_from_token_lines(content: &str) -> Result<Vec<CodexAcco
                 "未找到有效的 Codex 凭据（需要 Agent Identity、session JSON、accessToken/access_token、id_token + access_token，或 refresh_token）"
                     .to_string()
             })?;
-            accounts.push(import_codex_candidate(candidate).await?);
+            accounts.push(import_codex_candidate(candidate, FileImportMode::Desktop).await?);
         }
     }
 
@@ -1527,7 +1531,7 @@ async fn import_sub2api_export_from_value(
                 index + 1
             )
         })?;
-        let mut account = import_codex_candidate(candidate).await?;
+        let mut account = import_codex_candidate(candidate, FileImportMode::Desktop).await?;
         account.codex_fingerprint_mode = read_codex_fingerprint_mode(item);
         account.codex_cli_only =
             read_codex_client_policy_bool(item, "codex_cli_only").unwrap_or(false);
@@ -1550,7 +1554,7 @@ async fn import_account_from_json_value(
     value: serde_json::Value,
 ) -> Result<Option<CodexAccount>, String> {
     let metadata = CodexPortableAccountMetadata::from_value(&value);
-    let Some(mut account) = import_account_core_from_json_value(value).await? else {
+    let Some(mut account) = import_account_core_from_json_value(value, FileImportMode::Desktop).await? else {
         return Ok(None);
     };
 
@@ -1563,8 +1567,10 @@ async fn import_account_from_json_value(
 
 async fn import_account_core_from_json_value(
     value: serde_json::Value,
+    mode: FileImportMode<'_>,
 ) -> Result<Option<CodexAccount>, String> {
-    let is_web_session = normalize_codex_session_value(&value, 0).is_some();
+    let is_web_session = matches!(mode, FileImportMode::Desktop)
+        && normalize_codex_session_value(&value, 0).is_some();
 
     if let Some(identity) = parse_agent_identity_from_value(&value)? {
         return Ok(Some(upsert_agent_identity_account(identity)?));
@@ -1610,6 +1616,9 @@ async fn import_account_core_from_json_value(
                 None,
                 None,
             )?;
+            if matches!(mode, FileImportMode::Offline { .. }) {
+                return Ok(Some(account));
+            }
             apply_api_key_import_metadata(&mut account, &value);
             save_account(&account)?;
             update_account_plan_type_in_index(
@@ -1622,7 +1631,7 @@ async fn import_account_core_from_json_value(
     }
 
     if let Some(candidate) = extract_codex_import_candidate_from_value(&value) {
-        let account = import_codex_candidate(candidate).await?;
+        let account = import_codex_candidate(candidate, mode).await?;
         return Ok(Some(if is_web_session {
             mark_imported_web_session_account(account)?
         } else {
@@ -1862,6 +1871,9 @@ pub struct CodexFileImportResult {
 pub struct CodexFileImportFailure {
     pub email: String,
     pub error: String,
+    /// 离线导入的脱敏定位（如 `2:1`）；桌面导入为空且不序列化。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -3236,7 +3248,10 @@ fn merge_batch_import_tags(
     Ok(())
 }
 
-fn tag_imported_account(account: &mut CodexAccount, tags: &[String]) -> Result<(), String> {
+pub(crate) fn tag_imported_account(
+    account: &mut CodexAccount,
+    tags: &[String],
+) -> Result<(), String> {
     // 导入成功后可能已经有凭据或配额更新，只在锁内按最新详情追加标签。
     let _guard = CODEX_ACCOUNT_MUTATION_LOCK.lock().map_err(|error| error.to_string())?;
     let mut latest = load_account_checked(&account.id)?
@@ -3246,6 +3261,9 @@ fn tag_imported_account(account: &mut CodexAccount, tags: &[String]) -> Result<(
     *account = latest;
     Ok(())
 }
+
+#[cfg(test)]
+pub(crate) use reauth_workspace_tests::fixture_with_email as import_fixture;
 
 #[cfg(test)]
 #[test]
@@ -3348,6 +3366,7 @@ pub fn confirm_codex_batch_import(
                     .preview
                     .error
                     .unwrap_or_else(|| "无可导入账号".to_string()),
+                source: None,
             });
             processed += 1;
             emit_codex_batch_import_progress(
@@ -3406,7 +3425,7 @@ pub fn confirm_codex_batch_import(
             Ok(mut account) => {
                 if !tags.is_empty() {
                     if let Err(error) = tag_imported_account(&mut account, tags) {
-                        tag_failures.push(CodexFileImportFailure { email: account.email.clone(), error });
+                        tag_failures.push(CodexFileImportFailure { email: account.email.clone(), error, source: None });
                     }
                 }
                 apply_imported_group_assignment(&account, &cached.metadata);
@@ -3415,6 +3434,7 @@ pub fn confirm_codex_batch_import(
             Err(error) => failed.push(CodexFileImportFailure {
                 email: cached.preview.label,
                 error,
+                source: None,
             }),
         }
         processed += 1;

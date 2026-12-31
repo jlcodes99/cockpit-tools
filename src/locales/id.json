@@ -578,6 +578,8 @@
     "activeFilters": "Filter aktif · {{count}}",
     "commonSettings": "Pengaturan umum",
     "automation": {
+      "invalidImportFile": "Berkas ke-{{n}} harus berupa berkas biasa yang dapat dibaca.",
+      "importErrors": "Sebagian impor gagal. Periksa ringkasan sebelum mencoba lagi.",
       "invalidPlatform": "Platform akun tidak dikenal. Jalankan cockpit-cli account platforms untuk melihat ID yang didukung.",
       "hostUnavailable": "Jalankan aplikasi desktop Cockpit Tools dengan direktori data ini, lalu coba lagi.",
       "responseTimeout": "Cockpit Tools tidak memberikan hasil tepat waktu. Periksa status saat ini sebelum mengulangi perubahan.",

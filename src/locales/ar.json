@@ -578,6 +578,8 @@
     "activeFilters": "عوامل التصفية · {{count}}",
     "commonSettings": "إعدادات شائعة",
     "automation": {
+      "invalidImportFile": "يجب أن يكون الملف رقم {{n}} ملفًا عاديًا قابلًا للقراءة.",
+      "importErrors": "تعذّر استيراد بعض العناصر. راجع الملخص قبل إعادة المحاولة.",
       "invalidPlatform": "منصة حساب غير معروفة. شغّل cockpit-cli account platforms لعرض المعرّفات المدعومة.",
       "hostUnavailable": "شغّل تطبيق Cockpit Tools لسطح المكتب باستخدام مجلد البيانات هذا، ثم أعد المحاولة.",
       "responseTimeout": "لم يُرجع Cockpit Tools نتيجة في الوقت المحدد. تحقّق من الحالة الحالية قبل تكرار التغيير.",

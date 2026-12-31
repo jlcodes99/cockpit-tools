@@ -578,6 +578,8 @@
     "activeFilters": "Bộ lọc · {{count}}",
     "commonSettings": "Cài đặt thường dùng",
     "automation": {
+      "invalidImportFile": "Tệp thứ {{n}} phải là tệp thông thường có thể đọc được.",
+      "importErrors": "Một số mục không nhập được. Hãy kiểm tra kết quả trước khi thử lại.",
       "invalidPlatform": "Không nhận ra nền tảng tài khoản. Chạy cockpit-cli account platforms để xem các mã được hỗ trợ.",
       "hostUnavailable": "Khởi động ứng dụng Cockpit Tools với thư mục dữ liệu này rồi thử lại.",
       "responseTimeout": "Cockpit Tools không trả kết quả đúng hạn. Kiểm tra trạng thái hiện tại trước khi lặp lại thay đổi.",
