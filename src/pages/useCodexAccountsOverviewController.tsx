@@ -269,7 +269,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
 
   
     const sessionWindowStats = useCodexAccountWindowStats(
-      activeTab === "overview", accounts, localAccessCollection?.accountIds ?? [],
+      activeTab === "overview", accounts, localAccessCollection?.accountIds ?? [], apiKeyUsageMap,
     );
   
     const applyWindowStatsToQuotaItems = useCallback(
@@ -283,13 +283,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
         }
         const accountStats = sessionWindowStats.byAccountId[account.id] ?? {};
         return items.map((item) => {
-          if (item.key !== "primary" && item.key !== "secondary") {
-            return item;
-          }
-          const stats =
-            (item.key === "primary"
-              ? accountStats.primary
-              : accountStats.secondary);
+          const stats = accountStats[item.key];
           if (!stats || !hasVisibleCodexWindowStats(stats)) return item;
           const windowStatsText = formatCodexWindowStatsText(stats);
           const hint = t(

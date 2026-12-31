@@ -2,6 +2,7 @@ import { getCockpitApiStatsRecord, toCockpitApiRecord } from "./codexAccountsCon
 import { CodexRemoteServicePanel } from '../components/codex/CodexRemoteServicePanel';
 import { isOpenAIOfficialUsageAccount } from "../utils/openaiOfficialUsage";
 import { OpenAIOfficialUsagePanel } from "../components/codex/OpenAIOfficialUsagePanel";
+import type { UnifiedQuotaMetric } from "../presentation/platformAccountPresentation";
 import type { ReactElement } from "react";
 import type { TFunction } from "i18next";
 import { Database } from "lucide-react";
@@ -31,6 +32,7 @@ export interface CodexApiKeyUsagePanelOptions {
   provider: CodexModelProvider | null;
   variant?: "card" | "table";
   usageState: CodexApiKeyUsageState | undefined;
+  applyWindowStats?: (account: CodexAccount, items: UnifiedQuotaMetric[]) => UnifiedQuotaMetric[];
   onRefresh?: () => void;
   t: TFunction;
   formatApiKeyUsagePercent: (summary?: CodexModelProviderUsageSummary) => number | null;
@@ -69,6 +71,7 @@ export function renderCodexApiKeyUsagePanel({
   provider,
   variant = "card",
   usageState,
+  applyWindowStats,
   onRefresh,
   t,
   formatApiKeyUsagePercent,
@@ -210,13 +213,15 @@ export function renderCodexApiKeyUsagePanel({
         percentage,
         quotaClass: getClaudeQuotaClass(100 - percentage),
         valueText: formatApiKeyUsageMoney(percentage, "%"),
+        resetAt: reset ? Number(reset.value) : undefined,
         resetText: resetText !== "-" ? resetText : undefined,
       }];
     });
-    if (windows.length > 1 || (windows.length === 1 && summary.planName === "Kimi Code")) {
+    const kimi = summary.planName === "Kimi Code";
+    if (windows.length > 1 || (windows.length === 1 && kimi)) {
       return (
         <div className="codex-api-key-quota-item token-plan" title={summary.planName ?? undefined}>
-          <CodexQuotaMiniRows items={windows} t={t} />
+          <CodexQuotaMiniRows items={kimi && applyWindowStats ? applyWindowStats(account, windows) : windows} card={kimi} t={t} />
         </div>
       );
     }

@@ -62,7 +62,7 @@ import { upsertSavedMfaRecords } from "../services/mfaRecoveryService";
 import md5 from "blueimp-md5";
 import { CODEX_BATCH_IMPORT_SESSION_STORAGE_KEY, DEFAULT_CODEX_API_BASE_URL, inferCodexAccountProviderMode, isRelayApiProviderTemplateId, isSameHttpBaseUrl, joinFilePath, maskCodexApiKey, normalizeHttpBaseUrl, normalizePathForCompare, OPENAI_OFFICIAL_PRESET_ID, parseApiModelCatalogText, parseOAuthQuotaReservePercent, persistLastCodexCliWorkingDir, readLastCodexCliWorkingDir, sanitizeCodexCliInstanceName, type CodexCliInstanceDraft, type CodexCliLaunchModalState, type OAuthBindingQuotaReserveFieldErrors } from "./codexAccountsControllerModel";
 import { useCodexApiKeyUsageFormatting } from "./codexApiKeyUsageFormatting";
-import { renderCodexApiKeyUsagePanel } from "./codexApiKeyUsagePanel";
+import { renderCodexApiKeyUsagePanel, type CodexApiKeyUsagePanelOptions } from "./codexApiKeyUsagePanel";
 import type { CodexAccountsAccessControllerContext } from "./codexAccountsAccessControllerContract";
 import { DEFAULT_OAUTH_HOURLY_QUOTA_RESERVE_PERCENT, DEFAULT_OAUTH_WEEKLY_QUOTA_RESERVE_PERCENT, resolveOAuthBindingQuotaReserve } from "./codexAccountsControllerModel";
 import { useCodexAccountSync } from "../hooks/useCodexAccountSync";
@@ -3234,8 +3234,10 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         account: CodexAccount,
         provider: CodexModelProvider | null,
         variant: "card" | "table" = "card",
+        applyWindowStats?: CodexApiKeyUsagePanelOptions["applyWindowStats"],
       ): ReactElement =>
         renderCodexApiKeyUsagePanel({
+          applyWindowStats,
           account,
           provider,
           variant,

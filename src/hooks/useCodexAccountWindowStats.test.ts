@@ -169,3 +169,42 @@ test('restoring keeps an in-flight read serialized and discards obsolete account
   assert.equal(latest.byAccountId.first, undefined);
   assert.deepEqual(overview.queries.flat().map(({ accountId }) => accountId), ['first', 'second']);
 });
+
+test('Kimi cards query only active member windows and keep monthly counters distinct', async (t) => {
+  const now = Date.UTC(2028, 2, 15, 12);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const accounts = [{ id: 'kimi' }, { id: 'excluded' }] as CodexAccount[];
+  const details = [
+    ['interval', now + 3600000], ['weekly', now], ['monthly', Date.UTC(2028, 2, 31)],
+    ['codeMonthly', Date.UTC(2028, 3, 1)],
+  ].map(([key, end]) => ({ key: key + 'ExpiresAt', label: '', value: String(Number(end) / 1000) }));
+  const state = { loading: false, summary: {
+    mode: 'token_plan', planName: 'Kimi Code', details, modelStatsCount: 0, latencyMs: 0,
+  } };
+  const scope = accountWindowStats.buildCodexAccountWindowStatsScope(
+    accounts, ['kimi'], now / 1000, { kimi: state, excluded: state });
+  let snapshot = accountWindowStats.EMPTY_CODEX_ACCOUNT_WINDOW_STATS;
+  const queries: CodexLocalAccessAccountWindowQuery[] = [];
+  const reader = accountWindowStats.createCodexAccountWindowStatsReader({
+    now: () => now, onChange: (value) => { snapshot = value; },
+    read: async (batch) => {
+      queries.push(...batch);
+      return batch.map(({ accountId, windowKey }, index) => ({
+        accountId, windowKey, requestCount: index + 1, totalTokens: 100, estimatedCostUsd: 6.92,
+        inputTokens: 80, cachedTokens: 0, outputTokens: 20,
+      }));
+    },
+  });
+  t.after(reader.dispose);
+  reader.setScope(scope);
+  t.mock.timers.tick(250);
+  await settlePromises();
+  assert.deepEqual(queries.map(q => [q.accountId, q.windowKey, q.startAt]), [
+    ['kimi', 'interval', now - 4 * 3600000],
+    ['kimi', 'monthly', Date.UTC(2028, 1, 29)],
+    ['kimi', 'codeMonthly', Date.UTC(2028, 2, 1)],
+  ]);
+  assert.equal(snapshot.byAccountId.kimi.interval?.estimatedCostUsd, 6.92);
+  assert.equal(snapshot.byAccountId.kimi.monthly?.requestCount, 2);
+  assert.equal(snapshot.byAccountId.kimi.codeMonthly?.requestCount, 3);
+});

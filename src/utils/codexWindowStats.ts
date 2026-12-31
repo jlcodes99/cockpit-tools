@@ -65,7 +65,8 @@ export function buildCodexAccountWindowStatQueries(
   const nowSeconds = Math.floor(nowMs / 1000);
   return windows.flatMap((window) => {
     if (window.id !== "primary" && window.id !== "secondary") {
-      return [];
+      if (!["interval", "weekly", "monthly", "codeMonthly"].includes(window.id) ||
+          !window.windowMinutes || !window.resetTime || window.resetTime <= nowSeconds) return [];
     }
     const startSeconds = resolveCodexWindowStartSeconds(
       window.resetTime,
