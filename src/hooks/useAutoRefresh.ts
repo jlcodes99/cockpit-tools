@@ -34,6 +34,7 @@ import { useZcodeAccountStore } from '../stores/useZcodeAccountStore';
 import { useT3codeAccountStore } from '../stores/useT3codeAccountStore';
 import { useTraeAccountStore } from '../stores/useTraeAccountStore';
 import { useZedAccountStore } from '../stores/useZedAccountStore';
+import { isCodexApiKeyAccount } from '../types/codex';
 import { getGitHubCopilotAccountDisplayEmail } from '../types/githubCopilot';
 import { getWindsurfAccountDisplayEmail } from '../types/windsurf';
 import { getKiroAccountDisplayEmail } from '../types/kiro';
@@ -78,7 +79,7 @@ import {
   getCodexAccountGroups,
   getCodexCustomQuotaRefreshAccountIdsByMinutes,
   getCodexInheritPlatformQuotaRefreshAccountIds,
-  resolveCodexGroupQuotaAutoRefreshMinutes,
+  resolveCodexAccountAutoRefreshMinutes,
 } from '../services/codexAccountGroupService';
 
 interface GeneralConfig extends GeminiRefreshConfig {
@@ -461,23 +462,12 @@ export function useAutoRefresh() {
 
           // Codex 分组额度策略：继承平台 / 自定义间隔 / 不刷新（最高优先级）
           const codexGroups = await getCodexAccountGroups().catch(() => []);
-          const codexCurrentAccount = useCodexAccountStore.getState().currentAccount;
-          let codexCurrentMinutes = resolveCurrentMinutes(
-            'codex',
-            currentAccountEmails.codex,
-            currentRefreshMinutesMap,
+          const codexCurrentAccountId = useCodexAccountStore.getState().currentAccount?.id;
+          const codexCurrentMinutes = resolveCodexAccountAutoRefreshMinutes(
+            codexCurrentAccountId ?? '',
+            codexGroups,
+            resolveCurrentMinutes('codex', currentAccountEmails.codex, currentRefreshMinutesMap),
           );
-          if (codexCurrentAccount?.id) {
-            const group = codexGroups.find((item) =>
-              item.accountIds.includes(codexCurrentAccount.id),
-            );
-            const policy = resolveCodexGroupQuotaAutoRefreshMinutes(group);
-            if (policy === -1) {
-              codexCurrentMinutes = -1;
-            } else if (typeof policy === 'number' && policy > 0) {
-              codexCurrentMinutes = policy;
-            }
-          }
           const codexCustomRefreshByMinutes =
             await getCodexCustomQuotaRefreshAccountIdsByMinutes().catch(
               () => new Map<number, string[]>(),
@@ -520,9 +510,9 @@ export function useAutoRefresh() {
                 if (!useCodexAccountStore.getState().currentAccount?.id) {
                   await fetchCurrentCodexAccount();
                 }
-                if (!useCodexAccountStore.getState().currentAccount?.id) {
-                  return;
-                }
+                // 首次加载或切号会重建任务，旧任务不能套用之前的刷新间隔。
+                const currentId = useCodexAccountStore.getState().currentAccount?.id;
+                if (!currentId || currentId !== codexCurrentAccountId) return;
                 try {
                   await invoke('refresh_current_codex_quota', { background: true });
                   await fetchCodexAccounts();
@@ -888,17 +878,14 @@ export function useAutoRefresh() {
             });
           }
 
-          // Codex 分组自定义间隔：独立调度（最高优先级，不依赖平台间隔是否开启）
+          // 自定义间隔独立于平台间隔，每个账号最多出现在一个分组任务中。
           for (const [minutes, accountIds] of codexCustomRefreshByMinutes.entries()) {
             if (minutes <= 0 || accountIds.length === 0) {
               continue;
             }
-            const uniqueIds = [...new Set(accountIds.filter(Boolean))];
-            if (uniqueIds.length === 0) {
-              continue;
-            }
+            const hasCurrentTask = config.codex_auto_refresh_minutes > 0 && codexCurrentMinutes === minutes;
             console.log(
-              `[AutoRefresh] Codex 分组自定义刷新: 每 ${minutes} 分钟, accounts=${uniqueIds.length}`,
+              `[AutoRefresh] Codex 分组自定义刷新: 每 ${minutes} 分钟, accounts=${accountIds.length}`,
             );
             tasks.push({
               key: `full:codex-group:${minutes}`,
@@ -912,14 +899,17 @@ export function useAutoRefresh() {
                   async () => {
                     try {
                       // 自定义间隔遵守同一套餐筛选；手动刷新与当前账号任务不受影响
-                      const accountById = new Map(useCodexAccountStore.getState().accounts.map((account) => [account.id, account]));
-                      const eligibleIds = uniqueIds.filter((id) => {
+                      const { accounts, currentAccount } = useCodexAccountStore.getState();
+                      const accountById = new Map(accounts.map((account) => [account.id, account]));
+                      const eligibleIds = accountIds.filter((id) => {
                         const account = accountById.get(id);
-                        return account && eligibleCodexQuotaAccount(account);
+                        if (!account || !eligibleCodexQuotaAccount(account)) return false;
+                        // 当前账号任务已按同一间隔刷新 OAuth 额度；New API 仍需走批量路径。
+                        return !hasCurrentTask || currentAccount?.id !== id || isCodexApiKeyAccount(account);
                       });
                       if (eligibleIds.length === 0) return;
                       await codexService.refreshCodexQuotasBatch(eligibleIds, {
-                        respectGroupQuotaRefresh: false,
+                        respectGroupQuotaRefresh: true,
                         background: true,
                       });
                     } finally {
@@ -1119,6 +1109,11 @@ export function useAutoRefresh() {
       void setupAutoRefresh();
     };
 
+    const unsubscribeCodex = useCodexAccountStore.subscribe((next, previous) => {
+      if (!startupTimer && next.currentAccount?.id !== previous.currentAccount?.id) {
+        handleConfigUpdate();
+      }
+    });
     const unsubscribeWorkbuddyAi = useWorkbuddyAiAccountStore.subscribe((next, previous) => {
       if (next.currentAccountId !== previous.currentAccountId && loadAccountRefreshOverrides().workbuddy_ai) {
         handleConfigUpdate();
@@ -1143,6 +1138,7 @@ export function useAutoRefresh() {
         window.clearTimeout(startupTimer);
       }
       stopScheduler();
+      unsubscribeCodex();
       unsubscribeWorkbuddyAi();
       unlistenCurrentAccount?.();
       window.removeEventListener('config-updated', handleConfigUpdate);
