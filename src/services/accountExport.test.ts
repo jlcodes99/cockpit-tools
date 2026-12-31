@@ -71,3 +71,35 @@ test('Zed retries keep the original version and current account, and Antigravity
   assert.deepEqual(plain.exportedIds, ['b','a']);
   assert.throws(() => mergeAccountExport(before, {...later, exportedIds: ['c']}));
 });
+
+test('wrapped exports with a trailing bracket after accounts still merge cleanly', () => {
+  const before: AccountExport = {
+    requestedIds: ['b', 'a'],
+    exportedIds: ['a'],
+    failedIds: ['b'],
+    excludedIds: [],
+    exported: 1,
+    json: JSON.stringify({
+      version: '1.0',
+      accounts: [{ id: 'a', note: 'first' }],
+      current_account_id: '[a]',
+    }),
+  };
+  const retry: AccountExport = {
+    requestedIds: ['b'],
+    exportedIds: ['b'],
+    failedIds: [],
+    excludedIds: [],
+    exported: 1,
+    json: JSON.stringify({
+      version: '1.0',
+      accounts: [{ id: 'b', note: 'second' }],
+      current_account_id: '[b]',
+    }),
+  };
+  assert.deepEqual(JSON.parse(mergeAccountExport(before, retry).json), {
+    version: '1.0',
+    accounts: [{ id: 'b', note: 'second' }, { id: 'a', note: 'first' }],
+    current_account_id: '[a]',
+  });
+});

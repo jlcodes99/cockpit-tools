@@ -136,6 +136,9 @@ export function createAutoRefreshScheduler(
 
       void Promise.resolve()
         .then(() => task.run())
+        .catch((error) => {
+          console.warn(`[AutoRefreshScheduler] Task failed: ${task.label}`, error);
+        })
         .finally(() => {
           runningKeys.delete(task.key);
           if (!stopped) {

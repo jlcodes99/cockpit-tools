@@ -44,6 +44,7 @@ test('default credentials keep the legacy identity; labels do not change configu
   const configured = uri('SHA256', 8, 60);
   assert.notEqual(identity(configured), identity(key));
   assert.equal(identity(configured), identity(configured.replace('alice', 'bob')));
+  assert.equal(toMfaSecretIdentity(key + '===='), toMfaSecretIdentity(key));
   assert.equal(parseMfaCredentialInput('invalid!'), null);
 });
 
@@ -78,4 +79,14 @@ test('invalid OTP URIs are not silently regenerated as default TOTP codes', () =
     'secret=%ZZ&algorithm=SHA1',
   ]) assert.equal(getMfaOtpToken(raw), '');
   assert.equal(getMfaOtpToken('secret=' + key + '&digits=8&period=60&algorithm=SHA256').length, 8);
+});
+
+test('migration import restores unescaped plus signs decoded as spaces by URLSearchParams', () => {
+  // Construct a payload guaranteed to contain '+' in standard base64 (byte 6 = 0xf8 => 6-bit 62 => '+').
+  const plusEntry = [10, 12, 10, 4, 0x00, 0x00, 0xf8, 0x00, 32, 1, 40, 1, 48, 2];
+  const plusB64 = btoa(String.fromCharCode(...plusEntry));
+  assert.ok(plusB64.includes('+'), `expected + in ${plusB64}`);
+  const plusBatch = parseGoogleAuthenticatorMigrationBatch('otpauth-migration://offline?data=' + plusB64)!;
+  assert.equal(plusBatch.credentials.length, 1);
+  assert.equal(plusBatch.skipped, 0);
 });

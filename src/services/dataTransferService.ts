@@ -403,6 +403,9 @@ function firstLegacySample(value: unknown): Record<string, unknown> | null {
   if (Array.isArray(value)) {
     return value.find((item) => isRecord(item)) ?? null;
   }
+  if (isRecord(value) && Array.isArray(value.accounts)) {
+    return value.accounts.find((item) => isRecord(item)) ?? null;
+  }
   return isRecord(value) ? value : null;
 }
 
@@ -1409,6 +1412,7 @@ function detectLegacyPlatform(value: unknown): PlatformId | null {
     return 'zcode';
   }
   if ('uid' in sample || 'enterprise_id' in sample || 'dosage_notify_code' in sample) {
+    if (stringContains(sample.domain, 'workbuddy.ai')) return 'workbuddy_ai';
     if (stringContains(sample.domain, 'workbuddy')) return 'workbuddy';
     if (stringContains(sample.domain, 'minimax')) return 'minimaxcode';
     if (stringContains(sample.domain, 'codebuddy.cn')) return 'codebuddy_cn';

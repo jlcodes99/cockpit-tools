@@ -311,7 +311,7 @@ export const useAccountStore = create<AccountState>()(
 
     addAccount: async (email: string, refreshToken: string) => {
         const account = await accountService.addAccount(email, refreshToken);
-        await get().fetchAccounts();
+        await get().fetchAccounts({ fresh: true });
         await emitAccountsChanged({
             platformId: 'antigravity',
             reason: 'import',
@@ -328,10 +328,16 @@ export const useAccountStore = create<AccountState>()(
             previousCurrentAccounts.antigravity_ide?.id === accountId;
         try {
             await accountService.deleteAccount(accountId);
-            await get().fetchAccounts();
+            await get().fetchAccounts({ fresh: true, allowEmpty: allowNextEmptyAccountList });
             await Promise.allSettled([
-                get().fetchCurrentAccount('antigravity'),
-                get().fetchCurrentAccount('antigravity_ide'),
+                get().fetchCurrentAccount('antigravity', {
+                    fresh: true,
+                    allowEmpty: allowNextEmptyCurrentAccountByTarget.antigravity,
+                }),
+                get().fetchCurrentAccount('antigravity_ide', {
+                    fresh: true,
+                    allowEmpty: allowNextEmptyCurrentAccountByTarget.antigravity_ide,
+                }),
             ]);
         } finally {
             allowNextEmptyAccountList = false;
@@ -369,10 +375,16 @@ export const useAccountStore = create<AccountState>()(
                 : false;
         try {
             await accountService.deleteAccounts(accountIds);
-            await get().fetchAccounts();
+            await get().fetchAccounts({ fresh: true, allowEmpty: allowNextEmptyAccountList });
             await Promise.allSettled([
-                get().fetchCurrentAccount('antigravity'),
-                get().fetchCurrentAccount('antigravity_ide'),
+                get().fetchCurrentAccount('antigravity', {
+                    fresh: true,
+                    allowEmpty: allowNextEmptyCurrentAccountByTarget.antigravity,
+                }),
+                get().fetchCurrentAccount('antigravity_ide', {
+                    fresh: true,
+                    allowEmpty: allowNextEmptyCurrentAccountByTarget.antigravity_ide,
+                }),
             ]);
         } finally {
             allowNextEmptyAccountList = false;
@@ -399,7 +411,7 @@ export const useAccountStore = create<AccountState>()(
     setCurrentAccount: async (accountId: string, runtimeTarget) => {
         const target = resolveRuntimeTarget(runtimeTarget);
         await accountService.setCurrentAccount(accountId, target);
-        await get().fetchCurrentAccount(target);
+        await get().fetchCurrentAccount(target, { fresh: true });
         await emitCurrentAccountChanged({
             platformId: target,
             accountId: get().currentAccountsByTarget[target]?.id ?? accountId,
@@ -455,27 +467,27 @@ export const useAccountStore = create<AccountState>()(
                 e.message === "403 Forbidden"
             );
             if (!isQuotaError) {
-                await get().fetchAccounts();
+                await get().fetchAccounts({ fresh: true });
             }
             throw e;
         } finally {
-            await get().fetchCurrentAccount(target);
+            await get().fetchCurrentAccount(target, { fresh: true });
         }
     },
 
     refreshAllQuotas: async (trigger) => {
         const stats = await accountService.refreshAllQuotas(trigger);
-        await get().fetchAccounts();
+        await get().fetchAccounts({ fresh: true });
         await Promise.allSettled([
-            get().fetchCurrentAccount('antigravity'),
-            get().fetchCurrentAccount('antigravity_ide'),
+            get().fetchCurrentAccount('antigravity', { fresh: true }),
+            get().fetchCurrentAccount('antigravity_ide', { fresh: true }),
         ]);
         return stats;
     },
 
     reorderAccounts: async (accountIds: string[]) => {
         await accountService.reorderAccounts(accountIds);
-        await get().fetchAccounts();
+        await get().fetchAccounts({ fresh: true });
     },
 
     switchAccount: async (accountId, runtimeTarget, launch, inlinePathRecovery) => {
@@ -518,7 +530,7 @@ export const useAccountStore = create<AccountState>()(
 
     updateAccountTags: async (accountId: string, tags: string[]) => {
         const account = await accountService.updateAccountTags(accountId, tags);
-        await get().fetchAccounts();
+        await get().fetchAccounts({ fresh: true });
         return account;
     },
 
@@ -603,12 +615,12 @@ async function applyAccountSwitch<T extends { account: Account }>(
             currentAccount: account,
             currentAccountsByTarget: updateCurrentAccountsByTarget(state.currentAccountsByTarget, target, account),
         }));
-        await store.fetchAccounts();
+        await store.fetchAccounts({ fresh: true });
         await emitCurrentAccountChanged({ platformId: target, accountId: account.id, reason: 'switch' });
         return result;
     } catch (error) {
-        await store.fetchAccounts();
-        await store.fetchCurrentAccount(target);
+        await store.fetchAccounts({ fresh: true });
+        await store.fetchCurrentAccount(target, { fresh: true });
         const next = useAccountStore.getState().currentAccountsByTarget[target]?.id ?? null;
         if (previous !== next) {
             await emitCurrentAccountChanged({ platformId: target, accountId: next, reason: 'switch' });
