@@ -19,6 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
+use crate::modules::codex_local_access::SessionPricing;
 use crate::modules::{account, codex_instance, codex_session_rollout_reader as rollout_reader};
 
 const DEFAULT_INSTANCE_ID: &str = "__default__";
@@ -3041,11 +3042,11 @@ impl BreakdownAccumulator {
         self,
         key: String,
         label: String,
-        price_models: bool,
+        pricing: Option<&SessionPricing>,
     ) -> CodexSessionUsageBreakdownRow {
-        let estimated_cost_usd = if price_models {
+        let estimated_cost_usd = if let Some(pricing) = pricing {
             self.by_model.into_iter().try_fold(0.0_f64, |cost, (model, (input, cached, output))| {
-                crate::modules::codex_local_access::estimate_known_model_token_cost_usd(
+                pricing.estimate(
                     &model, input, cached, output,
                 )
                 .map(|model_cost| cost + model_cost)
@@ -3175,12 +3176,13 @@ fn finalize_report_aggregates(
     include_projects: bool,
     instance_names: &HashMap<String, String>,
 ) -> ReportAggregates {
+    let pricing = SessionPricing::load();
     let mut by_model: Vec<CodexSessionUsageBreakdownRow> = models
         .into_iter()
         .map(|(key, acc)| {
             let label = key.clone();
-            let mut row = acc.into_row(key, label, false);
-            row.estimated_cost_usd = known_usage_cost(&row.key, &row);
+            let mut row = acc.into_row(key, label, None);
+            row.estimated_cost_usd = pricing.estimate(&row.key, row.input_tokens, row.cached_input_tokens, row.output_tokens);
             row
         })
         .collect();
@@ -3199,7 +3201,7 @@ fn finalize_report_aggregates(
                 .cloned()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| acc.label.clone());
-            acc.into_row(key, label, include_projects)
+            acc.into_row(key, label, include_projects.then_some(&pricing))
         })
         .collect();
     by_instance.sort_by(|left, right| {
@@ -3214,7 +3216,7 @@ fn finalize_report_aggregates(
             .into_iter()
             .map(|(key, acc)| {
                 let label = acc.label.clone();
-                acc.into_row(key, label, true)
+                acc.into_row(key, label, Some(&pricing))
             })
             .collect();
         rows.sort_by(|left, right| {
@@ -3232,7 +3234,7 @@ fn finalize_report_aggregates(
         .into_iter()
         .map(|(key, acc)| {
             let label = key.clone();
-            acc.into_row(key, label, true)
+            acc.into_row(key, label, Some(&pricing))
         })
         .collect();
     by_day.sort_by(|left, right| right.key.cmp(&left.key));
@@ -3242,7 +3244,7 @@ fn finalize_report_aggregates(
         .map(|(bucket, acc)| {
             let key = bucket.to_string();
             let label = key.clone();
-            acc.into_row(key, label, true)
+            acc.into_row(key, label, Some(&pricing))
         })
         .collect();
     by_hour.sort_by(|left, right| {
@@ -3392,3 +3394,20 @@ fn query_report_aggregates(
 #[cfg(test)]
 #[path = "codex_session_usage_report_tests.rs"]
 mod session_report_tests;
+
+#[cfg(test)]
+#[test]
+fn session_custom_pricing_reprices_cached_tokens_and_preserves_unknown_costs() {
+    let mut group = BreakdownAccumulator::default();
+    group.add("day", Some("test-provider-model"), 1_000_000, 500_000, 250_000, 1);
+    let price = |rate: f64| {
+        let pricing: SessionPricing = serde_json::from_value(serde_json::json!({
+            "modelPricings": [{"modelId":"TEST-provider-model", "inputUsdPerMillion":rate,
+                "cachedInputUsdPerMillion":1.0, "outputUsdPerMillion":4.0}]
+        })).unwrap();
+        group.clone().into_row("day".into(), "day".into(), Some(&pricing)).estimated_cost_usd
+    };
+    assert_eq!(price(2.0), Some(2.5));
+    assert_eq!(price(4.0), Some(3.5));
+    assert_eq!(SessionPricing::default().estimate("test-provider-model", 1, 0, 0), None);
+}
