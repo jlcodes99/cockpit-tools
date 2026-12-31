@@ -90,3 +90,28 @@ test('a saved Codex account releases the list spinner and cannot be replaced by 
   assert.equal(store.getState().loading, false);
   assert.deepEqual(store.getState().accounts.map((a) => a.id), ['fixture', 'other']);
 });
+
+test('gateway quota updates reach the matching card and preserve unrelated refresh errors', async (t) => {
+  const store = await setupStore(t);
+  const account = {
+    id: 'gateway-a', email: 'a@example.invalid', account_id: 'workspace-a',
+    usage_updated_at: 100, quota: { hourly_percentage: 83, weekly_percentage: 74 },
+    quota_error: { message: 'refresh failed', timestamp: 99 },
+  } as CodexAccount;
+  const other = { ...account, id: 'gateway-b', email: 'b@example.invalid' };
+  store.setState({ accounts: [account, other], accountsLoaded: true, currentAccount: account });
+  const update = {
+    account_id: account.id, remote_account_id: account.account_id, token_generation: 0,
+    sequence: 2, usage_updated_at: 101, preserve_quota_error: true,
+    quota: { hourly_percentage: 10, weekly_percentage: 74, hourly_reset_time: 500 },
+  };
+  store.getState().applyQuotaUpdate(update);
+  const current = store.getState().currentAccount!;
+  assert.deepEqual(current.quota, update.quota);
+  assert.equal(current.quota_error, account.quota_error);
+  assert.deepEqual(store.getState().accounts, [current, other]);
+  store.getState().applyQuotaUpdate({ ...update, sequence: 1, quota: account.quota! });
+  assert.equal(store.getState().currentAccount, current);
+  store.getState().applyQuotaUpdate({ ...update, sequence: 3, preserve_quota_error: false });
+  assert.equal(store.getState().currentAccount?.quota_error, undefined);
+});

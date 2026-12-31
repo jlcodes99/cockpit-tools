@@ -36,6 +36,7 @@ struct QuotaReserveCoordinator {
 }
 
 include!("codex_local_access_pool_quota.rs");
+include!("codex_local_access_quota_writeback.rs");
 
 static QUOTA_RESERVE_COORDINATOR: OnceLock<Mutex<QuotaReserveCoordinator>> = OnceLock::new();
 static QUOTA_RESERVE_NOTIFY_PENDING: AtomicBool = AtomicBool::new(false);

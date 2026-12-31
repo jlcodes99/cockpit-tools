@@ -249,6 +249,26 @@ fn remember_quota_commit(current: &CodexAccount, query_started: Instant) {
     }
 }
 
+fn empty_usage_quota() -> crate::models::codex::CodexQuota {
+    crate::models::codex::CodexQuota {
+        hourly_percentage: 0,
+        hourly_reset_time: None,
+        early_primary_reset: None,
+        hourly_window_minutes: None,
+        hourly_window_present: Some(false),
+        weekly_percentage: 0,
+        weekly_reset_time: None,
+        weekly_window_minutes: None,
+        weekly_window_present: Some(false),
+        reset_credits_available: None,
+        reset_credits: Vec::new(),
+        reset_credits_next_expires_at: None,
+        raw_data: None,
+    }
+}
+
+include!("codex_account_gateway_quota.rs");
+
 pub(crate) fn save_provider_usage_snapshot(
     original: &CodexAccount,
     summary: Option<serde_json::Value>,
@@ -271,21 +291,7 @@ pub(crate) fn save_provider_usage_snapshot(
         .get(&current.id).is_some_and(|last| *last > query_started) {
         return Ok(());
     }
-    let quota = current.quota.get_or_insert_with(|| crate::models::codex::CodexQuota {
-        hourly_percentage: 0,
-        hourly_reset_time: None,
-        early_primary_reset: None,
-        hourly_window_minutes: None,
-        hourly_window_present: Some(false),
-        weekly_percentage: 0,
-        weekly_reset_time: None,
-        weekly_window_minutes: None,
-        weekly_window_present: Some(false),
-        reset_credits_available: None,
-        reset_credits: Vec::new(),
-        reset_credits_next_expires_at: None,
-        raw_data: None,
-    });
+    let quota = current.quota.get_or_insert_with(empty_usage_quota);
     let mut raw = quota.raw_data.take().and_then(|value| match value {
         serde_json::Value::Object(raw) => Some(raw),
         _ => None,

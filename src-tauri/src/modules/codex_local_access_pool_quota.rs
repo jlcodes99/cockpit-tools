@@ -1,5 +1,5 @@
-// Current allowance reported by the gateway. These observations do not
-// mark a bound account verified, trigger refreshes, or change stored quota.
+// Pool floor evidence is independent of account display updates. It never
+// marks a bound account verified or triggers a refresh.
 #[derive(Default, Clone)]
 struct PoolQuotaObservation {
     floors: CodexLocalAccessQuotaFloors,
@@ -161,6 +161,7 @@ struct RoutingQuotaObservation {
     secondary: Option<RoutingObservedWindow>,
     refreshed: [Option<Instant>; 2],
     invalidated_at: Option<Instant>,
+    writeback: GatewayQuotaWriteback,
     last_touched: Instant,
 }
 
@@ -171,6 +172,7 @@ impl Default for RoutingQuotaObservation {
             secondary: None,
             refreshed: [None, None],
             invalidated_at: None,
+            writeback: GatewayQuotaWriteback::default(),
             last_touched: Instant::now(),
         }
     }
@@ -191,6 +193,7 @@ impl RoutingQuotaObservation {
     }
 
     fn invalidate(&mut self, at: Instant) {
+        self.writeback = GatewayQuotaWriteback::default();
         self.primary = None;
         self.secondary = None;
         self.refreshed = [Some(at), Some(at)];
@@ -290,7 +293,16 @@ impl RoutingQuotaObservation {
                 if old.from_refresh {
                     old.window.request_started > started
                 } else {
-                    old.window.observed_at > started
+                    // An older request may finish during the usage GET. Its
+                    // arrival alone cannot raise the allowance of that window.
+                    old.window.request_started >= started
+                        || (old.window.observed_at > started
+                            && old.window.value.as_ref().zip(value.as_ref()).is_some_and(|(live, usage)| {
+                                let same_reset = live.resets_at == usage.resets_at
+                                    || live.resets_at.zip(usage.resets_at).is_some_and(|(a, b)|
+                                        a.abs_diff(b) <= QUOTA_RESET_DRIFT_TOLERANCE_SECONDS as u64);
+                                same_reset && live.remaining_percent < usage.remaining_percent
+                            }))
                 }
             });
             if blocked_by_newer {
@@ -333,11 +345,29 @@ fn observe_routing_quota(account_id: &str, snapshot: QuotaSnapshot, request_star
     if let Ok(mut runtime) = quota_reserve_coordinator().lock() {
         let now = now_ms();
         ensure_routing_observation_capacity(&mut runtime.routing_observations, account_id, now);
-        runtime
+        let floors = runtime
+            .pool_floors
+            .get(account_id)
+            .map(|entry| entry.floors);
+        let sync = runtime.watched_account.as_deref() != Some(account_id)
+            && crate::get_app_handle().is_some();
+        let entry = runtime
             .routing_observations
             .entry(account_id.to_string())
-            .or_default()
-            .observe(snapshot, request_started, now);
+            .or_default();
+        let before = sync.then(|| entry.gateway_snapshot(None, now));
+        entry.observe(snapshot, request_started, now);
+        if let Some(before) = before {
+            let latest = entry.gateway_snapshot(None, now);
+            // Retry an unchanged snapshot after the throttle interval too:
+            // the previous write may have failed or the group was disabled.
+            if !latest.is_empty()
+                && (latest != before || entry.writeback.delay(false, Instant::now()).is_zero())
+            {
+                let urgent = gateway_floor_crossed(&before, &latest, floors.unwrap_or_default());
+                entry.writeback.schedule(account_id, urgent);
+            }
+        }
     }
 }
 
@@ -349,11 +379,18 @@ pub(crate) fn confirm_routing_quota_refresh(
     if let Ok(mut runtime) = quota_reserve_coordinator().lock() {
         let now = now_ms();
         ensure_routing_observation_capacity(&mut runtime.routing_observations, account_id, now);
-        runtime
+        let sync = runtime.watched_account.as_deref() != Some(account_id)
+            && crate::get_app_handle().is_some();
+        let entry = runtime
             .routing_observations
             .entry(account_id.to_string())
-            .or_default()
-            .confirm_refresh(quota, started);
+            .or_default();
+        entry.confirm_refresh(quota, started);
+        // A slower usage GET can finish after a newer gateway write. Reconcile
+        // only windows that actually survived the refresh barrier.
+        if sync && !entry.gateway_snapshot(Some(started), now).is_empty() {
+            entry.writeback.schedule(account_id, true);
+        }
     }
 }
 

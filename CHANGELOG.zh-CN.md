@@ -16,6 +16,7 @@
 
 ### 修复
 
+- Codex 多账号池会将网关收到的最新额度同步到账号卡片和 CLI 缓存，触及保底线时优先更新。旧响应不会抬高手动刷新确认的同窗余额。 [#4206](https://github.com/jlcodes99/cockpit-tools/pull/4206) [#4192](https://github.com/jlcodes99/cockpit-tools/issues/4192) [#4205](https://github.com/jlcodes99/cockpit-tools/issues/4205)
 - Codex 账号加入多个分组时，「不刷新」优先，多个自定义间隔取最长值。通过 CLI 或 MCP 调整成员也会更新定时任务，API Key 余额遵守分组设置。 [#4209](https://github.com/jlcodes99/cockpit-tools/pull/4209) [#4199](https://github.com/jlcodes99/cockpit-tools/issues/4199)
 - Codex 的「0% 额度」筛选仅使用实际返回的窗口。周额度耗尽后，5 小时整窗估值仍按该窗口自身的消耗比例计算。 [#4216](https://github.com/jlcodes99/cockpit-tools/pull/4216)
 - Codex API 选账号时会参考网关最近收到的实时额度。已到明确重置时间的窗口只在排序时按额度恢复估算，原有用量记录和保底线规则不变。 [#4178](https://github.com/jlcodes99/cockpit-tools/pull/4178)

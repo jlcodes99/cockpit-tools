@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Codex pools now update account cards and the CLI cache from gateway quota reports, prioritizing floor crossings. Late responses cannot raise the remaining balance confirmed by a manual refresh for the same window. [#4206](https://github.com/jlcodes99/cockpit-tools/pull/4206) [#4192](https://github.com/jlcodes99/cockpit-tools/issues/4192) [#4205](https://github.com/jlcodes99/cockpit-tools/issues/4205)
 - For Codex accounts in multiple groups, disabled refresh takes precedence, followed by the longest custom interval. CLI and MCP membership changes update scheduled jobs. API key balance queries follow the same group settings. [#4209](https://github.com/jlcodes99/cockpit-tools/pull/4209) [#4199](https://github.com/jlcodes99/cockpit-tools/issues/4199)
 - The Codex 0% quota filter now checks only reported windows. When the weekly limit is reached, the five-hour estimate still uses that window’s own consumption. [#4216](https://github.com/jlcodes99/cockpit-tools/pull/4216)
 - Codex API account ranking now uses recent quota reports from the gateway. A window past its known reset time is treated as replenished for ranking only. This leaves saved usage and quota floors unchanged. [#4178](https://github.com/jlcodes99/cockpit-tools/pull/4178)

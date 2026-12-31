@@ -10,6 +10,7 @@ export interface CodexQuotaUpdate {
   plan_type?: string | null;
   usage_updated_at: number;
   sequence: number;
+  preserve_quota_error?: boolean;
 }
 
 export function mergeCodexQuotaUpdate(account: CodexAccount, update?: CodexQuotaUpdate): CodexAccount {
@@ -19,7 +20,8 @@ export function mergeCodexQuotaUpdate(account: CodexAccount, update?: CodexQuota
       (account.token_generation ?? 0) > update.token_generation ||
       (account.usage_updated_at ?? 0) > update.usage_updated_at) return account;
   return {
-    ...account, quota: update.quota, quota_error: undefined,
+    ...account, quota: update.quota,
+    quota_error: update.preserve_quota_error ? account.quota_error : undefined,
     usage_updated_at: update.usage_updated_at,
     plan_type: update.plan_type ?? account.plan_type,
   };
