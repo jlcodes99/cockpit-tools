@@ -167,10 +167,18 @@ impl ExecutionPolicy {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResponsesSearch {
+    Native,
+    Disabled,
+    /// Use a function only when the upstream has no native search support.
+    FunctionFallback,
+}
+
 #[derive(Clone)]
 pub struct Route {
     /// An explicit Responses declaration belongs to this attempt only.
-    pub client_tool_search: Option<bool>,
+    pub client_tool_search: Option<ResponsesSearch>,
     /// Local observation only, never a routing instruction or a wire header.
     pub session_affinity: Option<crate::models::codex_local_access::CodexSessionAffinity>,
     pub account_id: String,

@@ -1,7 +1,7 @@
 //! Bounded retries before response bytes are exposed to a caller.
 use super::{
     contract::{
-        recoverable_cooldown_wait_limit, ExecutionPolicy, OfficialFallbackFailure, Route,
+        recoverable_cooldown_wait_limit, ExecutionPolicy, OfficialFallbackFailure, ResponsesSearch, Route,
         ServiceError, WireApi,
     },
     events::retry_after_headers,
@@ -119,8 +119,10 @@ pub(super) fn stream_bootstrap_can_retry(
 }
 
 fn responses_upstream_supports_search(route: &Route) -> bool {
-    if let Some(declared) = route.client_tool_search {
-        return declared;
+    match route.client_tool_search {
+        Some(ResponsesSearch::Native) => return true,
+        Some(ResponsesSearch::Disabled) => return false,
+        Some(ResponsesSearch::FunctionFallback) | None => {}
     }
     let Some(value) = route
         .headers
@@ -153,14 +155,11 @@ fn route_rejects_client_tool_search(route: &Route) -> bool {
 // Called only for Responses routes without negotiated native search.
 fn prepare_fallback_search(
     body: &mut Value,
-    model: &str,
-    auto: bool,
+    allow_function: bool,
 ) -> Result<Option<super::chatgpt_plan_tools::Context>, ServiceError> {
     use super::chatgpt_plan_tools as search;
 
-    // K3.2 Flash accepts ordinary functions. Never forward a native declaration
-    // based on the downstream catalog, or override an explicit opt-out.
-    if auto && model.eq_ignore_ascii_case("k3.2-flash") {
+    if allow_function {
         let replay = body.get("input").and_then(Value::as_array).is_some_and(|items| {
             items.iter().any(|item| {
                 matches!(item["type"].as_str(), Some("tool_search_call" | "tool_search_output"))
@@ -434,8 +433,8 @@ async fn send_inner(
             if route_rejects_client_tool_search(&prepared.route) {
                 prepared.plan_tools_context = prepare_fallback_search(
                     &mut body,
-                    &prepared.route.model,
-                    prepared.route.client_tool_search.is_none() && !deepseek_responses,
+                    prepared.route.client_tool_search == Some(ResponsesSearch::FunctionFallback)
+                        && !deepseek_responses,
                 )?;
             }
             if deepseek_responses
@@ -2189,7 +2188,7 @@ fn flash_responses_search_roundtrips_and_promotes_discovered_tools() {
         {"type":"tool_search","execution":"client","description":"Find fruit"},
         {"type":"image_generation"}
     ],"tool_choice":{"type":"tool_search"}});
-    let mut context = prepare_fallback_search(&mut body, "k3.2-flash", true)
+    let mut context = prepare_fallback_search(&mut body, true)
         .unwrap()
         .unwrap();
     let tool = &body["tools"][0];
@@ -2208,7 +2207,7 @@ fn flash_responses_search_roundtrips_and_promotes_discovered_tools() {
 
     let mut next = json!({"input":[call,{"type":"tool_search_output","call_id":"call_test",
         "tools":[{"type":"function","name":"pick_fruit","defer_loading":true}]}]});
-    prepare_fallback_search(&mut next, "k3.2-flash", true)
+    prepare_fallback_search(&mut next, true)
         .unwrap()
         .unwrap();
     assert_eq!(next["input"][0]["type"], "function_call");
@@ -2221,13 +2220,9 @@ fn flash_responses_search_roundtrips_and_promotes_discovered_tools() {
 #[cfg(test)]
 #[test]
 fn responses_search_fallback_respects_route_and_execution() {
-    for (model, auto, execution) in [
-        ("gpt-6.3-astra", true, "client"),
-        ("k3.2-flash", false, "client"),
-        ("k3.2-flash", true, "server"),
-    ] {
+    for (allow, execution) in [(false, "client"), (true, "server")] {
         let mut body = serde_json::json!({"tools":[{"type":"tool_search","execution":execution}]});
-        assert!(prepare_fallback_search(&mut body, model, auto).unwrap().is_none());
+        assert!(prepare_fallback_search(&mut body, allow).unwrap().is_none());
         assert_eq!(body["tools"], serde_json::json!([]));
     }
 }
