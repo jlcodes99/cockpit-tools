@@ -3,6 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CodexQuotaMiniRows } from "./CodexQuotaMiniRows";
+import { buildCodexAccountPresentation } from "../../presentation/platformAccountPresentation";
 import type { CodexAccount } from "../../types/codex";
 
 function translate(key: string, options?: string | Record<string, unknown>): string {
@@ -103,7 +104,7 @@ test('the card presents the four window metrics beside the title, with accessibl
   const render = (percentage: number, card = true, userCostUsd?: number) => renderToStaticMarkup(
     createElement(CodexQuotaMiniRows, { card, localized: true, t: translate, items: [{
       key: 'primary', label: '5h', localizedLabel: '5h left', percentage, quotaClass: 'high',
-      valueText: percentage + '%', windowStats: { ...windowStats, userCostUsd },
+      valueText: percentage + '%', windowRemainingPercent: percentage, windowStats: { ...windowStats, userCostUsd },
     }] }),
   );
   const card = render(99);
@@ -116,6 +117,70 @@ test('the card presents the four window metrics beside the title, with accessibl
   assert.match(render(99, false), /codex-quota-mini-chip/);
   assert.doesNotMatch(render(99, false), /codex-card-stats/);
 });
+
+const windowStats = {
+  requestCount: 1, totalTokens: 100, inputTokens: 70, cachedInputTokens: 0, outputTokens: 30,
+  estimatedCostUsd: 10, userCostUsd: 3,
+};
+
+test("a display percentage and usage stats alone cannot establish a full cost", () => {
+  const item = {
+    key: "primary", label: "5h", valueText: "0%", percentage: 0, quotaClass: "low", windowStats,
+  };
+  const markup = renderToStaticMarkup(createElement(CodexQuotaMiniRows, { items: [item], t: translate }));
+  assert.match(markup, />A ≈\$10\.00<\/span>/);
+  assert.doesNotMatch(markup, />≈\$/);
+});
+
+for (const [view, props] of [
+  ["modern card", { card: true }], ["classic card", { card: true, classic: true }], ["list", {}],
+] as const) {
+  function renderWindow(hourly: number | null | undefined, weekly: number | null | undefined, key = "primary") {
+    const account = {
+      id: "synthetic-account", email: "account@example.com", plan_type: "pro",
+      quota: {
+        hourly_window_present: true, hourly_percentage: hourly,
+        weekly_window_present: true, weekly_percentage: weekly,
+      },
+    } as CodexAccount;
+    const t = (key: string) => key;
+    const item = buildCodexAccountPresentation(account, t).quotaItems.find(row => row.key === key);
+    assert.ok(item);
+    return renderToStaticMarkup(createElement(CodexQuotaMiniRows, {
+      ...props, t, items: [{ ...item, windowStats }],
+    }));
+  }
+
+  test(`${view} keeps the 5h full cost when the weekly limit blocks availability`, () => {
+    const available = renderWindow(75, 1);
+    assert.match(available, />75%<\/span>/);
+    assert.match(available, /width:75%/);
+    assert.doesNotMatch(available, /weeklyBlocksHourly/);
+    assert.match(available, />≈\$40\.00<\/span>/);
+
+    const blocked = renderWindow(75, 0);
+    assert.match(blocked, />0%<\/span>/);
+    assert.match(blocked, /width:0%/);
+    assert.match(blocked, /weeklyBlocksHourly/);
+    assert.match(blocked, />≈\$40\.00<\/span>/);
+  });
+
+  test(`${view} estimates each window only from its own measured consumption`, () => {
+    assert.match(renderWindow(0, 0), />≈\$10\.00<\/span>/);
+    assert.match(renderWindow(99, 0), />≈\$1000\.00<\/span>/);
+    assert.match(renderWindow(75, 80, "secondary"), />≈\$50\.00<\/span>/);
+    assert.match(renderWindow(75, 0, "secondary"), />≈\$10\.00<\/span>/);
+    for (const hourly of [100, 99.4, undefined, null, NaN, Infinity, -1, 101]) {
+      assert.doesNotMatch(renderWindow(75, hourly, "secondary"), />≈\$/);
+      for (const weekly of [1, 0]) {
+        const markup = renderWindow(hourly, weekly);
+        assert.match(markup, />A ≈\$10\.00<\/span>/);
+        assert.match(markup, />U \$3\.00<\/span>/);
+        assert.doesNotMatch(markup, />≈\$/, `hourly=${hourly}, weekly=${weekly}`);
+      }
+    }
+  });
+}
 
 test('card Credits follow all quota windows and stay visible outside folded extras', () => {
   const weekly = { key: 'secondary', label: 'Weekly', quotaClass: 'medium', valueText: '54%', percentage: 54 };
