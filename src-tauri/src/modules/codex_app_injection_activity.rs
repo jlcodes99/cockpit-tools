@@ -28,8 +28,14 @@ pub(super) fn local_desktop_client() -> Option<Client> {
         .ok()
 }
 
-pub(super) async fn default_app_ports() -> Option<Vec<Option<u16>>> {
-    tauri::async_runtime::spawn_blocking(|| {
+enum DefaultAppPortsProbe {
+    Ports(Vec<Option<u16>>),
+    PathMissing,
+    Unknown,
+}
+
+async fn probe_default_app_ports() -> DefaultAppPortsProbe {
+    let result = tauri::async_runtime::spawn_blocking(|| {
         if codex_instance::load_default_settings()?.launch_mode != InstanceLaunchMode::App {
             return Ok::<_, String>(Vec::new());
         }
@@ -39,9 +45,21 @@ pub(super) async fn default_app_ports() -> Option<Vec<Option<u16>>> {
             .map(remote_debugging_port_for_pid)
             .collect())
     })
-    .await
-    .ok()?
-    .ok()
+    .await;
+    match result {
+        Ok(Ok(ports)) => DefaultAppPortsProbe::Ports(ports),
+        Ok(Err(error)) if error.trim() == "APP_PATH_NOT_FOUND:codex" => {
+            DefaultAppPortsProbe::PathMissing
+        }
+        _ => DefaultAppPortsProbe::Unknown,
+    }
+}
+
+pub(super) async fn default_app_ports() -> Option<Vec<Option<u16>>> {
+    match probe_default_app_ports().await {
+        DefaultAppPortsProbe::Ports(ports) => Some(ports),
+        DefaultAppPortsProbe::PathMissing | DefaultAppPortsProbe::Unknown => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -139,8 +157,10 @@ pub(crate) async fn desktop_composers_clear() -> bool {
 async fn inspect_default_desktop(drafts_only: bool) -> DesktopActivity {
     use DesktopActivity::{Busy, Idle, Unknown};
 
-    let Some(ports) = default_app_ports().await else {
-        return Unknown("desktop_process_unknown");
+    let ports = match probe_default_app_ports().await {
+        DefaultAppPortsProbe::Ports(ports) => ports,
+        DefaultAppPortsProbe::PathMissing => return Unknown("APP_PATH_NOT_FOUND:codex"),
+        DefaultAppPortsProbe::Unknown => return Unknown("desktop_process_unknown"),
     };
     if ports.is_empty() {
         return Idle;

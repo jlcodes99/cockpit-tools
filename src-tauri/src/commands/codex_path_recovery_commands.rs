@@ -52,6 +52,13 @@ pub async fn switch_codex_account(
     .await
 }
 
+fn codex_path_recovery_launch_arg(
+    launch_after_switch: Option<bool>,
+    automatic: bool,
+) -> Option<bool> {
+    launch_after_switch.or(automatic.then_some(true))
+}
+
 async fn switch_codex_account_with_path_recovery(
     app: AppHandle,
     account_id: String,
@@ -67,7 +74,7 @@ async fn switch_codex_account_with_path_recovery(
         "accountId": account_id,
         "autoRepairMode": auto_repair_mode,
         "reauthTokenGeneration": reauth_token_generation,
-        "launchAfterSwitch": launch_after_switch,
+        "launchAfterSwitch": codex_path_recovery_launch_arg(launch_after_switch, automatic.is_some()),
         "launchMode": launch_mode,
         "modelRouting": model_routing,
     });
@@ -90,6 +97,33 @@ async fn switch_codex_account_with_path_recovery(
         }
     }
     result
+}
+
+#[test]
+fn codex_path_recovery_preserves_automatic_restart_launch_intent() {
+    assert_eq!(codex_path_recovery_launch_arg(None, true), Some(true));
+    assert_eq!(codex_path_recovery_launch_arg(Some(false), true), Some(false));
+    assert_eq!(codex_path_recovery_launch_arg(None, false), None);
+    assert_eq!(codex_path_recovery_launch_arg(Some(true), false), Some(true));
+
+    let payload = codex_path_recovery_payload(
+        "switch_codex_account",
+        serde_json::json!({
+            "accountId": "acc-2",
+            "launchAfterSwitch": codex_path_recovery_launch_arg(None, true),
+        }),
+        None,
+        "APP_PATH_NOT_FOUND:codex",
+    )
+    .expect("missing path should emit recovery payload");
+    assert_eq!(payload["retry"]["args"]["launchAfterSwitch"], serde_json::json!(true));
+    assert!(codex_path_recovery_payload(
+        "switch_codex_account",
+        serde_json::json!({ "accountId": "acc-2" }),
+        Some(true),
+        "APP_PATH_NOT_FOUND:codex",
+    )
+    .is_none());
 }
 
 #[tauri::command]

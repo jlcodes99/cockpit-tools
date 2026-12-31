@@ -232,4 +232,15 @@ test('general and quick settings use the same config fields and save individual 
   assert.match(quick, /sessionRepair=\{config\.codex_automatic_session_repair\}/);
   assert.match(quick, /saveConfig\(\{ codex_cli_auto_refresh_on_switch: enabled \}\)/);
   assert.match(quick, /saveConfig\(\{ codex_automatic_session_repair: mode \}\)/);
+  assert.match(quick, /\{t\('codex\.activeSwitch\.hint'\)\}/);
+  assert.match(general, /\{t\('codex\.activeSwitch\.hint'\)\}/);
+  assert.doesNotMatch(quick, /codex\.activeSwitch\.needsRestart/);
+  assert.doesNotMatch(general, /codex\.activeSwitch\.needsRestart/);
+});
+
+test('switch progress modal distinguishes automatic closed-desktop skip from disabled launch', () => {
+  const modal = readFileSync(new URL('../CodexSwitchProgressModal.tsx', import.meta.url), 'utf8');
+  assert.match(modal, /details\.desktopWasClosed === true/);
+  assert.match(modal, /codex\.switchProgress\.detail\.desktopWasClosed/);
+  assert.match(modal, /codex\.switchProgress\.detail\.launchDisabled/);
 });

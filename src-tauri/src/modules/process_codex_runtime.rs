@@ -645,15 +645,39 @@ fn codex_default_windows_close_targets(
     Ok((pids, default_app_dirs))
 }
 
+fn verify_close_targets_match_expected(
+    expected_pids: Option<&[u32]>,
+    actual_pids: &[u32],
+) -> Result<(), String> {
+    if let Some(expected) = expected_pids {
+        let mut normalized = actual_pids.to_vec();
+        normalized.sort_unstable();
+        normalized.dedup();
+        if normalized.as_slice() != expected {
+            crate::modules::logger::log_info(&format!(
+                "[Codex Close] 关闭前目标 PID 发生变化 (expected={:?}, actual={:?})，中止本次关闭",
+                expected, normalized
+            ));
+            return Err("CODEX_AUTO_SWITCH_SELECTION_CHANGED".to_string());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "windows")]
-fn close_codex_default_windows(timeout_secs: u64) -> Result<(), String> {
+fn close_codex_default_windows(
+    expected_pids: Option<&[u32]>,
+    timeout_secs: u64,
+) -> Result<(), String> {
     let Some(launch_path) = codex_close_path_or_confirmed_idle(
         resolve_codex_launch_path(),
         confirm_no_codex_windows_runtime,
     )? else {
+        verify_close_targets_match_expected(expected_pids, &[])?;
         return Ok(());
     };
     let (pids, default_app_dirs) = codex_default_windows_close_targets(&launch_path)?;
+    verify_close_targets_match_expected(expected_pids, &pids)?;
     if pids.is_empty() {
         return Ok(());
     }
@@ -697,22 +721,29 @@ fn close_codex_default_windows(timeout_secs: u64) -> Result<(), String> {
 }
 
 pub fn close_codex_default(timeout_secs: u64) -> Result<(), String> {
+    close_codex_default_matching(None, timeout_secs)
+}
+
+pub(crate) fn close_codex_default_matching(
+    expected_pids: Option<&[u32]>,
+    timeout_secs: u64,
+) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let default_home = crate::modules::codex_account::get_codex_home()
             .to_string_lossy()
             .to_string();
-        return close_codex_instances(&[default_home], timeout_secs);
+        return close_codex_instances_matching(&[default_home], expected_pids, timeout_secs);
     }
 
     #[cfg(target_os = "windows")]
     {
-        return close_codex_default_windows(timeout_secs);
+        return close_codex_default_windows(expected_pids, timeout_secs);
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
-        let _ = timeout_secs;
+        let _ = (expected_pids, timeout_secs);
         Err("当前系统不支持 Codex 桌面应用关闭".to_string())
     }
 }
@@ -763,14 +794,12 @@ pub fn restart_codex_default(extra_args: &[String], timeout_secs: u64) -> Result
     start_codex_default(extra_args)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn codex_unix_close_targets(target_homes: &HashSet<String>) -> Vec<u32> {
-    let default_home = normalize_path_for_compare(
-        &crate::modules::codex_account::get_codex_home()
-            .to_string_lossy()
-            .to_string(),
-    );
-    let entries = collect_codex_process_entries();
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+fn codex_unix_close_targets_from_entries(
+    default_home: &str,
+    target_homes: &HashSet<String>,
+    entries: &[(u32, Option<String>)],
+) -> Vec<u32> {
     let mut pids: Vec<u32> = entries
         .iter()
         .filter_map(|(pid, home)| {
@@ -778,7 +807,7 @@ fn codex_unix_close_targets(target_homes: &HashSet<String>) -> Vec<u32> {
                 .as_ref()
                 .map(|value| normalize_path_for_compare(value))
                 .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| default_home.clone());
+                .unwrap_or_else(|| default_home.to_string());
             if !resolved_home.is_empty() && target_homes.contains(&resolved_home) {
                 Some(*pid)
             } else {
@@ -791,12 +820,28 @@ fn codex_unix_close_targets(target_homes: &HashSet<String>) -> Vec<u32> {
     pids
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn codex_unix_close_targets(target_homes: &HashSet<String>) -> Vec<u32> {
+    let default_home = normalize_path_for_compare(
+        &crate::modules::codex_account::get_codex_home()
+            .to_string_lossy()
+            .to_string(),
+    );
+    let entries = collect_codex_process_entries();
+    codex_unix_close_targets_from_entries(&default_home, target_homes, &entries)
+}
+
 pub(crate) fn default_codex_desktop_pids() -> Result<Vec<u32>, String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let home = crate::modules::codex_account::get_codex_home();
         let home = normalize_path_for_compare(&home.to_string_lossy());
-        Ok(codex_unix_close_targets(&HashSet::from([home])))
+        let entries = try_collect_codex_process_entries_unix(false)?;
+        Ok(codex_unix_close_targets_from_entries(
+            &home,
+            &HashSet::from([home.clone()]),
+            &entries,
+        ))
     }
 
     #[cfg(target_os = "windows")]
@@ -815,9 +860,66 @@ pub(crate) fn default_codex_desktop_pids() -> Result<Vec<u32>, String> {
     Err("当前系统不支持 Codex 桌面应用进程识别".to_string())
 }
 
+#[test]
+fn unix_default_desktop_targets_exclude_managed_instances() {
+    let default_home = normalize_path_for_compare("/tmp/codex-default");
+    let target_homes = HashSet::from([default_home.clone()]);
+    let entries = vec![
+        (42, None),
+        (17, Some("/tmp/codex-default".to_string())),
+        (99, Some("/tmp/codex-managed".to_string())),
+        (42, Some("".to_string())),
+    ];
+    assert_eq!(
+        codex_unix_close_targets_from_entries(&default_home, &target_homes, &entries),
+        vec![17, 42]
+    );
+    let managed_only = vec![(99, Some("/tmp/codex-managed".to_string()))];
+    assert!(codex_unix_close_targets_from_entries(
+        &default_home,
+        &target_homes,
+        &managed_only,
+    )
+    .is_empty());
+}
+
+#[test]
+fn close_target_guard_rejects_pid_changes_before_signalling() {
+    assert!(verify_close_targets_match_expected(None, &[200]).is_ok());
+    assert!(verify_close_targets_match_expected(Some(&[10, 42]), &[42, 10, 42]).is_ok());
+    assert_eq!(
+        verify_close_targets_match_expected(Some(&[100]), &[200]).unwrap_err(),
+        "CODEX_AUTO_SWITCH_SELECTION_CHANGED"
+    );
+    assert_eq!(
+        verify_close_targets_match_expected(Some(&[100]), &[]).unwrap_err(),
+        "CODEX_AUTO_SWITCH_SELECTION_CHANGED"
+    );
+    assert_eq!(
+        verify_close_targets_match_expected(Some(&[]), &[100]).unwrap_err(),
+        "CODEX_AUTO_SWITCH_SELECTION_CHANGED"
+    );
+}
+
 /// 关闭受管 Codex 实例（按 CODEX_HOME 匹配，包含默认实例目录）
 pub fn close_codex_instances(codex_homes: &[String], timeout_secs: u64) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        close_codex_instances_matching(codex_homes, None, timeout_secs)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        close_codex_instances_non_unix(codex_homes, timeout_secs)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn close_codex_instances_matching(
+    codex_homes: &[String],
+    expected_pids: Option<&[u32]>,
+    timeout_secs: u64,
+) -> Result<(), String> {
     {
         crate::modules::logger::log_info("正在关闭受管 Codex 实例...");
 
@@ -831,7 +933,18 @@ pub fn close_codex_instances(codex_homes: &[String], timeout_secs: u64) -> Resul
             return Ok(());
         }
 
-        let pids = codex_unix_close_targets(&target_homes);
+        let pids = if expected_pids.is_some() {
+            let default_home = normalize_path_for_compare(
+                &crate::modules::codex_account::get_codex_home()
+                    .to_string_lossy()
+                    .to_string(),
+            );
+            let entries = try_collect_codex_process_entries_unix(false)?;
+            codex_unix_close_targets_from_entries(&default_home, &target_homes, &entries)
+        } else {
+            codex_unix_close_targets(&target_homes)
+        };
+        verify_close_targets_match_expected(expected_pids, &pids)?;
         if pids.is_empty() {
             crate::modules::logger::log_info("受管 Codex 实例未在运行，无需关闭");
             return Ok(());
@@ -900,9 +1013,15 @@ pub fn close_codex_instances(codex_homes: &[String], timeout_secs: u64) -> Resul
         if still_running {
             return Err("无法关闭受管 Codex 实例进程，请手动关闭后重试".to_string());
         }
-        return Ok(());
+        Ok(())
     }
+}
 
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn close_codex_instances_non_unix(
+    codex_homes: &[String],
+    timeout_secs: u64,
+) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         crate::modules::logger::log_info("正在关闭受管 Codex 实例...");

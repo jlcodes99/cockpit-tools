@@ -779,7 +779,7 @@ async fn codex_local_access_activate_internal(
         } else {
             None
         };
-        stop_default_codex_runtime_before_auth_commit(selected, desktop).await?;
+        stop_default_codex_runtime_before_auth_commit(selected, desktop, None).await?;
     } else {
         stop_managed_runtime_for_api_switch(
             desktop,

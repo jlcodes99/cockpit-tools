@@ -2420,7 +2420,7 @@ function StandardQuickSettingsPopover({
                     <div className="qs-hint">
                       {t(
                         'settings.general.codexLaunchOnSwitchDesc',
-                        '切换账号后自动启动或重启 Codex App',
+                        '手动切换账号后自动启动或重启 Codex App；额度自动切号仅在 Codex 正在运行时自动重启，未运行时保持关闭',
                       )}
                     </div>
                     <CodexSessionSettings
@@ -2904,7 +2904,7 @@ function StandardQuickSettingsPopover({
                         <span>{t('codex.activeSwitch.enable')}</span>
                       </QuickSwitchRow>
                       <div className="qs-hint">
-                        {t(config.codex_launch_on_switch ? 'codex.activeSwitch.hint' : 'codex.activeSwitch.needsRestart')}
+                        {t('codex.activeSwitch.hint')}
                       </div>
                       <div className="qs-row">
                         <div className="qs-row-label">

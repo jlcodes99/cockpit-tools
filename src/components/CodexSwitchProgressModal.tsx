@@ -24,7 +24,10 @@ import { presentProxyEnginePrerequisite, proxyEnginePrerequisiteKey } from "../u
 import { CodexProxyCountryReset } from "./codex/CodexProxyCountryReset";
 import { openProxyManagement } from "../utils/proxyManagementNavigation";
 import { codexLaunchCanEditProxy, codexLaunchErrorKey } from "../utils/codexLaunchProgress";
-import type { CodexSwitchAuthFailure } from "../utils/codexSwitchAuthFailure";
+import {
+  parseCodexSwitchAuthFailure,
+  type CodexSwitchAuthFailure,
+} from "../utils/codexSwitchAuthFailure";
 import { parseWindowsOperationError } from "../utils/windowsOperationError";
 import "./CodexSwitchProgressModal.css";
 
@@ -57,6 +60,7 @@ interface SwitchProgressPayload {
   stepStatus?: SwitchStepStatus;
   details?: SwitchStepDetails;
   launchAfterSwitch?: boolean;
+  retryLaunchAfterSwitch?: boolean;
   launchMode?: InstanceLaunchMode;
   modelRouting?: CodexInstanceModelRouting;
   canRetry?: boolean;
@@ -79,6 +83,7 @@ interface SwitchProgressState {
   countryPolicyDamaged?: boolean;
   authFailure?: CodexSwitchAuthFailure | null;
   launchAfterSwitch?: boolean;
+  retryLaunchAfterSwitch?: boolean;
   launchMode?: InstanceLaunchMode;
   modelRouting?: CodexInstanceModelRouting;
   canRetry?: boolean;
@@ -174,13 +179,18 @@ export function CodexSwitchProgressModal() {
             : createProgressState(accountId);
         if (detail.type === "error") {
           const prerequisite = proxyEnginePrerequisiteKey(detail.error) || codexLaunchErrorKey(detail.error);
-          const errorText =
-            prerequisite ? t(prerequisite, codexCountryErrorValues(detail.error)) : detail.error || base.error || t("common.failed", "失败");
-          const authFailure =
+          const parsedAuthFailure =
             detail.authFailure === undefined
-              ? base.authFailure
+              ? (detail.error ? parseCodexSwitchAuthFailure(detail.error) : null)
               : detail.authFailure;
+          const authFailure =
+            parsedAuthFailure !== null || detail.authFailure === null
+              ? parsedAuthFailure
+              : base.authFailure;
           const isAuthRequired = authFailure != null;
+          const errorText =
+            parsedAuthFailure?.message ||
+            (prerequisite ? t(prerequisite, codexCountryErrorValues(detail.error)) : detail.error || base.error || t("common.failed", "失败"));
           const steps = base.steps.map((step) => ({ ...step }));
           const countryFailed = Boolean(codexCountryErrorKey(detail.error)) || steps.some(step => step.id === "checkProxyCountry" && step.status === "error");
           if (countryFailed) for (const step of steps) {
@@ -221,6 +231,10 @@ export function CodexSwitchProgressModal() {
               detail.canRetry ??
               (detail.details?.canRetry === true ? true : undefined) ??
               base.canRetry,
+            retryLaunchAfterSwitch:
+              typeof detail.retryLaunchAfterSwitch === "boolean"
+                ? detail.retryLaunchAfterSwitch
+                : base.retryLaunchAfterSwitch,
           };
         }
         if (detail.type === "complete" || detail.stage === "completed") {
@@ -252,6 +266,10 @@ export function CodexSwitchProgressModal() {
           typeof detail.details?.error === "string"
             ? detail.details.error
             : undefined;
+        const handoffToInstanceLaunch =
+          detail.step === "startClient" &&
+          detail.stepStatus === "running" &&
+          detail.details?.handoffToInstanceLaunch === true;
         return {
           ...base,
           accountId,
@@ -260,6 +278,9 @@ export function CodexSwitchProgressModal() {
           status: "running",
           error: stepError || undefined,
           authFailure: undefined,
+          launchAfterSwitch: handoffToInstanceLaunch
+            ? true
+            : base.launchAfterSwitch,
         };
       });
     };
@@ -499,6 +520,9 @@ export function CodexSwitchProgressModal() {
         ];
       case "startClient":
         if (status === "skipped") {
+          if (details.desktopWasClosed === true) {
+            return [t("codex.switchProgress.detail.desktopWasClosed")];
+          }
           return [t("codex.switchProgress.detail.launchDisabled")];
         }
         if (status === "warning") {
@@ -543,7 +567,8 @@ export function CodexSwitchProgressModal() {
       retrySwitchAccountId: accountId,
       retrySwitchLaunchMode: state.launchMode,
       retrySwitchModelRouting: state.modelRouting,
-      retrySwitchLaunchAfterSwitch: state.launchAfterSwitch,
+      retrySwitchLaunchAfterSwitch:
+        state.retryLaunchAfterSwitch ?? state.launchAfterSwitch,
     });
   };
 
@@ -585,7 +610,8 @@ export function CodexSwitchProgressModal() {
     setActionError(null);
     try {
       await useCodexAccountStore.getState().switchAccount(state.accountId, {
-        launchAfterSwitch: state.launchAfterSwitch,
+        launchAfterSwitch:
+          state.retryLaunchAfterSwitch ?? state.launchAfterSwitch,
         launchMode: state.launchMode,
         modelRouting: state.modelRouting,
       });
