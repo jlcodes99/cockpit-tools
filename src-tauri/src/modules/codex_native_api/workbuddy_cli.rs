@@ -462,6 +462,24 @@ pub(super) fn crossing(old: &str, next: &str) -> bool {
     old != next && (old.starts_with(GENERATION_PREFIX) || next.starts_with(GENERATION_PREFIX))
 }
 
+// The generation is persisted in checkpoints, but the actual login used by a
+// live actor or a new grant is determined by its binding. Check both, even
+// when the member ID is unchanged. Desktop token rotations need no CLI match.
+pub(super) fn verify_source(
+    generation: &str,
+    binding: Option<&Binding>,
+) -> Result<(), ServiceError> {
+    let matches = match binding {
+        Some(cli) => generation.starts_with(GENERATION_PREFIX) && cli.generation == generation,
+        None => !generation.starts_with(GENERATION_PREFIX),
+    };
+    if matches {
+        Ok(())
+    } else {
+        Err(source_changed())
+    }
+}
+
 pub(super) fn source_changed() -> ServiceError {
     ServiceError::new(409, "workbuddy_cli_source_changed",
         "The previous conversation belongs to a different WorkBuddy login source. Start a new conversation.").with_upstream_not_sent(true)

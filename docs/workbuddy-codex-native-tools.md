@@ -57,6 +57,14 @@ login cannot use a desktop credential or a peer's profile. After signing in
 again, explicitly refresh that member's model catalog or restart the preview.
 Changing profile paths or the list of bindings requires a restart.
 
+**Switching between CLI and desktop:** start a new conversation, even if the
+same personal account is signed in to both. Builds containing this change
+check the selected login against the running session and its saved owner.
+If a thread or its latest response belongs to the other login source, the
+gateway returns `409 workbuddy_cli_source_changed` before sending a prompt.
+To continue the original thread, switch back to its original login and
+profile. Do not delete its recovery data or copy another profile over it.
+
 ### CLI credits and earliest-expiry routing
 
 Use the refresh control beside **CLI credits** on a bound personal account,

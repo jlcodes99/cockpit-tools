@@ -222,8 +222,12 @@ async fn dispatch_with_retry(
                     // An independent login owns its history even if a concurrent
                     // turn was admitted on a different member than expected.
                     let required = (compact || selection.standalone_cli.is_some()) && saved.account_id == member;
-                    selection = Box::pin(refresh_member(state, &input.caller, &model, effort,
+                    let current = Box::pin(refresh_member(state, &input.caller, &model, effort,
                         &member, required, antigravity, &excluded)).await?;
+                    if current.standalone_cli.is_some() != selection.standalone_cli.is_some() {
+                        return Err(super::workbuddy_cli::source_changed());
+                    }
+                    selection = current;
                     refreshed = true;
                 }
             }
@@ -238,6 +242,7 @@ async fn dispatch_with_retry(
             let current = Box::pin(refresh_member(state, &input.caller, &model, effort,
                 &selection.route.account_id, true, antigravity, &excluded)).await?;
             if current.route.owner_id != selection.route.owner_id || !keeps_effort(effort, &selection, &current)
+                || current.standalone_cli.is_some() != selection.standalone_cli.is_some()
                 || super::workbuddy_cli::crossing(&selection.source_generation, &current.source_generation) {
                 return Err(ServiceError::new(409, "thread_account_unavailable",
                     "The queued ACP grant changed").with_upstream_not_sent(true));
@@ -329,6 +334,7 @@ async fn dispatch_with_retry(
         selection = match next {
             Ok(Some(selection)) if selection.shared_model_catalog
                 && selection.antigravity_source.is_some() == antigravity
+                && selection.standalone_cli.is_none()
                 && !excluded.contains(&selection.route.account_id) => selection,
             // Native pool selection reports an empty candidate list as model
             // unavailable. Preserve the upstream rejection and Retry-After.
@@ -458,6 +464,11 @@ async fn dispatch_inner(
     turn: runtime::TurnGuard,
 ) -> Result<Response, ServiceError> {
     let expected_base = if selection.antigravity_source.is_some() { "antigravity-acp://native" } else { BASE_URL };
+    // A legacy dedicated key keeps its Codex alias as account_id. Only
+    // owner_id identifies the WorkBuddy member whose CLI was selected.
+    if selection.standalone_cli.as_ref().is_some_and(|cli| cli.member_id != selection.route.owner_id) {
+        return Err(super::workbuddy_cli::source_changed());
+    }
     if selection.route.base_url != expected_base || selection.route.account_id.is_empty() {
         return Err(ServiceError::new(
             500,

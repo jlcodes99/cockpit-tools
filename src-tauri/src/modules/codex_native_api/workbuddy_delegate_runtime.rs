@@ -125,6 +125,16 @@ impl Source {
             antigravity: config.antigravity_source.is_some(),
         }
     }
+
+    fn check_previous(&self, generation: &str, actor: Option<&Actor>) -> Result<(), ServiceError> {
+        if workbuddy_cli::crossing(generation, &self.source_generation) {
+            return Err(workbuddy_cli::source_changed());
+        }
+        if let Some(actor) = actor {
+            workbuddy_cli::verify_source(&self.source_generation, actor.standalone_cli.as_deref())?;
+        }
+        Ok(())
+    }
 }
 
 impl LaunchConfig {
@@ -579,6 +589,7 @@ impl Registry {
         retry_token: futures_util::future::BoxFuture<'_, Result<String, ServiceError>>,
         capture: &mut (dyn FnMut(Value) + Send),
     ) -> Result<(Value, pool::TurnGuard), ServiceError> {
+        workbuddy_cli::verify_source(&config.source_generation, config.standalone_cli.as_deref())?;
         if let Some(document) = turn.duplicate(&config, body, compact) {
             return Ok((document, turn));
         }
@@ -690,13 +701,12 @@ impl Registry {
         let saved = if bridge { session_files.read().await? } else { None };
         // Neither a full history resend nor a recovery retry authorizes
         // transferring desktop conversation state to a different CLI login.
-        for scope in saved.as_ref().map(|s| &s.source_generation).into_iter()
-            .chain(previous_entry.iter().map(|e| &e.source.source_generation))
-            .chain(remote.iter().map(|e| &e.source.source_generation))
-        {
-            if workbuddy_cli::crossing(scope, &source.source_generation) {
-                return Err(workbuddy_cli::source_changed());
-            }
+        if let Some(checkpoint) = &saved {
+            source.check_previous(&checkpoint.source_generation, None)?;
+        }
+        for entry in previous_entry.iter().chain(remote.iter()) {
+            let actor = entry.actor.get().and_then(|result| result.as_ref().ok());
+            source.check_previous(&entry.source.source_generation, actor.map(Arc::as_ref))?;
         }
         let changed = saved.as_ref().is_some_and(|state| state.account_id != source.account_id);
         let replacing = saved.as_ref().is_some_and(|state| replaces_history(&state.history, state.active_turn.as_ref()));
@@ -2360,7 +2370,11 @@ impl Actor {
                     && state.history.starts_with(&last.history)
             }).and_then(|last| last.pool_history.clone());
         }
-        let response = (entry.bridge && (!incomplete || state.tool_step.is_some())).then(|| state.latest_response.clone()).flatten();
+        // Dedicated CLI keys also need an owner index: an ID-only continuation
+        // on a later desktop build must not be treated as a new question.
+        let response = ((entry.bridge || self.standalone_cli.is_some())
+            && (!incomplete || state.tool_step.is_some()))
+            .then(|| state.latest_response.clone()).flatten();
         files.write(state).await?;
         if let Some(response) = response {
             files.remember_response(&entry.owner.caller_id, &entry.owner.thread_id, &response).await?;
