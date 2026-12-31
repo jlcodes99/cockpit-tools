@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Codex API subscription ranking now places Business Pro Lite above Business, Team and Plus, and below Pro Lite. Expired subscriptions keep their existing downgrade rules. [#4215](https://github.com/jlcodes99/cockpit-tools/pull/4215)
+
 ### Fixed
 
 - The Codex 0% quota filter now checks only reported windows. When the weekly limit is reached, the five-hour estimate still uses that window’s own consumption. [#4216](https://github.com/jlcodes99/cockpit-tools/pull/4216)

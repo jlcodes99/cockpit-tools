@@ -643,6 +643,45 @@ mod auto_expiry_tests {
     }
 
     #[test]
+    fn business_pro_lite_priority_follows_the_active_plan() {
+        let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+            "enabled": true, "port": 0, "apiKey": "fixture",
+            "routingStrategy": "plan_high_first", "accountIds": ["a", "b", "c"],
+            "createdAt": 1, "updatedAt": 1
+        }))
+        .unwrap();
+        let host = NativeHostBridge::default();
+        let first = |input: &[CodexAccount]| {
+            let mut sorted = input.to_vec();
+            native_sort_accounts_scoped(&host, &mut sorted, &collection, None, "plan-change");
+            sorted[0].id.clone()
+        };
+        let mut accounts = [
+            oauth_account("a", "self_serve_business_prolite", 7, Some(15)),
+            oauth_account("b", "chatgptteamplan", 7, Some(90)),
+            oauth_account("c", "team", 7, Some(80)),
+        ];
+        assert_eq!(first(&accounts), "a");
+
+        // 只交换套餐，保持账号顺序和各自的剩余额度不变。
+        accounts[0].plan_type = Some("team".into());
+        accounts[2].plan_type = Some("self_serve_business_prolite".into());
+        assert_eq!(first(&accounts), "c");
+        accounts[2] = oauth_account("c", "self_serve_business_prolite", -1, Some(80));
+        assert_eq!(first(&accounts), "b");
+    }
+
+    #[test]
+    fn business_pro_lite_rank_does_not_promote_other_business_plans() {
+        let rank = |plan| resolve_plan_rank(&oauth_account("test", plan, 7, None)).unwrap();
+        let premium = rank("self_serve_business_prolite");
+        assert!(premium > rank("team"));
+        assert!(premium < rank("prolite"));
+        assert_eq!(rank("business"), rank("team"));
+        assert_eq!(rank("self_serve_business_usage_based"), rank("team"));
+    }
+
+    #[test]
     fn astra_audio_hints_expire_and_never_cross_caller_scope() {
         let mut hints = NativeAudioHints::default();
         let start = Instant::now();

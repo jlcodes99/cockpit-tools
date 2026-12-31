@@ -10,6 +10,10 @@
 
 ## [Unreleased]
 
+### 优化
+
+- Codex API 订阅排序现在将 Business Pro Lite 排在普通 Business、Team 和 Plus 之上，低于 Pro Lite。已过期订阅仍按原规则降级。 [#4215](https://github.com/jlcodes99/cockpit-tools/pull/4215)
+
 ### 修复
 
 - Codex 的「0% 额度」筛选仅使用实际返回的窗口。周额度耗尽后，5 小时整窗估值仍按该窗口自身的消耗比例计算。 [#4216](https://github.com/jlcodes99/cockpit-tools/pull/4216)
