@@ -100,10 +100,11 @@ pub(crate) struct QuotaUpdated {
     plan_type: Option<String>,
     usage_updated_at: i64,
     sequence: u64,
+    preserve_quota_error: bool,
 }
 
 pub(crate) fn publish(account: &CodexAccount) {
-    let (Some(quota), Some(updated_at)) = (&account.quota, account.usage_updated_at) else {
+    let (Some(quota), Some(_)) = (&account.quota, account.usage_updated_at) else {
         return;
     };
     if let Ok(mut observed) = OBSERVED.lock() {
@@ -113,7 +114,17 @@ pub(crate) fn publish(account: &CodexAccount) {
             (Instant::now(), dynamic_interval(Some(quota))),
         );
     }
-    let Some(app) = crate::get_app_handle() else {
+    emit_snapshot(account);
+}
+
+// Passive gateway observations must not count as completed usage GETs or
+// postpone the activity worker's next authoritative refresh.
+pub(crate) fn emit_snapshot(account: &CodexAccount) {
+    let (Some(app), Some(quota), Some(updated_at)) = (
+        crate::get_app_handle(),
+        &account.quota,
+        account.usage_updated_at,
+    ) else {
         return;
     };
     let payload = QuotaUpdated {
@@ -125,6 +136,7 @@ pub(crate) fn publish(account: &CodexAccount) {
         plan_type: account.plan_type.clone(),
         usage_updated_at: updated_at,
         sequence: SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1,
+        preserve_quota_error: account.quota_error.is_some(),
     };
     if let Err(error) = app.emit(EVENT, payload) {
         logger::log_warn(&format!("[Codex Quota Sync] quota event failed: {error}"));
