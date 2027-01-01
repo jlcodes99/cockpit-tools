@@ -331,8 +331,21 @@ fn native_sort_ranked_with_ties<T>(
 }
 
 fn native_commit_routing_cursor(host: &NativeHostBridge, namespace: &str, account: &str) {
+    native_write_routing_cursor(host, namespace, account, true);
+}
+
+fn native_write_routing_cursor(
+    host: &NativeHostBridge,
+    namespace: &str,
+    account: &str,
+    overwrite: bool,
+) {
     if let Ok(mut cursors) = host.routing_cursors.lock() {
-        if !cursors.contains_key(namespace) && cursors.len() >= NATIVE_ROUTING_CURSOR_LIMIT {
+        let exists = cursors.contains_key(namespace);
+        if exists && !overwrite {
+            return;
+        }
+        if !exists && cursors.len() >= NATIVE_ROUTING_CURSOR_LIMIT {
             // This is disposable rotation state, not durable continuity history.
             if let Some(key) = cursors.keys().next().cloned() {
                 cursors.remove(&key);
