@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Ausführung abgelehnt oder Bestätigungsfrist abgelaufen",
       "confirmationUnavailable": "Bestätigung konnte nicht angefordert werden",
       "taskRunCancelled": "Aufgabe abgebrochen",
+      "responseDecodeFailed": "Die Antwort auf die Aktivierung konnte nicht dekodiert werden (HTTP {{status}})",
       "taskRunInterrupted": "Aufgabe unterbrochen",
       "lastStatusIdle": "Noch nicht ausgeführt",
       "lastStatusSuccessSummary": "{{count}} Konto/Konten erfolgreich",

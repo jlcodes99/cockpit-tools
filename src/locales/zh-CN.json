@@ -5859,6 +5859,7 @@
       "confirmationDeclinedOrExpired": "已拒绝执行或确认超时",
       "confirmationUnavailable": "无法请求确认",
       "taskRunCancelled": "任务已取消",
+      "responseDecodeFailed": "无法解码唤醒响应 (HTTP {{status}})",
       "taskRunInterrupted": "任务已中断",
       "lastStatusIdle": "尚未执行",
       "lastStatusSuccessSummary": "成功 {{count}} 个账号",

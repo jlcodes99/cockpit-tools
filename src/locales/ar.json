@@ -4930,6 +4930,7 @@
       "confirmationDeclinedOrExpired": "رُفض التنفيذ أو انتهت مهلة التأكيد",
       "confirmationUnavailable": "تعذّر طلب التأكيد",
       "taskRunCancelled": "أُلغيت المهمة",
+      "responseDecodeFailed": "تعذّر فك ترميز استجابة التنشيط (HTTP {{status}})",
       "taskRunInterrupted": "توقفت المهمة قبل اكتمالها",
       "lastStatusIdle": "لم يتم التشغيل بعد",
       "lastStatusSuccessSummary": "نجح {{count}} حساب/حسابات",

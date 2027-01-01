@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Esecuzione rifiutata o conferma scaduta",
       "confirmationUnavailable": "Impossibile richiedere la conferma",
       "taskRunCancelled": "Attività annullata",
+      "responseDecodeFailed": "Impossibile decodificare la risposta di riattivazione (HTTP {{status}})",
       "taskRunInterrupted": "Attività interrotta",
       "lastStatusIdle": "Non ancora eseguita",
       "lastStatusSuccessSummary": "{{count}} account riusciti",

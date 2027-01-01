@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Lượt chạy bị từ chối hoặc hết thời gian xác nhận",
       "confirmationUnavailable": "Không thể yêu cầu xác nhận",
       "taskRunCancelled": "Tác vụ đã bị hủy",
+      "responseDecodeFailed": "Không thể giải mã phản hồi đánh thức (HTTP {{status}})",
       "taskRunInterrupted": "Tác vụ bị gián đoạn",
       "lastStatusIdle": "Chưa từng chạy",
       "lastStatusSuccessSummary": "{{count}} tài khoản thành công",

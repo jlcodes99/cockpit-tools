@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Запуск отклонён или время подтверждения истекло",
       "confirmationUnavailable": "Не удалось запросить подтверждение",
       "taskRunCancelled": "Задача отменена",
+      "responseDecodeFailed": "Не удалось декодировать ответ на запрос пробуждения (HTTP {{status}})",
       "taskRunInterrupted": "Задача прервана",
       "lastStatusIdle": "Ещё не запускалась",
       "lastStatusSuccessSummary": "Успешно: {{count}} аккаунтов",

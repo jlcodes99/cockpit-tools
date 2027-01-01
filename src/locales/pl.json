@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Odrzucono uruchomienie lub minął czas na potwierdzenie",
       "confirmationUnavailable": "Nie udało się poprosić o potwierdzenie",
       "taskRunCancelled": "Zadanie anulowane",
+      "responseDecodeFailed": "Nie udało się zdekodować odpowiedzi na wybudzenie (HTTP {{status}})",
       "taskRunInterrupted": "Zadanie przerwane",
       "lastStatusIdle": "Jeszcze nie uruchomiono",
       "lastStatusSuccessSummary": "Powodzenie: {{count}} kont(a)",

@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Çalıştırma reddedildi veya onay süresi doldu",
       "confirmationUnavailable": "Onay istenemedi",
       "taskRunCancelled": "Görev iptal edildi",
+      "responseDecodeFailed": "Uyandırma yanıtının kodu çözülemedi (HTTP {{status}})",
       "taskRunInterrupted": "Görev kesintiye uğradı",
       "lastStatusIdle": "Henüz çalıştırılmadı",
       "lastStatusSuccessSummary": "{{count}} hesap başarılı",

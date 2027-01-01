@@ -5859,6 +5859,7 @@
       "confirmationDeclinedOrExpired": "Run declined or confirmation timed out",
       "confirmationUnavailable": "Could not request confirmation",
       "taskRunCancelled": "Task cancelled",
+      "responseDecodeFailed": "Could not decode the wakeup response (HTTP {{status}})",
       "taskRunInterrupted": "Task interrupted",
       "lastStatusIdle": "Not run yet",
       "lastStatusSuccessSummary": "{{count}} account(s) succeeded",

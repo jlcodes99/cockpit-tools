@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Exécution refusée ou confirmation expirée",
       "confirmationUnavailable": "Impossible de demander la confirmation",
       "taskRunCancelled": "Tâche annulée",
+      "responseDecodeFailed": "Impossible de décoder la réponse à la demande de réveil (HTTP {{status}})",
       "taskRunInterrupted": "Tâche interrompue",
       "lastStatusIdle": "Pas encore exécutée",
       "lastStatusSuccessSummary": "{{count}} compte(s) réussi(s)",

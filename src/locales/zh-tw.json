@@ -5014,6 +5014,7 @@
       "confirmationDeclinedOrExpired": "已拒絕執行或確認逾時",
       "confirmationUnavailable": "無法要求確認",
       "taskRunCancelled": "任務已取消",
+      "responseDecodeFailed": "無法解碼喚醒回應 (HTTP {{status}})",
       "taskRunInterrupted": "任務已中斷",
       "lastStatusIdle": "尚未執行",
       "lastStatusSuccessSummary": "成功 {{count}} 個帳號",

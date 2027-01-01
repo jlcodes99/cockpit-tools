@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "실행 거부 또는 확인 시간 초과",
       "confirmationUnavailable": "확인을 요청할 수 없음",
       "taskRunCancelled": "작업 취소됨",
+      "responseDecodeFailed": "깨우기 응답을 디코딩할 수 없습니다 (HTTP {{status}})",
       "taskRunInterrupted": "작업 중단됨",
       "lastStatusIdle": "아직 실행되지 않음",
       "lastStatusSuccessSummary": "{{count}}개 계정 성공",

@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Ejecución rechazada o confirmación vencida",
       "confirmationUnavailable": "No se pudo solicitar la confirmación",
       "taskRunCancelled": "Tarea cancelada",
+      "responseDecodeFailed": "No se pudo decodificar la respuesta de activación (HTTP {{status}})",
       "taskRunInterrupted": "Tarea interrumpida",
       "lastStatusIdle": "Aún no se ha ejecutado",
       "lastStatusSuccessSummary": "{{count}} cuenta(s) correctas",

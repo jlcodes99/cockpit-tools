@@ -4882,6 +4882,7 @@
       "confirmationDeclinedOrExpired": "Spuštění odmítnuto nebo vypršel čas na potvrzení",
       "confirmationUnavailable": "Nelze požádat o potvrzení",
       "taskRunCancelled": "Úloha zrušena",
+      "responseDecodeFailed": "Odpověď na probuzení nelze dekódovat (HTTP {{status}})",
       "taskRunInterrupted": "Úloha přerušena",
       "lastStatusIdle": "Zatím nespouštěno",
       "lastStatusSuccessSummary": "Úspěch u {{count}} účtů",

@@ -5069,6 +5069,7 @@
       "confirmationDeclinedOrExpired": "Eksekusi ditolak atau waktu konfirmasi habis",
       "confirmationUnavailable": "Gagal meminta konfirmasi",
       "taskRunCancelled": "Tugas dibatalkan",
+      "responseDecodeFailed": "Respons aktivasi tidak dapat didekode (HTTP {{status}})",
       "taskRunInterrupted": "Tugas terhenti",
       "lastStatusIdle": "Belum dijalankan",
       "lastStatusSuccessSummary": "{{count}} akun berhasil",
