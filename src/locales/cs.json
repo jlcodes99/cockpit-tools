@@ -1958,6 +1958,8 @@
       "autoRefreshDesc": "Frekvence aktualizace na pozadí",
       "antigravityAutoRefreshDesc": "Pravidelně kontrolovat kvótu přes agy. Při živé synchronizaci se aktuální účet přeskočí.",
       "codexAutoRefreshDesc": "Frekvence aktualizace na pozadí",
+      "codexSubscriptionRefresh": "Automaticky obnovovat stav předplatného",
+      "codexSubscriptionRefreshDesc": "Každou hodinu na pozadí kontroluje stav předplatného účtů. Po vypnutí zůstane jen ruční obnovení; automatická obnova kvót tím není dotčena.",
       "autoRefreshDisabled": "Zakázáno",
       "autoRefreshCustom": "Vlastní...",
       "every15min": "Každých 15 minut",

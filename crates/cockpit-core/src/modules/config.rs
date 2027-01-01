@@ -114,6 +114,9 @@ pub struct UserConfig {
     /// OAuth 套餐范围；旧配置默认全部，显式空数组关闭套餐额度轮询。
     #[serde(default = "default_codex_auto_refresh_plan_types")]
     pub codex_auto_refresh_plan_types: Vec<String>,
+    /// 是否每小时自动刷新 Codex 订阅状态（关闭后仅保留手动刷新）
+    #[serde(default = "default_codex_subscription_refresh_enabled")]
+    pub codex_subscription_refresh_enabled: bool,
     /// Codex 切号时是否同步覆盖 WSL 配置 (Windows Only)
     #[serde(default = "default_codex_sync_wsl")]
     pub codex_sync_wsl: bool,
@@ -544,6 +547,9 @@ fn default_codex_auto_refresh_plan_types() -> Vec<String> {
     ["free", "go", "plus", "pro", "team", "business", "enterprise", "edu_k12", "unknown"]
         .into_iter().map(str::to_string).collect()
 }
+fn default_codex_subscription_refresh_enabled() -> bool {
+    true
+}
 fn default_codex_sync_wsl() -> bool {
     false
 }
@@ -860,6 +866,7 @@ impl Default for UserConfig {
             auto_refresh_minutes: default_auto_refresh(),
             codex_auto_refresh_minutes: default_codex_auto_refresh(),
             codex_auto_refresh_plan_types: default_codex_auto_refresh_plan_types(),
+            codex_subscription_refresh_enabled: default_codex_subscription_refresh_enabled(),
             codex_sync_wsl: default_codex_sync_wsl(),
             codex_app_ui_injection_enabled: default_codex_app_ui_injection_enabled(),
             codex_wsl_config_dir: default_codex_wsl_config_dir(),
@@ -1199,6 +1206,13 @@ pub fn load_user_config() -> Result<UserConfig, String> {
             obj.insert(
                 "cursor_auto_refresh_minutes".to_string(),
                 json!(inherited_refresh),
+            );
+        }
+
+        if !obj.contains_key("codex_subscription_refresh_enabled") {
+            obj.insert(
+                "codex_subscription_refresh_enabled".to_string(),
+                json!(default_codex_subscription_refresh_enabled()),
             );
         }
 

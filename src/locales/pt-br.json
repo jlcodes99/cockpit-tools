@@ -1962,6 +1962,8 @@
       "autoRefreshDesc": "Frequência de atualização em segundo plano",
       "antigravityAutoRefreshDesc": "Consulte a cota periodicamente com o agy. A sincronização em tempo real dispensa a consulta periódica da conta atual.",
       "codexAutoRefreshDesc": "Frequência de atualização em segundo plano",
+      "codexSubscriptionRefresh": "Atualizar automaticamente o status da assinatura",
+      "codexSubscriptionRefreshDesc": "Verifica o status da assinatura das contas a cada hora em segundo plano. Quando desativado, resta apenas a atualização manual; a atualização automática de cotas não é afetada.",
       "autoRefreshDisabled": "Desativado",
       "autoRefreshCustom": "Personalizado...",
       "every15min": "A cada 15 minutos",

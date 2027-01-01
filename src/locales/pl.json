@@ -1962,6 +1962,8 @@
       "autoRefreshDesc": "Częstotliwość aktualizacji w tle",
       "antigravityAutoRefreshDesc": "Sprawdzaj limit okresowo przez agy. Podczas synchronizacji na żywo bieżące konto jest pomijane.",
       "codexAutoRefreshDesc": "Częstotliwość aktualizacji w tle",
+      "codexSubscriptionRefresh": "Automatyczne odświeżanie statusu subskrypcji",
+      "codexSubscriptionRefreshDesc": "Co godzinę sprawdza w tle status subskrypcji kont. Po wyłączeniu pozostaje tylko ręczne odświeżanie; automatyczne odświeżanie limitów nie jest zmienione.",
       "autoRefreshDisabled": "Wyłączone",
       "autoRefreshCustom": "Niestandardowe...",
       "every15min": "Co 15 minut",

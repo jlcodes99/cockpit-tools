@@ -1962,6 +1962,8 @@
       "autoRefreshDesc": "バックグラウンドでの更新頻度",
       "antigravityAutoRefreshDesc": "agy で定期的に割り当てを確認します。リアルタイム同期中は現在のアカウントをスキップします。",
       "codexAutoRefreshDesc": "バックグラウンドでの更新頻度",
+      "codexSubscriptionRefresh": "サブスクリプション状態の自動更新",
+      "codexSubscriptionRefreshDesc": "アカウントのサブスクリプション状態を1時間ごとにバックグラウンドで確認します。無効にすると手動更新のみになり、クォータの自動更新には影響しません。",
       "autoRefreshDisabled": "無効",
       "autoRefreshCustom": "カスタム...",
       "every15min": "15分ごと",

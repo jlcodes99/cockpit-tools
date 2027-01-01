@@ -2212,6 +2212,8 @@
       "autoRefreshDesc": "Background update frequency",
       "antigravityAutoRefreshDesc": "Check quota periodically with agy. Live quota sync skips polling the current account.",
       "codexAutoRefreshDesc": "Background update frequency",
+      "codexSubscriptionRefresh": "Auto Refresh Subscription Status",
+      "codexSubscriptionRefreshDesc": "Check account subscription status hourly in the background. When disabled, only manual refresh remains; quota auto refresh is unaffected.",
       "autoRefreshDisabled": "Disabled",
       "autoRefreshCustom": "Custom...",
       "every15min": "Every 15 minutes",

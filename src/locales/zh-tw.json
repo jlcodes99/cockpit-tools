@@ -1958,6 +1958,8 @@
       "autoRefreshDesc": "背景自動更新頻率",
       "antigravityAutoRefreshDesc": "透過 agy 定期查詢額度。額度膠囊即時同步時略過目前帳號。",
       "codexAutoRefreshDesc": "背景自動更新頻率",
+      "codexSubscriptionRefresh": "自動重新整理訂閱狀態",
+      "codexSubscriptionRefreshDesc": "每小時在背景查詢帳號訂閱狀態；關閉後僅保留手動重新整理，不影響額度自動重新整理。",
       "autoRefreshDisabled": "停用",
       "autoRefreshCustom": "自訂...",
       "every15min": "每 15 分鐘",

@@ -31,7 +31,9 @@ export function SettingsCodexPlatformPanel(
     codexOAuthAppVersion,
     codexAutoRefresh,
     codexAutoRefreshPlanTypes,
+    codexSubscriptionRefreshEnabled,
     setCodexAutoRefreshPlanTypes,
+    setCodexSubscriptionRefreshEnabled,
     codexAutoRefreshCustomMode,
     codexAutoRefreshIsPreset,
     codexAutoSwitchAccountScopeMode,
@@ -194,6 +196,27 @@ export function SettingsCodexPlatformPanel(
                       />
                     )}
                   </div>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="row-label">
+                  <div className="row-title">
+                    {t('settings.general.codexSubscriptionRefresh', '自动刷新订阅状态')}
+                  </div>
+                  <div className="row-desc">
+                    {t(
+                      'settings.general.codexSubscriptionRefreshDesc',
+                      '每小时后台查询账号订阅状态；关闭后仅保留手动刷新，不影响额度自动刷新。',
+                    )}
+                  </div>
+                </div>
+                <div className="row-control">
+                  <Switch
+                    aria-label={t('settings.general.codexSubscriptionRefresh')}
+                    checked={codexSubscriptionRefreshEnabled}
+                    onChange={(e) => setCodexSubscriptionRefreshEnabled(e.target.checked)}
+                  />
                 </div>
               </div>
 

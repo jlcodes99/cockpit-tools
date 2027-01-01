@@ -8,7 +8,7 @@ use tauri::Emitter;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::models::codex::{CodexAccount, CodexAccountSummary};
-use crate::modules::{codex_account, codex_oauth, codex_quota, logger};
+use crate::modules::{codex_account, codex_oauth, codex_quota, config, logger, tray_layout};
 
 const HOUR: i64 = 3600;
 const INDEX_INTERVAL: i64 = 30;
@@ -62,7 +62,24 @@ fn supports_subscription_query(account: &CodexAccount) -> bool {
         && !codex_account::is_pending_oauth_account(account)
 }
 
+fn automatic_refresh_allowed(
+    config: &config::UserConfig,
+    platform_enabled: impl FnOnce() -> bool,
+) -> bool {
+    // Skip the platform layout file read entirely while the switch is off.
+    config.codex_subscription_refresh_enabled && platform_enabled()
+}
+
+fn subscription_refresh_enabled() -> bool {
+    automatic_refresh_allowed(&config::get_user_config(), || {
+        tray_layout::is_platform_enabled("codex")
+    })
+}
+
 async fn refresh_due_account(id: &str, scheduled_at: i64) -> Result<Option<i64>, String> {
+    if !subscription_refresh_enabled() {
+        return Ok(None);
+    }
     // A manual refresh already in progress serves this slot. Don't queue behind it.
     let Ok(_gate) = account_gate(id).try_lock_owned() else {
         return Ok(None);
@@ -127,6 +144,10 @@ pub(crate) async fn run() {
             }
             reload_at = now + INDEX_INTERVAL;
             last_hours.retain(|_, hour| *hour >= now.div_euclid(HOUR) - 1);
+            if !subscription_refresh_enabled() {
+                schedule.clear();
+                continue;
+            }
             match tokio::task::spawn_blocking(read_index).await {
                 Ok(Ok(accounts)) => {
                     let pending: HashMap<_, _> = schedule
@@ -215,5 +236,31 @@ pub(crate) fn publish(original: &CodexAccount, account: &CodexAccount) {
     });
     if let Err(error) = app.emit("codex:subscription-updated", payload) {
         logger::log_warn(&format!("[Codex Subscription] Update event: {error}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::automatic_refresh_allowed;
+    use crate::modules::config::UserConfig;
+
+    #[test]
+    fn automatic_refresh_requires_config_and_platform() {
+        let mut config = UserConfig::default();
+        assert!(automatic_refresh_allowed(&config, || true));
+        assert!(!automatic_refresh_allowed(&config, || false));
+
+        config.codex_subscription_refresh_enabled = false;
+        assert!(!automatic_refresh_allowed(&config, || true));
+        assert!(!automatic_refresh_allowed(&config, || false));
+    }
+
+    #[test]
+    fn disabled_config_skips_platform_check() {
+        let mut config = UserConfig::default();
+        config.codex_subscription_refresh_enabled = false;
+        assert!(!automatic_refresh_allowed(&config, || {
+            panic!("platform layout must not be read while the switch is off")
+        }));
     }
 }

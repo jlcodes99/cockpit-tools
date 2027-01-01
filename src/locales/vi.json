@@ -1962,6 +1962,8 @@
       "autoRefreshDesc": "Tần suất cập nhật tự động dưới nền",
       "antigravityAutoRefreshDesc": "Kiểm tra hạn mức định kỳ qua agy. Bỏ qua tài khoản hiện tại khi đồng bộ trực tiếp.",
       "codexAutoRefreshDesc": "Tần suất cập nhật tự động dưới nền",
+      "codexSubscriptionRefresh": "Tự động làm mới trạng thái gói đăng ký",
+      "codexSubscriptionRefreshDesc": "Kiểm tra trạng thái gói đăng ký của tài khoản mỗi giờ trong nền. Khi tắt, chỉ còn làm mới thủ công; tự động làm mới hạn mức không bị ảnh hưởng.",
       "autoRefreshDisabled": "Vô hiệu hóa",
       "autoRefreshCustom": "Tùy chỉnh...",
       "every15min": "Mỗi 15 phút",

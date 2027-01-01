@@ -2212,6 +2212,8 @@
       "autoRefreshDesc": "后台自动更新频率",
       "antigravityAutoRefreshDesc": "通过 agy 定时查询额度。额度胶囊实时同步时跳过当前账号。",
       "codexAutoRefreshDesc": "后台自动更新频率",
+      "codexSubscriptionRefresh": "自动刷新订阅状态",
+      "codexSubscriptionRefreshDesc": "每小时后台查询账号订阅状态；关闭后仅保留手动刷新，不影响额度自动刷新。",
       "autoRefreshDisabled": "禁用",
       "autoRefreshCustom": "自定义...",
       "every15min": "每 15 分钟",
