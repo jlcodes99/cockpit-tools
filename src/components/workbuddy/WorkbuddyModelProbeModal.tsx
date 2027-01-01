@@ -1,4 +1,6 @@
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
+import { ModalErrorMessage } from '../ModalErrorMessage';
+import { onProbeHistoryComplete, probeCell, readProbeHistory, recordProbeRun, type ProbeHistory } from '../../services/workbuddyProbeHistory';
 /**
  * WorkBuddy / CodeBuddy CN 模型可用性批量探测弹窗
  *
@@ -34,12 +36,14 @@ import {
 } from '../../utils/workbuddyProbeStatus';
 
 type Scope = 'all' | 'selected' | 'current';
-type CellStatus = 'pending' | 'running' | 'available' | 'rate_limited' | 'error' | 'unknown' | 'failed';
+type CellStatus = 'incomplete' | 'pending' | 'running' | 'available' | 'rate_limited' | 'error' | 'unknown' | 'failed';
 
 interface CellState {
   status: CellStatus;
   result?: WorkbuddyModelProbeResult;
   error?: string;
+  resetAt?: number;
+  httpStatus?: number;
 }
 
 type Props = ({ platform?: 'workbuddy'; accounts: WorkbuddyAccount[] }
@@ -55,6 +59,7 @@ type Props = ({ platform?: 'workbuddy'; accounts: WorkbuddyAccount[] }
   platform?: WorkbuddyProbePlatform;
   /** 账号显示名（不同平台取法不同） */
   displayEmail?: (account: WorkbuddyAccount) => string;
+  mask?: (text: string) => string;
   onClose: () => void;
 };
 
@@ -92,6 +97,8 @@ function statusMeta(status: CellStatus): { icon: LucideIcon; className: string; 
     case 'error':
     case 'failed':
       return { icon: AlertTriangle, className: 'error', key: 'status_error' };
+    case 'incomplete':
+      return { icon: HelpCircle, className: 'pending', key: 'incomplete' };
     case 'running':
       return { icon: Loader2, className: 'running', key: 'running' };
     default:
@@ -158,10 +165,15 @@ export function WorkbuddyModelProbeModal({
   lockedAccountId,
   initialScope,
   platform = 'workbuddy',
-  displayEmail = getWorkbuddyAccountDisplayEmail,
+  displayEmail: name = getWorkbuddyAccountDisplayEmail,
+  mask,
   onClose,
 }: Props) {
   const { t } = useTranslation();
+  const displayEmail = (account: WorkbuddyAccount) => {
+    const display = name(account);
+    return mask ? mask(display) : display;
+  };
   const dialog = useRef<HTMLDivElement>(null);
 
   const [scope, setScope] = useState<Scope>(() => {
@@ -192,6 +204,27 @@ export function WorkbuddyModelProbeModal({
   }, dialog);
   const runTokenRef = useRef(0);
   const inFlightRef = useRef(false);
+  const [history, setHistory] = useState<ProbeHistory | null>(null);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  useEffect(() => {
+    let current = true;
+    let readVersion = 0;
+    const read = () => {
+      const version = ++readVersion;
+      void readProbeHistory(platform).then(snapshot => {
+        if (current && !runTokenRef.current && version === readVersion) {
+          setHistory(snapshot);
+          setHistoryError(false);
+        }
+      }, () => {
+        if (current && !runTokenRef.current && version === readVersion) setHistoryError(true);
+      });
+    };
+    read();
+    const unsubscribe = onProbeHistoryComplete(platform, () => { if (!runTokenRef.current) read(); });
+    return () => { current = false; unsubscribe(); };
+  }, [platform, historyRevision]);
 
   const probeModelFn = platform === 'codebuddy_cn' ? probeCodebuddyCnModel : probeWorkbuddyModel;
   const fetchModelsFn = platform === 'codebuddy_cn' ? fetchCodebuddyCnCloudModels : fetchWorkbuddyCloudModels;
@@ -269,6 +302,33 @@ export function WorkbuddyModelProbeModal({
     return accounts;
   }, [scope, accounts, selectedAccountIds, currentAccountId, lockedAccountId]);
 
+  // Reconcile by stable IDs, never by row position or a shared email. A scoped
+  // dialog must not display the rest of a previously saved all-account run.
+  useEffect(() => {
+    if (!history || runTokenRef.current) return;
+    const byId = new Map(scopedAccounts.map(account => [account.id, account]));
+    const visible = history.accountIds.flatMap(id => {
+      const account = byId.get(id);
+      return account ? [account] : [];
+    });
+    if (!visible.length) {
+      setBatch(null);
+      setShowResults(false);
+      return;
+    }
+    const restored: Record<string, CellState> = {};
+    const models = new Set(history.models);
+    for (const cell of history.cells) {
+      if (!byId.has(cell.accountId) || !models.has(cell.model)) continue;
+      restored[cellKey(cell.accountId, cell.model)] = {
+        status: cell.status, error: cell.diagnostic, httpStatus: cell.httpStatus, resetAt: cell.resetAt,
+      };
+    }
+    setCells(restored);
+    setBatch({ accounts: visible, models: history.models });
+    setActiveCell(current => current && restored[current] ? current : null);
+  }, [history, scopedAccounts]);
+
   const selectedSet = useMemo(() => new Set(models), [models]);
   const runnableModels = useMemo(() => {
     if (catalog.length === 0) return models;
@@ -317,6 +377,11 @@ export function WorkbuddyModelProbeModal({
     const pairs = scopedAccounts.flatMap((account) =>
       runnableModels.map((model) => ({ account, model })),
     );
+    setHistory(null);
+    setHistoryError(false);
+    const saved = recordProbeRun(platform, scopedAccounts.map(account => account.id), runnableModels, () => {
+      if (runTokenRef.current === token) setHistoryError(true);
+    });
     const initial: Record<string, CellState> = {};
     for (const pair of pairs) initial[cellKey(pair.account.id, pair.model)] = { status: 'pending' };
     setBatch({ accounts: scopedAccounts, models: runnableModels });
@@ -337,6 +402,7 @@ export function WorkbuddyModelProbeModal({
         setCells((previous) => ({ ...previous, [key]: { status: 'running' } }));
         try {
           const result = await probeModelFn(account.id, model, keepConversation);
+          saved.add(probeCell(account.id, model, result));
           if (result.status === 'rate_limited' || result.status === 'error') {
             setWorkbuddyProbeRecord({
               accountId: account.id,
@@ -356,6 +422,7 @@ export function WorkbuddyModelProbeModal({
             }));
           }
         } catch (error) {
+          saved.add(probeCell(account.id, model, undefined, error));
           if (runTokenRef.current === token) {
             setCells((previous) => ({
               ...previous,
@@ -376,6 +443,7 @@ export function WorkbuddyModelProbeModal({
         Array.from({ length: Math.min(CONCURRENCY, pairs.length) }, () => worker()),
       );
     } finally {
+      void saved.finish();
       inFlightRef.current = false;
       if (runTokenRef.current === token) {
         setRunning(false);
@@ -419,8 +487,18 @@ export function WorkbuddyModelProbeModal({
         </div>
 
         <div className="modal-body workbuddy-model-probe-body">
+          {historyError && <div>
+            <ModalErrorMessage message={t('workbuddy.modelProbe.historyError')} />
+            {!runTokenRef.current && <button type="button" className="btn btn-secondary"
+              onClick={() => setHistoryRevision(value => value + 1)}>{t('common.retry')}</button>}
+          </div>}
           {showResults && batch ? (
             <div className="wb-probe-results">
+              {history && <div className="wb-probe-results-head">
+                <span>{t('workbuddy.modelProbe.lastRunAt', { time: formatShortTime(history.checkedAt) })}</span>
+                {Date.now() - history.checkedAt > 2 * 60 * 60 * 1000 &&
+                  <span>{t('workbuddy.modelProbe.staleWarning')}</span>}
+              </div>}
               {(activePair || running) && <div className="wb-probe-results-head">
                 {activePair && (
                   <button type="button" className="wb-probe-quiet" onClick={() => setActiveCell(null)}>
@@ -450,6 +528,7 @@ export function WorkbuddyModelProbeModal({
                   {activePair.cell?.result?.message && activePair.cell.result.message !== 'WORKBUDDY_PROBE_RATE_LIMITED'
                     && <p>{diagnostic(activePair.cell.result.message)}</p>}
                   {activePair.cell?.error && <p>{diagnostic(activePair.cell.error)}</p>}
+                  {activePair.cell?.httpStatus && <p>HTTP {activePair.cell.httpStatus}</p>}
                   {activePair.cell?.result?.reply && (
                     <div className="wb-probe-response">
                       <h4>{t('workbuddy.modelProbe.reply', { defaultValue: 'Model reply' })}</h4>
@@ -517,18 +596,18 @@ export function WorkbuddyModelProbeModal({
                             </th>
                             {batch.models.map((model) => {
                               const key = cellKey(account.id, model);
-                              const cell = cells[key] ?? { status: 'pending' as CellStatus };
+                              const cell = cells[key] ?? { status: history ? 'incomplete' as const : 'pending' as const };
                               const meta = statusMeta(cell.status);
                               const Icon = meta.icon;
                               const resetAt = cell.result?.status === 'rate_limited'
                                 ? parseProbeResetAt(cell.result.message)
-                                : null;
+                                : cell.resetAt;
                               return (
                                 <td key={model}>
                                   <button
                                     type="button"
                                     className={`wb-probe-cell ${meta.className}`}
-                                    disabled={cell.status === 'pending' || cell.status === 'running'}
+                                    disabled={cell.status === 'incomplete' || cell.status === 'pending' || cell.status === 'running'}
                                     onClick={() => setActiveCell(key)}
                                     title={cell.result?.message || cell.error || t(`workbuddy.modelProbe.${meta.key}`)}
                                   >
@@ -605,7 +684,8 @@ export function WorkbuddyModelProbeModal({
 
                   {batch && (
                     <button type="button" className="wb-probe-quiet wb-probe-open-results" onClick={() => setShowResults(true)}>
-                      {t('workbuddy.modelProbe.results', { defaultValue: 'Test results' })}
+                      {history ? t('workbuddy.modelProbe.lastRunAt', { time: formatShortTime(history.checkedAt) })
+                        : t('workbuddy.modelProbe.results', { defaultValue: 'Test results' })}
                       <ArrowUpRight size={15} aria-hidden="true" />
                     </button>
                   )}
