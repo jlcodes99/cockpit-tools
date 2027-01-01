@@ -362,6 +362,54 @@ fn mark_trae_strict_check_done(account_id: &str) {
     }
 }
 
+fn codex_account_needs_keepalive(account: &crate::models::codex::CodexAccount) -> bool {
+    !account.is_api_key_auth()
+        && !account.frozen
+        && (account.requires_reauth || codex_account::is_managed_auth_refresh_due(account))
+}
+
+#[test]
+fn codex_keepalive_skips_frozen_and_recovers_on_unfreeze() {
+    let make_due_account = |id: &str, email: &str, frozen: bool| {
+        let mut account = crate::models::codex::CodexAccount::new(
+            id.into(),
+            email.into(),
+            crate::models::codex::CodexTokens {
+                id_token: "fixture-id".into(),
+                access_token: "fixture-access".into(),
+                refresh_token: Some("fixture-refresh".into()),
+            },
+        );
+        account.token_updated_at = Some(0);
+        account.frozen = frozen;
+        account
+    };
+
+    let active = make_due_account("fixture-active", "active@example.invalid", false);
+    let mut frozen = make_due_account("fixture-frozen", "frozen@example.invalid", true);
+    let mut frozen_reauth = make_due_account("fixture-reauth", "reauth@example.invalid", true);
+    frozen_reauth.requires_reauth = true;
+    let mut api_key = make_due_account("fixture-api", "api@example.invalid", false);
+    api_key.auth_mode = crate::models::codex::CodexAuthMode::Apikey;
+
+    assert!(codex_account_needs_keepalive(&active));
+    assert!(!codex_account_needs_keepalive(&frozen));
+    assert!(!codex_account_needs_keepalive(&frozen_reauth));
+    assert!(!codex_account_needs_keepalive(&api_key));
+
+    let mixed = [&frozen, &frozen_reauth, &active, &api_key];
+    let selected: Vec<_> = mixed
+        .into_iter()
+        .filter(|account| codex_account_needs_keepalive(account))
+        .map(|account| account.id.as_str())
+        .collect();
+    assert_eq!(selected, vec!["fixture-active"]);
+
+    frozen.frozen = false;
+    assert!(codex_account_needs_keepalive(&frozen));
+    assert!(!frozen.requires_reauth);
+}
+
 async fn refresh_due_codex_accounts() -> bool {
     let accounts = match list_accounts_blocking("codex", codex_account::list_accounts_checked).await
     {
@@ -379,17 +427,25 @@ async fn refresh_due_codex_accounts() -> bool {
     let mut attempted_refreshes = 0usize;
     for account in accounts
         .into_iter()
-        .filter(|account| !account.is_api_key_auth())
+        .filter(codex_account_needs_keepalive)
     {
         if reached_platform_refresh_limit(attempted_refreshes) {
             break;
         }
-        if !account.requires_reauth && !codex_account::is_managed_auth_refresh_due(&account) {
-            continue;
-        }
 
         let key = format!("codex:{}", account.id);
         if !allow_attempt(&key) {
+            continue;
+        }
+
+        // 二次核验落盘状态，避免在列表读取后至实际续期前刚被用户静置。
+        let frozen_now = tauri::async_runtime::spawn_blocking({
+            let id = account.id.clone();
+            move || codex_account::is_account_frozen(&id)
+        })
+        .await
+        .unwrap_or(false);
+        if frozen_now {
             continue;
         }
 

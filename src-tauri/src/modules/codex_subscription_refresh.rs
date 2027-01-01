@@ -46,6 +46,45 @@ fn next_slot(phase: i64, from: i64, last_hour: Option<i64>) -> i64 {
     slot_hour.max(last_hour.map_or(slot_hour, |hour| hour + 1)) * HOUR + phase
 }
 
+#[cfg(test)]
+mod freeze_tests {
+    use super::supports_subscription_query;
+    use crate::models::codex::{CodexAccount, CodexTokens};
+
+    #[test]
+    fn frozen_account_skips_subscription_query_and_recovers_on_unfreeze() {
+        let mut active = CodexAccount::new(
+            "fixture-active".into(),
+            "active@example.invalid".into(),
+            CodexTokens {
+                id_token: "fixture-id".into(),
+                access_token: "fixture-access".into(),
+                refresh_token: Some("fixture-refresh".into()),
+            },
+        );
+        let mut frozen = active.clone();
+        frozen.id = "fixture-frozen".into();
+        frozen.email = "frozen@example.invalid".into();
+        frozen.frozen = true;
+
+        assert!(supports_subscription_query(&active));
+        assert!(!supports_subscription_query(&frozen));
+
+        let mixed = [&frozen, &active];
+        let eligible: Vec<_> = mixed
+            .into_iter()
+            .filter(|account| supports_subscription_query(account))
+            .map(|account| account.id.as_str())
+            .collect();
+        assert_eq!(eligible, vec!["fixture-active"]);
+
+        frozen.frozen = false;
+        assert!(supports_subscription_query(&frozen));
+        active.frozen = true;
+        assert!(!supports_subscription_query(&active));
+    }
+}
+
 // Read the existing lightweight index. Account listing owns repair and migration;
 // scheduling only reads the committed index and never scans account details.
 fn read_index() -> Result<Vec<CodexAccountSummary>, String> {
@@ -55,7 +94,8 @@ fn read_index() -> Result<Vec<CodexAccountSummary>, String> {
 }
 
 fn supports_subscription_query(account: &CodexAccount) -> bool {
-    !account.is_api_key_auth()
+    !account.frozen
+        && !account.is_api_key_auth()
         && !account.is_agent_identity_auth()
         && !account.is_web_session_auth()
         && !codex_account::is_chatgpt_plan_account(account)
