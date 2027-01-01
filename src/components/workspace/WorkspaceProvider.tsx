@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, BookOpen, PanelsTopLeft, Pin, PinOff, X } from 'lucide-react';
 import {
-  saveDurableUiSetting, WORKSPACE_PINS_KEY, WORKSPACE_COLLAPSE_KEY,
+  saveDurableUiSetting, WORKSPACE_ACCOUNT_SORT_KEY, WORKSPACE_PINS_KEY, WORKSPACE_COLLAPSE_KEY,
 } from '../../utils/durableUiSettings';
 import { useSideNavEntries } from '../layout/useSideNavEntries';
 import { isAccountPlatform, type PlatformId } from '../../types/platform';
@@ -12,7 +12,7 @@ import { toggleWorkspacePin, type WorkspaceDestinationId } from './workspaceNavi
 import type { WorkspaceFilter } from './workspaceAccountModel';
 
 export type WorkspaceView = 'home' | 'accounts' | 'platforms' | 'tools';
-type Preference = typeof WORKSPACE_PINS_KEY | typeof WORKSPACE_COLLAPSE_KEY;
+type Preference = typeof WORKSPACE_ACCOUNT_SORT_KEY | typeof WORKSPACE_PINS_KEY | typeof WORKSPACE_COLLAPSE_KEY;
 type LinkOwner = PlatformId | 'settings';
 export type WorkspaceSearchRequest = { text: string } & Partial<Omit<WorkspaceSelection, 'query'>>;
 
