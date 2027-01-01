@@ -1191,9 +1191,7 @@ fn posix_shell_quote(value: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn powershell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
+use self::terminal::powershell_quote;
 
 fn build_launch_command_text(
     context: &CodexLaunchContext,

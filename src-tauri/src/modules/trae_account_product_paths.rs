@@ -185,73 +185,26 @@ fn trae_product_exe_names(platform: TraePlatformKind) -> &'static [&'static str]
 }
 
 #[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x08000000;
+fn open_registry_key(full_key: &str) -> Option<winreg::RegKey> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
 
-#[cfg(target_os = "windows")]
-const WINDOWS_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
-
-#[cfg(target_os = "windows")]
-fn windows_cmd_output_utf16(args: &[&str]) -> Option<std::process::Output> {
-    use std::os::windows::process::CommandExt;
-
-    let mut command = std::process::Command::new("cmd");
-    command.args(args);
-    command.creation_flags(CREATE_NO_WINDOW);
-    match crate::modules::process_timeout::output_with_timeout(&mut command, WINDOWS_CMD_TIMEOUT) {
-        Ok(output) => Some(output),
-        Err(err) => {
-            logger::log_warn(&format!(
-                "[Trae] Windows cmd 执行失败或超时({:?}): args={:?}, error={}",
-                WINDOWS_CMD_TIMEOUT, args, err
-            ));
-            None
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn decode_utf16le(bytes: &[u8]) -> String {
-    let words: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
-        .collect();
-    String::from_utf16_lossy(&words)
-}
-
-#[cfg(target_os = "windows")]
-fn registry_line_value(line: &str) -> Option<String> {
-    let pos = line.find("REG_")?;
-    let after = &line[pos..];
-    let value_start = after.find(char::is_whitespace)?;
-    let value = after[value_start..].trim();
-    if value.is_empty() {
-        None
+    let (root, subkey) = if let Some(rest) = full_key.strip_prefix("HKCU\\") {
+        (HKEY_CURRENT_USER, rest)
+    } else if let Some(rest) = full_key.strip_prefix("HKLM\\") {
+        (HKEY_LOCAL_MACHINE, rest)
     } else {
-        Some(value.to_string())
-    }
+        return None;
+    };
+    RegKey::predef(root).open_subkey(subkey).ok()
 }
 
 #[cfg(target_os = "windows")]
 fn reg_query_value(key: &str, value_name: &str) -> Option<String> {
-    let cmd = format!("reg query \"{}\" /v \"{}\"", key, value_name);
-    let output = windows_cmd_output_utf16(&["/u", "/c", cmd.as_str()])?;
-    if !output.status.success() {
-        return None;
-    }
-
-    let stdout = decode_utf16le(output.stdout.as_slice());
-    let value_name_lower = value_name.to_ascii_lowercase();
-    stdout.lines().find_map(|line| {
-        let trimmed = line.trim();
-        if trimmed
-            .to_ascii_lowercase()
-            .starts_with(value_name_lower.as_str())
-        {
-            registry_line_value(trimmed)
-        } else {
-            None
-        }
-    })
+    let reg_key = open_registry_key(key)?;
+    let value: String = reg_key.get_value(value_name).ok()?;
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 #[cfg(target_os = "windows")]
@@ -326,47 +279,39 @@ fn push_windows_install_dir_candidates(
 
 #[cfg(target_os = "windows")]
 pub(crate) fn windows_trae_install_base_paths(platform: TraePlatformKind) -> Vec<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
     let uninstall_roots = [
-        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-        "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-        "HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        (HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        (HKEY_LOCAL_MACHINE, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        (
+            HKEY_LOCAL_MACHINE,
+            "Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        ),
     ];
     let mut matched_keys = Vec::new();
 
-    for root in uninstall_roots {
-        let cmd = format!("reg query \"{}\" /s /v DisplayName", root);
-        let Some(output) = windows_cmd_output_utf16(&["/u", "/c", cmd.as_str()]) else {
+    for (hive, subkey_path) in uninstall_roots {
+        let Ok(root_key) = RegKey::predef(hive).open_subkey(subkey_path) else {
             continue;
         };
-        if !output.status.success() {
-            continue;
-        }
-
-        let stdout = decode_utf16le(output.stdout.as_slice());
-        let mut current_key: Option<String> = None;
-        for line in stdout.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("HKEY_") {
-                current_key = Some(trimmed.to_string());
+        for child_name in root_key.enum_keys().flatten() {
+            let Ok(child_key) = root_key.open_subkey(&child_name) else {
                 continue;
-            }
-            if !trimmed.to_ascii_lowercase().starts_with("displayname") {
-                continue;
-            }
-            let Some(display_name) = registry_line_value(trimmed) else {
+            };
+            let Ok(display_name) = child_key.get_value::<String, _>("DisplayName") else {
                 continue;
             };
             if windows_uninstall_display_name_matches(platform, display_name.as_str()) {
-                if let Some(key) = current_key.as_ref() {
-                    matched_keys.push(key.clone());
-                }
+                matched_keys.push(child_key);
             }
         }
     }
 
     let mut candidates = Vec::new();
     for key in matched_keys {
-        if let Some(display_icon) = reg_query_value(key.as_str(), "DisplayIcon") {
+        if let Ok(display_icon) = key.get_value::<String, _>("DisplayIcon") {
             if let Some(exe_path) = normalize_windows_registry_path(display_icon.as_str()) {
                 if let Some(parent) = exe_path.parent() {
                     candidates.push(parent.to_path_buf());
@@ -374,7 +319,7 @@ pub(crate) fn windows_trae_install_base_paths(platform: TraePlatformKind) -> Vec
                 candidates.push(exe_path);
             }
         }
-        if let Some(install_location) = reg_query_value(key.as_str(), "InstallLocation") {
+        if let Ok(install_location) = key.get_value::<String, _>("InstallLocation") {
             push_windows_install_dir_candidates(
                 &mut candidates,
                 install_location.as_str(),
@@ -801,4 +746,3 @@ fn resolve_platform_from_roots(roots: &[Option<&Value>]) -> TraePlatformKind {
         (false, false) => TraePlatformKind::Trae,
     }
 }
-

@@ -34,9 +34,7 @@ pub(crate) fn posix_shell_quote(value: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn powershell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
+pub(crate) use super::codex_instance::terminal::powershell_quote;
 
 #[cfg(target_os = "macos")]
 fn escape_applescript(value: &str) -> String {
@@ -245,12 +243,13 @@ pub(crate) fn execute_claude_cli_command(
                 .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command]);
             command_process
         } else {
+            let encoded = super::codex_instance::terminal::encode_powershell_command(command);
             let mut command_process = Command::new("cmd");
             command_process
                 .creation_flags(CREATE_NO_WINDOW.0)
                 .args(["/C", "start", ""])
                 .arg(&shell)
-                .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command]);
+                .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded]);
             command_process
         };
 

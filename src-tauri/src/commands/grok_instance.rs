@@ -102,9 +102,7 @@ fn shell_quote(value: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn powershell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
+use super::codex_instance::terminal::powershell_quote;
 
 fn normalize_working_dir_override(working_dir: Option<String>) -> Option<String> {
     working_dir
