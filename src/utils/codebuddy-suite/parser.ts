@@ -208,8 +208,11 @@ export function aggregateCycleResources(list: Array<Record<string, unknown>>): R
     },
     { total: 0, remain: 0 },
   );
+  const base = list.length > 1
+    ? (({ CapacityType: _capacityType, SlicePeriodUsageDetails: _sliceDetails, ...rest }) => rest)(first)
+    : first;
   return {
-    ...first,
+    ...base,
     CycleCapacitySizePrecise: String(unlimited ? -1 : totals.total),
     CycleCapacityRemainPrecise: String(unlimited ? -1 : totals.remain),
     Unlimited: unlimited,

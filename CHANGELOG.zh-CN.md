@@ -27,6 +27,7 @@
 - 全局代理只填写 IP 和端口时，Codex API 服务按 HTTP 使用该地址。单独设置的服务代理仍然优先。 [#4225](https://github.com/jlcodes99/cockpit-tools/pull/4225)
 - 迁移账号时会合并旧格式中的重复记录，并正确识别 Zed 和 WorkBuddy 导出文件。删除最后一个账号后，旧列表不会再出现。 [#4230](https://github.com/jlcodes99/cockpit-tools/pull/4230)
 - 恢复 Claude 分组时会区分桌面端与 CLI 身份，避免把同一组织或供应商下的其他账号加入分组。 [#4231](https://github.com/jlcodes99/cockpit-tools/pull/4231)
+- Codex 重置次数以服务端返回的总数为准，避免重复扣减。修正部分重置时间显示及 WorkBuddy、CodeBuddy 多套餐用量汇总。 [#4232](https://github.com/jlcodes99/cockpit-tools/pull/4232)
 - CLI 无法定位 Codex 目录时会返回错误，保留原账号状态。MCP 工具返回空值或其他非对象结果时可正常读取文本。 [#4234](https://github.com/jlcodes99/cockpit-tools/pull/4234)
 - Codex 多账号池会将网关收到的最新额度同步到账号卡片和 CLI 缓存，触及保底线时优先更新。旧响应不会抬高手动刷新确认的同窗余额。 [#4206](https://github.com/jlcodes99/cockpit-tools/pull/4206) [#4192](https://github.com/jlcodes99/cockpit-tools/issues/4192) [#4205](https://github.com/jlcodes99/cockpit-tools/issues/4205)
 - Codex 账号加入多个分组时，「不刷新」优先，多个自定义间隔取最长值。通过 CLI 或 MCP 调整成员也会更新定时任务，API Key 余额遵守分组设置。 [#4209](https://github.com/jlcodes99/cockpit-tools/pull/4209) [#4199](https://github.com/jlcodes99/cockpit-tools/issues/4199)

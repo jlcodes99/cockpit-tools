@@ -26,11 +26,12 @@ export function resolveCodexWindowStartSeconds(
       ? windowMinutes
       : fallbackMinutes;
   const durationSeconds = Math.max(1, Math.round(durationMinutes * 60));
-  if (typeof resetAt === "number" && Number.isFinite(resetAt)) {
-    if (resetAt > nowSeconds) {
-      return resetAt - durationSeconds;
+  if (typeof resetAt === "number" && Number.isFinite(resetAt) && resetAt > 0) {
+    const resetSeconds = Math.abs(resetAt) >= 1_000_000_000_000 ? Math.floor(resetAt / 1000) : resetAt;
+    if (resetSeconds > nowSeconds) {
+      return resetSeconds - durationSeconds;
     }
-    return resetAt;
+    return resetSeconds;
   }
   return nowSeconds - durationSeconds;
 }

@@ -30,8 +30,25 @@ export function resetCreditCount(
     return reported;
   }
   const count = credits.filter(credit => resetCreditState(credit, now) === 'available').length;
-  // Preserve an explicit upstream total when the response contains a subset.
-  return count > 0 ? reported ?? count : 0;
+  // The snapshot's first available expiry excludes rows already elapsed when
+  // the server total was read. Only later expirations can reduce that total.
+  const firstExpiry = quota?.reset_credits_next_expires_at;
+  const expiredLocally = credits.filter((credit) => {
+    const status = creditStatus(credit);
+    return credit.redeemed_at == null
+      && (!status || status === 'available')
+      && credit.expires_at != null
+      && (firstExpiry == null || credit.expires_at >= firstExpiry)
+      && credit.expires_at <= now;
+  }).length;
+  // Preserve an explicit upstream total for subsets minus locally expired cards,
+  // while never inflating above a server-reported count below local credits.
+  if (reported != null) {
+    if (!count && firstExpiry == null) return 0;
+    if (reported <= count) return reported;
+    return Math.max(count, reported - expiredLocally);
+  }
+  return count;
 }
 
 /** Prefer individual unconsumed credits; the summary may become stale over time. */
