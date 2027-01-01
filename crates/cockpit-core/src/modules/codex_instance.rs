@@ -107,7 +107,7 @@ pub fn update_default_settings(
 }
 
 pub fn get_default_codex_home() -> Result<PathBuf, String> {
-    Ok(modules::codex_account::get_codex_home())
+    modules::codex_account::get_codex_home()
 }
 
 pub fn get_default_instances_root_dir() -> Result<PathBuf, String> {

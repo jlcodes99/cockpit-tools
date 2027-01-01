@@ -1198,9 +1198,7 @@ pub fn close_codex_instances(codex_homes: &[String], timeout_secs: u64) -> Resul
         }
 
         let default_home = normalize_path_for_compare(
-            &crate::modules::codex_account::get_codex_home()
-                .to_string_lossy()
-                .to_string(),
+            &crate::modules::codex_account::get_codex_home()?.to_string_lossy(),
         );
         let entries = collect_codex_process_entries();
         let mut pids: Vec<u32> = entries
@@ -1252,9 +1250,7 @@ pub fn close_codex_instances(codex_homes: &[String], timeout_secs: u64) -> Resul
         crate::modules::logger::log_info("正在关闭受管 Codex 实例...");
 
         let default_home = normalize_path_for_compare(
-            &crate::modules::codex_account::get_codex_home()
-                .to_string_lossy()
-                .to_string(),
+            &crate::modules::codex_account::get_codex_home()?.to_string_lossy(),
         );
         let mut target_app_dirs: HashSet<String> = HashSet::new();
         let mut includes_default = false;

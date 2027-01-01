@@ -596,12 +596,40 @@ async fn fetch_remote_account_profile(
     Ok(parse_account_profile_from_check_response(&payload, account))
 }
 
-/// 获取 Codex 数据目录
-pub fn get_codex_home() -> PathBuf {
-    if let Some(from_env) = resolve_codex_home_from_env() {
-        return from_env;
+fn resolve_codex_home_with(
+    from_env: Option<PathBuf>,
+    home_dir: Option<PathBuf>,
+) -> Result<PathBuf, String> {
+    if let Some(dir) = from_env {
+        return Ok(dir);
     }
-    dirs::home_dir().expect("无法获取用户主目录").join(".codex")
+    home_dir
+        .map(|dir| dir.join(".codex"))
+        .ok_or_else(|| "无法获取用户主目录".to_string())
+}
+
+/// 获取 Codex 数据目录
+pub fn get_codex_home() -> Result<PathBuf, String> {
+    resolve_codex_home_with(resolve_codex_home_from_env(), dirs::home_dir())
+}
+
+#[cfg(test)]
+mod codex_home_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_codex_home_returns_error_when_env_and_home_are_missing() {
+        let err = resolve_codex_home_with(None, None).unwrap_err();
+        assert!(!err.is_empty());
+        assert_eq!(
+            resolve_codex_home_with(Some(PathBuf::from("/custom/codex")), None).unwrap(),
+            PathBuf::from("/custom/codex")
+        );
+        assert_eq!(
+            resolve_codex_home_with(None, Some(PathBuf::from("/home/alice"))).unwrap(),
+            PathBuf::from("/home/alice/.codex")
+        );
+    }
 }
 
 fn resolve_codex_home_from_env() -> Option<PathBuf> {
@@ -621,8 +649,8 @@ fn resolve_codex_home_from_env() -> Option<PathBuf> {
 }
 
 /// 获取官方 auth.json 路径
-pub fn get_auth_json_path() -> PathBuf {
-    get_codex_home().join("auth.json")
+pub fn get_auth_json_path() -> Result<PathBuf, String> {
+    Ok(get_codex_home()?.join("auth.json"))
 }
 
 fn get_config_toml_path(base_dir: &Path) -> PathBuf {
@@ -664,7 +692,7 @@ pub fn read_quick_config_from_config_toml(base_dir: &Path) -> Result<CodexQuickC
 }
 
 pub fn load_current_quick_config() -> Result<CodexQuickConfig, String> {
-    read_quick_config_from_config_toml(&get_codex_home())
+    read_quick_config_from_config_toml(&get_codex_home()?)
 }
 
 fn write_quick_config_to_config_toml(
@@ -720,7 +748,7 @@ pub fn save_current_quick_config(
     auto_compact_token_limit: Option<i64>,
 ) -> Result<CodexQuickConfig, String> {
     write_quick_config_to_config_toml(
-        &get_codex_home(),
+        &get_codex_home()?,
         context_window_1m,
         auto_compact_token_limit,
     )

@@ -251,9 +251,10 @@ pub fn update_api_key_credentials(
     let old_id = account.id.clone();
     let new_id = build_api_key_account_id(&normalized_key);
     let mut index = load_account_index();
-    let was_current = get_current_account()
-        .map(|current| current.id == old_id)
-        .unwrap_or(false);
+    // Resolve the active projection before changing either the index or the stored key.
+    let active_home = (index.current_account_id.as_deref() == Some(old_id.as_str()))
+        .then(get_codex_home)
+        .transpose()?;
 
     if new_id != old_id && index.accounts.iter().any(|item| item.id == new_id) {
         return Err("该 API Key 已存在，请直接使用已有账号".to_string());
@@ -310,8 +311,7 @@ pub fn update_api_key_credentials(
         }
     }
 
-    if was_current {
-        let codex_home = get_codex_home();
+    if let Some(codex_home) = active_home {
         write_account_bundle_to_dir(&codex_home, &account)?;
     }
 

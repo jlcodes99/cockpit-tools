@@ -180,7 +180,7 @@ fn switch_account_with_prepared(
     account_id: &str,
     account_for_write: CodexAccount,
 ) -> Result<CodexAccount, String> {
-    let codex_home = get_codex_home();
+    let codex_home = get_codex_home()?;
     let updated = profile_commit::write(&codex_home, &account_for_write, true, || {
         let mut index = load_account_index_checked()?;
         let position = index
@@ -221,7 +221,7 @@ pub async fn switch_account_managed(account_id: &str) -> Result<CodexAccount, St
     let _guard = lock.lock().await;
     let selected = load_account(account_id).ok_or("CODEX_ACCOUNT_DETAILS_UNAVAILABLE")?;
     super::codex_client_policy::validate_switch(&selected)?;
-    profile_commit::preflight(&get_codex_home(), &selected)?;
+    profile_commit::preflight(&get_codex_home()?, &selected)?;
     let account = refresh_managed_account_locked(account_id, false, "switch").await?;
     super::codex_client_policy::validate_switch(&account)?;
     let id = account_id.to_owned();
@@ -232,7 +232,8 @@ pub async fn switch_account_managed(account_id: &str) -> Result<CodexAccount, St
 
 /// 从本地 auth.json 导入账号
 pub fn import_from_local() -> Result<CodexAccount, String> {
-    let auth_path = get_auth_json_path();
+    let codex_home = get_codex_home()?;
+    let auth_path = codex_home.join("auth.json");
     if !auth_path.exists() {
         return Err("未找到 ~/.codex/auth.json 文件".to_string());
     }
@@ -243,7 +244,7 @@ pub fn import_from_local() -> Result<CodexAccount, String> {
     let auth_file: CodexAuthFile =
         serde_json::from_str(&content).map_err(|e| format!("解析 auth.json 失败: {}", e))?;
     let fallback_api_key = extract_api_key_from_auth_file(&auth_file);
-    let config_provider = read_api_provider_from_config_toml(&get_codex_home());
+    let config_provider = read_api_provider_from_config_toml(&codex_home);
     let fallback_provider = infer_api_provider_config(
         extract_api_base_url_from_auth_file(&auth_file)
             .or_else(|| config_provider.base_url.clone())

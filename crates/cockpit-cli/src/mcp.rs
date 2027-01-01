@@ -761,7 +761,11 @@ fn tool_result(result: Result<Outcome, RequestError>, field: Option<&str>) -> Ca
                 Some(field) => json!({ field: data }),
                 None => data,
             };
-            CallToolResult::structured(data)
+            if data.is_object() {
+                CallToolResult::structured(data)
+            } else {
+                CallToolResult::success(vec![rmcp::model::ContentBlock::text(data.to_string())])
+            }
         }
         Ok(Outcome::Error { code, message }) => {
             CallToolResult::structured_error(json!({ "code": code, "message": message }))
@@ -779,4 +783,29 @@ pub(crate) async fn serve() -> anyhow::Result<()> {
         .waiting()
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_result_omits_structured_content_for_null_and_preserves_objects() {
+        let null_result = tool_result(Ok(Outcome::Ok { data: serde_json::Value::Null }), None);
+        assert!(null_result.structured_content.is_none());
+        assert_ne!(null_result.is_error, Some(true));
+        assert!(!null_result.content.is_empty());
+
+        for value in [json!(["one", "two"]), json!(123), json!("a")] {
+            let result = tool_result(Ok(Outcome::Ok { data: value }), None);
+            assert!(result.structured_content.is_none());
+            assert!(!result.content.is_empty());
+        }
+
+        let obj_result = tool_result(
+            Ok(Outcome::Ok { data: json!({ "status": "idle" }) }),
+            None,
+        );
+        assert_eq!(obj_result.structured_content, Some(json!({ "status": "idle" })));
+    }
 }

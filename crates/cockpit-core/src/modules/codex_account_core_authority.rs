@@ -279,13 +279,37 @@ fn sync_api_key_account_from_local_state(account: &mut CodexAccount, base_dir: &
 /// 获取当前激活的账号（基于 Tools 显式 current_account_id）
 pub fn get_current_account() -> Option<CodexAccount> {
     let current_id = load_account_index().current_account_id?;
-    let mut account = load_account(&current_id)?;
-    let base_dir = get_codex_home();
+    let account = load_account(&current_id)?;
+    Some(with_current_profile(account, get_codex_home))
+}
 
+fn with_current_profile(
+    mut account: CodexAccount,
+    resolve_home: impl FnOnce() -> Result<PathBuf, String>,
+) -> CodexAccount {
     if account.is_api_key_auth() {
-        sync_api_key_account_from_local_state(&mut account, &base_dir);
+        match resolve_home() {
+            Ok(dir) => sync_api_key_account_from_local_state(&mut account, &dir),
+            Err(err) => logger::log_warn(&format!("[Codex] Profile unavailable: {err}")),
+        }
     }
-    Some(account)
+    account
+}
+
+#[cfg(test)]
+#[test]
+fn current_oauth_identity_does_not_require_a_local_profile() {
+    let stored = CodexAccount::new(
+        "personal".into(),
+        "test@example.invalid".into(),
+        CodexTokens {
+            id_token: String::new(),
+            access_token: String::new(),
+            refresh_token: None,
+        },
+    );
+    let current = with_current_profile(stored, || panic!("OAuth must not read the API profile"));
+    assert_eq!(current.id, "personal");
 }
 
 fn is_codex_auth_token_payload_key(key: &str) -> bool {
@@ -525,7 +549,10 @@ fn managed_projection_dirs_for_account(account_id: &str) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let index = load_account_index();
     if index.current_account_id.as_deref() == Some(account_id) {
-        dirs.push(get_codex_home());
+        match get_codex_home() {
+            Ok(dir) => dirs.push(dir),
+            Err(err) => logger::log_warn(&format!("[Codex] Cannot project default profile: {err}")),
+        }
         if let Some(wsl_dir) = configured_codex_wsl_config_dir() {
             dirs.push(wsl_dir);
         }

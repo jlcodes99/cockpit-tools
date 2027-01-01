@@ -469,7 +469,8 @@ pub(super) async fn switch_provider(account_id: &str) -> anyhow::Result<()> {
     let Some(key) = profile["profileKey"].as_str() else {
         return Err(anyhow!(message("common.automation.hostFeatureUnavailable")));
     };
-    if key != codex_account::profile_key(&codex_account::get_codex_home()) {
+    let codex_home = codex_account::get_codex_home().map_err(|e| anyhow!(e))?;
+    if key != codex_account::profile_key(&codex_home) {
         return Err(anyhow!(message("codex.standaloneProfileMismatch")));
     }
     match request(
