@@ -5,6 +5,7 @@ import { buildCodexAccountPresentation } from '../../presentation/platformAccoun
 import { isCodexChatgptPlanAccount, type CodexAccount } from '../../types/codex';
 import type { CodexLocalAccessUsageStats } from '../../types/codexLocalAccess';
 import { CodexApiServiceAccountLabel } from './CodexApiServiceFields';
+import { SkydiveQuotaRow } from './CodexQuotaMiniRows';
 import { getServiceAccountDetails, imageStatuses, poolStatus } from './CodexServiceAccountDetails';
 import './CodexPoolAccountCard.css';
 
@@ -103,6 +104,9 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
         {section === 'details' && <>
           {ready && <span>{page.formatRequestResultDetail(usage)}</span>}
           {inputText}
+          {info.skydiveUsage && <section aria-label="ChatGPT Skydive">
+            <SkydiveQuotaRow usage={info.skydiveUsage} card={false} t={t} />
+          </section>}
           <div>
             <span data-alert={!!health?.consecutiveFailures}>
               {t('codex.apiService.accountHealth.failures', { count: health?.consecutiveFailures ?? 0 })}

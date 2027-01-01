@@ -189,7 +189,7 @@ function CodexQuotaMiniRow({
   );
 }
 
-function SkydiveQuotaRow({ usage, t, card }: {
+export function SkydiveQuotaRow({ usage, t, card }: {
   card: boolean;
   usage: NonNullable<ReturnType<typeof getCodexSkydiveUsage>>;
   t: Translate;
