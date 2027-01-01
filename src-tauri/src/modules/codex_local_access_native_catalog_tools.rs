@@ -723,7 +723,7 @@ async fn native_sync_profile_catalog_tool_capabilities(
         if !path.exists() {
             return Ok(());
         }
-        let profile_models = codex_account::read_enabled_profile_model_definitions(&profile);
+        let profile_models = codex_account::read_enabled_profile_model_definitions(&profile)?;
         let mut changed = false;
         update_string_atomic(&path, |current| {
             let content = current.ok_or_else(|| "NATIVE_CATALOG_FILE_CHANGED".to_string())?;

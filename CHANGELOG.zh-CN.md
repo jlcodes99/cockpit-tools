@@ -57,6 +57,7 @@
 - Codex 唤醒能读取压缩的成功响应和错误详情。遇到任务过期时，会按服务端返回的信息恢复任务。 [#4259](https://github.com/jlcodes99/cockpit-tools/issues/4259) [#4261](https://github.com/jlcodes99/cockpit-tools/pull/4261)
 - Codex API 续接旧会话、沿用父会话或指定账号时，不再打乱新会话的账号轮询顺序。 [#4258](https://github.com/jlcodes99/cockpit-tools/pull/4258)
 - Codex 内嵌用量窗口将等待整轮结算的工具交接和未知用量分别标明，只有实测为零才显示零。 [#4253](https://github.com/jlcodes99/cockpit-tools/issues/4253) [#4256](https://github.com/jlcodes99/cockpit-tools/pull/4256)
+- 切换 API Key 账号后，Codex 会保留实例的模型顺序和默认模型。拥有独立清单的账号继续使用自己的清单。启动预览会显示对应来源，已保存的设置不会再被旧草稿覆盖。 [#4250](https://github.com/jlcodes99/cockpit-tools/pull/4250)
 
 ## [1.7.2] - 2026-12-29
 

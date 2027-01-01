@@ -253,6 +253,30 @@ pub(crate) struct LaunchModels {
 }
 
 impl LaunchModels {
+    pub(crate) async fn apply_for_launch(
+        &self,
+        profile: &Path,
+        account: &mut CodexAccount,
+    ) -> Result<bool, String> {
+        // Discovery sets api_sync_model_catalog_to_codex on the temporary account.
+        // Decide ownership first, while the account still matches the launch preview.
+        if super::codex_local_access::account_requires_provider_gateway(account)
+            && !super::codex_account::account_has_dedicated_model_source(account)
+            && !super::codex_local_access::account_has_provider_gateway_models(account)
+        {
+            let profile = profile.to_path_buf();
+            let managed = tokio::task::spawn_blocking(move || {
+                super::codex_account::experimental_model_policy_enabled(&profile)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+            if managed {
+                return Ok(false);
+            }
+        }
+        Ok(self.apply_to(account))
+    }
+
     pub(crate) fn apply_to(&self, account: &mut CodexAccount) -> bool {
         if !Source::for_account(account).is_some_and(|source| source.fingerprint() == self.source) {
             return false;
@@ -430,7 +454,7 @@ async fn launch_models(source: Source, root: &Path, wait: Duration) -> Option<La
     })
 }
 
-pub(crate) async fn apply_cached(account: &mut CodexAccount) {
+pub(crate) async fn apply_cached(profile: &Path, account: &mut CodexAccount) -> Result<(), String> {
     if let Some(source) = Source::for_account(account) {
         let fingerprint = source.fingerprint();
         let path = cache_path(&super::config::get_shared_dir(), &fingerprint);
@@ -440,7 +464,29 @@ pub(crate) async fn apply_cached(account: &mut CodexAccount) {
                 cached: models,
                 refresh: None,
             }
-            .apply_to(account);
+            .apply_for_launch(profile, account)
+            .await?;
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_launch_models(account: &CodexAccount, refreshed: bool) -> LaunchModels {
+    let (sender, receiver) = watch::channel(None);
+    let launch = LaunchModels {
+        source: Source::for_account(account).unwrap().fingerprint(),
+        cached: vec!["cached-vendor-model".into()],
+        refresh: Some(receiver),
+    };
+    if refreshed {
+        sender.send_replace(Some(Ok(Arc::new(CodexModelProviderModelsResult {
+            models: vec![CodexModelProviderModel {
+                id: "refreshed-vendor-model".into(),
+                display_name: None,
+            }],
+            latency_ms: 1,
+        }))));
+    }
+    launch
 }

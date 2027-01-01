@@ -11,7 +11,7 @@ import {
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import type { CodexExperimentalModelDefinition, CodexQuickConfig } from '../../types/codex';
-import { getCodexExperimentalModelErrorMessage } from '../../utils/codexExperimentalModel';
+import { getCodexExperimentalModelErrorMessage, getCodexModelSourceDescription } from '../../utils/codexExperimentalModel';
 import { resolveStoredCompactLimitInput } from '../../utils/codexModelContext';
 import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
 import { CodexContextManagementControl } from './CodexContextManagementControl';
@@ -94,7 +94,23 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
     setError(null);
     setNotice(null);
     setValidation(null);
-    if (catalogEnabled && modelsError) {
+    if (!loadedConfig) return;
+    const contextChanged = contextOverrideEnabled !== (
+      loadedConfig.detected_model_context_window !== undefined ||
+      loadedConfig.detected_auto_compact_token_limit !== undefined
+    ) || (contextOverrideEnabled && (
+      contextWindow !== (loadedConfig.detected_model_context_window?.toString() ?? '') ||
+      compactLimit !== resolveStoredCompactLimitInput(
+        loadedConfig.detected_model_context_window, loadedConfig.detected_auto_compact_token_limit,
+      )
+    ));
+    // A context-only edit must leave any deferred catalog intact. Pressing Save
+    // without edits still explicitly reapplies the displayed catalog.
+    const contextOnly = contextChanged &&
+      catalogEnabled === loadedConfig.experimental_model_catalog_enabled &&
+      defaultModelId === (loadedConfig.experimental_model_catalog_default_model_id ?? null) &&
+      JSON.stringify(models) === JSON.stringify(loadedConfig.experimental_model_catalog_models);
+    if (!contextOnly && catalogEnabled && modelsError) {
       setError(modelsError);
       return;
     }
@@ -127,9 +143,9 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
       const saved = await saveCodexQuickConfig(
         contextOverrideEnabled ? parsedContext : undefined,
         contextOverrideEnabled ? parsedCompact : undefined,
-        catalogEnabled,
-        models,
-        defaultModelId,
+        contextOnly ? undefined : catalogEnabled,
+        contextOnly ? undefined : models,
+        contextOnly ? undefined : defaultModelId,
       );
       applyLoadedConfig(saved);
       setNotice(t('codex.modelProviders.quickConfig.saveSuccess'));
@@ -150,6 +166,7 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
     contextWindow,
     contextOverrideEnabled,
     defaultModelId,
+    loadedConfig,
     models,
     modelsError,
     setError,
@@ -261,9 +278,7 @@ export function CodexQuickConfigCard({ onClose }: { onClose?: () => void }) {
                 <div className="codex-quick-config-field__copy">
                   <label>{t('codex.modelManagement.title')}</label>
                   <p>
-                    {catalogEnabled
-                      ? t('codex.modelManagement.enabledDescription')
-                      : t('codex.modelManagement.disabledDescription')}
+                    {getCodexModelSourceDescription(t, loadedConfig, catalogEnabled)}
                   </p>
                   {unavailableMessage && (
                     <div className="codex-quick-config-field__error">

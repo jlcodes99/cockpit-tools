@@ -438,7 +438,7 @@ fn write_maintained_profile_catalog(
         }
         native_apply_profile_catalog_capabilities(&mut catalog, collection, key, accounts);
         if codex_account::has_saved_experimental_model_definitions(profile_dir) {
-            let selected = codex_account::read_enabled_profile_model_definitions(profile_dir);
+            let selected = codex_account::read_enabled_profile_model_definitions(profile_dir)?;
             if !selected.is_empty() {
                 retain_custom_profile_acp_models(&mut catalog, key, &selected);
                 codex_account::apply_saved_model_order_to_catalog(&mut catalog, &selected);

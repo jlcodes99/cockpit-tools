@@ -1,3 +1,5 @@
+import { invalidatePreviewCache } from "./codexLaunchPreviewConfigService";
+export { getCodexInstanceQuickConfig } from "./codexLaunchPreviewConfigService";
 import { withCliLaunchPath } from '../utils/cliLaunchPath';
 import { invoke } from "@tauri-apps/api/core";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
@@ -234,16 +236,6 @@ export async function updateInstance(payload: {
   );
 }
 
-export async function getCodexInstanceQuickConfig(
-  instanceId: string,
-  apiServicePreview = false,
-): Promise<CodexQuickConfig> {
-  return await invoke("codex_get_instance_quick_config", {
-    instanceId,
-    apiServicePreview,
-  });
-}
-
 export async function saveCodexInstanceContextManagement(
   instanceId: string,
   experimentalMode: boolean,
@@ -262,7 +254,7 @@ export async function saveCodexInstanceQuickConfig(
   experimentalModelCatalogModels?: CodexExperimentalModelDefinition[],
   experimentalModelCatalogDefaultModelId?: string | null,
 ): Promise<CodexQuickConfig> {
-  return await invoke("codex_save_instance_quick_config", {
+  const saved = await invoke<CodexQuickConfig>("codex_save_instance_quick_config", {
     instanceId,
     modelContextWindow: modelContextWindow ?? null,
     autoCompactTokenLimit: autoCompactTokenLimit ?? null,
@@ -271,6 +263,8 @@ export async function saveCodexInstanceQuickConfig(
     experimentalModelCatalogDefaultModelId:
       experimentalModelCatalogDefaultModelId ?? null,
   });
+  invalidatePreviewCache(instanceId);
+  return saved;
 }
 
 export async function saveCodexInstanceModelCatalog(
@@ -279,13 +273,15 @@ export async function saveCodexInstanceModelCatalog(
   experimentalModelCatalogModels: CodexExperimentalModelDefinition[],
   experimentalModelCatalogDefaultModelId?: string | null,
 ): Promise<CodexQuickConfig> {
-  return await invoke("codex_save_instance_model_catalog", {
+  const saved = await invoke<CodexQuickConfig>("codex_save_instance_model_catalog", {
     instanceId,
     experimentalModelCatalogEnabled,
     experimentalModelCatalogModels,
     experimentalModelCatalogDefaultModelId:
       experimentalModelCatalogDefaultModelId ?? null,
   });
+  invalidatePreviewCache(instanceId);
+  return saved;
 }
 
 export async function saveCodexInstanceConfiguration(payload: {
@@ -332,7 +328,9 @@ export async function saveCodexInstanceConfiguration(payload: {
   })) {
     if (value !== undefined) body[key] = value;
   }
-  return await invoke("codex_save_instance_configuration", body);
+  const saved = await invoke<{ instance: InstanceProfile; quickConfig: CodexQuickConfig }>("codex_save_instance_configuration", body);
+  invalidatePreviewCache(payload.instanceId);
+  return saved;
 }
 
 export async function openCodexInstanceConfigToml(

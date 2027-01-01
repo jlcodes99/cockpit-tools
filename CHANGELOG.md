@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Codex wakeups now read compressed replies and error details, including task expiration responses needed for recovery. [#4259](https://github.com/jlcodes99/cockpit-tools/issues/4259) [#4261](https://github.com/jlcodes99/cockpit-tools/pull/4261)
 - Continuing a Codex API thread, following a parent session or pinning an account no longer disrupts rotation for new sessions. [#4258](https://github.com/jlcodes99/cockpit-tools/pull/4258)
 - The Codex usage dialog distinguishes tool handoffs accounted for at the end of a turn from unknown usage and measured zeroes. [#4253](https://github.com/jlcodes99/cockpit-tools/issues/4253) [#4256](https://github.com/jlcodes99/cockpit-tools/pull/4256)
+- Codex preserves the instance model order and default when switching to an API key without its own catalog. Accounts with separate catalogs keep them. Launch previews show the source, and older drafts no longer replace saved settings. [#4250](https://github.com/jlcodes99/cockpit-tools/pull/4250)
 
 ## [1.7.2] - 2026-12-29
 

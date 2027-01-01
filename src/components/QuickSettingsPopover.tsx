@@ -113,7 +113,7 @@ import {
 } from '../utils/accountsOverviewFilterPersistence';
 import { CodexSshSyncSettingsControl } from './codex/CodexSshSyncSettingsControl';
 import { CodexContextManagementControl } from './codex/CodexContextManagementControl';
-import { getCodexExperimentalModelErrorMessage } from '../utils/codexExperimentalModel';
+import { getCodexExperimentalModelErrorMessage, getCodexModelSourceDescription } from '../utils/codexExperimentalModel';
 import { CodexExperimentalModelEditor } from './codex/CodexExperimentalModelEditor';
 import './QuickSettingsPopover.css';
 
@@ -2053,9 +2053,7 @@ function StandardQuickSettingsPopover({
                     </div>
                   </div>
                   <div className="qs-hint">
-                    {codexModelManagementConfig?.experimental_model_catalog_enabled
-                      ? t('codex.modelManagement.enabledDescription')
-                      : t('codex.modelManagement.disabledDescription')}
+                    {getCodexModelSourceDescription(t, codexModelManagementConfig)}
                   </div>
                   {!codexModelManagementConfig?.experimental_model_catalog_enabled &&
                     codexModelManagementConfig?.experimental_model_catalog_unavailable_reason ===

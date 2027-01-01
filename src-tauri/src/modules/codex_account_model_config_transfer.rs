@@ -697,6 +697,7 @@ fn model_config_stage(
         config.version = EXPERIMENTAL_MODEL_CATALOG_CONFIG_VERSION;
         config.seen_official_models = Some(history);
         for migration in [
+            OFFICIAL_MODEL_ORDER_MIGRATION,
             GPT_6_ASTRA_MODEL_CATALOG_MIGRATION_ID,
             GPT_6_SOL_LUNA_MODEL_CATALOG_MIGRATION_ID,
             GPT_6_1_SOL_MODEL_CATALOG_MIGRATION_ID,
@@ -727,8 +728,9 @@ fn model_config_stage(
         )
         .map_err(|_| "MODEL_CONFIG_EXISTING_INVALID".to_string())?;
         // Respect opt-out and routing-only use: do not add a catalog reference or enable switch.
-        let catalog_active = files
-            .iter()
+        let catalog_active = snapshot.profile_dir.as_deref()
+            .map(profile_has_dedicated_model_source).transpose()? != Some(true)
+            && files.iter()
             .any(|file| file.name == CODEX_EXPERIMENTAL_MODEL_POLICY_FILE && file.before.is_some());
         if catalog_active && default_model_changed {
             if let Some(id) = document.default_model_id.as_ref() {
@@ -755,13 +757,10 @@ fn model_config_stage(
                 })
                 .collect::<Vec<_>>();
             let mut catalog = crate::modules::codex_protocol::build_codex_client_models_response_with_model_definitions_and_reasoning(&definitions);
-            crate::modules::codex_protocol::ensure_codex_reserve_fallback(&mut catalog);
             crate::modules::codex_model_catalog_capabilities::supplement(&mut catalog)?;
             apply_model_context_config_to_catalog(&mut catalog, &document.models);
             apply_model_reasoning_config_to_catalog(&mut catalog, &document.models)?;
-            if config.migrations.iter().any(|id| id == OFFICIAL_MODEL_ORDER_MIGRATION) {
-                apply_saved_model_order_to_catalog(&mut catalog, &document.models);
-            }
+            apply_saved_model_order_to_catalog(&mut catalog, &document.models);
             set_file(
                 &mut files,
                 CODEX_MANAGED_MODEL_CATALOG_FILE,

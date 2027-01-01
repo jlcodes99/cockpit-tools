@@ -613,6 +613,12 @@ fn provider_gateway_models_for_account(account: &CodexAccount) -> Vec<String> {
         .unwrap_or_default()
 }
 
+pub(crate) fn account_has_provider_gateway_models(account: &CodexAccount) -> bool {
+    account_requires_provider_gateway(account)
+        && !provider_model_slots_for_account(account, &provider_gateway_models_for_account(account))
+            .is_empty()
+}
+
 fn provider_gateway_default_model_for_account(account: &CodexAccount) -> String {
     provider_gateway_models_for_account(account)
         .into_iter()
@@ -2503,7 +2509,7 @@ fn write_provider_gateway_model_catalog_with_templates(
     let config_path = profile_config_path(profile_dir);
     let content =
         render_provider_gateway_model_catalog(profile_dir, slots, official_catalog_json, account)?;
-    let content = codex_account::decorate_managed_model_catalog_for_profile(profile_dir, &content)?;
+    let content = crate::modules::codex_model_catalog_capabilities::decorate(&content)?;
     let catalog_path = profile_dir.join(CODEX_PROVIDER_MODEL_CATALOG_FILE);
     write_string_atomic(&catalog_path, &content)
         .map_err(|e| format!("写入 Codex 模型目录失败: {}", e))?;
@@ -2653,6 +2659,48 @@ fn read_provider_model_backup(profile_dir: &Path) -> Option<ProviderModelOverrid
 pub(crate) fn profile_declares_provider_gateway_model(profile_dir: &Path, model: &str) -> bool {
     read_provider_model_backup(profile_dir)
         .is_some_and(|state| state.managed_models.contains(&model.trim().to_ascii_lowercase()))
+}
+
+/// An override backup may outlive its gateway. Only a selected Cockpit runtime
+/// with mapped models owns the picker. Mixed routing composes its own list
+/// with the instance settings and uses the same backup for rollback.
+pub(crate) fn profile_has_provider_gateway_models(profile_dir: &Path) -> Result<bool, String> {
+    if !read_provider_model_backup(profile_dir).is_some_and(|state| !state.managed_models.is_empty()) {
+        return Ok(false);
+    }
+    let active = read_optional_profile_file(&profile_config_path(profile_dir))?
+        .as_deref()
+        .is_some_and(is_cockpit_managed_local_access_config);
+    Ok(active && !profile_uses_mixed_model_gateway(profile_dir)?)
+}
+
+#[test]
+fn provider_gateway_model_ownership_requires_active_mapping() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path();
+    let config = profile_config_path(profile);
+    std::fs::write(
+        &config,
+        format!(
+            r#"model_provider = "{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}"
+[model_providers.{CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID}]
+base_url = "http://127.0.0.1:1455/v1"
+experimental_bearer_token = "agt_codex_fixture"
+"#
+        ),
+    )
+    .unwrap();
+    save_provider_model_backup(profile, Some("original"), &[]).unwrap();
+    assert!(!profile_has_provider_gateway_models(profile).unwrap());
+    save_provider_model_backup(profile, Some("original"), &["mapped".into()]).unwrap();
+    assert!(profile_has_provider_gateway_models(profile).unwrap());
+    let original = std::fs::read(&config).unwrap();
+    std::fs::write(&config, [0xff]).unwrap();
+    assert!(profile_has_provider_gateway_models(profile).is_err());
+    std::fs::write(&config, original).unwrap();
+    std::fs::write(&config, "openai_base_url = 'https://example.invalid/v1'").unwrap();
+    assert!(!profile_has_provider_gateway_models(profile).unwrap());
+    delete_provider_model_backup(profile).unwrap();
 }
 
 fn save_provider_model_backup(
@@ -2840,8 +2888,8 @@ pub fn cleanup_provider_gateway_profile_model_overrides(profile_dir: &Path) -> R
             .map_err(|e| format!("删除 Codex provider 模型目录失败: {}", e))?;
     }
     codex_account::cleanup_legacy_managed_model_catalogs(profile_dir);
-    codex_account::reapply_experimental_model_policy_if_enabled(profile_dir)?;
     delete_provider_model_backup(profile_dir)?;
+    codex_account::reapply_experimental_model_policy_if_enabled(profile_dir)?;
     Ok(())
 }
 
@@ -2941,8 +2989,9 @@ pub(crate) async fn activate_provider_gateway_for_dir_with_prepared_oauth(
                 official_catalog_json_for_provider_gateway(&account)?.as_deref(),
                 Some(&account),
             )?;
+        } else {
+            codex_account::reapply_experimental_model_policy_if_enabled(profile_dir)?;
         }
-        codex_account::reapply_experimental_model_policy_if_enabled(profile_dir)?;
         reapply_deepseek_profile_config_overrides(profile_dir, &account)?;
         prepare_provider_gateway_web_search(profile_dir, &account)?;
         if !crate::modules::codex_remote_service::is_known_account(&account)
@@ -3286,7 +3335,7 @@ pub async fn ensure_provider_gateway_for_dir(
 
     let mut account = codex_account::load_account(account_id)
         .ok_or_else(|| format!("供应商网关账号不存在: {}", account_id))?;
-    super::codex_provider_discovered_models::apply_cached(&mut account).await;
+    super::codex_provider_discovered_models::apply_cached(profile_dir, &mut account).await?;
     ensure_provider_gateway_for_account(profile_dir, &account).await
 }
 
