@@ -17,7 +17,7 @@ import {
   type ProxyCatalog, type ProxyCatalogSelections,
 } from '../../services/codexProxyCatalogService';
 import type { CodexProxyProbeResult } from '../../services/codexAccountProxyService';
-import { defaultProxySelections, sourceDefaultDraft } from '../../utils/codexProxySelection';
+import { defaultProxySelections, sourceDefaultDraft, accountSourceDraft, singleManualNode } from '../../utils/codexProxySelection';
 import { batchBindSkipped, batchBindSummary, batchBindTargets, executeProxyBatch, proxyBatchCompletedSuccessfully, type BatchBindResult } from '../../utils/codexProxyBatch';
 import '../../styles/pages/codex-proxy-preview.css';
 import '../../styles/pages/codex-proxy-batch.css';
@@ -53,9 +53,10 @@ export function CodexProxyBatchBindDialog({
   const mounted = useRef(false);
   const running = useRef(false);
   const availableSources = useMemo(() => catalog.sources.filter(proxySourceInspectable), [catalog]);
-  /** Only a source default may prefill the dialog; an explicit seed from the resources page wins. */
+  /** Preserve explicit resource seeds when opening the batch dialog. */
   const initialSource = availableSources.find((entry) => entry.id === initialSourceId) ?? availableSources[0];
-  const initialDefault = useMemo(() => sourceDefaultDraft(initialSource), [initialSource]);
+  const initialDefault = useMemo(() => initialSourceId ? sourceDefaultDraft(initialSource)
+    : accountSourceDraft(initialSource), [initialSource, initialSourceId]);
   const [sourceId, setSourceId] = useState(initialSourceId ?? initialSource?.id ?? '');
   const [itemId, setItemId] = useState(initialItemId ?? initialDefault?.itemId ?? '');
   const [groupId, setGroupId] = useState(initialGroupId ?? initialDefault?.groupId ?? '');
@@ -97,7 +98,7 @@ export function CodexProxyBatchBindDialog({
 
   const chooseSource = (next: string) => {
     // Switching sources brings that source's default into the draft; nothing is written yet.
-    const prefill = sourceDefaultDraft(availableSources.find((entry) => entry.id === next));
+    const prefill = accountSourceDraft(availableSources.find((entry) => entry.id === next));
     setSourceId(next); setItemId(prefill?.itemId ?? ''); setGroupId(prefill?.groupId ?? '');
     setSelectedChoices(prefill?.selections ?? {}); setProbe(null); setError(''); setResults([]);
   };
@@ -169,8 +170,9 @@ export function CodexProxyBatchBindDialog({
         <div className="codex-proxy-batch-choice">
           <label className="codex-proxy-field"><span>{t('codex.proxy.catalog.sources')}</span>
             <SingleSelectDropdown variant="compact" value={source?.id ?? ''} disabled={busy || testing || catalogPending} ariaLabel={t('codex.proxy.catalog.sources')}
+              search={{ label: t('codex.proxy.search'), emptyLabel: t('codex.proxy.noMatches') }}
               options={availableSources.map((entry) => ({ value: entry.id, label: entry.name }))} onChange={chooseSource} /></label>
-          {source && <CodexProxyPicker key={source.id} source={source} itemId={itemId} selectedGroupId={groupId} selections={selectedChoices}
+          {source && <CodexProxyPicker compactManual key={source.id} source={source} itemId={itemId} selectedGroupId={groupId} selections={selectedChoices}
             busy={busy || testing} latency={latency} choose={chooseItem} chooseMember={chooseMember} onCatalogChange={onCatalogChange} onPendingChange={setCatalogPending} />}
           <div className="codex-proxy-batch-test">
             <button type="button" className="btn btn-secondary" disabled={busy || testing || catalogPending || !ready} onClick={() => void checkNode()}>
@@ -180,8 +182,12 @@ export function CodexProxyBatchBindDialog({
           </div>
         </div>
         <p className="codex-proxy-batch-summary">
-          {ready && selected ? t('codex.proxy.batchSummary', { node: selected.name, count: targets.length }) : t('codex.proxy.batchPickNode')}
+          {ready && selected ? t('codex.proxy.batchSummary', { node: source && singleManualNode(source)?.id === itemId ? source.name : selected.name, count: targets.length }) : t('codex.proxy.batchPickNode')}
         </p>
+        {ready && targets.length > 0 && <details className="codex-proxy-batch-results">
+          <summary>{t('codex.proxy.batchSubtitle', { count: targets.length })}</summary>
+          <ul>{targets.map(({ account }) => <li key={account.id}>{resolveDisplayName(account)}</li>)}</ul>
+        </details>}
         {ready && <p className="codex-proxy-batch-notes">
           {overwrite > 0 && <span className="is-warning"><TriangleAlert size={13} />{t('codex.proxy.batchOverwrite', { count: overwrite })}</span>}
           {skipped.same > 0 && <span>{t('codex.proxy.batchAlreadySame', { count: skipped.same })}</span>}

@@ -6,7 +6,8 @@ import { isPlatformRuntimeSupported } from '../../utils/platformRuntimeSupport';
 import { Activity, Check, RefreshCw, Server, ShieldCheck, StickyNote, TriangleAlert, X } from 'lucide-react';
 import type { CodexAccount } from '../../types/codex';
 import { proxySummary } from '../../utils/codexProxyPresentation';
-import { sourceDefaultDraft } from '../../utils/codexProxySelection';
+import { proxyAccountLabels } from '../../utils/codexProxyDraft';
+import { accountSourceDraft, singleManualNode } from '../../utils/codexProxySelection';
 import { proxySourceInspectable } from '../../utils/codexProxyPickerModel';
 import { executeProxyBatch, proxyBatchCompletedSuccessfully, type BatchBindResult } from '../../utils/codexProxyBatch';
 import { summarizeProxyBatch, unifiedProxyActive } from '../../utils/codexProxyDraft';
@@ -77,16 +78,20 @@ export function CodexProxyAccountDialog({ accountId, initialTab, initialMode, on
 
   const chooseMode = (next: 'follow' | 'independent' | 'disabled' | 'client') => {
     setMode(next); setSubmitted(false);
+    if (next === 'independent' && !editor.bound && !editor.itemId && singleManualNode(editor.source)) {
+      chooseSource(editor.sourceId);
+      return;
+    }
     editor.select({ sourceId: editor.sourceId, itemId: editor.itemId, groupId: editor.groupId, selections: editor.selections });
   };
   const submit = () => { setSubmitted(true); if (mode === 'independent') editor.save(); else editor.unbind(mode === 'disabled', mode === 'client'); };
   const chooseSource = (id: string) => {
-    const preset = sourceDefaultDraft(catalog.sources.find((entry) => entry.id === id));
+    const preset = accountSourceDraft(catalog.sources.find((entry) => entry.id === id));
     editor.select({ sourceId: id, itemId: preset?.itemId ?? '', groupId: preset?.groupId ?? '', selections: preset?.selections ?? {} });
     setSubmitted(false);
   };
 
-  const dialogAccountName = resolveName(editor.account);
+  const dialogAccountName = editor.account ? proxyAccountLabels(editor.account, resolveName).full : '';
   return createPortal(<div className="modal-overlay codex-proxy-account-dialog-overlay">
     <div className="modal codex-proxy-account-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="codex-proxy-account-dialog-title" tabIndex={-1}>
       <header className="modal-header">
@@ -128,8 +133,9 @@ export function CodexProxyAccountDialog({ accountId, initialTab, initialMode, on
                   <button type="button" className="btn btn-primary" onClick={() => { onClose(); if (onResources) onResources(); else goSection('resources'); }}>{t('codex.proxy.manager.proxies')}</button></div>
                   : <><label className="codex-proxy-field"><span>{t('codex.proxy.catalog.sources')}</span>
                     <SingleSelectDropdown variant="compact" value={editor.sourceId} disabled={measuring} ariaLabel={t('codex.proxy.catalog.sources')}
+                      search={{ label: t('codex.proxy.search'), emptyLabel: t('codex.proxy.noMatches') }}
                       options={availableSources.map((entry) => ({ value: entry.id, label: entry.name }))} onChange={chooseSource} /></label>
-                    {editor.source && <CodexProxyPicker source={editor.source} itemId={editor.itemId} selectedGroupId={editor.groupId}
+                    {editor.source && <CodexProxyPicker compactManual source={editor.source} itemId={editor.itemId} selectedGroupId={editor.groupId}
                       selections={editor.selections} busy={Boolean(editor.busy)} latency={latency} onCatalogChange={acceptCatalog} onPendingChange={setCatalogPending} runtimeStatus={runtime.status}
                       choose={(id, groupId) => { setSubmitted(false); editor.select({ sourceId: editor.sourceId, itemId: id, groupId, selections: {} }); }}
                       chooseMember={(id, member) => { setSubmitted(false); editor.select({ sourceId: editor.sourceId, itemId: editor.itemId,

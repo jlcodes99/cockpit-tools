@@ -332,3 +332,36 @@ test('unmatched or stopped runtimes show the policy draft without inventing a cu
     assert.doesNotMatch(html, />Current node<\/span>|Fastest measured node|Actual engine node|700 ms|>1 ms<|>17 ms</);
   }
 });
+
+test('account picker collapses only the selected simple manual exit and retains details', async () => {
+  const manual: ProxyCatalogSource = { ...source, kind: 'manual', groups: [] };
+  const compact = await markup(manual, 'us', '', {}, { compactManual: true });
+  assert.match(compact, /<details[^>]*><summary>Example · /);
+  assert.match(compact, /US node/);
+  for (const regular of [await markup(manual, 'us', ''), await markup(manual, 'missing', '', {}, { compactManual: true }),
+    await markup(source, 'us', '', {}, { compactManual: true })]) {
+    assert.doesNotMatch(regular, /<summary>Example · /);
+  }
+});
+
+test('single manual prefill respects explicit defaults, stale bindings and unsafe or complex sources', () => {
+  const manual: ProxyCatalogSource = { ...source, kind: 'manual', groups: [] };
+  const { accountSourceDraft, restoreProxySelection } = selectionUtils;
+  assert.deepEqual(accountSourceDraft(manual), { itemId: 'us', groupId: '', selections: {} });
+  assert.equal(restoreProxySelection({ sources: [manual] }, {
+    protocol: 'http', sourceId: manual.id, itemId: 'removed',
+  }).itemId, '');
+  const variants: Partial<ProxyCatalogSource>[] = [
+    { kind: 'subscription' }, { kind: 'strategy' }, { groups: source.groups }, { nativeProfile: true },
+    { needsRefresh: true }, { defaultInvalidated: true }, { error: 'failure' }, { nodes: [] },
+    { nodes: [...manual.nodes, { ...manual.nodes[0], id: 'another' }] },
+    { default: { itemId: 'removed', groupId: null, selections: {} } },
+  ];
+  for (const change of variants) assert.equal(accountSourceDraft({ ...manual, ...change }), null);
+  for (const change of [{ supported: false }, { error: 'failed' }, { insecure: true },
+    { name: 'DIRECT' }, { name: 'REJECT' }, { dialerProxy: 'upstream' }]) {
+    assert.equal(accountSourceDraft({ ...manual, nodes: [{ ...manual.nodes[0], ...change }] }), null);
+  }
+  const explicit = { ...source, default: { itemId: 'us', groupId: 'region', selections: {} } };
+  assert.equal(accountSourceDraft(explicit)?.groupId, 'region');
+});

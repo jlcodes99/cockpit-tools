@@ -5,7 +5,8 @@ import type { CodexAccount } from '../../types/codex';
 import { proxySummary } from '../../utils/codexProxyPresentation';
 import { canUseCodexAccountProxy } from '../../utils/codexAccountProxy';
 import type { ProxyBindingValue } from '../../utils/codexProxyBatch';
-import { filterProxyAccounts, resolveExitMode, unifiedFollowingIds, type CodexProxyExitFilter } from '../../utils/codexProxyDraft';
+import { singleManualNode } from '../../utils/codexProxySelection';
+import { filterProxyAccounts, proxyAccountLabels, resolveExitMode, unifiedFollowingIds, type CodexProxyExitFilter } from '../../utils/codexProxyDraft';
 import { applyCodexProxyAccountSnapshot, type CodexProxyTargetAccount } from '../../services/codexProxyTargetService';
 import { CodexAccountPlanBadge } from './CodexAccountPlanBadge';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
@@ -82,15 +83,19 @@ export function CodexProxyAccountsSection() {
           <th className="codex-proxy-accounts-proxy-column">{t('codex.proxy.managerAccounts.proxy')}</th><th><span className="codex-proxy-accounts-sr-only">{t('common.shared.columns.actions')}</span></th>
         </tr></thead>
         <tbody>{visible.map((entry) => {
+          const { primary, secondary, full } = proxyAccountLabels(entry, resolveName);
           const binding = savedValue(entry);
+          const source = binding && catalog.sources.find((item) => item.id === binding.sourceId);
+          const shortName = source && binding?.itemId && singleManualNode(source)?.id === binding.itemId ? source.name : '';
           const mode = entry.egress_proxy_error ? 'stale' : resolveExitMode(binding, { catalog, loading: catalogLoading, failed: Boolean(catalogError) }, following.has(entry.id), entry.egress_proxy_disabled, entry.egress_proxy_client_defaults);
-          const proxy = (entry as CodexProxyTargetAccount).proxyTargetError ? t('codex.proxy.runtimeReadFailed') : (entry as CodexProxyTargetAccount).proxyTargetLoading ? t('common.loading') : entry.egress_proxy_error ? t('codex.proxy.modeStale') : entry.egress_proxy_client_defaults ? t('codex.proxy.modeClient') : entry.egress_proxy_disabled ? t('codex.proxy.modeDisabled') : binding ? proxySummary(binding) : following.has(entry.id) ? unifiedLabel : t('codex.proxy.modeDefault');
+          const proxy = (entry as CodexProxyTargetAccount).proxyTargetError ? t('codex.proxy.runtimeReadFailed') : (entry as CodexProxyTargetAccount).proxyTargetLoading ? t('common.loading') : entry.egress_proxy_error ? t('codex.proxy.modeStale') : entry.egress_proxy_client_defaults ? t('codex.proxy.modeClient') : entry.egress_proxy_disabled ? t('codex.proxy.modeDisabled') : binding ? shortName || proxySummary(binding) : following.has(entry.id) ? unifiedLabel : t('codex.proxy.modeDefault');
           return <tr key={entry.id} ref={entry.id === entryAccountId ? entryRow : undefined} className={selection.includes(entry.id) ? 'is-selected' : entry.id === selectedId ? 'is-current' : undefined}>
             <td className="codex-proxy-accounts-check-cell"><button type="button" role="checkbox" aria-checked={selection.includes(entry.id)}
-              className="btn btn-secondary compact codex-proxy-accounts-check" disabled={!ready(entry)} onClick={() => toggle(entry.id)} aria-label={resolveName(entry)}>
+              className="btn btn-secondary compact codex-proxy-accounts-check" disabled={!ready(entry)} onClick={() => toggle(entry.id)} aria-label={full}>
               {selection.includes(entry.id) ? <CheckSquare size={17} /> : <Square size={17} />}</button></td>
-            <th scope="row"><div className="codex-proxy-accounts-identity"><span className="codex-proxy-accounts-avatar">{resolveName(entry).slice(0, 1).toUpperCase()}</span>
-              <span className="codex-proxy-accounts-name" title={resolveName(entry)}>{resolveName(entry)}</span>
+            <th scope="row"><div className="codex-proxy-accounts-identity"><span className="codex-proxy-accounts-avatar">{primary.slice(0, 1).toUpperCase()}</span>
+              <span className="codex-proxy-accounts-name" title={full}>{primary}
+                {secondary && <small>{secondary}</small>}</span>
               <CodexAccountPlanBadge account={entry} /></div></th>
             <td><span className={`codex-proxy-accounts-mode is-${mode}`}>{t(entry.egress_proxy_client_defaults ? 'codex.proxy.modeClient' : entry.egress_proxy_disabled ? 'codex.proxy.modeDisabled' : binding || entry.egress_proxy_error || entry.egress_proxy_legacy_bound ? 'codex.proxy.modeIndependent' : 'codex.proxy.managerAccounts.following')}</span></td>
             <td className="codex-proxy-accounts-proxy-column"><div className="codex-proxy-accounts-proxy"><span title={proxy}>{proxy}</span>
@@ -109,7 +114,7 @@ export function CodexProxyAccountsSection() {
       {accounts.length > eligible.length && <> {t('codex.proxy.unified.unsupported', { count: accounts.length - eligible.length })}</>}</p>
     {dialog && eligible.some((entry) => entry.id === dialog.id) && <CodexProxyAccountDialog key={dialog.id} accountId={dialog.id} initialTab={dialog.tab}
       onClose={() => setDialog(null)} onApplied={(account) => { setApplied((old) => ({ ...old, [account.id]: account.egress_proxy ?? null })); reloadUnified(); }} />}
-    {batchOpen && <CodexProxyBatchBindDialog accounts={pickedAccounts} catalog={catalog} resolveDisplayName={resolveName} savedValue={savedValue} onCatalogChange={acceptCatalog}
+    {batchOpen && <CodexProxyBatchBindDialog accounts={pickedAccounts} catalog={catalog} resolveDisplayName={(account) => proxyAccountLabels(account, resolveName).full} savedValue={savedValue} onCatalogChange={acceptCatalog}
       onClose={() => { setBatchOpen(false); reloadUnified(); }} onApplied={recordApplied} />}
     {followOpen && <CodexProxyFollowDialog accounts={pickedAccounts.filter((entry) => savedValue(entry) || entry.egress_proxy_disabled || entry.egress_proxy_client_defaults)} onApplied={recordApplied}
       onClose={() => { setFollowOpen(false); reloadUnified(); }} />}

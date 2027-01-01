@@ -24,6 +24,7 @@
 .codex-proxy-accounts-identity { display: flex; gap: 9px; align-items: center; min-width: 0; }
 .codex-proxy-accounts-avatar { display: grid; place-items: center; flex: 0 0 31px; height: 31px; border-radius: 9px; background: var(--bg-secondary); color: var(--text-secondary); font-size: 12px; }
 .codex-proxy-accounts-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.codex-proxy-accounts-name small { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 .codex-proxy-accounts-identity .tier-badge { flex-shrink: 0; max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .codex-proxy-accounts-mode { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 11px; }
 .codex-proxy-accounts-mode::before { content: ''; width: 5px; height: 5px; flex: 0 0 5px; border-radius: 50%; background: var(--text-muted); }
