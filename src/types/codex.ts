@@ -926,7 +926,7 @@ function normalizeCodeReviewWindow(
     limitWindowSeconds !== undefined && limitWindowSeconds > 0
       ? Math.ceil(limitWindowSeconds / 60)
       : undefined;
-  const resetAt = toFiniteNumber(window.reset_at);
+  const resetAt = normalizeCodexUnixSeconds(window.reset_at);
   const resetAfterSeconds = toFiniteNumber(window.reset_after_seconds);
   const resetTime =
     resetAt ??
