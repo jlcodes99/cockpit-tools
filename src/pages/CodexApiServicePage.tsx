@@ -626,7 +626,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
   const stateReadsInFlightRef = useRef(0);
   const collection = state?.collection ?? null;
   const { memberAccounts: accounts, healthAccounts, unconfirmedAccountIds, quotaPoolSummary } =
-    useCodexApiServiceAccounts(codexAccounts, collection);
+    useCodexApiServiceAccounts(codexAccounts, collection, true, state?.workbuddyCli);
   const [groups, setGroups] = useState<CodexAccountGroup[]>([]);
   const [activeTab, setActiveTab] = useState<ServiceTab>("overview");
   const [logSelection, setStatsLogTab] = useState<StatsLogTab | null>(null);

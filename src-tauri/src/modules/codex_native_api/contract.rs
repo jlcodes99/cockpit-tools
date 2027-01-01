@@ -446,6 +446,8 @@ pub struct OfficialFallbackFailure {
 /// An explicitly configured, single-source WorkBuddy native-delegate grant.
 /// Deliberately not Debug/Serialize: the credential is passed only to the private CLI bootstrap.
 pub struct WorkbuddyDelegateSelection {
+    /// Authenticated by the official CLI itself; never pair with a desktop token.
+    pub(crate) standalone_cli: Option<std::sync::Arc<super::workbuddy_cli::Binding>>,
     pub image_generation: bool,
     pub acp_tools: crate::models::codex_local_access::AcpToolCapabilities,
     pub route: Route,

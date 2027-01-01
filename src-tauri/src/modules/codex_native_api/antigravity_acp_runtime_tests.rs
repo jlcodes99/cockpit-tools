@@ -29,6 +29,7 @@ fn config() -> LaunchConfig {
         ),
     );
     LaunchConfig {
+        standalone_cli: None,
         turn_idle_timeout: std::time::Duration::from_secs(300),
         inline_summary: false,
         local: None,
@@ -393,6 +394,7 @@ impl super::super::contract::Host for TransportHost {
                 return Ok(None);
             }
             Ok(Some(WorkbuddyDelegateSelection {
+                standalone_cli: config.standalone_cli.clone(),
                 image_generation: self.0.is_some(),
                 acp_tools: Default::default(),
                 route: Route {

@@ -6,6 +6,11 @@ authors = ["jlcodes"]
 license = "CC-BY-NC-SA-4.0"
 edition = "2021"
 
+[features]
+# Explicit local build: only the pinned stand-alone CLI may serve WorkBuddy.
+# Stock builds never load the adjacent preview config.
+workbuddy-cli-preview = []
+
 [lib]
 name = "antigravity_cockpit_tools_lib"
 crate-type = ["staticlib", "rlib"]

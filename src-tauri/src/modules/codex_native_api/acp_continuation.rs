@@ -124,6 +124,7 @@ impl Registry {
             && failure.upstream_not_sent
             && active.is_none()
             && config.antigravity_source.is_none()
+            && config.standalone_cli.is_none()
             && !config.inline_summary
             && body["previous_response_id"].is_null()
             && independent_message(&protocol::input_items(body)?)
@@ -178,6 +179,9 @@ impl Registry {
         let Some(saved) = files.read().await? else {
             return result;
         };
+        if super::super::workbuddy_cli::crossing(&saved.source_generation, &config.source_generation) {
+            return Err(super::super::workbuddy_cli::source_changed());
+        }
         // A bearer refresh may reuse a verified source, a tenant change may not.
         // In particular a response ID from the old tenant is not a fresh request.
         let other_source = saved.account_id == config.account_id

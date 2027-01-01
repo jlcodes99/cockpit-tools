@@ -76,12 +76,49 @@ fn workbuddy_acp_source_error(reason: String) -> native_contract::ServiceError {
     native_error(status, "workbuddy_delegate_source_unavailable", message)
 }
 
+fn workbuddy_cli_member_error() -> native_contract::ServiceError {
+    native_error(
+        403,
+        "workbuddy_cli_member_mismatch",
+        "This WorkBuddy member is not bound to the standalone CLI",
+    )
+}
+
+fn standalone_workbuddy_selection(
+    cli: Arc<native_api::workbuddy_cli::Binding>,
+    member: &str,
+    model: &str,
+    effort: String,
+    shared_catalog: bool,
+) -> Result<native_contract::WorkbuddyDelegateSelection, native_contract::ServiceError> {
+    if cli.member_id != member {
+        return Err(workbuddy_cli_member_error());
+    }
+    Ok(native_contract::WorkbuddyDelegateSelection {
+        image_generation: false,
+        acp_tools: Default::default(),
+        source_generation: cli.generation.clone(),
+        route: native_workbuddy::delegate_route(member, model)?,
+        domestic: true,
+        access_token: String::new(),
+        standalone_cli: Some(cli),
+        effort,
+        antigravity_source: None,
+        shared_model_catalog: shared_catalog,
+    })
+}
+
 async fn select_workbuddy_acp_source(
     member: &str,
     model: &str,
     effort: String,
     shared_catalog: bool,
 ) -> Result<native_contract::WorkbuddyDelegateSelection, native_contract::ServiceError> {
+    // The CLI owns this login. Never reconcile or renew the desktop session,
+    // even if its independently maintained quota snapshot has expired.
+    if let Some(cli) = native_api::workbuddy_cli::binding_for(member)? {
+        return standalone_workbuddy_selection(cli, member, model, effort, shared_catalog);
+    }
     let source_id = member.strip_prefix(WORKBUDDY_ACP_SOURCE_PREFIX).unwrap_or_default();
     let source = load_workbuddy_acp_source(source_id).await.map_err(workbuddy_acp_source_error)?;
     Ok(native_contract::WorkbuddyDelegateSelection {
@@ -93,6 +130,7 @@ async fn select_workbuddy_acp_source(
             native_error(400, "workbuddy_delegate_region_unsupported", &error)
         })?,
         access_token: source.access_token,
+        standalone_cli: None,
         effort,
         antigravity_source: None,
         shared_model_catalog: shared_catalog,
@@ -245,6 +283,11 @@ fn workbuddy_delegate_validate_key_scope(
             "model_not_allowed",
             "Select a model from this account's verified ACP catalog",
         ));
+    }
+    if config.provider_account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX)
+        && !native_api::workbuddy_cli::eligible_member(&config.provider_account_id)
+    {
+        return Err(workbuddy_cli_member_error());
     }
     if !config.provider_account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX)
         && !config.provider_account_id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)
@@ -468,6 +511,10 @@ async fn load_workbuddy_delegate_catalog(
     workbuddy_account_id: String,
     model_id: Option<String>,
 ) -> Result<Value, String> {
+    let member = format!("{WORKBUDDY_ACP_SOURCE_PREFIX}{workbuddy_account_id}");
+    if let Some(cli) = native_api::workbuddy_cli::catalog_binding(&member).map_err(|e| e.code.to_owned())? {
+        return native_api::standalone_workbuddy_catalog(cli, model_id).await;
+    }
     let source = load_workbuddy_acp_source(&workbuddy_account_id).await?;
     tokio::task::spawn_blocking(crate::modules::workbuddy_account::prepare_local_auth_key)
         .await
@@ -493,7 +540,7 @@ fn workbuddy_delegate_profile_id_valid(id: &str) -> bool {
         .is_some_and(|suffix| suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn workbuddy_delegate_hash(value: &str) -> String {
+pub(crate) fn workbuddy_delegate_hash(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
 }
 

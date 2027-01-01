@@ -647,6 +647,7 @@ pub fn run() {
             tauri::async_runtime::spawn(modules::codex_model_catalog::initialize());
             tauri::async_runtime::spawn(async {
                 modules::codex_local_access::restore_local_access_gateway().await;
+                modules::codex_native_api::workbuddy_cli::credits::schedule();
             });
             tauri::async_runtime::spawn(async {
                 modules::codex_local_access::restore_instance_gateways_on_startup().await;
@@ -1722,6 +1723,8 @@ pub fn run() {
             commands::workbuddy_ai::clear_workbuddy_ai_auto_checkin_logs,
             commands::workbuddy_ai::run_workbuddy_ai_auto_checkin_now,
             commands::workbuddy::list_workbuddy_accounts,
+            commands::workbuddy::get_workbuddy_cli_credit_status,
+            commands::workbuddy::refresh_workbuddy_cli_credits,
             commands::workbuddy::get_workbuddy_credit_packages,
             commands::workbuddy::get_workbuddy_recent_credit_usage,
             commands::workbuddy::delete_workbuddy_account,

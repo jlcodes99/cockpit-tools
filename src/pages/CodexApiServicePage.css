@@ -148,6 +148,75 @@
   color: var(--primary);
 }
 
+.codex-api-service-status.codex-workbuddy-cli {
+  gap: 5px;
+  min-height: 24px;
+  padding-inline: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.codex-workbuddy-cli.codex-api-service-current-tag {
+  color: var(--text-info);
+}
+
+.codex-workbuddy-cli svg {
+  flex: none;
+}
+
+.codex-workbuddy-members {
+  grid-column: 1 / -1;
+  flex: 1 0 100%;
+  order: 2;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.codex-workbuddy-members summary,
+.codex-workbuddy-members li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.codex-workbuddy-members summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--text-primary);
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+}
+
+.codex-workbuddy-members summary::-webkit-details-marker { display: none; }
+.codex-workbuddy-members summary:hover { color: var(--primary); }
+.codex-workbuddy-members summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.codex-workbuddy-members[open] summary svg:last-child { transform: rotate(180deg); }
+.codex-workbuddy-members .is-ready { color: var(--text-positive); }
+.codex-workbuddy-members .needs-attention { color: var(--text-caution); }
+
+.codex-workbuddy-members ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 14px 20px;
+  margin: 6px 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--codex-api-border-soft);
+}
+
+.codex-workbuddy-members li { align-content: start; }
+.codex-workbuddy-members li > bdi { color: var(--text-primary); font-weight: 600; }
+.codex-workbuddy-members li > .wb-cli-credit { flex: 1 0 100%; }
+.codex-workbuddy-member-number { font-variant-numeric: tabular-nums; }
+.codex-workbuddy-members p { margin: 0; }
+
 .codex-api-service-status.running,
 .codex-api-service-pill.success {
   border-color: color-mix(in srgb, var(--success) 24%, transparent);

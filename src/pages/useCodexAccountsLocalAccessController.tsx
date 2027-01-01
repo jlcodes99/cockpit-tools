@@ -630,10 +630,11 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
     const {
       planOverview,
       quotaPoolSummary: localAccessQuotaPoolSummary,
+      refreshWorkbuddyCli,
       memberAccounts: localAccessMemberAccounts,
       healthAccounts: localAccessHealthAccounts,
       unconfirmedAccountIds: localAccessUnconfirmedAccountIds,
-    } = useCodexApiServiceAccounts(accounts, localAccessCollection, showLocalAccessModal);
+    } = useCodexApiServiceAccounts(accounts, localAccessCollection, showLocalAccessModal, localAccessState?.workbuddyCli);
     const { summary: localAccessAccountPoolHealthSummary, members: localAccessPoolMembers } = useMemo(
       () => accountPoolDetails(localAccessHealthAccounts, localAccessCollection?.accountIds ?? [],
         localAccessState, localAccessUnconfirmedAccountIds),
@@ -1815,6 +1816,7 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
             },
             antigravity: useAccountStore.getState().refreshQuota,
             workbuddy: refreshWorkbuddyToken,
+            workbuddyCli: refreshWorkbuddyCli,
             reloadWorkbuddy: async () => {
               await useWorkbuddyAccountStore.getState().fetchAccounts();
               const error = useWorkbuddyAccountStore.getState().error;
@@ -1871,6 +1873,7 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
       fetchCurrentAccount,
       localAccessCollection,
       localAccessRefreshing,
+      refreshWorkbuddyCli,
       setMessage,
       t,
     ]);

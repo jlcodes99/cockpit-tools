@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "workbuddy_login_source_tests.rs"]
+mod login_source;
+
 fn shared(platform: &str, member: &str) -> LaunchConfig {
     let mut config = platform_config(platform);
     config.shared_pool = true;

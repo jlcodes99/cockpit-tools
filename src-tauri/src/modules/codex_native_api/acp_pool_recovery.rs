@@ -144,6 +144,18 @@ impl Registry {
         }
     }
 
+    // The stock and CLI builds share an identity store but have distinct
+    // session roots. Probe only for ownership; never import the other login's
+    // history, even when the client supplies a whole transcript after restart.
+    fn other_workbuddy_root(root: &Path) -> Option<PathBuf> {
+        let other = match root.extension()?.to_str()? {
+            "workbuddy-cli-sessions" => "workbuddy-sessions",
+            "workbuddy-sessions" => "workbuddy-cli-sessions",
+            _ => return None,
+        };
+        Some(root.with_extension(other))
+    }
+
     // Retain the first platform's directory and per-account subdirectories.
     // Also find checkpoints created by versions which only looked in one root.
     pub(super) async fn locate(
@@ -181,8 +193,12 @@ impl Registry {
         {
             return Ok(files);
         }
-        self.locate(owner, &self.root(ag, local), &self.root(!ag, local))
-            .await
+        let root = self.root(ag, local);
+        if let Some(other) = Self::other_workbuddy_root(&root) {
+            let foreign = SessionFiles::new(&other, &owner.caller_id, &owner.thread_id);
+            reject_other_login(foreign.dir.join("checkpoint.json")).await?;
+        }
+        self.locate(owner, &root, &self.root(!ag, local)).await
     }
 
     pub(in super::super) async fn start_pool_turn(
@@ -223,11 +239,11 @@ impl Registry {
                 caller_id: caller.into(),
                 thread_id: thread.into(),
             };
-            return self
-                .continuation_for_owner(&owner, body, antigravity, local)
-                .await;
-        }
-        if let Some(response) = body["previous_response_id"].as_str() {
+            let current = self.continuation_for_owner(&owner, body, antigravity, local).await?;
+            if current.is_some() {
+                return Ok(current);
+            }
+        } else if let Some(response) = body["previous_response_id"].as_str() {
             for platform in [antigravity, !antigravity] {
                 let path =
                     SessionFiles::response_path(&self.root(platform, local), caller, response);
@@ -247,6 +263,18 @@ impl Registry {
                     Err(_) => return Err(antigravity_session::storage_error()),
                 }
             }
+        }
+        // Only a miss needs a second login lookup. A caller may supply just
+        // the old response ID, or resend it with a newly assigned thread.
+        if let Some(response) = body["previous_response_id"].as_str()
+            .filter(|id| !antigravity && id.starts_with("resp_wb_"))
+        {
+            if let Some(other) = Self::other_workbuddy_root(&self.root(false, local)) {
+                reject_other_login(SessionFiles::response_path(&other, caller, response)).await?;
+            }
+        }
+        if thread.is_some() {
+            return Ok(None);
         }
         let index = self.index.lock().unwrap_or_else(|e| e.into_inner());
         let found = match lookup(&index, caller, body, None) {
@@ -293,6 +321,13 @@ impl Registry {
         }
         Ok(())
     }
+}
+
+async fn reject_other_login(path: PathBuf) -> Result<(), ServiceError> {
+    if tokio::fs::try_exists(path).await.map_err(|_| antigravity_session::storage_error())? {
+        return Err(workbuddy_cli::source_changed());
+    }
+    Ok(())
 }
 
 // A verified local profile may have an expired or unreadable rollout. Never

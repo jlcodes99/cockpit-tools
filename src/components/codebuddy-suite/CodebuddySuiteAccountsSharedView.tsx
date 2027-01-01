@@ -197,6 +197,8 @@ export interface CodebuddySuiteAccountsPlatformConfig<
   ) => QuotaCategoryGroup[];
   hasQuotaData: (account: TAccount, groups: QuotaCategoryGroup[]) => boolean;
   getQuotaUpdatedAtMs?: (account: TAccount) => number | null;
+  /** Identify the desktop status separately when a second balance source is displayed. */
+  getQuotaSourceLabel?: (account: TAccount) => string | undefined;
   usageUnavailableText?: string;
   renderQuotaSummary?: (account: TAccount, variant: "card" | "table") => ReactNode;
   renderQuotaAction?: (account: TAccount) => ReactNode;
@@ -632,8 +634,10 @@ export function CodebuddySuiteAccountsSharedView<
       const authExpired = platformConfig.isAuthExpired?.(account);
       const refreshFailed = !authExpired && !!account.quota_query_last_error?.trim();
       const expiredWithAction = authExpired && !!platformConfig.onReauthorize;
+      const source = platformConfig.getQuotaSourceLabel?.(account);
+      const sourcePrefix = source ? `${source} · ` : '';
       const reauthorizationReason = expiredWithAction
-        ? t('common.shared.quota.authExpired')
+        ? sourcePrefix + t('common.shared.quota.authExpired')
         : platformConfig.getReauthorizationReason?.(account);
       const shouldShowQuota = hasQuotaData;
       const statusText = refreshFailed
@@ -687,7 +691,7 @@ export function CodebuddySuiteAccountsSharedView<
           {!expiredWithAction && <div className="quota-item">
             <div className="quota-header">
               <span className="quota-name">
-                {t(`${platformConfig.usagePrefix}.usage`, "用量状态")}
+                {sourcePrefix}{t(`${platformConfig.usagePrefix}.usage`, "用量状态")}
               </span>
               {!hasQuotaData && !refreshFailed && !authExpired && platformConfig.usageUnavailableText
                 ? <span>{platformConfig.usageUnavailableText}</span>

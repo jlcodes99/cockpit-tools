@@ -1,9 +1,11 @@
 //! Anonymous per-platform totals for the authenticated /cockpit/quota scope.
 //! Keep only display data in each snapshot. Never return source IDs or credentials.
 use super::{injection_acp_member, AcpLaunchPlatform, INJECTION_DISPLAY_ACCOUNT_FILE_LIMIT};
+use crate::models::codex_local_access::WorkbuddyCliCredits;
+use crate::models::workbuddy::WorkbuddyAccount;
 use crate::modules::{
-    account, automation::workbuddy_credits, secure_account_storage,
-    t3code_provider_bindings as bindings,
+    account, automation::workbuddy_credits, codex_native_api::workbuddy_cli,
+    secure_account_storage, t3code_provider_bindings as bindings,
 };
 use serde_json::{json, Value};
 use std::{
@@ -19,6 +21,7 @@ struct Snapshot {
     unavailable: bool,
     stale: bool,
     credits: Option<f64>,
+    valid_until_ms: Option<i64>,
     windows: Vec<Window>,
 }
 
@@ -98,32 +101,89 @@ fn antigravity(source: &crate::models::Account) -> Snapshot {
     result
 }
 
-fn workbuddy(source: &crate::models::workbuddy::WorkbuddyAccount, now: i64) -> Snapshot {
-    let credits = workbuddy_credits::read(source, now).remaining_credits;
-    let refreshable = source
+// Both the chooser and the footer must select observations with the same
+// freshness policy. An old CLI balance is only for the labelled local UI.
+pub(super) fn can_use_initial_desktop(cli: &WorkbuddyCliCredits) -> bool {
+    cli.updated_at.is_none()
+        && !cli.login_unavailable
+        && matches!(cli.error, None | Some("queue_timeout"))
+}
+
+pub(super) fn current_cli_balance(cli: &WorkbuddyCliCredits) -> Option<f64> {
+    cli.updated_at?;
+    // A local queue timeout never touched billing or invalidated the login.
+    if cli.stale || cli.error.is_some_and(|e| e != "queue_timeout") || cli.login_unavailable {
+        return None;
+    }
+    cli.remaining.filter(|n| n.is_finite() && *n >= 0.0)
+}
+
+pub(super) fn desktop_deadline(source: &WorkbuddyAccount) -> Option<i64> {
+    if source
         .refresh_token
         .as_deref()
-        .is_some_and(|s| !s.is_empty());
+        .is_some_and(|s| !s.is_empty())
+    {
+        return None;
+    }
+    source
+        .expires_at
+        .map(crate::modules::workbuddy_account::renewal::millis)
+}
+
+pub(super) fn desktop_unavailable(source: &WorkbuddyAccount, now: i64) -> bool {
+    source.access_token.trim().is_empty()
+        || source
+            .enterprise_id
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        || matches!(
+            source.status.as_deref(),
+            Some("reauth_required" | "reauthorization_required")
+        )
+        || source.quota_query_last_error.as_deref()
+            == Some(crate::modules::workbuddy_oauth::REAUTH_REQUIRED)
+        || desktop_deadline(source).is_some_and(|expiry| expiry <= now)
+        || (source.status.as_deref() == Some("expired")
+            && !source
+                .refresh_token
+                .as_deref()
+                .is_some_and(|s| !s.is_empty()))
+}
+
+fn workbuddy(source: &WorkbuddyAccount, now: i64) -> Snapshot {
+    let credits = workbuddy_credits::read(source, now);
     Snapshot {
         plan: bindings::extensions::workbuddy_display_plan(source),
-        unavailable: source.access_token.trim().is_empty()
-            || source
-                .enterprise_id
-                .as_deref()
-                .is_some_and(|s| !s.trim().is_empty())
-            || matches!(
-                source.status.as_deref(),
-                Some("reauth_required" | "reauthorization_required")
-            )
-            || source.quota_query_last_error.as_deref()
-                == Some(crate::modules::workbuddy_oauth::REAUTH_REQUIRED)
-            || (!refreshable
-                && (source.expires_at.is_some_and(|v| v <= now)
-                    || source.status.as_deref() == Some("expired"))),
+        unavailable: desktop_unavailable(source, now),
         stale: source.quota_query_last_error.is_some(),
-        credits,
+        credits: credits.remaining_credits,
+        valid_until_ms: credits
+            .expirations
+            .first()
+            .map(|lot| lot.0)
+            .into_iter()
+            .chain(desktop_deadline(source).filter(|t| *t > now))
+            .min(),
         ..Default::default()
     }
+}
+
+fn with_cli_credits(desktop: Option<Snapshot>, cli: &WorkbuddyCliCredits) -> Snapshot {
+    let mut result = desktop.unwrap_or_default();
+    if can_use_initial_desktop(cli)
+        && !result.unavailable
+        && !result.stale
+        && result.credits.is_some()
+    {
+        return result;
+    }
+    result.credits = current_cli_balance(cli);
+    result.stale = result.credits.is_none();
+    // A failed balance refresh does not revoke the independent login, nor
+    // does the state of the desktop token decide if this CLI can be used.
+    result.unavailable = cli.login_unavailable;
+    result
 }
 
 struct Cached {
@@ -134,6 +194,18 @@ struct Cached {
 }
 
 fn read(root: &Path, platform: AcpLaunchPlatform, id: &str) -> Option<Snapshot> {
+    let now = chrono::Utc::now().timestamp_millis();
+    let desktop = read_desktop(root, platform, id, now);
+    if platform == AcpLaunchPlatform::Workbuddy {
+        let member = format!("workbuddy-oauth:{id}");
+        if let Some(cli) = workbuddy_cli::credit_status(&member, now) {
+            return Some(with_cli_credits(desktop, &cli));
+        }
+    }
+    desktop
+}
+
+fn read_desktop(root: &Path, platform: AcpLaunchPlatform, id: &str, now: i64) -> Option<Snapshot> {
     let dir = match platform {
         AcpLaunchPlatform::Workbuddy => "workbuddy_accounts",
         AcpLaunchPlatform::Antigravity => "accounts",
@@ -158,6 +230,7 @@ fn read(root: &Path, platform: AcpLaunchPlatform, id: &str) -> Option<Snapshot> 
     if let Some(cached) = CACHE.lock().ok()?.get(&path) {
         if (modified, size) == (cached.modified, cached.size)
             && cached.read_at.elapsed() < Duration::from_secs(45)
+            && cached.snapshot.valid_until_ms.is_none_or(|at| at > now)
         {
             return Some(cached.snapshot.clone());
         }
@@ -169,7 +242,7 @@ fn read(root: &Path, platform: AcpLaunchPlatform, id: &str) -> Option<Snapshot> 
             if source.id != id {
                 return None;
             }
-            workbuddy(&source, chrono::Utc::now().timestamp_millis())
+            workbuddy(&source, now)
         }
         AcpLaunchPlatform::Antigravity => {
             let source: crate::models::Account =
@@ -303,7 +376,9 @@ pub(crate) fn injection_member_quota(
 ) -> Option<Value> {
     let (platform, id) = injection_acp_member(member)?;
     if super::service_account_paused(collection, member)
-        || !super::injection_choice_members(collection, key_id)?.iter().any(|m| m == member)
+        || !super::injection_choice_members(collection, key_id)?
+            .iter()
+            .any(|m| m == member)
     {
         return None;
     }
@@ -375,6 +450,86 @@ pub(super) async fn summaries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workbuddy_cli_quota_is_current_even_with_expired_desktop_and_never_counted_twice() {
+        let now = chrono::Utc::now().timestamp_millis();
+        let desktop = Snapshot {
+            plan: Some("FREE".into()),
+            unavailable: true,
+            stale: true,
+            credits: Some(200.0),
+            ..Default::default()
+        };
+        let mut cli = WorkbuddyCliCredits {
+            updated_at: Some(now),
+            remaining: Some(19.95),
+            stale: false,
+            ..Default::default()
+        };
+        cli.error = Some("queue_timeout");
+        assert_eq!(current_cli_balance(&cli), Some(19.95));
+        cli.stale = true;
+        assert_eq!(current_cli_balance(&cli), None);
+        cli.error = None;
+        cli.stale = false;
+        let driver = AcpLaunchPlatform::Workbuddy;
+        let mut pool = Pool::default();
+        pool.add(
+            Some(with_cli_credits(Some(desktop.clone()), &cli)),
+            false,
+            driver,
+        );
+        cli.stale = true;
+        pool.add(Some(with_cli_credits(Some(desktop), &cli)), false, driver);
+        let result = pool.value(driver);
+        assert_eq!(result["count"], 2);
+        assert_eq!(result["available"], 1);
+        assert_eq!(result["reported"], 1);
+        assert_eq!(result["unconfirmed"], 1);
+        assert_eq!(result["abnormal"], 0);
+        assert_eq!(result["credits"], 19.95);
+        let healthy = Snapshot {
+            credits: Some(11.5),
+            ..Default::default()
+        };
+        let fallback = with_cli_credits(Some(healthy), &WorkbuddyCliCredits::default());
+        assert_eq!(fallback.credits, Some(11.5));
+        let failed = WorkbuddyCliCredits {
+            error: Some("quota_unavailable"),
+            ..Default::default()
+        };
+        assert!(with_cli_credits(Some(fallback.clone()), &failed)
+            .credits
+            .is_none());
+        cli.login_unavailable = true;
+        let blocked = with_cli_credits(Some(fallback), &cli);
+        assert!(blocked.unavailable && blocked.credits.is_none());
+    }
+
+    #[test]
+    fn workbuddy_desktop_cache_advances_at_each_credit_deadline_without_a_file_change() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("workbuddy_accounts");
+        std::fs::create_dir(&dir).unwrap();
+        let now = chrono::Utc::now().timestamp_millis();
+        let gift = "TCACA_code_029_6wCGEWquYy";
+        let data = json!({
+            "id":"cache", "email":"fixture@example.invalid", "access_token":"fixture",
+            "created_at":1, "last_used":1,
+            "quota_raw":{"userResource":{"data":{"resources":[
+                {"PackageCode":gift, "Status":0, "remaining":1.25, "ExpiredTime":now+1000},
+                {"PackageCode":gift, "Status":0, "remaining":40, "ExpiredTime":now+2000}
+            ]}}}
+        });
+        std::fs::write(dir.join("cache.json"), data.to_string()).unwrap();
+        let snapshot =
+            |at| read_desktop(root.path(), AcpLaunchPlatform::Workbuddy, "cache", at).unwrap();
+        assert_eq!(snapshot(now).credits, Some(41.25));
+        assert_eq!(snapshot(now + 1000).credits, Some(40.0));
+        assert_eq!(snapshot(now + 1000).valid_until_ms, Some(now + 2000));
+        assert_eq!(snapshot(now + 2000).credits, None);
+    }
 
     #[test]
     fn unknown_and_cooling_do_not_become_missing_accounts_or_extra_credits() {
@@ -472,17 +627,24 @@ mod tests {
             serde_json::from_value(json!({
                 "gatewayMode":"native","enabled":true,"port":1455,"apiKey":"fixture",
                 "accountIds":[member],"createdAt":1,"updatedAt":1
-            })).unwrap();
+            }))
+            .unwrap();
         let primary = super::super::NATIVE_PRIMARY_CALLER;
         let quota = injection_member_quota(temp.path(), &service, primary, member).unwrap();
-        assert_eq!(quota, json!({"driver":"workbuddy","credits":10.45,"windows":[]}));
+        assert_eq!(
+            quota,
+            json!({"driver":"workbuddy","credits":10.45,"windows":[]})
+        );
         assert!(injection_member_quota(temp.path(), &service, "other", member).is_none());
         service.paused_account_ids.push(member.to_owned());
         assert!(injection_member_quota(temp.path(), &service, primary, member).is_none());
         service.paused_account_ids.clear();
         write("test", "0");
         assert_eq!(snapshot().unwrap().credits, Some(0.0));
-        assert_eq!(injection_member_quota(temp.path(), &service, primary, member).unwrap()["credits"], 0.0);
+        assert_eq!(
+            injection_member_quota(temp.path(), &service, primary, member).unwrap()["credits"],
+            0.0
+        );
         service.account_ids.clear();
         assert!(injection_member_quota(temp.path(), &service, primary, member).is_none());
         write("other", "9");

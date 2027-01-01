@@ -268,6 +268,7 @@ fn acp_interrupted_usage_is_captured_when_the_pending_request_is_dropped() {
     let (cancel, _) = watch::channel(false);
     let (outgoing, _) = mpsc::channel(1);
     let actor = Arc::new(Actor {
+        standalone_cli: None,
         core: Mutex::new(Core::default()),
         notify: Notify::new(),
         outgoing,

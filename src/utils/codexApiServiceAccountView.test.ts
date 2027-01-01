@@ -124,6 +124,7 @@ test('overview fetches independent sources and a failed read stays unconfirmed',
     '../stores/useAccountStore': { useAccountStore: source(null) },
     '../stores/useWorkbuddyAccountStore': { useWorkbuddyAccountStore: source('timeout') },
     '../presentation/codexAcpQuotaPool': { serviceQuotaPools: () => null },
+    './useWorkbuddyCliCredits': { useWorkbuddyCliCredits: () => ({ lookup: () => undefined }) },
     './useChatGptPlanOverview': { useChatGptPlanOverview: () => ({}) },
   });
   const scoped = {
@@ -179,4 +180,72 @@ test('API bar filters and counts refer to the same identities, including shared 
   assert.equal(result.summary.cooldown, 0);
   assert.equal(result.summary.unconfirmed, 1);
   assert.equal(result.summary.abnormal, 0);
+});
+
+test('CLI account health follows CLI setup, not desktop failures or billing-only errors', () => {
+  const ids = ['ok', 'denied', 'zero', 'login', 'unbound', 'paused', 'cooling'].map(id => 'workbuddy-oauth:' + id);
+  const source = {
+    ...sources, antigravityAccounts: [],
+    workbuddyAccounts: ids.map(id => ({
+      ...sources.workbuddyAccounts[0], id: id.split(':')[1], status: 'reauth_required',
+      quota_query_last_error: 'WORKBUDDY_REAUTH_REQUIRED',
+    })),
+    workbuddyCli: new Map(ids.filter(id => !id.endsWith('unbound')).map(id => [id, {
+      memberId: id, inPool: !id.endsWith('paused'),
+      setupError: id.endsWith('login') ? 'auth_required' : id.endsWith('cooling') ? 'cooldown' : null,
+      credits: {
+        remaining: id.endsWith('zero') ? 0 : 80, updatedAt: 1000, nextExpiryAt: null, expiring24h: null,
+        stale: false, refreshing: false, error: id.endsWith('denied') ? 'quota_denied' : null,
+      },
+    }])),
+  };
+  const scoped = { ...collection, accountIds: ids, pausedAccountIds: [ids[5]] };
+  const view = buildCodexApiServiceAccountView([], scoped, source);
+  const healthById = new Map(view.healthAccounts.map(row => [row.id, row.service_source_issue]));
+  assert.equal(healthById.get(ids[0]), undefined);
+  assert.equal(healthById.get(ids[1]), undefined);
+  assert.equal(healthById.get(ids[2]), 'quota');
+  assert.equal(healthById.get(ids[3]), 'auth');
+  assert.equal(healthById.get(ids[4]), 'unavailable');
+  assert.equal(view.healthAccounts.find(row => row.id === ids[4])?.service_source_cli_bound, false);
+  assert.equal(view.healthAccounts.find(row => row.id === ids[3])?.service_source_cli_bound, true);
+  assert.ok(view.memberAccounts.every(row => !row.service_source_issue));
+  const report = accountPoolDetails(view.healthAccounts, ids, {
+    collection: scoped, accountHealth: [health(ids[0], true)], accountPoolHealth: [],
+  }, view.unconfirmedAccountIds);
+  assert.equal(report.summary.cooldown, 2);
+  assert.equal(report.summary.authError, 1);
+  assert.equal(report.summary.quotaLimited, 1);
+  assert.equal(report.members.find(m => m.sourceId === ids[5])?.state, 'paused');
+});
+
+test('API service and overview derive primary balances from updated CLI observations, not menu snapshots', async () => {
+  const store = { accounts: [], loading: false, error: null, fetchAccounts: async () => {} };
+  const provider = Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store });
+  let latest = 321;
+  const cli = {
+    memberId: null, setupError: null, version: '2.192.0', inPool: true, members: [{
+      memberId: memberIds[1], inPool: true, setupError: null,
+      credits: { remaining: 20, updatedAt: 1, expiring24h: null, nextExpiryAt: null, refreshing: false, stale: false, error: null },
+    }],
+  };
+  const page = loadHookModule(new URL('../hooks/useCodexApiServiceAccounts.ts', import.meta.url), {
+    '../stores/useAccountStore': { useAccountStore: provider },
+    '../stores/useWorkbuddyAccountStore': { useWorkbuddyAccountStore: provider },
+    './useChatGptPlanOverview': { useChatGptPlanOverview: () => ({ accounts: [], displaySourceIds: new Map() }) },
+    './useWorkbuddyCliCredits': { useWorkbuddyCliCredits: () => ({
+      lookup: () => ({ ...cli.members[0].credits, remaining: latest }),
+      refresh: async (memberId: string) => ({
+        ...cli.members[0].credits, remaining: latest, error: memberId !== memberIds[1] || latest === 0 ? 'queue_timeout' : null,
+      }),
+    }) },
+  });
+  const render = () => page.render(() => page.exports.useCodexApiServiceAccounts([], collection, false, cli));
+  assert.equal(render().quotaPoolSummary.platforms.find((p: {platform: string}) => p.platform === 'workbuddy').credits, 321);
+  assert.equal(await render().refreshWorkbuddyCli('present'), true);
+  assert.equal(render().refreshWorkbuddyCli('unbound'), undefined);
+  latest = 0;
+  assert.equal(render().quotaPoolSummary.platforms.find((p: {platform: string}) => p.platform === 'workbuddy').credits, 0);
+  assert.equal(await render().refreshWorkbuddyCli('present'), false);
+  page.unmount();
 });

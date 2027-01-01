@@ -1,5 +1,175 @@
 # WorkBuddy and Antigravity in Codex
 
+## Optional Windows preview: official standalone CodeBuddy Code CLI
+
+The optional Windows build can keep multiple **personal** WorkBuddy logins
+available at once. Each member signs in separately using Tencent's CLI. The
+regular build does not read this configuration. Desktop sign-in, check-in and
+desktop billing details still use the desktop login. The independent CLI
+balance is shown separately on WorkBuddy cards and in Codex API Service.
+The configured count describes local setup, not a remote sign-in guarantee.
+
+1. Keep the app, Node.js, `@tencent-ai/codebuddy-code@2.192.0` and profile
+   directories private. Use a different absolute home for each account. Do not
+   duplicate an existing profile or copy a desktop access token. The CLI
+   package is shared; login storage is not.
+2. Build the frontend, then build the desktop app with Cargo features
+   `tauri/custom-protocol,workbuddy-cli-preview`. Put a private
+   `workbuddy-cli.json` beside the executable. This file selects executable
+   code; do not accept a configuration or launcher supplied by another user.
+   The original one-member format (top-level `memberId`, `profileHome`)
+   still works. To add accounts move those two fields into the first slot
+   without changing either value, then add new slots. Use one format only.
+
+   ```json
+   {
+     "nodePath": "X:/private/node/node.exe",
+     "packageDir": "X:/private/cli/node_modules/@tencent-ai/codebuddy-code",
+     "profiles": [
+       { "memberId": "workbuddy-oauth:PERSONAL_A", "profileHome": "X:/private/home-a" },
+       { "memberId": "workbuddy-oauth:PERSONAL_B", "profileHome": "X:/private/home-b" }
+     ]
+   }
+   ```
+
+3. Create each private home. Copy `scripts/workbuddy_cli_login.cjs` to
+   `scripts/` beside the executable. From that application directory run
+   `node scripts/workbuddy_cli_login.cjs 2` with the configured Node binary
+   to sign in to slot #2. Use [China-site interactive login](https://www.workbuddy.cn/docs/cli/quickstart)
+   and close the terminal normally, without signing out. Repeat for each new
+   account, not the first profile if it is already signed in.
+4. Exit the older build from the tray before starting this one. Under Codex
+   API Service, open the independent CLI status. Slot numbers follow file
+   order. Add the intended members to the account pool and save. Adding a
+   slot alone does **not** grant access: pool membership, key scope, pauses,
+   model restrictions and concurrency limits still apply. Adding a member
+   to a shared pool lets authorized clients spend its credits.
+
+In Auto mode, new sessions favor a less busy member within the same priority
+tier; ties retain the existing rotation. Other strategies, including
+earliest-expiry-first, keep their configured order even if another login is
+less busy. A saturated member can be skipped before dispatch. A continuation,
+compaction or tool reply stays with its original CLI login. Never migrate a CLI conversation or replay a sent
+prompt on another account. If its owner is unavailable, restore that account
+or open a new conversation. An observed account-specific quota rejection
+temporarily sidelines that member for new requests. A missing or mismatched
+login cannot use a desktop credential or a peer's profile. After signing in
+again, explicitly refresh that member's model catalog or restart the preview.
+Changing profile paths or the list of bindings requires a restart.
+
+**Switching between CLI and desktop:** start a new conversation, even if the
+same personal account is signed in to both. Builds containing this change
+check the selected login against the running session and its saved owner.
+If a thread or its latest response belongs to the other login source, the
+gateway returns `409 workbuddy_cli_source_changed` before sending a prompt.
+To continue the original thread, switch back to its original login and
+profile. Do not delete its recovery data or copy another profile over it.
+
+### CLI credits and earliest-expiry routing
+
+Use the refresh control beside **CLI credits** on a bound personal account,
+not the desktop sign-in button. The preview shows remaining credits, the
+amount expiring within 24 hours, the earliest known expiry and the last
+successful check. A missing itemized response does not imply zero expiring
+credits. CLI balances are observations, not a running subtraction of model
+receipts. Ordinary desktop operations and the independent CLI can have
+different login states.
+
+In Codex, the WorkBuddy pool reports CLI and desktop balances separately.
+Read the coverage beside each value: it counts members with confirmed data
+among the active members. A desktop login failure does not invalidate a
+fresh CLI balance. The two amounts may refer to the same accounts; do not
+add them. A paused member does not contribute to either total. With no
+independent bindings the original desktop view is unchanged.
+
+- Manual refreshes share two CLI metadata slots with model discovery. When
+  both are occupied, the next profile shows **Queued** and starts as soon
+  as a slot is released. Only one check per profile can wait or run; clicks
+  during it share the result. Once admitted, a check has its own 80-second
+  deadline and a 15-second duplicate guard. A 45-second queue timeout does
+  not consume that guard or invalidate an otherwise current balance. Retry
+  that account directly; no new sign-in is needed for a queue timeout.
+- On startup and on the existing WorkBuddy full refresh cycle, the preview
+  checks active shared members serially. It respects disabled auto-refresh.
+  The five-minute minimum applies to the batch, not to each member's start
+  time, so small differences in CLI startup times cannot skip an entire
+  subsequent cycle. No billing request is made on the model dispatch path.
+- The independent query starts a bounded private metadata process, verifies
+  the configured personal identity and uses only its transient, in-memory
+  authorization for the existing Tencent HTTPS billing endpoints. It does not
+  read or update login files, start a conversation or send a model prompt.
+  Account responses stay out of the conversation RPC cache, frontend and
+  logs. Only amounts, times and public status indicators reach the cards.
+- In CodeBuddy Code 2.192.0, ACP `quota/status` returned method-not-found
+  (`-32601`). The identity extension and billing response are version-specific.
+  Recheck both when upgrading. Billing authorization failure stops the sweep
+  and holds automatic retries for that profile until a manual recheck or
+  restart. A billing failure alone does not revoke inference or trigger login.
+- Observations are in memory only. After a failed check, the last successful
+  balance is marked stale. A changed identity suppresses the old balance.
+  Fresh data is not used past a known expiry or the observation lifetime
+  (two refresh periods, at least 30 minutes; one hour in manual-only mode).
+  When routing by plan, credits or expiry, the preview looks up the member
+  by ID in the account index. Before the first CLI observation it can reuse
+  a still-valid desktop snapshot for the same identity from an account list
+  or refresh. With no such snapshot, the balance and expiry stay unknown.
+  Routing does not open every desktop account file to fill in missing data.
+  Refresh CLI credits before sending if the first choice depends on expiry.
+- For earliest-expiry-first, each positive, unexpired reward or add-on lot
+  contributes its real deadline. The earliest usable lot ranks the member;
+  monthly refresh times and exhausted packages do not. Existing key scopes,
+  member priorities, model restrictions, limits and conversation ownership
+  still apply. The provider decides which credits to debit within an account.
+
+### Operations and verification
+
+Local file and shell actions are delegated to the client. Native web search
+is allowed only for eligible client requests. The preview keeps its own
+WorkBuddy ACP checkpoints; the official CLI may also store conversations
+inside its profile. Treat both locations as private. This build shares
+Cockpit settings and ports with the stock application; do not run both.
+To revert, exit the preview from the tray, start the stock executable and
+open a new conversation. Do not resume CLI test threads on the stock build.
+To update, recheck CLI login, identity response, delegated tools, model
+selection, usage and continuation against the new versions before rebuilding.
+The version check applies only to this build, not to an official installation.
+On Windows the preview sets `CODEBUDDY_DISABLE_COMPILE_CACHE=1` only for
+its CLI processes. With a long per-session temporary path, Node 24.12.0 can
+stall in `enableCompileCache()` before the first ACP handshake. This opt-out
+keeps per-thread scratch directories and the original startup deadline.
+
+The offline tests use local Node fixtures and temporary loopback gateways.
+With the live-test environment variables unset, run
+`npm run test:rust -- login_source -- --test-threads=1` for login switches and
+`npm run test:rust -- cli_routing -- --test-threads=1` for routing snapshots.
+For a separately approved, read-only check, use a test configuration with
+exactly one matching personal member. Set `COCKPIT_WB_CLI_BILLING` to
+`check-native-quota-only` for `cli_billing_native_method_one_profile`, or
+`verify-one-personal-profile` for `cli_credits_live_one_account_only`.
+The latter calls the billing service but sends no model messages. Stop on
+an authorization error. Never log or export the private CLI reply.
+
+For a separately authorized three-account queue check, supply exactly three
+distinct personal profiles in the desired order. Set
+`COCKPIT_WB_CLI_BILLING=three-personal-balances-once` and run only
+`cli_credit_queue_live_three_personal_profiles`. It calls the manual refresh
+path once per member, verifies that the third waited, and compares the
+resulting summary with the individual balances. It does not send model
+messages or change the live service. An authorization error stops outstanding
+work; do not retry the batch without permission.
+
+The ignored tests require explicit authorization, `COCKPIT_WB_CLI_LIVE=1`,
+an absolute `COCKPIT_WB_CLI_TEST_CONFIG` and an isolated Cockpit data directory
+with matching account identity summaries. Run individual tests only.
+`standalone_pool_verify_catalogs` checks the selected profiles without model
+prompts. `standalone_pool_live_startup_only` runs both first profiles through
+the gateway with a write barrier that blocks every ACP prompt before stdin.
+`standalone_pool_live_pair` additionally requires
+`COCKPIT_WB_MULTI_LIVE=two-profiles-three-prompts`. It sends one low-effort
+DeepSeek request each to the first two profiles and allows one continuation
+only after two distinct overlapping successes costing less than five credits
+in total. This is a stop-before-continuation threshold, not a hard billing cap.
+
 ## Launch
 
 1. Sign in to the source platform in Cockpit. WorkBuddy requires a personal account and its installed CLI. Antigravity uses the saved Google authorization and its CLI.
@@ -30,6 +200,8 @@ When the agent reports a normal end of turn without a final answer, Cockpit asks
 Add source accounts separately to API Service to share them with other clients. Use the model names returned by the service, including the `workbuddy/` or `antigravity/` prefix. Removing a Codex connection does not delete the source account or its separate API Service membership.
 
 ### Routing and continuity
+
+The rules below describe the standard desktop integration. The optional independent CLI preview above has stricter account pinning and does not transfer WorkBuddy sessions between logins.
 
 The shared API Service selects eligible accounts for the same platform, model and reasoning level within the caller’s API key scope. Automatic routing rotates new conversations among equally ranked accounts. An existing conversation prefers its original member. A dedicated instance continues to use only its configured account.
 

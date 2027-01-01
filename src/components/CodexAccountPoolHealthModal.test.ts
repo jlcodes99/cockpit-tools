@@ -68,4 +68,24 @@ test('stale ACP quota explains the availability gap without offering recovery or
   assert.match(ready.hint, /可用 4\/4/);
   assert.doesNotMatch(ready.hint, /待确认/);
   assert.match(ready.markup, /当前没有待展示的异常/);
+
+  const cliIds = ['linked', 'unbound', 'desktop-expired'].map(id => 'workbuddy-oauth:' + id);
+  const cli = buildCodexApiServiceAccountView([], {
+    accountIds: cliIds, gatewayMode: 'native',
+  } as CodexLocalAccessCollection, {
+    workbuddyChecked: true, antigravityChecked: true, antigravityAccounts: [],
+    workbuddyAccounts: ['linked','unbound','desktop-expired'].map(id => ({
+      id, email: id + '@example.invalid', status: 'reauth_required', access_token: '', created_at: 1, last_used: 1,
+    })),
+    workbuddyCli: new Map([0, 2].map(index => [cliIds[index], {
+      memberId: cliIds[index], inPool: true, setupError: index === 0 ? 'auth_required' : null,
+    }])),
+  });
+  const cliMarkup = renderToStaticMarkup(hook.render(() => hook.exports.CodexAccountPoolHealthModal({
+    isOpen: true, accountIds: cliIds, accounts: cli.healthAccounts, unconfirmedCount: 0,
+    accountHealth: [], accountPoolHealth: [], actionBusy: false, maskAccountText: () => '***',
+  })));
+  assert.match(cliMarkup, /WorkBuddy CLI · 需要重新登录/);
+  assert.match(cliMarkup, /未绑定独立 CLI 账号/);
+  assert.doesNotMatch(cliMarkup, /OAuth 授权可能已失效|@example\.invalid|workbuddy-oauth:/);
 });

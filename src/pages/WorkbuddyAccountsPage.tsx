@@ -31,6 +31,8 @@ import {
   subscribeWorkbuddyLogLimits,
 } from '../utils/workbuddyLogLimits';
 import { WorkbuddyProbeNotice } from '../components/workbuddy/WorkbuddyProbeNotice';
+import { WorkbuddyCliCreditSummary } from '../components/workbuddy/WorkbuddyCliCreditSummary';
+import { useWorkbuddyCliCredits } from '../hooks/useWorkbuddyCliCredits';
 import { WorkbuddyModelProbeModal } from '../components/workbuddy/WorkbuddyModelProbeModal';
 import { CodexPlatformLaunch } from '../components/codex/CodexPlatformLaunch';
 
@@ -108,6 +110,7 @@ export function WorkbuddyAccountsPage() {
   const [probeOpen, setProbeOpen] = useState(false);
   const [probeVersion, setProbeVersion] = useState(0);
   const store = useWorkbuddyAccountStore();
+  const { lookup: cliCredits, refresh: refreshCliCredits } = useWorkbuddyCliCredits();
 
   // 探测结果或客户端日志限流变化时刷新卡片上的受限标识
   useEffect(() => {
@@ -176,16 +179,37 @@ export function WorkbuddyAccountsPage() {
       setReauthTarget(account);
       page.openAddModal('oauth');
     },
+    getQuotaSourceLabel: account => !account.enterprise_id && cliCredits('workbuddy-oauth:' + account.id)
+      ? page.t('codex.apiService.workbuddyCli.desktop') : undefined,
     renderQuotaSummary: (account, variant) => {
       if (account.enterprise_id) return null;
       const credits = getWorkbuddyCredits(account);
-      return credits.left == null ? null : (
+      const desktop = credits.left == null ? null : (
         <WorkbuddyCreditsSummary
           credits={credits}
           account={account}
           table={variant === 'table'}
           onDetails={() => setCreditAccountId(account.id)}
         />
+      );
+      const memberId = 'workbuddy-oauth:' + account.id;
+      const cli = cliCredits(memberId);
+      if (!cli) return desktop;
+      return (
+        <>
+          <WorkbuddyCliCreditSummary credits={cli} compact={variant === 'table'}
+            onRefresh={() => void refreshCliCredits(memberId, cli)} />
+          {desktop ? (
+            <details className="wb-cli-desktop-credits">
+              <summary>{page.t('codex.apiService.workbuddyCli.desktop')} · {page.t('workbuddy.credits.overview')}</summary>
+              {desktop}
+            </details>
+          ) : (
+            <button type="button" className="btn btn-sm workbuddy-credit-link" onClick={() => setCreditAccountId(account.id)}>
+              {page.t('codex.apiService.workbuddyCli.desktop')} · {page.t('workbuddy.credits.details')} <ChevronRight size={13} aria-hidden="true" />
+            </button>
+          )}
+        </>
       );
     },
     renderQuotaAction: (account) => account.enterprise_id ? null : (
@@ -211,6 +235,7 @@ export function WorkbuddyAccountsPage() {
     renderCardFooterHint: (account) => {
       if (
         account.enterprise_id ||
+        cliCredits('workbuddy-oauth:' + account.id) ||
         !hasWorkbuddyExpiringCredits(account) ||
         getWorkbuddyExpiringCredits(account).total > 0
       ) {
@@ -230,7 +255,7 @@ export function WorkbuddyAccountsPage() {
     },
     // 卡片内的模型受限标识（切号前一眼确认）：可点 × 关闭
     renderCardNotice: (account) => <WorkbuddyProbeNotice accountId={account.id} />,
-  }), [page.openAddModal, page.setMessage, page.t, probeVersion, reauthTarget]);
+  }), [page.openAddModal, page.setMessage, page.t, probeVersion, reauthTarget, cliCredits, refreshCliCredits]);
   const creditAccount = store.accounts.find((account) => account.id === creditAccountId);
   const launchAccount = store.accounts.find((account) => account.id === launchAccountId);
   const launchPlan = launchAccount && getCodebuddySuitePlanBadge('workbuddy', launchAccount);

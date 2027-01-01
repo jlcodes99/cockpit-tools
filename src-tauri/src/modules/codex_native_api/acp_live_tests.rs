@@ -340,6 +340,7 @@ async fn live_acp_manual_handoffs_with_local_history() {
                 source_generation: selection.source_generation,
                 effort: selection.effort,
                 access_token: selection.access_token,
+                standalone_cli: selection.standalone_cli,
                 domestic: selection.domestic,
                 antigravity_source: selection.antigravity_source,
                 turn_id: None,
@@ -440,6 +441,7 @@ async fn live_acp_mcp_inline_history() {
         account_id:selected.route.account_id, model:selected.route.model,
         source_generation:selected.source_generation, effort:selected.effort,
         access_token:selected.access_token, domestic:selected.domestic,
+        standalone_cli: selected.standalone_cli,
         antigravity_source:selected.antigravity_source,turn_id:None,
     };
     let size = std::env::var("COCKPIT_LIVE_MCP_BYTES")
@@ -487,6 +489,7 @@ async fn live_acp_native_client_tool() {
         account_id:selected.route.account_id, model:selected.route.model,
         source_generation:selected.source_generation, effort:selected.effort,
         access_token:selected.access_token, domestic:selected.domestic,
+        standalone_cli: selected.standalone_cli,
         antigravity_source:selected.antigravity_source,turn_id:None,
     };
     let path=root.path().join("client-note.txt");
@@ -572,6 +575,7 @@ async fn live_acp_delegate_image() {
         account_id:selected.route.account_id, model:selected.route.model,
         source_generation:selected.source_generation, effort:selected.effort,
         access_token:selected.access_token, domestic:selected.domestic,
+        standalone_cli: selected.standalone_cli,
         antigravity_source:selected.antigravity_source,turn_id:None,
     };
     let png = std::fs::read(std::env::var("COCKPIT_TEST_PNG").unwrap()).unwrap();

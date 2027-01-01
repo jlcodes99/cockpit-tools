@@ -336,6 +336,7 @@ export function accountPoolDetails(
     if (health?.cooldowns?.length) {
       return 'cooldown';
     }
+    if (account.service_source_issue === 'cooldown') return 'cooldown';
     if (account.service_source_issue === 'auth') return 'authError';
     if (account.service_source_issue === 'unavailable') return 'sourceUnavailable';
     if (account.service_source_issue === 'quota') return 'quotaLimited';

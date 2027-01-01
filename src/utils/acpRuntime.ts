@@ -1,4 +1,5 @@
 import type { AcpCodexPlatform } from '../services/acpCodexService';
+import type { CodexLocalAccessState } from '../types/codexLocalAccess';
 
 export function acpRuntimeIssue(error: unknown): AcpCodexPlatform | undefined {
   switch (String(error).replace(/^Error:\s*/, '')) {
@@ -10,12 +11,16 @@ export function acpRuntimeIssue(error: unknown): AcpCodexPlatform | undefined {
   }
 }
 
-export function acpRuntimeMembers(ids: Iterable<string>, paused: readonly string[] = []) {
+export function acpRuntimeMembers(
+  ids: Iterable<string>,
+  paused: readonly string[] = [],
+  workbuddyCli?: CodexLocalAccessState['workbuddyCli'],
+) {
   const platforms = new Set<AcpCodexPlatform>();
   const excluded = new Set(paused);
   for (const id of ids) {
     if (excluded.has(id)) continue;
-    if (id.startsWith('workbuddy-oauth:')) platforms.add('workbuddy');
+    if (!workbuddyCli && id.startsWith('workbuddy-oauth:')) platforms.add('workbuddy');
     if (id.startsWith('antigravity-oauth:')) platforms.add('antigravity');
   }
   return Array.from(platforms);

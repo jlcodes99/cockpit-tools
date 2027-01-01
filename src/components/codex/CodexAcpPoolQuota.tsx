@@ -2,6 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AcpQuotaPool } from '../../presentation/codexAcpQuotaPool';
 import { getPlatformLabel, renderPlatformIcon } from '../../utils/platformMeta';
+import './CodexAcpPoolQuota.css';
 
 export function CodexAcpPoolQuota({ pool, open, compact }: {
   pool: AcpQuotaPool;
@@ -21,6 +22,48 @@ export function CodexAcpPoolQuota({ pool, open, compact }: {
       : t('codex.localAccess.quotaPool.average', { value: win.percentage })) + coverage(win.count),
   }));
   const icon = renderPlatformIcon(pool.platform, 15);
+  if (pool.platform === 'workbuddy' && pool.desktop) {
+    const sources = [
+      { name: 'CLI', label: t('codex.apiService.workbuddyCli.creditTitle'), data: pool },
+      { name: t('codex.apiService.workbuddyCli.desktop'), label: t('codex.apiService.workbuddyCli.desktopCredits'), data: pool.desktop },
+    ].map(({ name, label, data }) => {
+      const value = data.credits?.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) ?? '—';
+      const ratio = data.reported + '/' + pool.count;
+      const hint = t('codex.apiService.workbuddyCli.creditCoverage', { reported: data.reported, total: pool.count });
+      return { name, label, value, ratio, description: label + ' ' + value + ' · ' + hint };
+    });
+    const title = [name, ...sources.map(s => s.description)].join('\n');
+    const readings = sources.map(s => (
+      <bdi key={s.name} className="codex-wb-quota-source" title={s.description}>
+        <b>{compact ? s.name : s.label}</b>
+        <strong>{s.value}</strong>
+        <small dir="ltr">({s.ratio})</small>
+      </bdi>
+    ));
+    if (compact) {
+      return (
+        <span className={`codex-wb-quota-strip${compact === 'panel' ? ' codex-local-access-quota-pool-card' : ''}`}
+          title={title} aria-label={title}>
+          <strong>{name}</strong>{readings}
+        </span>
+      );
+    }
+    if (open) {
+      return (
+        <button type="button" className="btn codex-acp-quota-pill codex-wb-quota-pill"
+          onClick={open} title={title} aria-label={title + ' · ' + t('codex.localAccess.quotaPool.viewFull')}>
+          {icon}<strong>{name}</strong><ChevronRight size={13} aria-hidden />
+          {readings}
+        </button>
+      );
+    }
+    return (
+      <div className="codex-local-access-stats-row codex-acp-quota-details" title={title}>
+        <div className="codex-local-access-stats-plan"><strong title={name}>{icon}{name}</strong></div>
+        <div className="codex-local-access-stats-values codex-wb-quota-values">{readings}</div>
+      </div>
+    );
+  }
   if (open || compact) {
     const fiveHour = windows.find(win => win.aggregate === 'total');
     const first = fiveHour ?? (pool.credits ? undefined : windows[0]);

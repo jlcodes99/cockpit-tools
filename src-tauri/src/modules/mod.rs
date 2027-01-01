@@ -107,6 +107,8 @@ pub mod codex_proxy_env;
 pub mod codex_proxy_launch_guard;
 pub mod codex_proxy_probe;
 pub mod codex_proxy_engine;
+#[path = "codex_proxy_engine_process.rs"]
+mod owned_child;
 pub mod codex_proxy_engine_preflight;
 pub mod codex_proxy_activity;
 pub mod codex_proxy_engine_install;

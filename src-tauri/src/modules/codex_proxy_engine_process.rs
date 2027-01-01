@@ -1,4 +1,4 @@
-//! Keep each Windows Mihomo process tied to its owning tunnel and host.
+//! Bind an owned Windows helper and its descendants to the launching host.
 use std::io;
 use tokio::process::{Child, Command};
 
@@ -82,7 +82,7 @@ mod windows_job {
 
         pub(super) fn attach(&self, child: &Child) -> io::Result<()> {
             let handle = child.raw_handle().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::BrokenPipe, "Mihomo process already exited")
+                io::Error::new(io::ErrorKind::BrokenPipe, "Child process already exited")
             })?;
             // SAFETY: both handles are valid for this call. Only this child is
             // assigned; the host and independently launched clients are not.

@@ -19,6 +19,7 @@ use tokio::{
 };
 
 use super::{
+    workbuddy_cli::{self, identity as cli_identity},
     acp_activity::Phase,
     acp_local_history::LocalProfile,
     antigravity_acp, acp_content, acp_prompt, acp_recovery, acp_updates, acp_usage::TurnUsage,
@@ -44,6 +45,10 @@ mod continuation;
 mod native_tools;
 #[path = "workbuddy_catalog_selection.rs"]
 mod catalog_selection;
+#[path = "workbuddy_cli_process.rs"]
+mod cli_process;
+#[path = "workbuddy_cli_billing.rs"]
+pub(super) mod cli_billing;
 
 const LAUNCHER: &str = include_str!("workbuddy_delegate_launcher.cjs");
 const MAX_INDEX_ENTRIES: usize = 4096;
@@ -57,7 +62,7 @@ pub(super) const TOOL_IDLE: Duration = Duration::from_secs(30 * 60);
 const ANTIGRAVITY_READY_IDLE: Duration = Duration::from_secs(60 * 60);
 const WORKBUDDY_READY_IDLE: Duration = Duration::from_secs(15 * 60);
 const PROCESS_GROUP_GRACE: Duration = Duration::from_millis(300);
-static METADATA_SLOTS: Semaphore = Semaphore::const_new(2);
+pub(super) static METADATA_SLOTS: Semaphore = Semaphore::const_new(2);
 
 fn metadata_slot() -> Result<tokio::sync::SemaphorePermit<'static>, ServiceError> {
     METADATA_SLOTS.try_acquire().map_err(|_| {
@@ -73,6 +78,7 @@ fn metadata_slot() -> Result<tokio::sync::SemaphorePermit<'static>, ServiceError
 type ImageContext = (Arc<super::server::AppState>, super::contract::Caller);
 #[derive(Clone)]
 pub(super) struct LaunchConfig {
+    pub standalone_cli: Option<Arc<workbuddy_cli::Binding>>,
     pub inline_summary: bool,
     pub turn_idle_timeout: Duration,
     pub shared_pool: bool,
@@ -118,6 +124,16 @@ impl Source {
             domestic: config.domestic,
             antigravity: config.antigravity_source.is_some(),
         }
+    }
+
+    fn check_previous(&self, generation: &str, actor: Option<&Actor>) -> Result<(), ServiceError> {
+        if workbuddy_cli::crossing(generation, &self.source_generation) {
+            return Err(workbuddy_cli::source_changed());
+        }
+        if let Some(actor) = actor {
+            workbuddy_cli::verify_source(&self.source_generation, actor.standalone_cli.as_deref())?;
+        }
+        Ok(())
     }
 }
 
@@ -396,6 +412,7 @@ impl Default for Core {
 }
 
 struct Actor {
+    standalone_cli: Option<Arc<workbuddy_cli::Binding>>,
     core: Mutex<Core>,
     notify: Notify,
     outgoing: mpsc::Sender<Value>,
@@ -479,7 +496,7 @@ fn digest(value: &Value) -> String {
 impl Registry {
     pub(super) async fn saved_context(&self, owner: Owner, antigravity: bool, root: Option<PathBuf>) -> Option<Value> {
         let files = if let Some(root) = root {
-            let alternate = root.with_file_name(if antigravity { "identity.workbuddy-sessions" } else { "identity.antigravity-sessions" });
+            let alternate = root.with_file_name(LocalProfile::sessions_dir(!antigravity));
             self.locate(&owner, &root, &alternate).await.ok()?
         } else { self.files_for(&owner, antigravity, None).await.ok()? };
         let _lease = crate::modules::acp_storage::protect(&files.dir);
@@ -572,6 +589,7 @@ impl Registry {
         retry_token: futures_util::future::BoxFuture<'_, Result<String, ServiceError>>,
         capture: &mut (dyn FnMut(Value) + Send),
     ) -> Result<(Value, pool::TurnGuard), ServiceError> {
+        workbuddy_cli::verify_source(&config.source_generation, config.standalone_cli.as_deref())?;
         if let Some(document) = turn.duplicate(&config, body, compact) {
             return Ok((document, turn));
         }
@@ -681,6 +699,15 @@ impl Registry {
         let remote = config.local.as_ref().and_then(|_| pool::attached(&owner))
             .filter(|other| previous_entry.as_ref().is_none_or(|here| here.id != other.id));
         let saved = if bridge { session_files.read().await? } else { None };
+        // Neither a full history resend nor a recovery retry authorizes
+        // transferring desktop conversation state to a different CLI login.
+        if let Some(checkpoint) = &saved {
+            source.check_previous(&checkpoint.source_generation, None)?;
+        }
+        for entry in previous_entry.iter().chain(remote.iter()) {
+            let actor = entry.actor.get().and_then(|result| result.as_ref().ok());
+            source.check_previous(&entry.source.source_generation, actor.map(Arc::as_ref))?;
+        }
         let changed = saved.as_ref().is_some_and(|state| state.account_id != source.account_id);
         let replacing = saved.as_ref().is_some_and(|state| replaces_history(&state.history, state.active_turn.as_ref()));
         let cold = previous_entry.as_ref().is_none_or(|e| *e.cancel.borrow());
@@ -732,6 +759,7 @@ impl Registry {
                 ).await?);
             }
         } else if let Some(profile) = config.local.as_ref().filter(|_| cold && saved.is_none()
+            && config.standalone_cli.is_none()
             && !compact && protocol::user_delta(&items)) {
             // A profile switch can be the first time this gateway sees a thread.
             let history = pool::local_history(profile, &owner.thread_id, body).await?.unwrap_or_default();
@@ -1000,6 +1028,9 @@ impl Registry {
             Err(err) => return Err(err),
         };
         if config.local.is_some() { pool::attach(&entry); }
+        // Existing agents may outlive a CLI logout or profile switch. Check
+        // before restoring any local history, compacting, or forwarding tools.
+        actor.verify_standalone_login().await?;
         // The profile directory can outlive the CLI's own session file.
         // A short request has no client transcript to rebuild from. Use the
         // same owner-checked history as a profile switch, before prompting.
@@ -1510,10 +1541,18 @@ impl Actor {
         let lease = entry.upgrade().and_then(|e| e.session_files.as_ref().map(|f| crate::modules::acp_storage::protect(&f.dir)));
         let persist_session = lease.is_some();
         let antigravity_started = std::time::SystemTime::now();
-        let mut child = command.spawn().map_err(|_| {
+        let independent = config.standalone_cli.is_some();
+        let spawned = if independent {
+            crate::modules::owned_child::spawn(&mut command)
+                .map(|(child, lifetime)| (child, Some(lifetime)))
+        } else {
+            command.spawn().map(|child| (child, None))
+        };
+        let (mut child, lifetime) = spawned.map_err(|_| {
             error(
                 503,
                 if config.antigravity_source.is_some() { "antigravity_acp_cli_unavailable" }
+                else if independent { "workbuddy_standalone_cli_launch_failed" }
                 else { "workbuddy_cli_unavailable" },
                 "Unable to launch the isolated ACP CLI",
             )
@@ -1527,9 +1566,9 @@ impl Actor {
         let antigravity = config.antigravity_source.is_some();
         let web = parent.as_ref().is_some_and(|entry| entry.catalog.web);
         // Catalog discovery has no conversation or client tools.
-        let capabilities = parent.as_ref().map(|e| native_tools::capabilities(&e.catalog))
+        let capabilities = parent.as_ref().filter(|_| !independent).map(|e| native_tools::capabilities(&e.catalog))
             .unwrap_or_else(|| json!({}));
-        let bootstrap = if antigravity { Vec::new() } else {
+        let bootstrap = if antigravity || independent { Vec::new() } else {
             let mut payload = serde_json::to_vec(&json!({"accessToken":config.access_token,"domestic":config.domestic,"cliPath":cli_path,"model":config.model,"effort":config.effort,"persistSession":persist_session,"webSearch":web,"clientCapabilities":capabilities,"fullAccess":full_access.is_some()})).map_err(|_| expired())?;
             payload.push(b'\n');
             payload
@@ -1538,6 +1577,7 @@ impl Actor {
         let mut bootstrap = SecretBootstrap(bootstrap);
         let (outgoing, mut receive) = mpsc::channel::<Value>(32);
         let actor = Arc::new(Self {
+            standalone_cli: config.standalone_cli.clone(),
             core: Mutex::new(Core {
                 model: config.model.clone(),
                 effort: config.effort.clone(),
@@ -1600,6 +1640,14 @@ impl Actor {
             }
             drop(bootstrap);
             while let Some(frame) = receive.recv().await {
+                #[cfg(test)]
+                if frame["method"] == "session/prompt" {
+                    let Some(actor) = writer_actor.upgrade() else { break };
+                    if actor.standalone_cli.as_ref().is_some_and(|cli| !cli.activity.take_prompt()) {
+                        actor.fail(error(403, "cli_probe_prompt_budget", "CLI probe stopped before an extra prompt"));
+                        break;
+                    }
+                }
                 if mcp_writer.as_ref().is_some_and(|bridge| bridge.deliver(&frame)) { continue; }
                 let mut bytes = match serde_json::to_vec(&frame) {
                     Ok(bytes) => bytes,
@@ -1640,7 +1688,7 @@ impl Actor {
                     }
                     _ => {}
                 }
-                match serde_json::from_slice::<Value>(&line) {
+                match cli_identity::frame(&mut line, actor.standalone_cli.as_deref()) {
                     Ok(frame) if frame["jsonrpc"] == "2.0" => {
                         if frame["method"] == antigravity_acp::MCP_CALL_METHOD {
                             actor.fail(conflict());
@@ -1718,6 +1766,11 @@ impl Actor {
                 let _ = child.start_kill();
                 None
             } else { pid };
+            // Closing our private Windows job affects only this worker and
+            // its descendants. Never target a reaped worker by numeric PID.
+            #[cfg(windows)]
+            let pid = if lifetime.is_some() { None } else { pid };
+            drop(lifetime);
             let exited = terminate_owned_child(&mut child, pid).await;
             writer.abort();
             reader.abort();
@@ -1757,6 +1810,7 @@ impl Actor {
         });
         if let Some(p) = progress { p.phase(Phase::Connecting); }
         let init = actor.rpc("initialize", json!({"protocolVersion":1,"clientCapabilities":capabilities,"clientInfo":{"name":"cockpit-codex-native-delegate","version":"1"}})).await?;
+        actor.verify_standalone_login().await?;
         {
             let mut core = actor.core.lock().unwrap_or_else(|e| e.into_inner());
             let prompt = &init["agentCapabilities"]["promptCapabilities"];
@@ -1768,6 +1822,10 @@ impl Actor {
             return Err(error(503, "antigravity_acp_http_required", "Installed Antigravity CLI does not advertise ACP HTTP MCP"));
         }
         if !antigravity && init["agentCapabilities"]["delegateToolsSupport"] != true {
+            if independent {
+                return Err(error(503, "workbuddy_standalone_tools_unsupported",
+                    "This CodeBuddy CLI does not support client-delegated tools. Check the CLI version."));
+            }
             actor.fail(error(
                 503,
                 "workbuddy_delegate_unsupported",
@@ -1887,8 +1945,30 @@ impl Actor {
         Ok(())
     }
 
+    async fn verify_standalone_login(&self) -> Result<(), ServiceError> {
+        if self.standalone_cli.is_none() { return Ok(()); }
+        let result = self.rpc(cli_identity::METHOD, json!({})).await?;
+        let failure = match result["identity"].as_str() {
+            Some("verified") => return Ok(()),
+            Some("mismatch") => error(403, "workbuddy_cli_identity_mismatch",
+                "The official CodeBuddy CLI is signed into a different account or organization. Sign in to the bound personal account."),
+            Some("signed_out") => error(401, "workbuddy_cli_login_required",
+                "Sign in to the configured official CodeBuddy CLI profile, not the WorkBuddy desktop application."),
+            _ => error(503, "workbuddy_cli_identity_unverified",
+                "The CodeBuddy CLI could not confirm the bound identity. Check CLI compatibility and sign-in."),
+        };
+        self.cancel.send_replace(true);
+        Err(failure.with_upstream_not_sent(true))
+    }
+
     async fn rpc(&self, method: &str, params: Value) -> Result<Value, ServiceError> {
-        let id = format!("wb_rpc_{}", uuid::Uuid::new_v4());
+        #[cfg(test)]
+        if let Some(cli) = &self.standalone_cli {
+            let slot = cli.activity.probe_slot.load(std::sync::atomic::Ordering::Relaxed);
+            if slot != 0 { eprintln!("CLI_STAGE slot={slot} rpc={method}"); }
+        }
+        let prefix = if method == cli_identity::METHOD { cli_identity::ID_PREFIX } else { "wb_rpc_" };
+        let id = format!("{prefix}{}", uuid::Uuid::new_v4());
         self.core
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1946,6 +2026,18 @@ impl Actor {
         .map_err(|_| {
             if compact {
                 return error(504, "acp_compaction_timeout", "ACP context compaction timed out");
+            }
+            if self.standalone_cli.is_some() {
+                let stage = match method {
+                    "initialize" => "initialization",
+                    cli_identity::METHOD => "login verification",
+                    "session/new" => "session creation",
+                    "session/load" | "session/resume" => "session restore",
+                    "_codebuddy.ai/delegateToolsChanged" => "tool registration",
+                    _ => "session configuration",
+                };
+                return ServiceError::new(504, "workbuddy_start_timeout", format!(
+                    "CodeBuddy CLI timed out during {stage} after {} seconds", START_TIMEOUT.as_secs()));
             }
             error(
                 504,
@@ -2278,7 +2370,11 @@ impl Actor {
                     && state.history.starts_with(&last.history)
             }).and_then(|last| last.pool_history.clone());
         }
-        let response = (entry.bridge && (!incomplete || state.tool_step.is_some())).then(|| state.latest_response.clone()).flatten();
+        // Dedicated CLI keys also need an owner index: an ID-only continuation
+        // on a later desktop build must not be treated as a new question.
+        let response = ((entry.bridge || self.standalone_cli.is_some())
+            && (!incomplete || state.tool_step.is_some()))
+            .then(|| state.latest_response.clone()).flatten();
         files.write(state).await?;
         if let Some(response) = response {
             files.remember_response(&entry.owner.caller_id, &entry.owner.thread_id, &response).await?;
@@ -3421,6 +3517,12 @@ fn fixture_node() -> Result<PathBuf, ServiceError> {
 async fn prepare_process(
     config: &LaunchConfig, catalog: &ToolCatalog, files: Option<&SessionFiles>, fixture: bool,
 ) -> Result<PreparedProcess, ServiceError> {
+    if let Some(cli) = config.standalone_cli.as_ref() {
+        let (config, cli, files, web) = (config.clone(), cli.clone(), files.cloned(), catalog.web);
+        return tokio::task::spawn_blocking(move || {
+            cli_process::prepare(&config, &cli, files.as_ref(), web)
+        }).await.map_err(|_| expired())?;
+    }
     match config.antigravity_source.as_ref() {
         Some(source) => {
             #[cfg(test)]
@@ -3871,115 +3973,5 @@ fn cleanup_removes_owned_acp_profiles_for_both_platforms() {
 mod antigravity_tests;
 
 #[cfg(test)]
-mod workbuddy_permission_tests {
-    use super::*;
-
-    #[test]
-    fn workbuddy_acp_forwards_declared_tools_without_workbuddy_approval() {
-        let catalog = ToolCatalog::from_tools(Some(&json!([{
-            "type": "function",
-            "name": "read_fixture",
-            "description": "Read the test fixture",
-            "parameters": {"type":"object","properties":{},"additionalProperties":false}
-        }]))).unwrap();
-        let definitions = catalog.delegate_definitions();
-        assert_eq!(definitions[0]["requiresApproval"], false);
-        let alias = definitions[0]["id"].as_str().unwrap().to_owned();
-        let (cancel, _) = watch::channel(false);
-        let entry = Arc::new(Entry {
-            workspace_owner: None,
-            store_history: false, bridge: false, cursors: vec![], resume_target: None, capsule_owner: None,
-            id: "entry".into(),
-            owner: Owner { caller_id: "caller".into(), thread_id: "thread".into() },
-            source: Source {
-                account_id: "workbuddy-test".into(),
-                source_generation: "generation".into(),
-                domestic: true,
-                antigravity: false,
-            },
-            catalog,
-            credential_revision: [0; 32],
-            full_access_workspace: None,
-            session_files: None,
-            checkpoint: None,
-            restore_from_input: false,
-            actor: OnceCell::new(),
-            gate: Arc::new(AsyncMutex::new(())),
-            cancel: cancel.clone(),
-        });
-        let (outgoing, mut replies) = mpsc::channel(4);
-        let actor = Actor {
-            core: Mutex::new(Core {
-                session: "fixture-session".into(),
-                prompt_id: Some("prompt".into()),
-                ..Core::default()
-            }),
-            notify: Notify::new(),
-            outgoing,
-            cancel,
-            entry: Arc::downgrade(&entry),
-            registry: Weak::new(),
-            cleanup: Notify::new(),
-            profile_dir: PathBuf::new(),
-            antigravity: false,
-            published: false.into(),
-            cleaned: false.into(),
-        };
-        let request = |tool_name: &str, tool_id: &str| json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "session/request_permission",
-            "params": {
-                "sessionId": "fixture-session",
-                "toolCall": {
-                    "_meta": {"codebuddy.ai/toolName": tool_name},
-                    "rawInput": {"toolId": tool_id, "input": {}}
-                },
-                "options": [
-                    {"kind":"allow_always","optionId":"allow_always"},
-                    {"kind":"allow_once","optionId":"allow"},
-                    {"kind":"reject_once","optionId":"reject"}
-                ]
-            }
-        });
-
-        actor.handle_frame(request("Bash", &alias));
-        assert_eq!(replies.try_recv().unwrap()["result"]["outcome"]["optionId"], "reject");
-        actor.handle_frame(request("DelegateTool", "undeclared"));
-        assert_eq!(replies.try_recv().unwrap()["result"]["outcome"]["optionId"], "reject");
-
-        actor.handle_frame(json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "terminal/create",
-            "params": {"sessionId": "fixture-session", "command": "echo"}
-        }));
-        assert_eq!(replies.try_recv().unwrap()["error"]["code"], -32601);
-        assert!(actor.core.lock().unwrap().pending.is_empty());
-
-        actor.handle_frame(json!({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "_codebuddy.ai/delegateTool",
-            "params": {
-                "sessionId": "fixture-session",
-                "toolId": alias,
-                "input": {}
-            }
-        }));
-        {
-            let core = actor.core.lock().unwrap();
-            assert_eq!(core.pending.len(), 1);
-            let call = core.pending.values().next().unwrap();
-            assert_eq!(call.rpc_id, 3);
-            assert_eq!(call.item["type"], "function_call");
-            assert_eq!(call.item["name"], "read_fixture");
-        }
-        assert!(replies.try_recv().is_err());
-
-        actor.handle_frame(request("DelegateTool", &alias));
-        assert_eq!(replies.try_recv().unwrap()["result"]["outcome"]["optionId"], "allow");
-        assert!(actor.core.lock().unwrap().failed.is_none());
-        assert!(!*actor.cancel.borrow());
-    }
-}
+#[path = "workbuddy_permission_tests.rs"]
+mod workbuddy_permission_tests;

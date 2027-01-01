@@ -381,7 +381,7 @@ fn inventory(data: &Path, budget: &mut Budget, now: SystemTime) -> io::Result<In
         if !directory(gateway)? {
             return Ok(());
         }
-        for provider in ["antigravity", "workbuddy"] {
+        for provider in ["antigravity", "workbuddy", "workbuddy-cli"] {
             let root = gateway.join(format!("{prefix}identity.{provider}-sessions"));
             if !directory(&root)? {
                 continue;

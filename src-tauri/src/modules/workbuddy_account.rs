@@ -115,13 +115,32 @@ fn load_account_for_list(account_id: &str) -> Option<WorkbuddyAccount> {
     let root = get_data_dir().ok()?;
     let id = normalize_account_id(account_id).ok()?;
     let path = root.join(ACCOUNTS_DIR).join(format!("{id}.json"));
-    crate::modules::secure_account_storage::read_for_account_list(&root, &path, &id)
+    crate::modules::secure_account_storage::read_for_account_list_observing(
+        &root,
+        &path,
+        &id,
+        |account: &WorkbuddyAccount, metadata| {
+            if account.id == id {
+                crate::modules::codex_local_access::observe_workbuddy_desktop(account, metadata);
+            }
+        },
+    )
 }
 
 fn save_account_file(account: &WorkbuddyAccount) -> Result<(), String> {
     let path = resolve_account_file_path(account.id.as_str())?;
-    crate::modules::secure_account_storage::write_account_preserving_switch_time(&path, "workbuddy", account)
-        .map_err(|e| format!("保存账号失败:{}", e))
+    crate::modules::secure_account_storage::write_account_preserving_switch_time(
+        &path,
+        "workbuddy",
+        account,
+    )
+    .map_err(|e| format!("保存账号失败:{}", e))?;
+    if cfg!(feature = "workbuddy-cli-preview") {
+        if let Ok(metadata) = fs::metadata(&path) {
+            crate::modules::codex_local_access::observe_workbuddy_desktop(account, &metadata);
+        }
+    }
+    Ok(())
 }
 
 // Record credential-switch success separately from refresh activity.
@@ -144,6 +163,104 @@ fn load_account_index_checked() -> Result<WorkbuddyAccountIndex, String> {
         repair_account_index_from_details,
         |index| index.accounts.is_empty(),
     )
+}
+
+pub(crate) struct CliPersonalSummary {
+    pub subject: String,
+    pub plan_type: Option<String>,
+}
+
+pub(crate) fn cli_personal_subject(id: &str) -> Option<String> {
+    Some(cli_personal_summary(id)?.subject)
+}
+
+pub(crate) fn cli_personal_summary(id: &str) -> Option<CliPersonalSummary> {
+    cli_personal_summary_in(&index_store().ok()?, id)
+}
+
+/// Null UID/email selectors restrict the typed provider lookup to summary_by_id.
+/// Never trigger repair from account details on the CLI path.
+fn cli_personal_summary_in(
+    store: &crate::modules::antigravity_account_index_store::IndexStore<WorkbuddyAccountIndex>,
+    id: &str,
+) -> Option<CliPersonalSummary> {
+    use crate::modules::antigravity_account_index_store::IndexRead;
+    let id = normalize_account_id(id).ok()?;
+    let index = match store.provider_identity_candidates(None, None, &id).ok()? {
+        Some(matches) => matches,
+        // JSON has no keyed lookup. Use the legacy summaries until cutover.
+        None => match store.load().ok()? {
+            IndexRead::Legacy(index) | IndexRead::Active(index) => index,
+            _ => return None,
+        },
+    };
+    let row = index.accounts.into_iter().find(|row| row.id == id)?;
+    let identity = row.query_identity?;
+    if identity.version != 1 || identity.platform != "workbuddy" || identity.tenant.is_some() {
+        return None;
+    }
+    Some(CliPersonalSummary {
+        subject: identity.subject.filter(|uid| !uid.trim().is_empty())?,
+        plan_type: row.plan_type,
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn cli_personal_summary_reads_only_the_requested_member_and_checks_identity() {
+    use crate::modules::antigravity_account_index_store::IndexStore;
+    let root = tempfile::tempdir().unwrap();
+    let store = IndexStore::new(root.path().to_owned());
+    let mut index = WorkbuddyAccountIndex::new();
+    for id in ["unrelated", "personal", "team", "wrong", "old", "empty"] {
+        let account: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
+            "id": id, "uid": "USER", "email": "fixture@example.invalid", "access_token": "fixture",
+            "created_at": 1, "last_used": 1, "plan_type": "Pro"
+        }))
+        .unwrap();
+        let mut row = account.summary();
+        let identity = row.query_identity.as_mut().unwrap();
+        match id {
+            "team" => identity.tenant = Some("org".into()),
+            "wrong" => identity.platform = "codebuddy".into(),
+            "old" => identity.version = 0,
+            "empty" => identity.subject = Some(" ".into()),
+            _ => {}
+        }
+        index.accounts.push(row);
+    }
+    fs::write(store.legacy_path(), serde_json::to_vec(&index).unwrap()).unwrap();
+    let read = |id: &str| cli_personal_summary_in(&store, id);
+    assert_eq!(read("personal").unwrap().subject, "user");
+    store.replace(&index).unwrap();
+    // A wrong SQLite column type breaks a full index read. The unrelated
+    // row even has the same UID/email: neither is a lookup key here.
+    let db = rusqlite::Connection::open(store.database_path()).unwrap();
+    db.execute(
+        "UPDATE summaries SET created_at=x'01' WHERE account_id='unrelated'",
+        [],
+    )
+    .unwrap();
+    assert!(store.load().is_err());
+    let personal = read("personal").unwrap();
+    assert_eq!(personal.subject, "user");
+    assert_eq!(personal.plan_type.as_deref(), Some("Pro"));
+    for id in [
+        "unrelated",
+        "team",
+        "wrong",
+        "old",
+        "empty",
+        "missing",
+        "../personal",
+    ] {
+        assert!(read(id).is_none(), "{id}");
+    }
+    // A completed SQLite cutover must never resurrect a deleted JSON row.
+    db.execute("DELETE FROM summaries WHERE account_id='personal'", [])
+        .unwrap();
+    assert!(read("personal").is_none());
+    assert!(!root.path().join(ACCOUNTS_DIR).exists());
 }
 
 fn save_account_index(index: &WorkbuddyAccountIndex) -> Result<(), String> {

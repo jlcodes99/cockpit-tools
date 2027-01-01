@@ -1940,6 +1940,8 @@ pub struct CodexLocalAccessProfileAttachment {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexLocalAccessState {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workbuddy_cli: Option<WorkbuddyCliStatus>,
     pub project_state_deferred: bool,
     /// Only set on the activation response. The service and profile were already switched.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1974,6 +1976,54 @@ pub struct CodexLocalAccessState {
     #[serde(default)]
     pub recovery_suppressed_account_ids: Vec<String>,
     pub quota_reserve_status: Option<CodexLocalAccessQuotaReserveStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliStatus {
+    // Retain the original one-profile status for existing clients.
+    pub member_id: Option<String>,
+    pub in_pool: bool,
+    pub version: Option<String>,
+    pub setup_error: Option<&'static str>,
+    pub members: Vec<WorkbuddyCliMemberStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliMemberStatus {
+    pub member_id: String,
+    pub in_pool: bool,
+    pub setup_error: Option<&'static str>,
+    pub credits: WorkbuddyCliCredits,
+}
+
+/// Only numeric billing facts, observation time and a public error category
+/// leave the Rust process. The desktop OAuth account is a separate source.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliCredits {
+    /// Per-profile sequence for ordering command replies, events and polls.
+    pub revision: u64,
+    pub queued: bool,
+    /// Authentication failures on the inference channel affect eligibility;
+    /// a billing-only permission denial does not.
+    #[serde(skip)]
+    pub login_unavailable: bool,
+    pub remaining: Option<f64>,
+    pub expiring_24h: Option<f64>,
+    pub next_expiry_at: Option<i64>,
+    pub updated_at: Option<i64>,
+    pub stale: bool,
+    pub refreshing: bool,
+    pub error: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliCreditRow {
+    pub member_id: String,
+    pub credits: WorkbuddyCliCredits,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

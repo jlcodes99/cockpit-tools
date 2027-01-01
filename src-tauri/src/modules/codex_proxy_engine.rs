@@ -20,8 +20,7 @@ use tokio::{
 mod delay;
 #[path = "codex_proxy_engine_native.rs"]
 mod native;
-#[path = "codex_proxy_engine_process.rs"]
-mod process;
+use super::owned_child as process;
 use super::codex_proxy_engine_errors::ProcessTrace;
 use super::codex_proxy_subscription_parser::native as native_profile;
 pub(crate) use delay::validate_delay_url;

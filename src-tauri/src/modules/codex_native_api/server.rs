@@ -374,7 +374,9 @@ pub(crate) async fn start_with_acp(
         return Err("Native API limits must be greater than zero".to_string());
     }
     let antigravity_sessions = identity_path.with_extension("antigravity-sessions");
-    let workbuddy_sessions = identity_path.with_extension("workbuddy-sessions");
+    let workbuddy_sessions = identity_path.with_extension(if super::workbuddy_cli::separate_sessions() {
+        "workbuddy-cli-sessions"
+    } else { "workbuddy-sessions" });
     let handoff = super::identity::begin_handoff(&identity_path)?;
     let (stop, receiver) = watch::channel(false);
     let identity = super::blocking::run(

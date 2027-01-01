@@ -107,6 +107,7 @@ async fn select_antigravity_source(
         },
         source_generation: generation,
         access_token: String::new(),
+        standalone_cli: None,
         domestic: false,
         effort: String::new(),
         shared_model_catalog: shared_catalog,
@@ -191,6 +192,14 @@ fn acp_pool_models<'a>(
     collection: &'a CodexLocalAccessCollection,
     key: Option<&CodexLocalAccessApiKey>,
 ) -> Vec<(String, &'a str, &'a AcpPoolModel)> {
+    acp_pool_models_for_members(collection, key, native_api::workbuddy_cli::eligible_member)
+}
+
+fn acp_pool_models_for_members<'a>(
+    collection: &'a CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    workbuddy_eligible: impl Fn(&str) -> bool,
+) -> Vec<(String, &'a str, &'a AcpPoolModel)> {
     if collection.gateway_mode != CodexLocalAccessGatewayMode::Native
         || key.is_some_and(|key| {
             key.workbuddy_delegate.is_some()
@@ -212,6 +221,9 @@ fn acp_pool_models<'a>(
     })
     .filter_map(|member| {
         if member.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX) {
+            if !workbuddy_eligible(&member) {
+                return None;
+            }
             collection.workbuddy_account_models.get_key_value(&member)
                 .map(|(id, models)| (id, models, WORKBUDDY_ACP_PREFIX))
         } else {
@@ -294,6 +306,13 @@ async fn native_acp_pool_selection(
         .filter(|(exposed, member, _)| exposed == public_model
             && (!member_required || Some(*member) == pinned_member))
         .collect();
+    // A broken opt-in binding hides all WorkBuddy entries. Report the
+    // configuration failure instead of suggesting the model was removed.
+    if workbuddy && candidates.is_empty() {
+        if let Err(error) = native_api::workbuddy_cli::configured() {
+            return Some(Err(error));
+        }
+    }
     // A busy or rejected member does not change the model's effort contract.
     let requested_effort = acp_requested_effort(
         requested_effort,
@@ -356,6 +375,12 @@ async fn native_acp_pool_selection(
     }
     Some(Err(last_error))
 }
+
+#[cfg(test)]
+#[path = "codex_local_access/standalone_workbuddy_tests.rs"]
+mod standalone_workbuddy_acp_instance_tests;
+#[cfg(test)]
+pub(crate) use standalone_workbuddy_acp_instance_tests::{standalone_cli_test_route, standalone_fixture_route, StandaloneTestPool};
 
 fn is_acp_pool_model(slug: &str, key: Option<&CodexLocalAccessApiKey>) -> bool {
     let bare = key
