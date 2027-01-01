@@ -214,6 +214,19 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     apiKeyUrl: "https://opencode.ai/auth",
   },
   {
+    id: "infron",
+    name: "Infron",
+    baseUrls: ["https://llm.onerouter.pro/v1"],
+    modelCatalog: [
+      "openai/gpt-5.1-codex",
+      "openai/gpt-5.1-codex-mini",
+      "openai/gpt-5.5-pro",
+    ],
+    visionModelCatalog: ["openai/gpt-5.5-pro"],
+    website: "https://infron.ai/",
+    apiKeyUrl: "https://infron.ai/dashboard/apiKeys",
+  },
+  {
     id: "requesty",
     name: "Requesty",
     baseUrls: ["https://router.requesty.ai/v1"],
