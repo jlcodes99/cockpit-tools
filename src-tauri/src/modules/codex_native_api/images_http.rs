@@ -143,7 +143,9 @@ impl ImageRouteRequest {
                     self.excluded_account_ids.push(id.clone());
                     first.get_or_insert(error);
                 }
-                Err(error) if error.code == "image_source_unavailable" => {
+                Err(error)
+                    if matches!(error.code, "image_source_unavailable" | "no_available_account") =>
+                {
                     return Err(first.unwrap_or(error));
                 }
                 result => return result,
