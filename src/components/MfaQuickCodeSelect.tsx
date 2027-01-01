@@ -7,13 +7,14 @@ import { isPrivacyModeEnabledByDefault, maskSensitiveValue, PRIVACY_MODE_CHANGED
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import {
   getMfaOtpToken,
+  splitMfaAccountName,
   toMfaSecretIdentity,
   type MfaRecord,
 } from '../utils/mfaVault';
 
 interface MfaQuickCodeSelectProps {
   className?: string;
-  preferredAccount?: { name: string; secret?: string };
+  preferredAccount?: { name: string; secret?: string; issuers?: readonly string[] };
 }
 
 function formatMfaOption(record: MfaRecord, fallbackLabel: string): string {
@@ -56,6 +57,7 @@ export function MfaQuickCodeSelect({ className = '', preferredAccount }: MfaQuic
 
   const preferredName = preferredAccount?.name.trim() ?? '';
   const preferredSecret = preferredAccount?.secret?.trim() ?? '';
+  const preferredIssuers = preferredAccount?.issuers;
   const { options, preferredRecord } = useMemo(() => {
     if (preferredSecret) {
       const identity = toMfaSecretIdentity(preferredSecret);
@@ -64,11 +66,14 @@ export function MfaQuickCodeSelect({ className = '', preferredAccount }: MfaQuic
       const linked = { id: 'linked-account', accountName: preferredName, secret: preferredSecret, time: 0 };
       return { options: [linked, ...records], preferredRecord: linked };
     }
-    const matches = preferredName
-      ? records.filter(record => record.accountName.trim().toLowerCase() === preferredName.toLowerCase())
-      : [];
+    const accountName = preferredName.toLowerCase();
+    const matches = preferredName ? records.filter(record => {
+      const { issuer, account } = splitMfaAccountName(record.accountName);
+      return account.toLowerCase() === accountName
+        && (!issuer || preferredIssuers?.includes(issuer.toLowerCase()));
+    }) : [];
     return { options: records, preferredRecord: matches.length === 1 ? matches[0] : undefined };
-  }, [records, preferredName, preferredSecret]);
+  }, [records, preferredName, preferredSecret, preferredIssuers]);
   const selectedRecord = options.find(record => record.id === selectedId)
     ?? preferredRecord
     ?? (preferredAccount ? undefined : options[0]);

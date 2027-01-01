@@ -17,6 +17,8 @@ import { resolveOllamaLocalPlaceholderKey } from "../utils/codexProviderPresets"
 import { canUseCodexOAuthAccountProxy } from "../utils/codexAccountProxy";
 import type { CodexAccountsViewProps } from "./CodexAccountsView";
 
+const CODEX_MFA_ISSUERS = ["openai", "chatgpt", "codex"];
+
 /** 各页签共用的添加账号、API Key 预填和重新授权弹框。 */
 export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
   const {
@@ -331,6 +333,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                         preferredAccount={reauthTargetAccount ? {
                           name: reauthTargetEmail,
                           secret: reauthTargetAccount.two_factor_secret,
+                          issuers: CODEX_MFA_ISSUERS,
                         } : undefined}
                       />
                     )}
