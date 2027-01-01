@@ -866,3 +866,23 @@
   .pelican-fp-bank-bar { flex-direction: column; align-items: stretch; }
   .pelican-fp-grid { grid-template-columns: 1fr; }
 }
+
+.pelican-account-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.6fr);
+  gap: 8px;
+  align-items: center;
+}
+.pelican-account-filters > * { min-width: 0; }
+.pelican-account-list .pelican-account-identity { min-width: 0; }
+.pelican-account-identity > :is(span, small) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pelican-account-choice .pelican-refresh-off { color: var(--text-secondary); flex-shrink: 0; }
+@media (max-width: 620px) {
+  .pelican-account-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pelican-account-filters > input { grid-column: 1 / -1; }
+}

@@ -46,6 +46,8 @@ include!("codex_local_access_native_transport.rs");
 include!("codex_local_access_direct_identity.rs");
 include!("codex_local_access_official_background.rs");
 include!("codex_local_access_native_routes.rs");
+#[cfg(test)]
+pub(crate) use native_owner_quota_tests::isolated_owner_test_dir;
 include!("codex_local_access_workbuddy_delegate.rs");
 include!("codex_local_access_acp_launch.rs");
 include!("codex_local_access_acp_recovery.rs");

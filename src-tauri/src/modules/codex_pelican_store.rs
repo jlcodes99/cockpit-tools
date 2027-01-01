@@ -228,6 +228,7 @@ pub(super) async fn cleanup_expired(
 }
 
 pub(super) async fn clear_all() -> Result<usize, String> {
+    let _commit = super::monitor::COMMIT.lock().await;
     blocking(move |root| clear_all_at(&root)).await
 }
 

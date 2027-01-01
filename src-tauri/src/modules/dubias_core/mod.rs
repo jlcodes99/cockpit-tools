@@ -153,6 +153,9 @@ impl Detector {
     pub fn model_count(&self) -> usize {
         self.data.models.len()
     }
+    pub(crate) fn has_calibration(&self) -> bool {
+        self.data.calibration.is_some()
+    }
     pub fn sample_count(&self) -> usize {
         self.data.sample_count
     }

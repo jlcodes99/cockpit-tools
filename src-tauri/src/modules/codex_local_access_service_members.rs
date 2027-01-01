@@ -4,8 +4,9 @@ fn is_hidden_chatgpt_plan_member(id: &str) -> bool {
 }
 
 // Membership is durable user intent; routability is a separate, reversible state.
-fn service_account_paused(collection: &CodexLocalAccessCollection, id: &str) -> bool {
+pub(super) fn service_account_paused(collection: &CodexLocalAccessCollection, id: &str) -> bool {
     is_hidden_chatgpt_plan_member(id)
+        || crate::modules::codex_pelican::monitor::api_excluded(id)
         || collection.paused_account_ids.iter().any(|paused| paused == id)
 }
 

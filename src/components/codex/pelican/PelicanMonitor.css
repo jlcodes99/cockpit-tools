@@ -1,13 +1,39 @@
 .pelican-monitor { min-width: 0; }
-.pelican-monitor-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.pelican-monitor .pelican-section-heading { flex-wrap: wrap; }
+.pelican-monitor .pelican-account-list { flex-shrink: 0; }
+.pelican-monitor .pelican-account-identity .pelican-monitor-state { font-size: 11px; }
+.pelican-monitor-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-md);
+}
+.pelican-monitor-confirm ul { margin: 0; padding-inline-start: 20px; overflow-y: auto; max-height: 140px; overflow-wrap: anywhere; }
 .pelican-monitor-fields {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 12px;
 }
-.pelican-monitor-fields > label, .pelican-monitor-picker > * { min-width: 0; }
+.pelican-monitor-fields > label, .pelican-monitor-fields .single-select-dropdown { min-width: 0; }
 .pelican-monitor-fields input { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.pelican-monitor .pelican-mode-switcher { flex-wrap: wrap; max-width: 100%; }
+.pelican-monitor-policy, .pelican-monitor-protection {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+.pelican-monitor-thresholds { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pelican-monitor-thresholds input { min-width: 0; }
+.pelican-monitor-actions, .pelican-monitor-result { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.pelican-monitor-actions .pelican-fp-option-row { flex-direction: row; align-items: center; gap: 7px; cursor: pointer; }
+.pelican-monitor-protection { gap: 8px; border-inline-start: 3px solid var(--warning); }
+.pelican-monitor-protection .pelican-monitor-controls { justify-content: space-between; }
+.pelican-monitor-protection .btn { font-size: 12px; }
 .pelican-monitor-controls, .pelican-monitor-controls > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pelican-monitor-controls > div { flex: 1 1 auto; min-width: 0; }
 .pelican-monitor-history { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
@@ -26,6 +52,6 @@
 .pelican-monitor-model { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .pelican-monitor-window { grid-column: 1 / -1; color: var(--text-secondary); font-size: 12px; }
 @media (max-width: 680px) {
-  .pelican-monitor-fields, .pelican-monitor-log { grid-template-columns: minmax(0, 1fr); }
+  .pelican-monitor-fields, .pelican-monitor-log, .pelican-monitor-thresholds { grid-template-columns: minmax(0, 1fr); }
   .pelican-monitor-controls > div { flex-basis: 100%; }
 }

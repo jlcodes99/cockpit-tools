@@ -725,7 +725,7 @@ async fn owner_quota_queued_exhaustion_rechecks_evidence_and_releases_permits() 
 
 // Run tests which use the application's database path in a separate process.
 // Changing the environment of the parallel test harness would leak state.
-fn isolated_owner_test_dir(test_path: &str) -> Option<PathBuf> {
+pub(crate) fn isolated_owner_test_dir(test_path: &str) -> Option<PathBuf> {
     const CHILD_DATA_DIR: &str = "COCKPIT_OWNER_QUOTA_TEST_CHILD_DIR";
     let Some(data_dir) = std::env::var_os(CHILD_DATA_DIR) else {
         let data_dir = tempfile::tempdir().unwrap();

@@ -4,6 +4,7 @@ import type {
   CodexPelicanBatch,
   CodexPelicanRequest,
   FingerprintDataStatus,
+  FingerprintMatchVerdict,
   PreparedChallenge,
 } from '../types/codexPelican';
 
@@ -42,10 +43,10 @@ export const deletePelican = (batchId: string) => invoke<void>('codex_pelican_de
 export const browserPelican = (batchId: string, itemId: string) =>
   invoke<string>('codex_pelican_browser', { batchId, itemId });
 
-export const fingerprintDataStatusPelican = () =>
-  invoke<FingerprintDataStatus>('codex_pelican_fingerprint_data_status');
-export const fingerprintDataRefreshPelican = (force = false) =>
-  invoke<FingerprintDataStatus>('codex_pelican_fingerprint_data_refresh', { force });
+export const fingerprintDataStatusPelican = (models: string[] = []) =>
+  invoke<FingerprintDataStatus>('codex_pelican_fingerprint_data_status', { models });
+export const fingerprintDataRefreshPelican = (force = false, models: string[] = []) =>
+  invoke<FingerprintDataStatus>('codex_pelican_fingerprint_data_refresh', { force, models });
 export const fingerprintPrepareChallengesPelican = (targetCount: number) =>
   invoke<PreparedChallenge[][]>('codex_pelican_fingerprint_prepare_challenges', { targetCount });
 export const fingerprintStopProbePelican = (batchId: string, itemId?: string) =>
@@ -55,6 +56,29 @@ export const fingerprintStopProbePelican = (batchId: string, itemId?: string) =>
   });
 
 export type MonitorStatus = 'normal' | 'pending' | 'suspect' | 'recovered' | 'failed' | 'unscored';
+export type MonitorMode = 'reasoning' | 'fingerprint' | 'both';
+export type MonitorApiAction = 'paused';
+
+export interface MonitorOptions {
+  mode: MonitorMode;
+  minimumConfidence: number;
+  consecutive: number;
+  notify: boolean;
+  excludeAutoSwitch: boolean;
+  pauseApi: boolean;
+}
+
+export interface MonitorFingerprint {
+  verdict: FingerprintMatchVerdict | 'uncalibrated' | 'failed' | 'reference_unavailable' | 'preset_unavailable';
+  prediction: string | null;
+  probability: number | null;
+  status: MonitorStatus;
+  streak: number;
+  limit: number;
+  withReasoning: boolean;
+  autoExcluded: boolean;
+  apiAction: MonitorApiAction | null;
+}
 
 export interface MonitorSettings {
   accountId: string;
@@ -62,6 +86,7 @@ export interface MonitorSettings {
   intervalMinutes: number;
   model: string;
   effort: string;
+  options?: MonitorOptions;
 }
 
 export interface MonitorSchedule extends MonitorSettings {
@@ -71,6 +96,9 @@ export interface MonitorSchedule extends MonitorSettings {
   confirmed: boolean;
   firstWrong: number | null;
   lastNormal: number | null;
+  fingerprintStreak: number;
+  autoExcluded: boolean;
+  apiAction: MonitorApiAction | null;
 }
 
 export interface MonitorCheck {
@@ -82,10 +110,15 @@ export interface MonitorCheck {
   model: string;
   effort: string;
   score: number | null;
+  fingerprint: MonitorFingerprint | null;
 }
 
 export const monitorSchedules = () => invoke<MonitorSchedule[]>('codex_pelican_monitor_list');
 export const setMonitorSchedule = (settings: MonitorSettings) =>
   invoke<MonitorSchedule>('codex_pelican_monitor_set', { settings });
+export const setMonitorSchedules = (settings: MonitorSettings[]) =>
+  invoke<MonitorSchedule[]>('codex_pelican_monitor_set_many', { settings });
+export const releaseMonitorExclusion = (accountId: string) =>
+  invoke<MonitorSchedule>('codex_pelican_monitor_release', { accountId });
 export const monitorHistory = (accountId: string, before?: number) =>
   invoke<{ items: MonitorCheck[]; hasMore: boolean }>('codex_pelican_monitor_history', { accountId, before });

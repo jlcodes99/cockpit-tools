@@ -1264,6 +1264,16 @@ fn resolve_monitored_auto_switch_account_ids(
         .collect()
 }
 
+// Keep the source eligible to switch away. Never turn an empty target list
+// into "all accounts" or overwrite the user's saved scope.
+fn exclude_fingerprint_targets(
+    ids: &mut HashSet<String>,
+    source: &str,
+    excluded: &HashSet<String>,
+) {
+    ids.retain(|id| id == source || !excluded.contains(id));
+}
+
 fn format_codex_quota_metric_label(window_minutes: Option<i64>, fallback: &str) -> String {
     const HOUR_MINUTES: i64 = 60;
     const DAY_MINUTES: i64 = 24 * HOUR_MINUTES;
@@ -1529,7 +1539,7 @@ pub(crate) fn quota_switch_resets(source: &str, now: i64) -> Vec<(i64, String)> 
     }
     let accounts = list_accounts();
     let scope = normalize_auto_switch_account_scope_mode(&cfg.codex_auto_switch_account_scope_mode);
-    let ids = resolve_monitored_auto_switch_account_ids(
+    let mut ids = resolve_monitored_auto_switch_account_ids(
         &scope,
         &cfg.codex_auto_switch_selected_account_ids,
         &accounts,
@@ -1537,6 +1547,8 @@ pub(crate) fn quota_switch_resets(source: &str, now: i64) -> Vec<(i64, String)> 
     if !ids.contains(source) || resolve_current_account_id(&accounts).as_deref() != Some(source) {
         return vec![];
     }
+    let excluded = crate::modules::codex_pelican::monitor::auto_switch_exclusions();
+    exclude_fingerprint_targets(&mut ids, source, &excluded);
     let global = (
         normalize_auto_switch_threshold(cfg.codex_auto_switch_primary_threshold),
         normalize_auto_switch_threshold(cfg.codex_auto_switch_secondary_threshold),
@@ -1576,6 +1588,7 @@ pub(crate) fn quota_switch_target_allowed(source: &str, target: &str) -> bool {
     );
     ids.contains(source)
         && ids.contains(target)
+        && !crate::modules::codex_pelican::monitor::auto_switch_exclusions().contains(target)
         && crate::modules::codex_quota_sync::is_eligible(target)
         && resolve_current_account_id(&accounts).as_deref() == Some(target)
         && accounts
@@ -1609,7 +1622,7 @@ pub(crate) fn pick_auto_switch_target_if_needed() -> Result<Option<CodexAutoSwit
             normalize_auto_switch_account_scope_mode(&cfg.codex_auto_switch_account_scope_mode);
 
         let accounts = list_accounts();
-        let monitored_account_ids = resolve_monitored_auto_switch_account_ids(
+        let mut monitored_account_ids = resolve_monitored_auto_switch_account_ids(
             &account_scope_mode,
             &cfg.codex_auto_switch_selected_account_ids,
             &accounts,
@@ -1656,6 +1669,8 @@ pub(crate) fn pick_auto_switch_target_if_needed() -> Result<Option<CodexAutoSwit
             return Ok(None);
         }
 
+        let blocked = crate::modules::codex_pelican::monitor::auto_switch_exclusions();
+        exclude_fingerprint_targets(&mut monitored_account_ids, &current_id, &blocked);
         let (candidates, excluded) = switch_order::candidates(
             &accounts, &current_id, &monitored_account_ids, global,
         );
