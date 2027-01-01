@@ -59,3 +59,39 @@ test('quick codes mask every option, reveal only the selection and copy the fres
   assert.equal(read().options[0].label, maskSensitiveValue(records[0].accountName, true));
   view.unmount();
 });
+
+test('reauthorization prefers a linked 2FA secret or an unambiguous account email', t => {
+  const records = [
+    { id: 'other', accountName: 'other@example.test', secret: 'other-fixture' },
+    { id: 'by-email', accountName: ' Alice@EXAMPLE.test ', secret: 'email-fixture' },
+    { id: 'by-secret', accountName: 'Authenticator label', secret: 'linked-fixture' },
+    { id: 'old', accountName: 'bob@example.test', secret: 'old-fixture' },
+    { id: 'new', accountName: 'bob@example.test', secret: 'new-fixture' },
+  ];
+  const window = new EventTarget();
+  const view = loadHookModule(new URL('./MfaQuickCodeSelect.tsx', import.meta.url), {
+    '../hooks/useMfaCountdown': { useMfaCountdown: () => 20 },
+    '../services/mfaRecoveryService': { loadSavedMfaRecords: () => records, subscribeMfaVault: () => () => {} },
+    '../utils/mfaVault': { getMfaOtpToken: (secret: string) => secret, toMfaSecretIdentity: (secret: string) => secret.toLowerCase() },
+    '../utils/privacy': { maskSensitiveValue, PRIVACY_MODE_CHANGED_EVENT, isPrivacyModeEnabledByDefault: () => true },
+    './SingleSelectDropdown': { SingleSelectDropdown: 'select' },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+  }, { window });
+  t.after(view.unmount);
+  const read = (preferredAccount: { name: string; secret?: string }) => {
+    const panel = view.render(() => view.exports.MfaQuickCodeSelect({ preferredAccount }));
+    const [picker, output] = panel.props.children[1].props.children;
+    const [value, , copy] = output.props.children;
+    return { selected: picker.props.value, code: value.props.children, copyDisabled: copy.props.disabled };
+  };
+
+  assert.deepEqual(read({ name: 'alice@example.test' }), { selected: 'by-email', code: '••••••', copyDisabled: false });
+  assert.deepEqual(read({ name: 'alice@example.test', secret: 'LINKED-FIXTURE' }), {
+    selected: 'by-secret', code: '••••••', copyDisabled: false,
+  });
+  assert.deepEqual(read({ name: 'alice@example.test', secret: 'account-only-fixture' }), {
+    selected: 'linked-account', code: '••••••', copyDisabled: false,
+  });
+  assert.deepEqual(read({ name: 'bob@example.test' }), { selected: '', code: '—', copyDisabled: true });
+  assert.deepEqual(read({ name: 'missing@example.test' }), { selected: '', code: '—', copyDisabled: true });
+});

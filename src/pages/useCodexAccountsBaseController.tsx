@@ -2569,6 +2569,7 @@ export function useCodexAccountsBaseController() {
     cliLaunchModal,
     closeAccountNoteModal,
     closeAddModal,
+    changeCodexSignInTab: openAddModal,
     closeCliLaunchModal,
     closeCodexAddModal,
     closeExternalImportProgressModal,

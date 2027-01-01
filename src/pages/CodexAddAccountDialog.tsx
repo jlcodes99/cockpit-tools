@@ -26,6 +26,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     apiBaseUrlInput,
     apiKeyInput,
     apiModelCatalogFetching,
+    changeCodexSignInTab,
     closeCodexAddModal,
     CODEX_TOKEN_BATCH_EXAMPLE,
     CODEX_TOKEN_SESSION_EXAMPLE,
@@ -211,7 +212,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                   <div data-guide-methods className="modal-tabs">
                     <button
                       className={`modal-tab ${addTab === "tempLogin" ? "active" : ""}`}
-                      onClick={() => openCodexAddModal("tempLogin")}
+                      onClick={() => changeCodexSignInTab("tempLogin")}
                       disabled={importing || tempLoginRunning}
                     >
                       <Monitor size={14} />
@@ -221,7 +222,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                     </button>
                     <button
                       className={`modal-tab ${addTab === "oauth" ? "active" : ""}`}
-                      onClick={() => openCodexAddModal("oauth")}
+                      onClick={() => changeCodexSignInTab("oauth")}
                       disabled={importing || tempLoginRunning}
                     >
                       <Globe size={14} />
@@ -324,7 +325,15 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                         </div>
                       </div>
                     )}
-                    {addTab === "tempLogin" && <MfaQuickCodeSelect />}
+                    {(addTab === "tempLogin" || (addTab === "oauth" && reauthTargetAccount)) && (
+                      <MfaQuickCodeSelect
+                        key={reauthTargetAccount?.id}
+                        preferredAccount={reauthTargetAccount ? {
+                          name: reauthTargetEmail,
+                          secret: reauthTargetAccount.two_factor_secret,
+                        } : undefined}
+                      />
+                    )}
                     {addTab === "tempLogin" && (
                       <div className="add-section">
                         <p className="section-desc">
