@@ -141,6 +141,8 @@ pub(super) fn usage_dialog_labels(locale: &str) -> Value {
                 ("providerQuotaUnavailable", "common.shared.quota.noData"),
                 ("remoteBudgetHint", "common.apiBudget.hint"),
                 ("speedAdjusted", "codex.apiService.logs.speedAdjusted"),
+                ("turnAccounting", "codex.apiService.logs.turnAccounting"),
+                ("usageUnknown", "common.unknown"),
                 (
                     "officialDefaultSpeed",
                     "codex.apiService.logs.officialDefaultSpeed",
@@ -171,7 +173,7 @@ impl StatuslineLocale {
         }
         self.locale = locale.to_owned();
         // Replace a pre-update renderer even if the language stayed the same.
-        self.renderer_key = format!("footer-client-tools-v12:{locale}");
+        self.renderer_key = format!("footer-client-tools-v13:{locale}");
         let translate = |key| i18n::translate(locale, key, &[]);
         self.labels = json!({
             "accountPoolLabel": translate("settings.general.codexAppUiInjectionPoolLabel"),
