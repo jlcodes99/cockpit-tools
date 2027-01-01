@@ -567,6 +567,15 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://brocod.ing",
     apiKeyUrl: "https://brocod.ing/keys",
   },
+  {
+    id: "builditomi",
+    name: "BuildItOmi",
+    baseUrls: ["https://api.builditomi.com/v1"],
+    modelCatalog: ["arka-1.3-max"],
+    visionModelCatalog: ["arka-1.3-max"],
+    website: "https://arka.builditomi.com",
+    apiKeyUrl: "https://arka.builditomi.com/keys",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {

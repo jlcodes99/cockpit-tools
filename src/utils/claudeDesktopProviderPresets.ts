@@ -939,6 +939,16 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       'claude-haiku-5.5',
     ),
   },
+  {
+    id: 'builditomi',
+    name: 'BuildItOmi',
+    baseUrls: ['https://api.builditomi.com'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://arka.builditomi.com',
+    apiKeyUrl: 'https://arka.builditomi.com/keys',
+    modelMappings: roleMappedRoutes('arka-1.3-max', 'arka-1.3-max', 'arka-1.3-max'),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {

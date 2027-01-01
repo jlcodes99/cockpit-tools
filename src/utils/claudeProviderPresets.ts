@@ -704,6 +704,14 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'builditomi',
+    name: 'BuildItOmi',
+    baseUrl: 'https://api.builditomi.com',
+    website: 'https://arka.builditomi.com',
+    apiKeyUrl: 'https://arka.builditomi.com/keys',
+    extraEnv: modelEnv('arka-1.3-max'),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [

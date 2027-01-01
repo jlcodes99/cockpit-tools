@@ -190,6 +190,27 @@ test("Brocoding Claude Desktop preset maps the desktop roles locally", () => {
   );
 });
 
+test("BuildItOmi Claude Code preset maps every role to Arka 1.3 Max", () => {
+  const preset = findClaudeApiProviderPresetById("builditomi");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.builditomi.com"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "arka-1.3-max");
+  assert.deepEqual(preset.modelCatalog, ["arka-1.3-max"]);
+});
+
+test("BuildItOmi Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("builditomi");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["arka-1.3-max", "arka-1.3-max", "arka-1.3-max"],
+  );
+  assert.ok(preset.modelMappings.every((mapping) => !mapping.supports1m));
+});
+
 test("both MiniMax Claude Code catalogs offer M4", () => {
   for (const presetId of ["minimax", "minimax_global"]) {
     const preset = findClaudeApiProviderPresetById(presetId);
