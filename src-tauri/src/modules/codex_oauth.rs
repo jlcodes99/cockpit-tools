@@ -1661,6 +1661,80 @@ pub async fn start_oauth_login(
     })
 }
 
+fn callback_success_html(locale: &str) -> String {
+    use crate::modules::i18n;
+
+    let locale = i18n::resolve_locale(locale);
+    let translate = |key| {
+        i18n::translate(locale, key, &[])
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let title = translate("common.shared.oauth.success");
+    let hint = translate("common.shared.oauth.checkInApp");
+
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="{locale}" dir="auto">
+<head>
+    <meta charset="UTF-8">
+    <title>{title}</title>
+    <style>
+        body {{ font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }}
+        .container {{ text-align: center; color: white; }}
+        h1 {{ font-size: 2.5rem; margin-bottom: 1rem; }}
+        p {{ font-size: 1.2rem; opacity: 0.9; }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>✅ {title}</h1>
+        <p>{hint}</p>
+    </div>
+</body>
+</html>"#
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn callback_success_page_uses_app_locale_with_english_fallback() {
+    for (locale, page_language, title, hint) in [
+        (
+            "en-US",
+            "en-us",
+            "Authorization successful",
+            "Check the result in the app",
+        ),
+        ("zh_CN", "zh-cn", "授权成功", "请返回应用查看结果"),
+        (
+            "ru",
+            "ru",
+            "Авторизация успешна",
+            "Проверьте результат в приложении",
+        ),
+        (
+            "unknown",
+            "en-us",
+            "Authorization successful",
+            "Check the result in the app",
+        ),
+    ] {
+        let html = callback_success_html(locale);
+        assert!(
+            html.contains(&format!("lang=\"{page_language}\"")),
+            "{locale}"
+        );
+        assert!(
+            html.contains(&format!("<title>{title}</title>")),
+            "{locale}"
+        );
+        assert!(html.contains(&format!("<h1>✅ {title}</h1>")), "{locale}");
+        assert!(html.contains(&format!("<p>{hint}</p>")), "{locale}");
+    }
+}
+
 async fn start_callback_server(
     server: tiny_http::Server,
     port: u16,
@@ -1762,25 +1836,8 @@ async fn start_callback_server(
                     continue;
                 }
 
-                let html = r#"<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <title>授权成功</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
-        .container { text-align: center; color: white; }
-        h1 { font-size: 2.5rem; margin-bottom: 1rem; }
-        p { font-size: 1.2rem; opacity: 0.9; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>✅ 授权成功</h1>
-        <p>您可以关闭此窗口并返回应用</p>
-    </div>
-</body>
-</html>"#;
+                let locale = crate::modules::config::get_user_config().language;
+                let html = callback_success_html(&locale);
 
                 let response = Response::from_string(html).with_header(
                     tiny_http::Header::from_bytes(
