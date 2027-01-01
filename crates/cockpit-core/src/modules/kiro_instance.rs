@@ -1589,7 +1589,7 @@ fn write_local_auth_token_file(account: &KiroAccount) -> Result<(), String> {
 
     let content =
         serde_json::to_string_pretty(&raw).map_err(|e| format!("序列化本地 token 失败: {}", e))?;
-    fs::write(&token_path, content)
+    crate::modules::atomic_write::write_secret_string_atomic(&token_path, &content)
         .map_err(|e| format!("写入本地 token 文件失败({}): {}", token_path.display(), e))
 }
 
@@ -1647,7 +1647,7 @@ fn write_profile_file(profile_dir: &Path, account: &KiroAccount) -> Result<(), S
 
     let content = serde_json::to_string_pretty(&raw)
         .map_err(|e| format!("序列化 profile.json 失败: {}", e))?;
-    fs::write(&profile_path, content)
+    crate::modules::atomic_write::write_string_atomic(&profile_path, &content)
         .map_err(|e| format!("写入 profile.json 失败({}): {}", profile_path.display(), e))
 }
 

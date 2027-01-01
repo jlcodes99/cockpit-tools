@@ -754,3 +754,54 @@ fn path_lock_registry_releases_idle_entries_without_splitting_live_locks() {
         .count();
     assert_eq!(count, 1);
 }
+
+#[cfg(test)]
+#[test]
+fn write_string_atomic_handles_concurrent_writers_and_failed_replacement() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = temp.path().join("state.json");
+    write_string_atomic(&target, "{\"writer\":0,\"payload\":\"init\"}\n").unwrap();
+
+    // Concurrent writers must never leave truncated JSON or leftover temp files.
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let mut handles = Vec::new();
+    for id in 1..=8 {
+        let path = target.clone();
+        let barrier = std::sync::Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            for step in 0..20 {
+                let payload = format!("{{\"writer\":{id},\"step\":{step},\"pad\":\"{}\"}}\n", "x".repeat(512));
+                write_string_atomic(&path, &payload).unwrap();
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    let final_text = fs::read_to_string(&target).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&final_text).unwrap();
+    assert!(parsed.get("writer").is_some() && parsed.get("step").is_some());
+    let leftovers: Vec<_> = fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+        .collect();
+    assert!(leftovers.is_empty(), "leftover temp files: {:?}", leftovers);
+
+    // Failed replacement (target is a non-empty directory) must return Err and leave
+    // existing directory contents intact with no leftover temp files.
+    let dir_target = temp.path().join("occupied.json");
+    fs::create_dir_all(&dir_target).unwrap();
+    let sentinel = dir_target.join("keep.txt");
+    fs::write(&sentinel, "preserved").unwrap();
+    let err = write_string_atomic(&dir_target, "{\"new\":true}\n").unwrap_err();
+    assert!(!err.is_empty());
+    assert_eq!(fs::read_to_string(&sentinel).unwrap(), "preserved");
+    let dir_leftovers: Vec<_> = fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+        .collect();
+    assert!(dir_leftovers.is_empty(), "leftover temp files after failed rename: {:?}", dir_leftovers);
+}

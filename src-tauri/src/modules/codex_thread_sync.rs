@@ -1322,7 +1322,7 @@ fn update_global_state_thread_workspaces(
     if changed {
         let serialized = serde_json::to_string_pretty(&value)
             .map_err(|error| format!("序列化全局状态失败: {}", error))?;
-        fs::write(&path, format!("{}\n", serialized))
+        crate::modules::atomic_write::write_string_atomic(&path, &format!("{}\n", serialized))
             .map_err(|error| format!("写入全局状态失败 ({}): {}", path.display(), error))?;
     }
 

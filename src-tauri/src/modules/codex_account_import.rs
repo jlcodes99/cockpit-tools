@@ -2113,16 +2113,7 @@ fn save_codex_batch_import_session_snapshot(
     let snapshot = codex_batch_import_snapshot_from_session(session);
     let content = serde_json::to_string_pretty(&snapshot)
         .map_err(|error| format!("序列化导入会话快照失败: {}", error))?;
-    let tmp_path = path.with_extension("json.tmp");
-    fs::write(&tmp_path, content).map_err(|error| {
-        format!(
-            "写入导入会话快照失败: path={}, error={}",
-            tmp_path.display(),
-            error
-        )
-    })?;
-    fs::rename(&tmp_path, &path).map_err(|error| {
-        let _ = fs::remove_file(&tmp_path);
+    crate::modules::atomic_write::write_string_atomic(&path, &content).map_err(|error| {
         format!(
             "更新导入会话快照失败: path={}, error={}",
             path.display(),
