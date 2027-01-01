@@ -1,10 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowUpRight, CheckCircle2, ChevronRight, CircleAlert, Columns2, Inbox, LayoutGrid, RotateCcw, Sparkles, Tag, X,
+  ArrowDown, ArrowUp, ArrowUpRight, Check, CheckCircle2, ListOrdered, ChevronRight, CircleAlert, Columns2, Inbox, LayoutGrid, RotateCcw, Sparkles, Tag, X,
 } from 'lucide-react';
 import { PaginationControls } from '../PaginationControls';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
+import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
+import { WORKSPACE_ACCOUNT_SORT_KEY } from '../../utils/durableUiSettings';
+import { reorderCodexCardIds } from '../../utils/codexCardOrder';
+import {
+  hydrateUserMemory, mergeIdLists, readUserMemoryList, restoreUserMemoryList, subscribeUserMemory, USER_MEMORY_LISTS,
+} from '../../utils/userMemory';
 import { useStaticCountdownNow } from '../../hooks/useStaticCountdownNow';
 import { quotaResetMs } from './workspaceOverviewModel';
 import { buildPaginationPageSizeStorageKey, usePagination } from '../../hooks/usePagination';
@@ -32,6 +38,7 @@ type DetailProps = Pick<AccountProps, 'mask'> & {
   source?: WorkspacePlatform;
   id: string;
 };
+const orderKey = USER_MEMORY_LISTS.workspaceCustomSort;
 const sizeKey = buildPaginationPageSizeStorageKey('dashboard');
 const filterLabels = {
   all: 'dashboard.actions.viewAll',
@@ -96,7 +103,20 @@ export function WorkspaceAccounts({
 }: AccountProps) {
   const { t } = useTranslation();
   const detailId = useId();
-  const { selection, searchRequest, requestSearch, visit } = useWorkspace();
+  const { selection, searchRequest, requestSearch, visit, scope, save } = useWorkspace();
+  const preference = useDurableUiSetting(WORKSPACE_ACCOUNT_SORT_KEY);
+  const sort = scope === 'remote' && preference === 'custom' ? 'default' : preference ?? 'default';
+  const [order, setOrder] = useState(() => readUserMemoryList(orderKey));
+  const [editing, setEditing] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [orderFailed, setOrderFailed] = useState(false);
+  const arranging = editing && sort === 'custom';
+  useEffect(() => {
+    if (sort !== 'custom') return;
+    const sync = () => setOrder(readUserMemoryList(orderKey));
+    sync();
+    return subscribeUserMemory(sync);
+  }, [sort]);
   const [tag, setTag] = useState('');
   const tags = useMemo(() => workspaceTagCounts(accounts, platform), [accounts, platform]);
   // Resume only within this window. Never write search terms, labels or account IDs to preferences.
@@ -128,8 +148,8 @@ export function WorkspaceAccounts({
     return { sources, labels, searchTerms };
   }, [accounts, platform, catalog, t]);
   const { items, counts } = useMemo(
-    () => filterWorkspaceAccounts(accounts, searchTerms, platform, filter, query, tag),
-    [accounts, searchTerms, platform, filter, query, tag],
+    () => filterWorkspaceAccounts(accounts, searchTerms, platform, filter, query, tag, sort, order),
+    [accounts, searchTerms, platform, filter, query, tag, sort, order],
   );
   const { pageItems, setPageSize, setCurrentPage, ...pagination } = usePagination({ items, storageKey: sizeKey });
   const { rows, now } = useWorkspaceMeters(pageItems);
@@ -187,6 +207,29 @@ export function WorkspaceAccounts({
     }
     if (!reference) setReference(key);
     setSelectedKey(key);
+  }
+
+  async function moveRow(index: number, step: -1 | 1) {
+    const target = index + step;
+    if (!arranging || savingOrder || !items[index] || !items[target]) return;
+    const from = workspaceAccountKey(items[index]);
+    const to = workspaceAccountKey(items[target]);
+    setSavingOrder(true);
+    setOrderFailed(false);
+    try {
+      // The first click can precede disk hydration. Keep unloaded platforms and
+      // only swap the two accounts the user saw when pressing the arrow.
+      await hydrateUserMemory();
+      const all = mergeIdLists(readUserMemoryList(orderKey), accounts.map(workspaceAccountKey));
+      const next = reorderCodexCardIds(all, [from, to], from, to);
+      await restoreUserMemoryList(orderKey, next);
+      setSelectedKey(null);
+      setCurrentPage(Math.floor(target / pagination.pageSize) + 1);
+    } catch {
+      setOrderFailed(true);
+    } finally {
+      setSavingOrder(false);
+    }
   }
 
   function changePage(next: number) {
@@ -248,7 +291,32 @@ export function WorkspaceAccounts({
             search={{ label: t('common.search'), emptyLabel: t('workspaceUi.noMatches') }}
             onChange={value => { setTag(value); resetSelection(); }} />
         )}
+        <SingleSelectDropdown className="workspace-platform-select workspace-library-sort"
+          value={sort} ariaLabel={t('common.shared.sortLabel')} disabled={savingOrder}
+          options={[
+            { value: 'default', label: t('workspaceUi.currentFirst') },
+            { value: 'platform', label: t('workspaceUi.platforms') },
+            { value: 'created', label: t('common.shared.sort.createdAt') },
+            { value: 'recent', label: t('workspaceUi.recent') },
+            { value: 'name', label: t('common.shared.sort.name') },
+            ...(scope === 'remote' ? [] : [{ value: 'custom', label: t('common.shared.sort.custom') }]),
+          ]}
+          onChange={value => {
+            save(WORKSPACE_ACCOUNT_SORT_KEY, value);
+            setEditing(value === 'custom');
+            setOrderFailed(false);
+            resetSelection();
+          }} />
+        {sort === 'custom' && (
+          <button type="button" className="workspace-icon-btn" disabled={savingOrder}
+            aria-pressed={arranging} onClick={() => { setEditing(!arranging); setOrderFailed(false); }}
+            title={t(arranging ? 'common.done' : 'common.shared.sort.customSettingsTooltip')}
+            aria-label={t(arranging ? 'common.done' : 'common.shared.sort.customSettingsTooltip')}>
+            {arranging ? <Check size={16} /> : <ListOrdered size={16} />}
+          </button>
+        )}
       </div>
+      {orderFailed && <p role="alert">{t('workspaceUi.saveFailed')}</p>}
       {referenceAccount && (
         <WorkspaceComparison first={referenceAccount} second={selected !== referenceAccount ? selected : undefined}
           sources={sources} mask={mask} onClear={() => { setReference(null); setSelectedKey(null); }} />
@@ -294,6 +362,7 @@ export function WorkspaceAccounts({
           </div>
           {rows.map(({ account: row, info, meters }, index) => {
             const key = workspaceAccountKey(row);
+            const position = (pagination.currentPage - 1) * pagination.pageSize + index;
             const platformName = labels.get(row.platformId)!;
             const chosen = row === selected;
             const expanded = key === expandedKey;
@@ -329,21 +398,36 @@ export function WorkspaceAccounts({
                         <span className="workspace-truncate">{t('dashboard.noData')}</span>}
                     </span>
                   </button>
-                  <div className="workspace-library-actions">
-                    {!expanded && (
-                      <WorkspaceActionMode.Provider value={row.current ? 'refresh' : 'switch'}>
-                        {row.render()}
-                      </WorkspaceActionMode.Provider>
-                    )}
-                    <button className="workspace-icon-btn workspace-compare-toggle" type="button"
-                      aria-label={t(reference === key ? 'workspaceUi.endCompare' : 'workspaceUi.compare')}
-                      title={t(reference === key ? 'workspaceUi.endCompare' : 'workspaceUi.compare')}
-                      aria-pressed={reference === key} onClick={() => compare(key)}>
-                      <Columns2 size={16} />
-                    </button>
-                    <button className="workspace-icon-btn workspace-open-platform" type="button" title={manage}
-                      aria-label={manage} onClick={() => open(row.platformId, key)}><ArrowUpRight size={16} /></button>
-                  </div>
+                  {arranging ? (
+                    <div className="workspace-library-actions">
+                      <button type="button" className="workspace-icon-btn workspace-move-up"
+                        disabled={savingOrder || position === 0} onClick={() => void moveRow(position, -1)}
+                        title={t('common.shared.sort.moveUp')} aria-label={t('common.shared.sort.moveUp')}>
+                        <ArrowUp size={16} />
+                      </button>
+                      <button type="button" className="workspace-icon-btn workspace-move-down"
+                        disabled={savingOrder || position === items.length - 1} onClick={() => void moveRow(position, 1)}
+                        title={t('common.shared.sort.moveDown')} aria-label={t('common.shared.sort.moveDown')}>
+                        <ArrowDown size={16} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="workspace-library-actions">
+                      {!expanded && (
+                        <WorkspaceActionMode.Provider value={row.current ? 'refresh' : 'switch'}>
+                          {row.render()}
+                        </WorkspaceActionMode.Provider>
+                      )}
+                      <button className="workspace-icon-btn workspace-compare-toggle" type="button"
+                        aria-label={t(reference === key ? 'workspaceUi.endCompare' : 'workspaceUi.compare')}
+                        title={t(reference === key ? 'workspaceUi.endCompare' : 'workspaceUi.compare')}
+                        aria-pressed={reference === key} onClick={() => compare(key)}>
+                        <Columns2 size={16} />
+                      </button>
+                      <button className="workspace-icon-btn workspace-open-platform" type="button" title={manage}
+                        aria-label={manage} onClick={() => open(row.platformId, key)}><ArrowUpRight size={16} /></button>
+                    </div>
+                  )}
                 </div>
                 {expanded && <WorkspaceDetail id={detailId} source={sources.get(row.platformId)} account={row} open={() => open(row.platformId, key)} mask={mask} />}
               </div>

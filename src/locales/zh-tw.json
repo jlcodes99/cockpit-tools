@@ -10,6 +10,7 @@
     "modernSummary": "工作區與帳號庫，可自訂快捷操作"
   },
   "workspaceUi": {
+    "currentFirst": "目前帳號優先",
     "frequent": "常用",
     "recent": "最近使用",
     "currentPage": "目前頁面",

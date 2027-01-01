@@ -10,6 +10,7 @@
     "modernSummary": "Obszar roboczy z własnymi skrótami"
   },
   "workspaceUi": {
+    "currentFirst": "Aktywne najpierw",
     "frequent": "Często używane",
     "recent": "Ostatnio używane",
     "currentPage": "Bieżąca strona",

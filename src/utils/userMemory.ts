@@ -7,6 +7,7 @@ export const USER_MEMORY_FLAGS = {
 } as const;
 
 export const USER_MEMORY_LISTS = {
+  workspaceCustomSort: "workspace.accounts.custom_sort",
   antigravityCustomSort: "antigravity.accounts.custom_sort",
   workbuddyCustomSort: "workbuddy.accounts.custom_sort",
   codexCustomSort: "codex.accounts.custom_sort",

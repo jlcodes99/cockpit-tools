@@ -10,6 +10,7 @@
     "modernSummary": "ワークスペースとカスタマイズ可能なクイック操作"
   },
   "workspaceUi": {
+    "currentFirst": "使用中を先頭に",
     "frequent": "よく使う項目",
     "recent": "最近使った項目",
     "currentPage": "現在のページ",

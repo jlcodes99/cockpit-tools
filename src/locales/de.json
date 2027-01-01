@@ -10,6 +10,7 @@
     "modernSummary": "Arbeitsbereich mit anpassbaren Schnellaktionen"
   },
   "workspaceUi": {
+    "currentFirst": "Aktive zuerst",
     "frequent": "Häufig genutzt",
     "recent": "Zuletzt genutzt",
     "currentPage": "Aktuelle Seite",

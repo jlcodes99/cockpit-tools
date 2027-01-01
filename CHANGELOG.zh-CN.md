@@ -19,6 +19,7 @@
 - 可从 CLI 将本机文件离线导入 Codex。导入结果按记录列出，部分资料未保存时仍会报告已写入的账号，便于只重试失败项。 [#4201](https://github.com/jlcodes99/cockpit-tools/pull/4201) [#4148](https://github.com/jlcodes99/cockpit-tools/issues/4148)
 - WorkBuddy Code CN 登录失效后可在原账号上重新授权。登录时核对账号和企业身份，并保留已有的签到记录。 [#4217](https://github.com/jlcodes99/cockpit-tools/pull/4217)
 - 可在通用设置和 Codex 快捷设置中关闭每小时的订阅状态查询。停用 Codex 平台也会暂停查询。手动刷新和额度刷新设置保持独立。 [#4254](https://github.com/jlcodes99/cockpit-tools/issues/4254) [#4255](https://github.com/jlcodes99/cockpit-tools/pull/4255)
+- 工作台账号库默认优先显示当前账号，也可按平台、创建时间、最近使用或名称排序。本地账号库支持跨平台移动账号并记住顺序，筛选和翻页不会改变其他账号的位置。 [#4189](https://github.com/jlcodes99/cockpit-tools/issues/4189) [#4252](https://github.com/jlcodes99/cockpit-tools/pull/4252)
 
 ### 优化
 

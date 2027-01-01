@@ -10,6 +10,7 @@
     "modernSummary": "Pracovní plocha a vlastní zkratky"
   },
   "workspaceUi": {
+    "currentFirst": "Aktivní první",
     "frequent": "Často používané",
     "recent": "Nedávné",
     "currentPage": "Aktuální stránka",

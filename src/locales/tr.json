@@ -10,6 +10,7 @@
     "modernSummary": "Çalışma alanı ve özelleştirilebilir kısayollar"
   },
   "workspaceUi": {
+    "currentFirst": "Önce etkin olanlar",
     "frequent": "Sık kullanılanlar",
     "recent": "Son kullanılanlar",
     "currentPage": "Geçerli sayfa",

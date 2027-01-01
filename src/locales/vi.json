@@ -10,6 +10,7 @@
     "modernSummary": "Không gian làm việc và lối tắt tùy chỉnh"
   },
   "workspaceUi": {
+    "currentFirst": "Ưu tiên hiện tại",
     "frequent": "Thường dùng",
     "recent": "Gần đây",
     "currentPage": "Trang hiện tại",

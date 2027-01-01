@@ -10,6 +10,7 @@
     "modernSummary": "Area di lavoro e scorciatoie personalizzabili"
   },
   "workspaceUi": {
+    "currentFirst": "Prima gli attivi",
     "frequent": "Più usati",
     "recent": "Recenti",
     "currentPage": "Pagina attuale",

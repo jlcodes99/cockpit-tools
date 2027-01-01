@@ -10,6 +10,7 @@
     "modernSummary": "Workspace and customizable shortcuts"
   },
   "workspaceUi": {
+    "currentFirst": "Current first",
     "frequent": "Frequent",
     "recent": "Recent",
     "currentPage": "Current page",

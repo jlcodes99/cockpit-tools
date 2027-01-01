@@ -187,6 +187,11 @@ test('real dashboard renders cached rows before reads finish, with masked labels
   assert.match(freshHome, /workspace-flight-main/);
   assert.match(freshHome, /81<small>%/);
   assert.match(library, /workspace-library-tags/);
+  assert.match(library, /workspace-library-sort/);
+  hydrate({ 'agtools.privacy_mode_enabled': '1', [ui.WORKSPACE_ACCOUNT_SORT_KEY]: 'name' });
+  const sorted = dashboard();
+  assert.ok(sorted.includes(i18n.default.t('common.shared.sort.name')));
+  assert.doesNotMatch(sorted, /private-account-|private-other|private-tag|test-credential-not-for-display/);
   assert.doesNotMatch(freshHome + library, /private-account-|private-other|private-tag|test-credential-not-for-display|workspaceUi\./);
   hydrate({ 'agtools.privacy_mode_enabled': '0', 'agtools.v2_dashboard.accounts_page_size': '50' });
   const visible = dashboard();

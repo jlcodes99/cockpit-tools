@@ -10,6 +10,7 @@
     "modernSummary": "Área de trabalho com atalhos personalizáveis"
   },
   "workspaceUi": {
+    "currentFirst": "Atuais primeiro",
     "frequent": "Frequentes",
     "recent": "Recentes",
     "currentPage": "Página atual",

@@ -10,6 +10,7 @@
     "modernSummary": "Espacio de trabajo con accesos personalizables"
   },
   "workspaceUi": {
+    "currentFirst": "Actuales primero",
     "frequent": "Frecuentes",
     "recent": "Recientes",
     "currentPage": "Página actual",

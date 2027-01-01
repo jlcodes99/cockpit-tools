@@ -10,6 +10,7 @@
     "modernSummary": "Espace de travail et raccourcis personnalisables"
   },
   "workspaceUi": {
+    "currentFirst": "Actifs en premier",
     "frequent": "Fréquents",
     "recent": "Récents",
     "currentPage": "Page actuelle",

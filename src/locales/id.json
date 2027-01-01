@@ -10,6 +10,7 @@
     "modernSummary": "Ruang kerja dan pintasan yang bisa diatur"
   },
   "workspaceUi": {
+    "currentFirst": "Akun aktif dahulu",
     "frequent": "Sering digunakan",
     "recent": "Terakhir digunakan",
     "currentPage": "Halaman saat ini",

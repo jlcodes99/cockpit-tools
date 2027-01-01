@@ -10,6 +10,7 @@
     "modernSummary": "مساحة عمل واختصارات قابلة للتخصيص"
   },
   "workspaceUi": {
+    "currentFirst": "الحالي أولًا",
     "frequent": "الأكثر استخدامًا",
     "recent": "المستخدمة مؤخرًا",
     "currentPage": "الصفحة الحالية",

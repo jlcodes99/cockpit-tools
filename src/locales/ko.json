@@ -10,6 +10,7 @@
     "modernSummary": "작업 공간과 맞춤형 바로 가기"
   },
   "workspaceUi": {
+    "currentFirst": "현재 계정 우선",
     "frequent": "자주 사용",
     "recent": "최근 사용",
     "currentPage": "현재 페이지",
