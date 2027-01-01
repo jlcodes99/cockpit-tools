@@ -47,6 +47,7 @@ pub fn load_account(account_id: &str) -> Option<GitHubCopilotAccount> {
 }
 
 fn load_account_file(account_id: &str) -> Option<GitHubCopilotAccount> {
+    let account_id = crate::modules::account::validate_account_id(account_id).ok()?;
     let account_path = get_accounts_dir()
         .ok()
         .map(|dir| dir.join(format!("{}.json", account_id)))?;
@@ -58,7 +59,8 @@ fn load_account_file(account_id: &str) -> Option<GitHubCopilotAccount> {
 }
 
 fn save_account_file(account: &GitHubCopilotAccount) -> Result<(), String> {
-    let path = get_accounts_dir()?.join(format!("{}.json", account.id));
+    let account_id = crate::modules::account::validate_account_id(&account.id)?;
+    let path = get_accounts_dir()?.join(format!("{}.json", account_id));
     crate::modules::secure_account_storage::write_account_file(&path, "github_copilot", account)
         .map_err(|e| format!("保存账号失败: {}", e))
 }
@@ -327,6 +329,7 @@ pub async fn refresh_all_tokens(
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {
+    let account_id = crate::modules::account::validate_account_id(account_id)?;
     let _lock = GHCP_ACCOUNT_INDEX_LOCK
         .lock()
         .map_err(|_| "获取 GitHub Copilot 账号锁失败".to_string())?;
@@ -344,6 +347,7 @@ pub fn remove_account(account_id: &str) -> Result<(), String> {
 }
 
 pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
+    crate::modules::account::validate_account_ids(account_ids)?;
     for id in account_ids {
         remove_account(id)?;
     }

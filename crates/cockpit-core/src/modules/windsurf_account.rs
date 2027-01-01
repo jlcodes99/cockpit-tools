@@ -46,6 +46,7 @@ pub fn accounts_index_path_string() -> Result<String, String> {
 }
 
 pub fn load_account(account_id: &str) -> Option<WindsurfAccount> {
+    let account_id = crate::modules::account::validate_account_id(account_id).ok()?;
     let account_path = get_accounts_dir()
         .ok()
         .map(|dir| dir.join(format!("{}.json", account_id)))?;
@@ -58,7 +59,8 @@ pub fn load_account(account_id: &str) -> Option<WindsurfAccount> {
 include!("windsurf_account_identity.rs");
 
 fn save_account_file(account: &WindsurfAccount) -> Result<(), String> {
-    let path = get_accounts_dir()?.join(format!("{}.json", account.id));
+    let account_id = crate::modules::account::validate_account_id(&account.id)?;
+    let path = get_accounts_dir()?.join(format!("{}.json", account_id));
     crate::modules::secure_account_storage::write_account_file(&path, "windsurf", account)
         .map_err(|e| format!("保存账号失败: {}", e))
 }
@@ -77,6 +79,7 @@ fn save_account_file_indexed(account: &WindsurfAccount, index: &mut WindsurfAcco
 
 
 fn delete_account_file(account_id: &str) -> Result<(), String> {
+    let account_id = crate::modules::account::validate_account_id(account_id)?;
     let path = get_accounts_dir()?.join(format!("{}.json", account_id));
     if path.exists() {
         fs::remove_file(path).map_err(|e| format!("删除账号文件失败: {}", e))?;
@@ -821,6 +824,7 @@ pub async fn refresh_all_tokens() -> Result<Vec<(String, Result<WindsurfAccount,
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {
+    let account_id = crate::modules::account::validate_account_id(account_id)?;
     let _lock = WINDSURF_ACCOUNT_INDEX_LOCK
         .lock()
         .map_err(|_| "获取 Windsurf 账号锁失败".to_string())?;
@@ -835,6 +839,7 @@ pub fn remove_account(account_id: &str) -> Result<(), String> {
 }
 
 pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
+    crate::modules::account::validate_account_ids(account_ids)?;
     for id in account_ids {
         remove_account(id)?;
     }

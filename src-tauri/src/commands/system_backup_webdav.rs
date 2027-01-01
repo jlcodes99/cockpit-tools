@@ -126,13 +126,36 @@ fn sanitize_auto_backup_file_name(file_name: &str) -> Result<String, String> {
     if trimmed.is_empty() {
         return Err("备份文件名不能为空".to_string());
     }
-    if trimmed.contains('/') || trimmed.contains('\\') {
+    if trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.contains('\0')
+    {
         return Err("备份文件名不合法".to_string());
+    }
+    let mut components = std::path::Path::new(trimmed).components();
+    match (components.next(), components.next()) {
+        (Some(std::path::Component::Normal(_)), None) => {}
+        _ => return Err("备份文件名不合法".to_string()),
     }
     if !trimmed.ends_with(".json") && !trimmed.ends_with(".zip") {
         return Err("自动备份文件必须为 JSON 或 ZIP".to_string());
     }
     Ok(trimmed.to_string())
+}
+
+#[cfg(test)]
+mod backup_file_name_tests {
+    use super::sanitize_auto_backup_file_name;
+
+    #[test]
+    fn rejects_drive_relative_and_nested_backup_names() {
+        assert_eq!(sanitize_auto_backup_file_name("auto-backup.json").unwrap(), "auto-backup.json");
+        assert_eq!(sanitize_auto_backup_file_name("auto-backup.zip").unwrap(), "auto-backup.zip");
+        for bad in ["", "../backup.json", "sub/backup.json", "sub\\backup.json", "D:target.json", "a\0b.json", "backup.txt"] {
+            assert!(sanitize_auto_backup_file_name(bad).is_err(), "expected rejection for {bad:?}");
+        }
+    }
 }
 
 fn resolve_auto_backup_file_path(file_name: &str) -> Result<PathBuf, String> {
