@@ -1655,7 +1655,7 @@ async fn native_select_route_once<'a>(
         && request.target_account_id.is_none()
         && request.soft_preferred_account_id.is_none()
         && request.capability_fallback_from.is_none()
-        && request.auxiliary.is_none()
+        && request.auxiliary.as_deref().is_none_or(|op| op == "responses.websocket")
         && !confirmed_quota_failover
         && request.requires_permit
         && !native_api::execution::has_thread_choice())
