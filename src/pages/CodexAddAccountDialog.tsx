@@ -127,6 +127,29 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     opening?: "normal" | "incognito";
     error?: string;
   } | null>(null);
+  const [issuedBrowserLoginId, setIssuedBrowserLoginId] = useState<string | null>(null);
+  const [backgroundLoginId, setBackgroundLoginId] = useState<string | null>(null);
+  const loginId = oauthLoginIdRef.current;
+  const backgroundOAuth = showAddModal && addTab === "oauth" && backgroundLoginId !== null
+    && (loginId === backgroundLoginId || addStatus === "success");
+  const dialogVisible = showAddModal && !backgroundOAuth;
+  const canBackgroundOAuth = addTab === "oauth" && oauthMethod === "browser"
+    && loginId !== null && Boolean(oauthUrl) && !isOauthTimeoutState
+    && (issuedBrowserLoginId === loginId || oauthCompletingRef.current);
+  const trackBrowserLink = () => {
+    if (oauthLoginIdRef.current === loginId) setIssuedBrowserLoginId(loginId);
+  };
+  const issueBrowserLink = async (issue: () => Promise<boolean | undefined>) => {
+    if (await issue()) trackBrowserLink();
+  };
+  useEffect(() => {
+    if (!showAddModal || addTab !== "oauth") {
+      setBackgroundLoginId(null);
+      setIssuedBrowserLoginId(null);
+    } else if (loginId && backgroundLoginId && loginId !== backgroundLoginId) {
+      setBackgroundLoginId(null);
+    }
+  }, [showAddModal, addTab, loginId, backgroundLoginId]);
   const browserLoginModeTarget = browserModeDialog?.target;
   const openAuthorizationBrowser = async (opening: "normal" | "incognito") => {
     if (!browserModeDialog || browserModeDialog.opening) return;
@@ -134,6 +157,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     setBrowserModeDialog(attempt);
     try {
       await handleOpenAuthorizationBrowser(attempt.target, opening === "incognito", oauthSelectedBrowser.browser?.id);
+      if (attempt.target === "oauth") trackBrowserLink();
       setBrowserModeDialog((current) => current === attempt ? null : current);
     } catch (error) {
       const message = error instanceof Error ? error.message : t("common.shared.authorizationBrowser.launchFailed");
@@ -142,7 +166,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
   };
   useEffect(() => {
     if (
-      !showAddModal ||
+      !dialogVisible ||
       addTab !== "oauth" ||
       oauthProxyEnabled ||
       (browserLoginModeTarget === "oauth" && (!oauthUrl || isOauthTimeoutState)) ||
@@ -151,7 +175,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
       setBrowserModeDialog(null);
     }
   }, [
-    showAddModal,
+    dialogVisible,
     addTab,
     oauthProxyEnabled,
     browserLoginModeTarget,
@@ -160,12 +184,12 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     deviceAuthInfo?.verificationUrl,
   ]);
   useEffect(() => {
-    if (!showAddModal || addStatus !== "error" || !addMessage) return;
+    if (!dialogVisible || addStatus !== "error" || !addMessage) return;
     const frame = window.requestAnimationFrame(() => {
       if (addStatusRef.current) scrollElementIntoView(addStatusRef.current, { block: "end" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [showAddModal, addStatus, addMessage]);
+  }, [dialogVisible, addStatus, addMessage]);
   useEffect(() => {
     if (oauthCallbackError) oauthCallbackInputRef.current?.focus();
   }, [oauthCallbackError]);
@@ -177,19 +201,46 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
   // Keyboard dismissal and the header button must run the same cleanup, including temporary profiles.
   const closeDialog = () => {
     if (importing || tempLoginCancelling) return;
+    if (canBackgroundOAuth) {
+      setBackgroundLoginId(loginId);
+      return;
+    }
     if (tempLoginRunning) void handleCancelCodexTempLogin();
     closeCodexAddModal();
   };
-  const pickingInstance = Boolean(showAddModal && localImportInstances);
-  const pickingBrowser = Boolean(showAddModal && browserLoginModeTarget);
-  useModalScrollLock(Boolean(showAddModal));
-  useModalFocusTrap(addDialogRef, Boolean(showAddModal), true, !pickingInstance && !pickingBrowser);
-  useEscCloseTopmost(Boolean(showAddModal) && !pickingInstance && !pickingBrowser, closeDialog, addDialogRef);
+  const pickingInstance = Boolean(dialogVisible && localImportInstances);
+  const pickingBrowser = Boolean(dialogVisible && browserLoginModeTarget);
+  useModalScrollLock(dialogVisible);
+  useModalFocusTrap(addDialogRef, dialogVisible, true, !pickingInstance && !pickingBrowser);
+  useEscCloseTopmost(dialogVisible && !pickingInstance && !pickingBrowser, closeDialog, addDialogRef);
   useModalFocusTrap(instancePickerDialogRef, pickingInstance);
   useEscCloseTopmost(pickingInstance && !localImportBusy, handleCloseLocalImportInstancePicker, instancePickerDialogRef);
   useModalFocusTrap(browserModeDialogRef, pickingBrowser);
   useEscCloseTopmost(pickingBrowser, () => setBrowserModeDialog(null), browserModeDialogRef);
-  return showAddModal &&
+  if (backgroundOAuth) {
+    return createPortal(
+      <div className="codex-oauth-background">
+        <span role="status">
+          {addMessage || t(isOauthTimeoutState
+            ? "codex.oauth.browserMode.sessionInvalid"
+            : "common.shared.oauth.waiting")}
+        </span>
+        {addStatus !== "success" && (
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBackgroundLoginId(null)}>
+              {t("common.detail")}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={addStatus === "loading" || importing}
+              onClick={() => { setBackgroundLoginId(null); closeCodexAddModal(); }}>
+              {t("common.cancel")}
+            </button>
+          </>
+        )}
+      </div>,
+      document.body,
+    );
+  }
+  return dialogVisible &&
             createPortal(
               <>
                 <div className="modal-overlay codex-account-dialog-overlay">
@@ -206,7 +257,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                       className="modal-close"
                       type="button" onClick={closeDialog}
                       disabled={importing || tempLoginCancelling}
-                      aria-label={t("common.close", "关闭")}
+                      aria-label={canBackgroundOAuth ? t("codex.oauth.runInBackground") : t("common.close", "关闭")}
                     >
                       <X />
                     </button>
@@ -778,15 +829,18 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                     aria-label={t("accounts.oauth.linkLabel")}
                                     value={oauthUrl}
                                     readOnly
+                                    onCopy={trackBrowserLink}
                                   />
-                                  <OAuthCopyButton item="link" copied={oauthUrlCopied} onCopy={handleCopyOauthUrl} />
+                                  <OAuthCopyButton item="link" copied={oauthUrlCopied}
+                                    onCopy={() => void issueBrowserLink(handleCopyOauthUrl)} />
                                 </div>
                               </div>}
                               {isOauthTimeoutState || oauthProxyEnabled ? (
                                 <button
                                   type="button"
                                   className="btn btn-primary btn-full"
-                                  onClick={isOauthTimeoutState ? handleRetryOauthAfterTimeout : handleOpenOauthUrl}
+                                  onClick={isOauthTimeoutState ? handleRetryOauthAfterTimeout
+                                    : () => void issueBrowserLink(handleOpenOauthUrl)}
                                 >
                                   {isOauthTimeoutState ? <RefreshCw size={16} /> : <Globe size={16} />}
                                   {isOauthTimeoutState
@@ -801,7 +855,9 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                   remember={oauthSelectedBrowser.remember}
                                   onSelect={oauthSelectedBrowser.select}
                                   onRemember={oauthSelectedBrowser.setRemember}
-                                  onOpenAuthorization={() => void oauthSelectedBrowser.open(oauthSelectedBrowser.browser?.id ?? null)}
+                                  onOpenAuthorization={() => void issueBrowserLink(
+                                    () => oauthSelectedBrowser.open(oauthSelectedBrowser.browser?.id ?? null),
+                                  )}
                                 />
                               )}
                               {oauthSelectedBrowser.error && !oauthProxyEnabled &&
@@ -810,9 +866,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-full"
-                                  onClick={() =>
-                                    void handleOpenOauthIncognitoWindow()
-                                  }
+                                  onClick={() => void issueBrowserLink(handleOpenOauthIncognitoWindow)}
                                 >
                                   <ShieldCheck size={16} />
                                   {t(
@@ -826,12 +880,14 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                   type="button"
                                   className="btn btn-secondary btn-full"
                                   onClick={() => {
-                                    void handleOpenAuthorizationBrowser("oauth", true).catch((error: unknown) => {
-                                      setBrowserModeDialog({
-                                        target: "oauth",
-                                        error: error instanceof Error ? error.message : t("common.shared.authorizationBrowser.launchFailed"),
+                                    void handleOpenAuthorizationBrowser("oauth", true)
+                                      .then(trackBrowserLink)
+                                      .catch((error: unknown) => {
+                                        setBrowserModeDialog({
+                                          target: "oauth",
+                                          error: error instanceof Error ? error.message : t("common.shared.authorizationBrowser.launchFailed"),
+                                        });
                                       });
-                                    });
                                   }}
                                 >
                                   <ShieldCheck size={16} />

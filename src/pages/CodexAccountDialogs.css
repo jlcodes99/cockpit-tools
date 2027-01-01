@@ -257,3 +257,26 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.codex-oauth-background {
+  position: fixed;
+  inset-inline-start: 24px;
+  bottom: 24px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: min(460px, calc(100vw - 48px));
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+
+.codex-oauth-background > [role="status"] {
+  flex: 1 1 12em;
+  overflow-wrap: anywhere;
+}
