@@ -5,11 +5,14 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const DEFAULT_INPUTS = [
-  'src-tauri/target/release/bundle',
+  path.join(process.env.CARGO_TARGET_DIR || 'target', 'release', 'bundle'),
   'dist',
 ];
 const DEFAULT_OUTPUT = 'release-artifacts/SHA256SUMS.txt';
 const DEFAULT_EXTENSIONS = new Set([
+  '.appimage',
+  '.deb',
+  '.rpm',
   '.exe',
   '.msi',
   '.zip',
