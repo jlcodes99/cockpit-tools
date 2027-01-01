@@ -4,6 +4,7 @@ use crate::models::codex_local_access::{CodexAffinitySource, CodexSessionAffinit
 
 struct NativeSoftBinding {
     id: uuid::Uuid,
+    group: uuid::Uuid,
     account: String,
     at: i64,
 }
@@ -13,26 +14,56 @@ struct NativeSoftBindings {
     epoch: u64,
     entries: HashMap<Arc<str>, NativeSoftBinding>,
     by_id: HashMap<uuid::Uuid, Arc<str>>,
+    by_group: HashMap<uuid::Uuid, HashSet<Arc<str>>>,
+    live_sessions: HashMap<String, usize>,
     order: std::collections::BTreeSet<(i64, Arc<str>)>,
 }
 
 impl NativeSoftBindings {
+    fn detach_from_group(&mut self, group: uuid::Uuid, key: &str, account: &str) {
+        let empty = if let Some(members) = self.by_group.get_mut(&group) {
+            members.remove(key);
+            members.is_empty()
+        } else {
+            false
+        };
+        if empty {
+            self.by_group.remove(&group);
+            if let Some(count) = self.live_sessions.get_mut(account) {
+                *count -= 1;
+                if *count == 0 {
+                    self.live_sessions.remove(account);
+                }
+            }
+        }
+    }
+
+    fn remove_group(&mut self, group: uuid::Uuid) {
+        if let Some(members) = self.by_group.get(&group).cloned() {
+            for key in members {
+                self.remove(&key);
+            }
+        }
+    }
+
     fn remove(&mut self, key: &str) {
         if let Some((key, old)) = self.entries.remove_entry(key) {
-            self.order.remove(&(old.at, key));
+            self.order.remove(&(old.at, key.clone()));
             self.by_id.remove(&old.id);
+            self.detach_from_group(old.group, key.as_ref(), &old.account);
         }
     }
 
     fn remove_accounts(&mut self, accounts: &HashSet<String>) {
-        self.entries.retain(|key, entry| {
-            if !accounts.contains(&entry.account) {
-                return true;
-            }
-            self.order.remove(&(entry.at, key.clone()));
-            self.by_id.remove(&entry.id);
-            false
-        });
+        let doomed: Vec<Arc<str>> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| accounts.contains(&entry.account))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in doomed {
+            self.remove(key.as_ref());
+        }
     }
 
     fn touch(&mut self, key: &str, at: i64) {
@@ -48,6 +79,8 @@ impl NativeSoftBindings {
         if self.epoch != epoch || !enabled {
             self.entries.clear();
             self.by_id.clear();
+            self.by_group.clear();
+            self.live_sessions.clear();
             self.order.clear();
             self.epoch = epoch;
             return;
@@ -61,32 +94,63 @@ impl NativeSoftBindings {
         }
     }
 
+    #[cfg(test)]
     fn bind(&mut self, key: String, account: &str, at: i64) -> uuid::Uuid {
-        if let Some(entry) = self
+        self.bind_with_group(key, account, at, None).0
+    }
+
+    fn bind_with_group(
+        &mut self,
+        key: String,
+        account: &str,
+        at: i64,
+        group: Option<uuid::Uuid>,
+    ) -> (uuid::Uuid, uuid::Uuid) {
+        let existing = self
             .entries
             .get(key.as_str())
             .filter(|v| v.account == account)
-        {
-            let id = entry.id;
+            .map(|v| (v.id, v.group));
+        if let Some((id, old_group)) = existing {
+            let resolved_group = group.unwrap_or(old_group);
+            if resolved_group != old_group {
+                let key_arc = self.by_id[&id].clone();
+                if let Some(entry) = self.entries.get_mut(key.as_str()) {
+                    entry.group = resolved_group;
+                }
+                self.detach_from_group(old_group, key_arc.as_ref(), account);
+                self.by_group
+                    .entry(resolved_group)
+                    .or_default()
+                    .insert(key_arc);
+            }
             self.touch(&key, at);
-            return id;
+            return (id, resolved_group);
         }
         self.remove(&key);
         let key: Arc<str> = key.into();
         let id = uuid::Uuid::new_v4();
+        let resolved_group = group.unwrap_or(id);
         self.entries.insert(
             key.clone(),
             NativeSoftBinding {
                 id,
+                group: resolved_group,
                 account: account.into(),
                 at,
             },
         );
         self.by_id.insert(id, key.clone());
+        let members = self.by_group.entry(resolved_group).or_default();
+        if members.is_empty() {
+            *self.live_sessions.entry(account.to_owned()).or_default() += 1;
+        }
+        members.insert(key.clone());
         self.order.insert((at, key));
-        id
+        (id, resolved_group)
     }
 
+    #[cfg(test)]
     fn publish(
         &mut self,
         host: &NativeHostBridge,
@@ -95,11 +159,58 @@ impl NativeSoftBindings {
         source: CodexAffinitySource,
         at: i64,
     ) -> Option<CodexSessionAffinity> {
+        self.publish_scoped(host, keys, None, account, source, at)
+    }
+
+    fn publish_scoped(
+        &mut self,
+        host: &NativeHostBridge,
+        mut keys: Vec<String>,
+        parent_key: Option<&str>,
+        account: &str,
+        source: CodexAffinitySource,
+        at: i64,
+    ) -> Option<CodexSessionAffinity> {
+        // Never allow a child lacking a distinct thread ID to overwrite or
+        // invalidate its parent's logical session group.
+        let parent_group = parent_key
+            .and_then(|pk| self.entries.get(pk))
+            .map(|entry| entry.group);
+        if let Some(pg) = parent_group {
+            keys.retain(|key| self.entries.get(key.as_str()).map(|e| e.group) != Some(pg));
+            if keys.is_empty() {
+                return None;
+            }
+        }
+        // When a single alias switches accounts, invalidate sibling aliases of
+        // its previous logical group in O(K) so one session cannot remain
+        // counted on two accounts or bounce back via a stale sibling key.
+        let switched_groups: HashSet<uuid::Uuid> = keys
+            .iter()
+            .filter_map(|key| {
+                self.entries
+                    .get(key.as_str())
+                    .filter(|entry| entry.account != account)
+                    .map(|entry| entry.group)
+            })
+            .filter(|group| Some(*group) != parent_group)
+            .collect();
+        for group in switched_groups {
+            self.remove_group(group);
+        }
         // native_soft_binding_ids supplies just the local session/thread pair;
         // a parent's preference is never published or released by its child.
+        let existing_group = keys.iter().find_map(|key| {
+            self.entries
+                .get(key.as_str())
+                .filter(|entry| entry.account == account)
+                .map(|entry| entry.group)
+        });
         let mut keys = keys.into_iter();
-        let binding = self.bind(keys.next()?, account, at);
-        let alias = keys.next().map(|key| self.bind(key, account, at));
+        let (binding, group) = self.bind_with_group(keys.next()?, account, at, existing_group);
+        let alias = keys
+            .next()
+            .map(|key| self.bind_with_group(key, account, at, Some(group)).0);
         while self.entries.len() > NATIVE_SOFT_BINDING_LIMIT {
             let Some((_, key)) = self.order.first().cloned() else {
                 break;
@@ -113,6 +224,33 @@ impl NativeSoftBindings {
             alias,
             active: None,
         })
+    }
+
+    fn commit_publish_if_current(
+        &mut self,
+        host: &NativeHostBridge,
+        keys: Vec<String>,
+        expected_ids: &[Option<uuid::Uuid>],
+        parent_key: Option<&str>,
+        account: &str,
+        source: CodexAffinitySource,
+        at: i64,
+    ) -> Option<CodexSessionAffinity> {
+        // Reject late commits when another request concurrently invalidated,
+        // manually released, or switched any of these keys to another account.
+        let stale = keys
+            .iter()
+            .zip(expected_ids.iter())
+            .any(|(key, expected_id)| match (expected_id, self.entries.get(key.as_str())) {
+                (Some(_), None) => true,
+                (Some(old_id), Some(entry)) => entry.id != *old_id,
+                (None, Some(entry)) => entry.account != account,
+                (None, None) => false,
+            });
+        if stale {
+            return None;
+        }
+        self.publish_scoped(host, keys, parent_key, account, source, at)
     }
 
     fn matching_keys(

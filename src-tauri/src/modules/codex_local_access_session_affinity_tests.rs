@@ -578,3 +578,112 @@ async fn late_failure_cannot_release_a_new_binding_to_the_same_account() {
         .await
         .unwrap();
 }
+
+fn equal_plus_pool(
+    quotas: &[(&str, i32, i32)],
+    strategy: CodexLocalAccessRoutingStrategy,
+    max_concurrency: u16,
+) -> (
+    tempfile::TempDir,
+    NativeHostBridge,
+    native_contract::RouteRequest,
+) {
+    let (root, mut host, mut request) = fixture(None);
+    let template = host.account_overrides["pool-a"].clone();
+    host.account_overrides.clear();
+    let mut ids = Vec::with_capacity(quotas.len());
+    for &(id, hourly, weekly) in quotas {
+        let mut account = template.clone();
+        account.id = id.into();
+        account.email = format!("{id}@example.invalid");
+        account.plan_type = Some("plus".into());
+        let quota = account.quota.as_mut().unwrap();
+        quota.hourly_percentage = hourly;
+        quota.weekly_percentage = weekly;
+        quota.hourly_reset_time = Some(chrono::Utc::now().timestamp() + 3600);
+        quota.weekly_reset_time = Some(chrono::Utc::now().timestamp() + 86400);
+        ids.push(id.to_string());
+        host.account_overrides.insert(id.into(), account);
+    }
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.account_ids = ids;
+    collection.routing_strategy = strategy;
+    collection.session_affinity = true;
+    collection.session_affinity_ttl_ms = 4 * 60 * 60 * 1000;
+    collection.max_account_concurrency = max_concurrency;
+    collection.account_concurrency_wait_ms = 0;
+    host.session_affinity_enabled.store(true, Ordering::Release);
+    request.preferred_account_id = None;
+    request.requires_permit = true;
+    (root, host, request)
+}
+
+#[tokio::test]
+async fn cold_session_balance_uses_equal_ranks_without_moving_parent_or_warm_routes() {
+    let (_root, host, mut request) = equal_plus_pool(
+        &[("a", 98, 98), ("b", 98, 98), ("lower", 80, 80)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst, 1,
+    );
+    let active = native_soft_binding_key(&caller().id, &request.model, "active");
+    host.bindings.lock().await.publish(
+        &host, vec![active], "a", CodexAffinitySource::Assigned, now_ms()
+    );
+    request.session_id = Some("new".into());
+    request.thread_id = Some("new-thread".into());
+    let selected = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(selected.account_id, "b");
+    drop(selected);
+    let warm = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(warm.account_id, "b");
+    assert_eq!(warm.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+    drop(warm);
+    request.session_id = Some("child".into());
+    request.thread_id = Some("child".into());
+    request.parent_thread_id = Some("active".into());
+    let child = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(child.account_id, "a");
+    assert_eq!(child.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    drop(child);
+    request.preferred_account_id = Some("lower".into());
+    let pinned = native_contract::Host::route(&host, &caller(), request).await.unwrap();
+    assert_eq!(pinned.account_id, "lower");
+}
+
+#[tokio::test]
+async fn cold_session_balance_does_not_override_a_higher_quota_or_other_policy() {
+    for (strategy, second) in [
+        (CodexLocalAccessRoutingStrategy::QuotaHighFirst, 97),
+        (CodexLocalAccessRoutingStrategy::PlanHighFirst, 98),
+    ] {
+        let (_root, host, request) = equal_plus_pool(
+            &[("a", 98, 98), ("b", second, second)], strategy, 1,
+        );
+        host.bindings.lock().await.publish(
+            &host, vec!["active".into()], "a", CodexAffinitySource::Assigned, now_ms()
+        );
+        let selected = native_contract::Host::route(&host, &caller(), request).await.unwrap();
+        assert_eq!(selected.account_id, "a");
+    }
+}
+
+#[tokio::test]
+async fn session_load_counts_aliases_once_and_drops_switched_or_expired_groups() {
+    let host = enabled_host();
+    let mut bindings = host.bindings.lock().await;
+    let trace = bindings.publish(
+        &host, vec!["session".into(), "thread".into()], "a",
+        CodexAffinitySource::Assigned, now_ms(),
+    ).unwrap();
+    assert_eq!(bindings.live_sessions["a"], 1);
+    bindings.publish(&host, vec!["thread".into()], "b",
+        CodexAffinitySource::Assigned, now_ms());
+    assert!(!bindings.entries.contains_key("session"));
+    assert!(!bindings.live_sessions.contains_key("a"));
+    assert_eq!(bindings.live_sessions["b"], 1);
+    assert!(bindings.commit_publish_if_current(
+        &host, vec!["session".into()], &[Some(trace.binding)], None,
+        "a", CodexAffinitySource::Assigned, now_ms(),
+    ).is_none());
+    bindings.prune(0, true, 0);
+    assert!(bindings.live_sessions.is_empty() && bindings.by_group.is_empty());
+}

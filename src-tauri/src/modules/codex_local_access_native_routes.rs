@@ -1530,7 +1530,7 @@ async fn native_select_route_once<'a>(
         route_now_secs,
         route_now_ms,
     );
-    if !soft_fallback {
+    let ranks = if !soft_fallback {
         native_sort_accounts_scoped_with_quotas(
             host,
             &mut accounts,
@@ -1540,11 +1540,16 @@ async fn native_select_route_once<'a>(
             &effective_quotas,
             route_now_secs,
             route_now_ms,
-        );
-    }
+        )
+    } else {
+        HashMap::new()
+    };
     let search = request.auxiliary.as_deref() == Some("search");
+    let mut leading_transport = accounts.len();
     if !soft_fallback && (search || plan.automatic) {
         // Prefer the native transport within each configured account priority.
+        let first_priority = ranks[&accounts[0].id].0;
+        let mut native_in_tier = 0;
         accounts.sort_by_cached_key(|account| {
             let priority = account_usage_priority(native_account_routing_rule(account, &collection));
             let relay = if search {
@@ -1554,9 +1559,25 @@ async fn native_select_route_once<'a>(
                     native_automatic_upstream_models(&collection, account)
                 }) && !codex_account::is_grok_upstream_provider(account)
             };
+            if !relay && std::cmp::Reverse(priority) == first_priority {
+                native_in_tier += 1;
+            }
             (std::cmp::Reverse(priority), relay)
         });
+        if native_in_tier > 0 {
+            leading_transport = native_in_tier;
+        }
     }
+    // Compare only ties in the existing ordering, using its exact snapshot.
+    let equal_leaders = if !soft_fallback && collection.session_affinity
+        && collection.routing_strategy == CodexLocalAccessRoutingStrategy::QuotaHighFirst
+    {
+        let first = ranks[&accounts[0].id];
+        accounts[..leading_transport].iter()
+            .take_while(|a| (first.2).0 <= 0 && ranks[&a.id] == first)
+            .count()
+    } else { 0 };
+    drop(ranks);
     if !soft_fallback && !plan.provider && request.model == "gpt-6.3-astra"
         && request.preferred_account_id.is_none() && request.target_account_id.is_none()
         && request.soft_preferred_account_id.is_none()
@@ -1612,6 +1633,9 @@ async fn native_select_route_once<'a>(
         affinity_enabled,
         collection.session_affinity_ttl_ms.max(60_000),
     );
+    let binding_snapshot: Vec<_> = binding_keys.iter()
+        .map(|id| bindings.entries.get(id.as_str()).map(|entry| entry.id))
+        .collect();
     let mut from_parent = false;
     let preferred = request.preferred_account_id.clone().or_else(|| {
         binding_keys.iter().chain(parent_key.iter()).find_map(|key| {
@@ -1620,6 +1644,28 @@ async fn native_select_route_once<'a>(
             Some(entry.account.clone())
         })
     });
+    // A parent, explicit selection, fallback or transport preference must
+    // keep its existing ordering. Only independent new sessions break ties.
+    let cold_load = (equal_leaders > 1
+        && affinity_enabled
+        && !binding_keys.is_empty()
+        && preferred.is_none()
+        && parent_key.is_none()
+        && request.parent_thread_id.is_none()
+        && request.target_account_id.is_none()
+        && request.soft_preferred_account_id.is_none()
+        && request.capability_fallback_from.is_none()
+        && request.auxiliary.is_none()
+        && !confirmed_quota_failover
+        && request.requires_permit
+        && !native_api::execution::has_thread_choice())
+        .then(|| accounts[..equal_leaders].iter().map(|account| {
+            (account.id.clone(), bindings.live_sessions.get(&account.id).copied().unwrap_or(0))
+        }).collect::<HashMap<_, _>>());
+    drop(bindings);
+    if let Some(load) = cold_load {
+        accounts[..equal_leaders].sort_by_key(|account| load[&account.id]);
+    }
     if let Some(preferred) = preferred.as_ref() {
         if let Some(position) = accounts.iter().position(|account| &account.id == preferred) {
             // A hard opaque/recovery pin overrides scheduling. A soft cached
@@ -1641,7 +1687,6 @@ async fn native_select_route_once<'a>(
     if request.preferred_account_id.is_some() {
         accounts.truncate(1);
     }
-    drop(bindings);
     let admission_deadline = Instant::now() + native_account_concurrency_wait(&collection);
     let mut admission_settings = None;
     let mut use_affinity = soft_affinity_selected;
@@ -1922,7 +1967,10 @@ async fn native_select_route_once<'a>(
         if publish && host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
             let mut bindings = host.bindings.lock().await;
             if host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
-                return bindings.publish(host, binding_keys, &account_id, source, now_ms());
+                return bindings.commit_publish_if_current(
+                    host, binding_keys, &binding_snapshot, parent_key.as_deref(),
+                    &account_id, source, now_ms(),
+                );
             }
         }
         None

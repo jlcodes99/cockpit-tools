@@ -121,7 +121,7 @@ fn native_sort_accounts_scoped_with_quotas(
     effective_quotas: &HashMap<String, EffectiveAccountQuota>,
     now: i64,
     now_ms: i64,
-) {
+) -> HashMap<String, NativeAccountRank> {
     // Capture every account's rank once from the immutable quota snapshot so
     // concurrent header observations cannot mutate sort keys mid-comparison.
     let ranks: HashMap<String, NativeAccountRank> = accounts
@@ -161,6 +161,7 @@ fn native_sort_accounts_scoped_with_quotas(
             })
         },
     );
+    ranks
 }
 
 // Only permute the slots of an exact (automatic rank, normalized plan) tie.
