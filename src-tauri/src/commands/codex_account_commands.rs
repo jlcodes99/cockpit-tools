@@ -1571,6 +1571,12 @@ fn emit_codex_switch_error(
     let _ = app.emit("codex:switch-progress", payload);
 }
 
+fn should_prepare_desktop_state_after_switch(desktop: bool) -> bool {
+    // Account-scoped local groups must be restored before the launch path too;
+    // that path can otherwise initialize the renderer while its target is empty.
+    desktop
+}
+
 #[test]
 fn manual_launch_override_precedes_saved_preference() {
     let cases = [
@@ -1595,6 +1601,13 @@ fn manual_launch_override_precedes_saved_preference() {
         assert_eq!(plan.expected_auto_desktop_pids(), None);
         assert_eq!(plan.retry_launch_after_switch(), None);
     }
+}
+
+#[test]
+fn desktop_state_is_prepared_before_switch_and_launch() {
+    // This gate runs after credentials commit and before either return or launch.
+    assert!(should_prepare_desktop_state_after_switch(true));
+    assert!(!should_prepare_desktop_state_after_switch(false));
 }
 
 #[test]
@@ -2182,7 +2195,7 @@ async fn switch_codex_account_internal(
     logger::log_info(&format!(
         "已同步更新 Codex 默认实例绑定账号: {}", default_bind_account_id
     ));
-    let project_state_deferred = !launch_after_switch && desktop
+    let project_state_deferred = should_prepare_desktop_state_after_switch(desktop)
         && crate::commands::codex_instance::profile_switch::prepare_desktop_state_after_switch(
             crate::commands::codex_instance::DEFAULT_INSTANCE_ID.to_string(),
             codex_home,
