@@ -108,3 +108,83 @@ test('a platform with no saved rows does not interrupt the other adapters or cou
   assert.equal(result.account_result?.platform_success_count, 2);
   assert.match(result.account_result?.details.find((row) => row.platform === 'antigravity')?.error ?? '', /revoked/);
 });
+
+test('transfer import deduplicates legacy Antigravity and Trae alias sections', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const calls: string[] = [];
+  const traeAccount = { id: 'trae_1', email: 't@example.invalid', trae_auth_raw: {} };
+  mockIPC((command) => {
+    calls.push(command);
+    if (command === 'import_from_json') return { imported: [{ id: 'ag' }], failed: [] };
+    if (command === 'import_trae_from_json') return [{ id: 'trae_1' }];
+    throw new Error('unexpected command: ' + command);
+  });
+  const dupBundle = {
+    schema: ACCOUNT_TRANSFER_SCHEMA,
+    version: ACCOUNT_TRANSFER_VERSION,
+    platforms: {
+      antigravity: { account_count: 1, exported_data: [antigravity[0]] },
+      antigravity_ide: { account_count: 1, exported_data: [antigravity[0]] },
+      trae: { account_count: 1, exported_data: [traeAccount] },
+      trae_solo: { account_count: 1, exported_data: [traeAccount] },
+      trae_cn: { account_count: 1, exported_data: [traeAccount] },
+      trae_solo_cn: { account_count: 1, exported_data: [traeAccount] },
+    },
+  };
+  const result = await importDataTransferJson(JSON.stringify(dupBundle), settings);
+  assert.equal(calls.filter((c) => c === 'import_from_json').length, 1);
+  assert.equal(calls.filter((c) => c === 'import_trae_from_json').length, 1);
+  assert.equal(result.imported_account_count, 2);
+});
+
+test('legacy single-platform Zed wrapper JSON and workbuddy.ai domain are detected properly', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const calls: string[] = [];
+  mockIPC((command) => {
+    calls.push(command);
+    if (command === 'import_zed_from_json') return [{ id: 'zed_1' }];
+    if (command === 'import_workbuddy_ai_from_json') return [{ id: 'wb_ai_1' }];
+    throw new Error('unexpected command: ' + command);
+  });
+  const zedExport = {
+    version: '1.0',
+    current_account_id: 'zed_1',
+    accounts: [{ id: 'zed_1', user_raw: {}, github_login: 'alice' }],
+  };
+  const zedResult = await importDataTransferJson(JSON.stringify(zedExport), settings);
+  assert.equal(zedResult.imported_account_count, 1);
+  assert.deepEqual(calls, ['import_zed_from_json']);
+
+  const workbuddyAiExport = [{ id: 'legacy_1', uid: 'u1', domain: 'https://www.workbuddy.ai' }];
+  const wbResult = await importDataTransferJson(JSON.stringify(workbuddyAiExport), settings);
+  assert.equal(wbResult.imported_account_count, 1);
+  assert.equal(calls[1], 'import_workbuddy_ai_from_json');
+});
+
+test('legacy alias import keeps distinct records and ignores object key order', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const first = { email: 'one@example.invalid', token: { kind: 'a', extra: 3 } };
+  const next = { email: 'two@example.invalid' };
+  const seen: unknown[] = [];
+  mockIPC((command, args) => {
+    assert.equal(command, 'import_from_json');
+    const items = JSON.parse((args as {jsonContent: string}).jsonContent);
+    seen.push(items);
+    return { imported: items, failed: [] };
+  });
+  for (const alias of [
+    { accounts: [{ token: { extra: 3, kind: 'a' }, email: first.email }, next] },
+    [{ token: { extra: 3, kind: 'a' }, email: first.email }, next],
+    next,
+  ]) {
+    const result = await importDataTransferJson(JSON.stringify({
+      ...bundle,
+      platforms: { antigravity: [first], antigravity_ide: alias },
+    }), settings);
+    assert.deepEqual(seen[seen.length - 1], [first, next]);
+    assert.equal(result.imported_account_count, 2);
+  }
+});

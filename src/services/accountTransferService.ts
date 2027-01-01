@@ -158,6 +158,18 @@ const PLATFORM_ADAPTERS: Partial<Record<PlatformId, TransferAdapter>> = {
 export const ACCOUNT_TRANSFER_SCHEMA = 'cockpit-tools.account-transfer';
 export const ACCOUNT_TRANSFER_VERSION = 1;
 
+// These platform IDs share the same underlying account store and transfer adapter.
+const TRANSFER_ALIAS_TO_CANONICAL: Partial<Record<PlatformId, PlatformId>> = {
+  antigravity_ide: 'antigravity',
+  trae_solo: 'trae',
+  trae_cn: 'trae',
+  trae_solo_cn: 'trae',
+};
+
+const CANONICAL_TRANSFER_PLATFORM_IDS: PlatformId[] = ALL_PLATFORM_IDS.filter(
+  (platform) => !(platform in TRANSFER_ALIAS_TO_CANONICAL),
+);
+
 export interface AccountTransferPlatformPayload {
   account_count: number;
   exported_data: unknown;
@@ -319,9 +331,27 @@ async function exportPlatformPayload(
   };
 }
 
+function transferRows(payload: AccountTransferPlatformPayload): unknown[] {
+  const data = payload.exported_data;
+  if (data == null) return [];
+  if (Array.isArray(data)) return data;
+  if (isRecord(data) && Array.isArray(data.accounts)) return data.accounts;
+  return [data];
+}
+
+// Legacy sections may hold the same record with a different key order. Keep
+// distinct records for the platform importer to resolve by its own identity rules.
+function transferRowKey(row: unknown): string {
+  return JSON.stringify(row, (_, value: unknown) =>
+    isRecord(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value,
+  );
+}
+
 export async function buildAccountTransferBundle(purpose: 'transfer' | 'backup' = 'transfer'): Promise<AccountTransferBundle> {
   const entries: Array<readonly [PlatformId, AccountTransferPlatformPayload]> = [];
-  for (const platform of ALL_PLATFORM_IDS) {
+  for (const platform of CANONICAL_TRANSFER_PLATFORM_IDS) {
     const payload = await exportPlatformPayload(platform, purpose);
     entries.push([platform, payload] as const);
   }
@@ -341,7 +371,7 @@ export async function buildAccountTransferBundle(purpose: 'transfer' | 'backup' 
     version: ACCOUNT_TRANSFER_VERSION,
     exported_at: new Date().toISOString(),
     summary: {
-      platform_count: ALL_PLATFORM_IDS.length,
+      platform_count: CANONICAL_TRANSFER_PLATFORM_IDS.length,
       account_count: accountCount,
     },
     platforms,
@@ -377,7 +407,7 @@ function parseAccountTransferBundle(jsonContent: string): Record<PlatformId, Acc
     AccountTransferPlatformPayload
   >;
 
-  for (const platform of ALL_PLATFORM_IDS) {
+  for (const platform of CANONICAL_TRANSFER_PLATFORM_IDS) {
     const resolved = resolvePlatformPayload(rawPlatforms[platform]);
     platforms[platform] =
       resolved ??
@@ -385,6 +415,25 @@ function parseAccountTransferBundle(jsonContent: string): Record<PlatformId, Acc
         account_count: 0,
         exported_data: [],
       } as AccountTransferPlatformPayload);
+  }
+
+  // Deduplicate legacy alias sections (e.g. antigravity_ide, trae_solo/cn/solo_cn)
+  // into their canonical store slot instead of importing the same store multiple times.
+  for (const [alias, canonical] of Object.entries(TRANSFER_ALIAS_TO_CANONICAL) as Array<
+    [PlatformId, PlatformId]
+  >) {
+    const resolvedAlias = resolvePlatformPayload(rawPlatforms[alias]);
+    if (!resolvedAlias) continue;
+    const aliasRows = transferRows(resolvedAlias);
+    if (!aliasRows.length) continue;
+    const seen = new Set<string>();
+    const merged = [...transferRows(platforms[canonical]), ...aliasRows].filter((row) => {
+      const key = transferRowKey(row);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    platforms[canonical] = { account_count: merged.length, exported_data: merged };
   }
 
   return platforms;
@@ -422,7 +471,7 @@ export async function importAllAccountsFromTransferJson(
 ): Promise<AccountTransferImportResult> {
   const { onProgress } = options;
   const platforms = parseAccountTransferBundle(jsonContent);
-  const progressDetails: AccountTransferImportProgressDetail[] = ALL_PLATFORM_IDS.map((platform) => {
+  const progressDetails: AccountTransferImportProgressDetail[] = CANONICAL_TRANSFER_PLATFORM_IDS.map((platform) => {
     const payload = platforms[platform];
     return {
       platform,
@@ -453,7 +502,7 @@ export async function importAllAccountsFromTransferJson(
 
   emitProgress(null);
 
-  for (const platform of ALL_PLATFORM_IDS) {
+  for (const platform of CANONICAL_TRANSFER_PLATFORM_IDS) {
     const adapter = PLATFORM_ADAPTERS[platform];
     const payload = platforms[platform];
     const data = payload.exported_data;

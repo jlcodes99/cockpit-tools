@@ -61,6 +61,26 @@ test('Cockpit Tools export preserves portable Agent Identity credentials', () =>
   assert.equal(hasCodexExportAgentIdentity(raw), true);
 });
 
+test('multi-account CPA export rejects Codex Agent Identity accounts', () => {
+  const secondAccount: CodexAccount = {
+    id: 'codex-token-fixture',
+    email: 'token@example.com',
+    account_id: 'account-token',
+    tokens: {
+      id_token: 'id-token-fixture',
+      access_token: 'access-token-fixture',
+      refresh_token: 'refresh-token-fixture',
+    },
+    created_at: 1,
+    last_used: 1,
+  };
+  const raw = JSON.stringify([agentIdentityAccount(), secondAccount]);
+  assert.throws(
+    () => buildCodexExportContent(raw, 'cpa', 'codex_export'),
+    /CPA format does not support Codex Agent Identity accounts/,
+  );
+});
+
 test('sub2api export preserves Agent Identity credentials', () => {
   const exported = JSON.parse(
     transformCodexExportJson(JSON.stringify([agentIdentityAccount()]), 'sub2api'),

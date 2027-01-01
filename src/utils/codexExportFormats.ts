@@ -735,6 +735,9 @@ export function buildCodexExportContent(
 ): CodexExportContent {
   const fileNameBase = buildCodexExportFileNameBase(baseName, format);
   const accounts = parseCockpitToolsCodexExport(rawJson);
+  if (format === 'cpa' && accounts.some(hasAgentIdentity)) {
+    throw new Error('CPA format does not support Codex Agent Identity accounts');
+  }
   const splitPerAccount = format === 'cpa' || format === 'auth_json';
 
   if (!splitPerAccount || accounts.length <= 1) {
