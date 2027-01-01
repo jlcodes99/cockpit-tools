@@ -345,6 +345,8 @@ fn codex_package_launch_request(
 
 /// Invoke only the windowless host helper. Package activation rebuilds the
 /// environment, so carry the payload explicitly; never persist it to a file.
+/// Keep the default child policy here. The helper assigns package identity
+/// only to the verified client, without forcing it on external apps (#4229).
 #[cfg(target_os = "windows")]
 fn build_codex_package_activation_script(
     request: &codex_package_launcher::LaunchRequest,
@@ -360,7 +362,7 @@ fn build_codex_package_activation_script(
         r#"$ErrorActionPreference = 'Stop'
 $activationClock = [Diagnostics.Stopwatch]::StartNew()
 try {{
-  Invoke-CommandInDesktopPackage -PackageFamilyName '{family}' -AppId '{app_id}' -PreventBreakaway -Command '{helper}' -Args '{helper_arg} {payload}'
+  Invoke-CommandInDesktopPackage -PackageFamilyName '{family}' -AppId '{app_id}' -Command '{helper}' -Args '{helper_arg} {payload}'
   Write-Output ('CODEX_LAUNCH_TIMING activation_ms=' + $activationClock.ElapsedMilliseconds)
 }} catch {{
   $exception = $_.Exception
@@ -742,6 +744,27 @@ mod codex_store_manifest_tests {
             );
             assert_eq!(id(&xml).as_deref(), Some("App"));
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn package_activation_does_not_force_identity_on_the_process_tree() {
+        let package = CodexRegisteredLaunch {
+            family_name: "TestFamily".into(),
+            app_id: "App".into(),
+            executable: Path::new(ROOT)
+                .join("app/ChatGPT.exe")
+                .display()
+                .to_string(),
+        };
+        let receipt = codex_package_launcher::PendingReceipt::new().unwrap();
+        let request = codex_package_launch_request(&package, None, None, &[], &[], None, &receipt);
+        let script =
+            build_codex_package_activation_script(&request, Path::new(r"C:\Test Helper.exe"))
+                .unwrap();
+        assert!(script.contains("Invoke-CommandInDesktopPackage -PackageFamilyName 'TestFamily'"));
+        assert!(script.contains(r"-AppId 'App' -Command 'C:\Test Helper.exe'"));
+        assert!(!script.to_ascii_lowercase().contains("-preventbreakaway"));
     }
 
     #[cfg(target_os = "windows")]
