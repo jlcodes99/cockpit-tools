@@ -1992,6 +1992,8 @@
       "autoRefreshDesc": "Frecuencia de actualización en segundo plano",
       "antigravityAutoRefreshDesc": "Consulta la cuota periódicamente con agy. La sincronización en vivo omite el sondeo de la cuenta actual.",
       "codexAutoRefreshDesc": "Frecuencia de actualización en segundo plano",
+      "codexSubscriptionRefresh": "Actualizar automáticamente el estado de la suscripción",
+      "codexSubscriptionRefreshDesc": "Comprueba cada hora el estado de la suscripción de las cuentas en segundo plano. Si se desactiva, solo queda la actualización manual; la actualización automática de cuotas no se ve afectada.",
       "autoRefreshDisabled": "Deshabilitado",
       "autoRefreshCustom": "Personalizado...",
       "every15min": "Cada 15 minutos",

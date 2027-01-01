@@ -1996,6 +1996,8 @@
       "autoRefreshDesc": "백그라운드 업데이트 빈도",
       "antigravityAutoRefreshDesc": "agy로 할당량을 주기적으로 확인합니다. 실시간 동기화 중에는 현재 계정을 건너뜁니다.",
       "codexAutoRefreshDesc": "백그라운드 업데이트 빈도",
+      "codexSubscriptionRefresh": "구독 상태 자동 새로고침",
+      "codexSubscriptionRefreshDesc": "매시간 백그라운드에서 계정 구독 상태를 확인합니다. 비활성화하면 수동 새로고침만 남으며 할당량 자동 새로고침에는 영향을 주지 않습니다.",
       "autoRefreshDisabled": "비활성화됨",
       "autoRefreshCustom": "사용자 정의...",
       "every15min": "15분마다",

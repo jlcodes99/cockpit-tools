@@ -404,6 +404,7 @@ fn read_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String> {
         auto_refresh_minutes: user_config.auto_refresh_minutes,
         codex_auto_refresh_minutes: user_config.codex_auto_refresh_minutes,
         codex_auto_refresh_plan_types: user_config.codex_auto_refresh_plan_types,
+        codex_subscription_refresh_enabled: user_config.codex_subscription_refresh_enabled,
         codex_sync_wsl: user_config.codex_sync_wsl,
         codex_app_ui_injection_enabled: user_config.codex_app_ui_injection_enabled,
         codex_app_api_quota_compat_enabled: user_config.codex_app_api_quota_compat_enabled,

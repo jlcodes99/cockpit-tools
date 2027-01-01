@@ -125,6 +125,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   auto_refresh_minutes: number;
   codex_auto_refresh_minutes: number;
   codex_auto_refresh_plan_types?: string[];
+  codex_subscription_refresh_enabled?: boolean;
   claude_auto_refresh_minutes: number;
   codex_sync_wsl: boolean;
   codex_app_ui_injection_enabled?: boolean;
@@ -2251,6 +2252,18 @@ function StandardQuickSettingsPopover({
               </div>
             </div>
 
+            {type === 'codex' && (
+              <div className="qs-section">
+                <QuickSwitchRow
+                  aria-label={t('settings.general.codexSubscriptionRefresh')}
+                  checked={config.codex_subscription_refresh_enabled ?? true}
+                  onChange={(event) => void saveConfig({ codex_subscription_refresh_enabled: event.target.checked })}
+                >
+                  <span>{t('settings.general.codexSubscriptionRefresh')}</span>
+                </QuickSwitchRow>
+                <div className="qs-hint">{t('settings.general.codexSubscriptionRefreshDesc')}</div>
+              </div>
+            )}
             {type === 'codex' && (
               <div className="qs-section">
                 <CodexRefreshPlanScopeControl value={config.codex_auto_refresh_plan_types}

@@ -1996,6 +1996,8 @@
       "autoRefreshDesc": "Arka plan güncelleme sıklığı",
       "antigravityAutoRefreshDesc": "Kotayı agy ile düzenli olarak denetle. Canlı eşitleme sırasında geçerli hesap atlanır.",
       "codexAutoRefreshDesc": "Arka plan güncelleme sıklığı",
+      "codexSubscriptionRefresh": "Abonelik durumunu otomatik yenile",
+      "codexSubscriptionRefreshDesc": "Hesap abonelik durumunu arka planda saatlik olarak kontrol eder. Devre dışı bırakıldığında yalnızca manuel yenileme kalır; kota otomatik yenilemesi etkilenmez.",
       "autoRefreshDisabled": "Devre Dışı",
       "autoRefreshCustom": "Özel...",
       "every15min": "15 dakikada bir",

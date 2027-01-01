@@ -111,6 +111,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   auto_refresh_minutes: number;
   codex_auto_refresh_minutes: number;
   codex_auto_refresh_plan_types?: string[];
+  codex_subscription_refresh_enabled?: boolean;
   claude_auto_refresh_minutes: number;
   codex_sync_wsl: boolean;
   codex_app_ui_injection_enabled?: boolean;
@@ -509,6 +510,7 @@ export function useSettingsPageController() {
   const [storedAutoRefresh, setAutoRefresh] = useState('5');
   const [codexAutoRefresh, setCodexAutoRefresh] = useState('10');
   const [codexAutoRefreshPlanTypes, setCodexAutoRefreshPlanTypes] = useState<string[]>([...ALL_CODEX_AUTO_REFRESH_PLAN_KEYS]);
+  const [codexSubscriptionRefreshEnabled, setCodexSubscriptionRefreshEnabled] = useState(true);
   const [claudeAutoRefresh, setClaudeAutoRefresh] = useState('10');
   const [codexSyncWsl, setCodexSyncWsl] = useState(false);
   const [codexAppUiInjectionEnabled, setCodexAppUiInjectionEnabled] = useState(true);
@@ -1128,6 +1130,7 @@ export function useSettingsPageController() {
       auto_refresh_minutes: autoRefreshNum,
       codex_auto_refresh_minutes: codexAutoRefreshNum,
       codex_auto_refresh_plan_types: sanitizeCodexAutoRefreshPlanKeys(codexAutoRefreshPlanTypes),
+      codex_subscription_refresh_enabled: codexSubscriptionRefreshEnabled,
       claude_auto_refresh_minutes: claudeAutoRefreshNum,
       codex_sync_wsl: codexSyncWsl,
       codex_app_ui_injection_enabled: codexAppUiInjectionEnabled,
@@ -1432,6 +1435,7 @@ export function useSettingsPageController() {
     autoRefresh,
     codexAutoRefresh,
     codexAutoRefreshPlanTypes,
+    codexSubscriptionRefreshEnabled,
     claudeAutoRefresh,
     codexSyncWsl,
     codexAppUiInjectionEnabled,
@@ -1790,6 +1794,7 @@ export function useSettingsPageController() {
       setAutoRefresh(String(config.auto_refresh_minutes));
       setCodexAutoRefresh(String(config.codex_auto_refresh_minutes ?? 10));
       setCodexAutoRefreshPlanTypes(sanitizeCodexAutoRefreshPlanKeys(config.codex_auto_refresh_plan_types));
+      setCodexSubscriptionRefreshEnabled(Boolean(config.codex_subscription_refresh_enabled ?? true));
       setClaudeAutoRefresh(String(config.claude_auto_refresh_minutes ?? 10));
       setCodexSyncWsl(Boolean(config.codex_sync_wsl ?? false));
       setCodexAppUiInjectionEnabled(Boolean(config.codex_app_ui_injection_enabled ?? false));
@@ -3116,6 +3121,7 @@ export function useSettingsPageController() {
     codexAppUiInjectionEnabled,
     codexAutoRefresh,
     codexAutoRefreshPlanTypes,
+    codexSubscriptionRefreshEnabled,
     codexAutoRefreshCustomMode,
     codexAutoRefreshIsPreset,
     codexAutoSwitchAccountScopeMode,
@@ -3322,6 +3328,7 @@ export function useSettingsPageController() {
     setCodexAppUiInjectionEnabled,
     setCodexAutoRefresh,
     setCodexAutoRefreshPlanTypes,
+    setCodexSubscriptionRefreshEnabled,
     setCodexAutoRefreshCustomMode,
     setCodexAutoSwitchAccountScopeMode,
     setCodexAutoSwitchWhileRunning,

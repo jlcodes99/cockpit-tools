@@ -2040,6 +2040,8 @@
       "autoRefreshDesc": "تردد التحديث التلقائي في الخلفية",
       "antigravityAutoRefreshDesc": "يتحقق agy من الحصة دوريًا ويتخطى الحساب الحالي عند مزامنة الحصة مباشرةً.",
       "codexAutoRefreshDesc": "تردد التحديث التلقائي في الخلفية",
+      "codexSubscriptionRefresh": "تحديث حالة الاشتراك تلقائيًا",
+      "codexSubscriptionRefreshDesc": "يتحقق من حالة اشتراك الحسابات كل ساعة في الخلفية. عند التعطيل، يبقى التحديث اليدوي فقط؛ ولا يتأثر التحديث التلقائي للحصص.",
       "autoRefreshDisabled": "معطل",
       "autoRefreshCustom": "مخصص...",
       "every15min": "كل 15 دقيقة",

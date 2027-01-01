@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The opt-in WorkBuddy CLI preview supports multiple personal accounts and shows CLI and desktop credits separately. Existing conversations stay with their original login source. [#4190](https://github.com/jlcodes99/cockpit-tools/pull/4190)
 - The CLI can import local Codex files offline. Per-record results include accounts already saved when a later metadata update fails, so you can retry just the failed items. [#4201](https://github.com/jlcodes99/cockpit-tools/pull/4201) [#4148](https://github.com/jlcodes99/cockpit-tools/issues/4148)
 - WorkBuddy Code CN accounts can be reauthorized in place. Cockpit checks the account and organization and preserves check-in history. [#4217](https://github.com/jlcodes99/cockpit-tools/pull/4217)
+- General settings and Codex quick settings now let you turn off hourly subscription checks. Disabling Codex pauses these checks. Manual refresh and quota refresh remain independent. [#4254](https://github.com/jlcodes99/cockpit-tools/issues/4254) [#4255](https://github.com/jlcodes99/cockpit-tools/pull/4255)
 
 ### Changed
 

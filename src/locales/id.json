@@ -2044,6 +2044,8 @@
       "autoRefreshDesc": "Frekuensi pembaruan latar belakang",
       "antigravityAutoRefreshDesc": "Periksa kuota berkala melalui agy. Saat sinkronisasi langsung aktif, akun saat ini dilewati.",
       "codexAutoRefreshDesc": "Frekuensi pembaruan latar belakang",
+      "codexSubscriptionRefresh": "Segarkan otomatis status langganan",
+      "codexSubscriptionRefreshDesc": "Memeriksa status langganan akun setiap jam di latar belakang. Jika dinonaktifkan, hanya penyegaran manual yang tersisa; penyegaran otomatis kuota tidak terpengaruh.",
       "autoRefreshDisabled": "Nonaktif",
       "autoRefreshCustom": "Kustom...",
       "every15min": "Setiap 15 menit",

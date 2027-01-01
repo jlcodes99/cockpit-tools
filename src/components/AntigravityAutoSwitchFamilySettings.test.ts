@@ -10,6 +10,7 @@ function inputs(node: any): any[] {
 }
 
 async function openQuickSettings(loadWakeup = async () => false, hooks: {
+  type?: 'codex' | 'antigravity';
   beforeInvoke?: (command: string) => void;
   listAccounts?: () => Promise<unknown[]>;
 } = {}) {
@@ -61,9 +62,12 @@ async function openQuickSettings(loadWakeup = async () => false, hooks: {
     } },
     '@tauri-apps/plugin-dialog': {},
     '../services/accountService': { listAccounts: hooks.listAccounts ?? (async () => []) },
-    '../services/codexService': {},
+    '../services/codexService': {
+      listCodexAccounts: async () => [],
+      getCodexQuickConfig: async () => ({ experimental_model_catalog_enabled: false }),
+    },
     '../services/accountGroupService': { getAccountGroups: async () => [] },
-    '../services/codexAccountGroupService': {},
+    '../services/codexAccountGroupService': { getCodexAccountGroups: async () => [] },
     '../services/groupService': { getDisplayGroups: async () => [] },
     '../stores/useRemoteConfigStore': { useRemoteConfigStore: () => null },
     '../hooks/usePlatformRuntimeSupport': { usePlatformRuntimeSupport: () => false },
@@ -83,7 +87,7 @@ async function openQuickSettings(loadWakeup = async () => false, hooks: {
   const find = (node: any, type: unknown): any => Array.isArray(node) ? node.map((child) => find(child, type)).find(Boolean)
     : node?.type === type ? node : node?.props?.children && find(node.props.children, type);
   const render = () => {
-    const element = h.exports.QuickSettingsPopover({ type: 'antigravity' });
+    const element = h.exports.QuickSettingsPopover({ type: hooks.type ?? 'antigravity' });
     return element.type(element.props);
   };
   find(h.render(render), 'button').props.onClick();
@@ -304,4 +308,23 @@ test('config load failure can be retried and a failed optimistic save stays visi
   assert.ok(byRole('alert'));
   assert.equal(find(h.flush(), Family).props.config.auto_switch_claude_enabled, true);
   assert.deepEqual(patches, []);
+});
+
+test('Codex subscription refresh defaults on, saves only its own flag and rereads external edits', async t => {
+  const { h, patches, stored, events } = await openQuickSettings(undefined, { type: 'codex' });
+  t.after(h.unmount);
+  const control = (node: any): any => Array.isArray(node) ? node.map(control).find(Boolean)
+    : node?.props?.['aria-label'] === 'settings.general.codexSubscriptionRefresh'
+      ? node.props : node?.props?.children && control(node.props.children);
+  const row = () => control(h.flush());
+  assert.equal(row().checked, true);
+  row().onChange({ target: { checked: false } });
+  await settlePromises();
+  assert.equal(row().checked, false);
+  assert.deepEqual(patches, [{ codex_subscription_refresh_enabled: false }]);
+  assert.equal(stored.codex_subscription_refresh_enabled, false);
+  stored.codex_subscription_refresh_enabled = true;
+  events.dispatchEvent(new Event('config-updated'));
+  await settlePromises();
+  assert.equal(row().checked, true);
 });

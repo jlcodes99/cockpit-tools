@@ -1996,6 +1996,8 @@
       "autoRefreshDesc": "Hintergrundaktualisierungsfrequenz",
       "antigravityAutoRefreshDesc": "Kontingent regelmäßig mit agy prüfen. Bei Live-Synchronisierung wird das aktuelle Konto übersprungen.",
       "codexAutoRefreshDesc": "Hintergrundaktualisierungsfrequenz",
+      "codexSubscriptionRefresh": "Abo-Status automatisch aktualisieren",
+      "codexSubscriptionRefreshDesc": "Prüft den Abo-Status von Konten stündlich im Hintergrund. Wenn deaktiviert, bleibt nur die manuelle Aktualisierung; die automatische Kontingent-Aktualisierung ist nicht betroffen.",
       "autoRefreshDisabled": "Deaktiviert",
       "autoRefreshCustom": "Benutzerdefiniert...",
       "every15min": "Alle 15 Minuten",

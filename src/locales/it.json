@@ -1992,6 +1992,8 @@
       "autoRefreshDesc": "Frequenza di aggiornamento in background",
       "antigravityAutoRefreshDesc": "Controlla periodicamente la quota con agy. La sincronizzazione in tempo reale esclude l’account corrente dai controlli periodici.",
       "codexAutoRefreshDesc": "Frequenza di aggiornamento in background",
+      "codexSubscriptionRefresh": "Aggiorna automaticamente lo stato dell'abbonamento",
+      "codexSubscriptionRefreshDesc": "Controlla ogni ora lo stato dell'abbonamento degli account in background. Se disattivato, resta solo l'aggiornamento manuale; l'aggiornamento automatico delle quote non è interessato.",
       "autoRefreshDisabled": "Disabilitato",
       "autoRefreshCustom": "Personalizzato...",
       "every15min": "Ogni 15 minuti",
