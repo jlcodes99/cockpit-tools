@@ -16,6 +16,9 @@ use tokio::{
     process::{Child, Command},
 };
 
+#[path = "codex_proxy_engine_timeout.rs"]
+pub(super) mod timeout;
+use timeout::Stage;
 #[path = "codex_proxy_engine_delay.rs"]
 mod delay;
 #[path = "codex_proxy_engine_native.rs"]
@@ -41,7 +44,7 @@ impl RuntimeDirectory {
         &self.0
     }
     async fn create() -> Result<Self, String> {
-        tokio::time::timeout(
+        Stage::RuntimeDirectory.run(
             Duration::from_secs(3),
             tokio::task::spawn_blocking(|| {
                 let path =
@@ -58,8 +61,7 @@ impl RuntimeDirectory {
                 Ok::<_, String>(Self(path))
             }),
         )
-        .await
-        .map_err(|_| "PROXY_ENGINE_TIMEOUT")?
+        .await?
         .map_err(|_| "PROXY_ENGINE_START_FAILED")?
     }
 }
@@ -533,12 +535,11 @@ pub async fn engine_ready() -> Result<bool, String> {
 
 /// Filesystem lookup must never run on an async runtime thread or under a runtime lock.
 pub(crate) async fn engine_path_async() -> Result<PathBuf, String> {
-    tokio::time::timeout(
+    Stage::EnginePath.run(
         Duration::from_secs(3),
         tokio::task::spawn_blocking(engine_path),
     )
-    .await
-    .map_err(|_| "PROXY_ENGINE_TIMEOUT")?
+    .await?
     .map_err(|_| "PROXY_ENGINE_START_FAILED")?
 }
 
@@ -659,7 +660,7 @@ pub(crate) async fn verify_version_with_timeout(
     binary: &Path,
     timeout: Duration,
 ) -> Result<(), String> {
-    let output = tokio::time::timeout(timeout, async {
+    let output = Stage::VersionCheck.run(timeout, async {
         let mut command = command(binary);
         command
             .arg("-v")
@@ -668,14 +669,7 @@ pub(crate) async fn verify_version_with_timeout(
         let (child, _process_lifetime) = process::spawn(&mut command)?;
         child.wait_with_output().await
     })
-    .await
-    .map_err(|_| {
-        super::logger::log_warn(&format!(
-            "[ProxyEngine] version check timed out (budget_ms={})",
-            timeout.as_millis()
-        ));
-        "PROXY_ENGINE_TIMEOUT"
-    })?
+    .await?
     .map_err(|error| {
         // Never log a binary path, arbitrary process output or inherited credentials.
         super::logger::log_warn(&format!(
@@ -901,19 +895,18 @@ async fn start_with_binary_options(
         return Err("PROXY_ENGINE_STOPPED".into());
     }
     let lease_binary = binary.to_owned();
-    let engine_lease = tokio::time::timeout(
+    let engine_lease = Stage::RuntimeLease.run(
         Duration::from_secs(3),
         tokio::task::spawn_blocking(move || {
             super::codex_proxy_engine_install::lease_managed(&lease_binary)
         }),
     )
-    .await
-    .map_err(|_| "PROXY_ENGINE_TIMEOUT")?
+    .await?
     .map_err(|_| "PROXY_ENGINE_START_FAILED")?
     .map_err(|_| "PROXY_ENGINE_START_FAILED")?;
     super::codex_proxy_engine_install::verify_managed(binary).await?;
     verify_version(binary).await?;
-    let mut tunnel = tokio::time::timeout(
+    let mut tunnel = Stage::TunnelStartup.run(
         startup_timeout,
         start_inner(
             binary,
@@ -925,8 +918,7 @@ async fn start_with_binary_options(
             unified_delay,
         ),
     )
-    .await
-    .map_err(|_| "PROXY_ENGINE_TIMEOUT".to_string())??;
+    .await??;
     tunnel._dependencies = dependencies;
     Ok(tunnel)
 }
