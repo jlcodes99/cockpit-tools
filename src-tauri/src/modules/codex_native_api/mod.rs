@@ -122,3 +122,10 @@ pub(crate) use workbuddy_delegate::{
     standalone_workbuddy_catalog,
     workbuddy_delegate_catalog_for_model, workbuddy_delegate_catalog_for_source,
 };
+
+// Direct wakeup requests use the same transport as the native API.
+pub(crate) fn decode_upstream_response(
+    response: reqwest::Response,
+) -> Result<reqwest::Response, String> {
+    http_compression::decode_response(response).map_err(|error| error.message)
+}
