@@ -26,6 +26,10 @@ const MAX_PENDING_BYTES: u64 = 4096 * MIB;
 // history. Use one quarter of the queue budget as a soft decoded watermark.
 // Existing readers may cross it. Never stop a sender or retry behind it.
 const PRE_OUTPUT_WATERMARK: u64 = MAX_PENDING_BYTES / 4;
+// A successful, sustained 30..90s workload used to keep a downshifted
+// queue at one forever. Probe only the second lane under sustained demand.
+const STEADY_SUCCESSES: usize = 3;
+const PROBE_COOLDOWN: Duration = Duration::from_secs(600);
 const NAME: &str = "codex_large_upload_queue_v1.json";
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -101,6 +105,9 @@ struct State {
     active: usize,
     limit: usize,
     good: usize,
+    steady: usize,
+    probe: bool,
+    probe_after: Option<Instant>,
     admitted: u64,
     rejected: u64,
     timed_out: u64,
@@ -110,6 +117,8 @@ struct State {
 pub(super) struct Queue {
     state: Mutex<State>,
     wake: watch::Sender<()>,
+    #[cfg(test)]
+    pub(super) measured_preparation: Mutex<Vec<u64>>,
 }
 impl Queue {
     #[cfg(test)]
@@ -118,6 +127,11 @@ impl Queue {
             enabled: true,
             ..Settings::default()
         });
+    }
+
+    #[cfg(test)]
+    pub(super) fn minimum_wait_for_test(&self) {
+        self.configure(Settings { enabled: true, wait_seconds: 30, ..Settings::default() });
     }
 
     #[cfg(test)]
@@ -163,12 +177,17 @@ impl Queue {
                 active: 0,
                 limit: settings.map_or(0, |s| s.max_parallel.min(2)),
                 good: 0,
+                steady: 0,
+                probe: false,
+                probe_after: None,
                 admitted: 0,
                 rejected: 0,
                 timed_out: 0,
                 generation: 0,
             }),
             wake: watch::channel(()).0,
+            #[cfg(test)]
+            measured_preparation: Mutex::new(Vec::new()),
         })
     }
 
@@ -203,6 +222,9 @@ impl Queue {
         s.settings = Some(settings);
         s.generation = s.generation.wrapping_add(1);
         s.good = 0;
+        s.steady = 0;
+        s.probe = false;
+        s.probe_after = None;
         s.limit = s.limit.min(settings.max_parallel).max(1);
         drop(s);
         self.wake.send_replace(());
@@ -378,7 +400,9 @@ impl Stage {
 pub(super) struct Upload {
     bytes: u64,
     retained_by: Option<Arc<Queue>>,
-    settings: Settings,
+    // One waiting budget per logical request, including safe internal retries.
+    // Uploading, model time and backoff remain subject to the total deadline.
+    remaining_wait: Duration,
     policy: Option<ExecutionPolicy>,
     preparation: Option<Lease>,
 }
@@ -392,6 +416,10 @@ impl Upload {
     ) -> Result<Deadline, ServiceError> {
         let policy = super::retry::execution_policy(state).await?;
         let total = tracker.deadline(policy.total_timeout);
+        if let Some(d) = &mut tracker.delivery {
+            let now = state.large_uploads.status();
+            d.admission(retained_bytes, settings.threshold_mib, settings.max_parallel, now.limit, now.waiting);
+        }
         let lease = Self::prepare(
             &state.large_uploads,
             retained_bytes,
@@ -400,13 +428,17 @@ impl Upload {
             total,
         )
         .await?;
+        if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::Reading); }
+        #[cfg(test)]
+        state.large_uploads.measured_preparation.lock().unwrap()
+            .push(settings.wait().saturating_sub(lease.remaining).as_millis() as u64);
         tracker
             .network_recovery
             .set_large_window(Duration::from_secs(settings.recovery_seconds));
         tracker.large_upload = Some(Box::new(Self {
             bytes: retained_bytes,
             retained_by: None,
-            settings,
+            remaining_wait: lease.remaining,
             policy: Some(policy),
             preparation: Some(lease),
         }));
@@ -420,7 +452,7 @@ impl Upload {
         stop: StopSignal,
         total: Deadline,
     ) -> Result<Lease, ServiceError> {
-        let timeout = || super::retry::total_timeout().with_upstream_not_sent(true);
+        let timeout = admission_deadline;
         if Instant::now() >= total {
             return Err(timeout());
         }
@@ -465,10 +497,12 @@ impl Upload {
     ) -> Result<(Lease, Duration), ServiceError> {
         let (stage, wait) = match &self.preparation {
             Some(lease) => (Stage::FirstSend, lease.remaining),
-            None => (Stage::Retry, self.settings.wait()),
+            None => (Stage::Retry, self.remaining_wait),
         };
-        let timeout =
-            || super::retry::total_timeout().with_upstream_not_sent(stage == Stage::FirstSend);
+        let timeout = || match stage {
+            Stage::FirstSend => admission_deadline(),
+            _ => super::retry::total_timeout(),
+        };
         if Instant::now() >= total {
             return Err(timeout());
         }
@@ -480,6 +514,7 @@ impl Upload {
             return Err(timeout());
         }
         let waited = wait.saturating_sub(lease.remaining);
+        self.remaining_wait = lease.remaining;
         // Keep preparation until the post-wait quota check passes. An unsent
         // local skip must retain its first-send status and remaining budget.
         if let Some(preparation) = &mut self.preparation {
@@ -497,6 +532,17 @@ impl Drop for Upload {
     fn drop(&mut self) {
         self.release_input();
     }
+}
+
+// Preserve the total deadline's 504 and identify the local, unsent wait.
+// Retry slots after a real dispatch cannot make that guarantee.
+fn admission_deadline() -> ServiceError {
+    ServiceError::new(
+        504,
+        "large_upload_queue_timeout",
+        "Request deadline reached in the local upload queue before dispatch.",
+    )
+    .with_upstream_not_sent(true)
 }
 
 fn busy(code: &'static str, msg: &'static str) -> ServiceError {
@@ -529,6 +575,8 @@ impl Drop for Ticket {
 enum Feedback {
     Neutral,
     Healthy,
+    Steady,
+    Rejected,
     Congested,
 }
 pub(super) struct Lease {
@@ -546,8 +594,10 @@ impl Lease {
             Feedback::Congested
         } else if success && elapsed <= Duration::from_secs(30) {
             Feedback::Healthy
+        } else if success {
+            Feedback::Steady
         } else {
-            Feedback::Neutral
+            Feedback::Rejected
         };
     }
 }
@@ -562,20 +612,56 @@ impl Drop for Lease {
         if self.generation == s.generation {
             match self.feedback {
                 Feedback::Congested => {
+                    if s.probe {
+                        s.probe_after = Some(Instant::now() + PROBE_COOLDOWN);
+                        s.probe = false;
+                    }
                     s.limit = (s.limit / 2).max(1);
                     s.good = 0;
+                    s.steady = 0;
                     // Simultaneous failures from an old batch count only once.
                     s.generation = s.generation.wrapping_add(1);
                 }
                 Feedback::Healthy => {
+                    s.steady = 0;
                     s.good += 1;
                     if s.good >= 4 {
                         if let Some(settings) = s.settings {
                             s.limit = (s.limit + 1).min(settings.max_parallel);
                         }
+                        s.probe = false;
                         s.good = 0;
                     }
                 }
+                Feedback::Steady => {
+                    let demand = !s.pending.is_empty() && s.ready.is_empty();
+                    let allowed = s.settings.is_some_and(|v| v.enabled && v.max_parallel >= 2);
+                    if s.limit == 1 && demand && allowed
+                        && s.pre_output < PRE_OUTPUT_WATERMARK / 2
+                        && s.probe_after.is_none_or(|at| Instant::now() >= at)
+                    {
+                        s.steady += 1;
+                        if s.steady >= STEADY_SUCCESSES {
+                            s.limit = 2;
+                            s.probe = true;
+                            s.good = 0;
+                            s.steady = 0;
+                        }
+                    } else {
+                        s.steady = 0;
+                    }
+                }
+                Feedback::Rejected => {
+                    s.steady = 0;
+                    if s.probe {
+                        s.limit = 1;
+                        s.good = 0;
+                        s.probe = false;
+                        s.probe_after = Some(Instant::now() + PROBE_COOLDOWN);
+                        s.generation = s.generation.wrapping_add(1);
+                    }
+                }
+                Feedback::Neutral if self.stage != Stage::Prepare => s.steady = 0,
                 Feedback::Neutral => {}
             }
         }
@@ -662,3 +748,15 @@ pub(crate) async fn codex_large_upload_update(settings: Settings) -> Result<Stat
 #[cfg(test)]
 #[path = "large_upload_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "large_upload_recovery_tests.rs"]
+mod recovery_tests;
+
+#[cfg(test)]
+#[path = "admission_ab_tests.rs"]
+mod admission_ab_tests;
+
+#[cfg(test)]
+#[path = "admission_safety_tests.rs"]
+mod admission_safety_tests;

@@ -68,6 +68,7 @@ pub(crate) mod large_upload;
 #[cfg(test)]
 mod large_upload_http_tests;
 mod lifecycle;
+mod delivery;
 mod mapping;
 mod multi_agent_compat;
 mod multi_agent_transport;

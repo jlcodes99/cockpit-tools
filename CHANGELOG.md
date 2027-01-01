@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- Large Codex uploads can recover concurrency after congestion. Queueing and internal retries share a wait budget, and local timeouts are distinguished from upstream rate limits. Clients can reuse a request’s Idempotency-Key to detect recent duplicate submissions on the same running gateway. [#4218](https://github.com/jlcodes99/cockpit-tools/pull/4218)
 - Mail previews read up to 512 KiB of the response and omit private request URLs from errors. [#4236](https://github.com/jlcodes99/cockpit-tools/pull/4236)
 - The local WebSocket rejects connections from untrusted web pages. Account-switch clients that supply a token must provide a valid one. Existing clients that omit it remain compatible. [#4239](https://github.com/jlcodes99/cockpit-tools/pull/4239)
 - Account imports, deletions and WebDAV restores check file names and paths. An invalid account path no longer causes a batch deletion to remove other valid accounts first. [#4240](https://github.com/jlcodes99/cockpit-tools/pull/4240)

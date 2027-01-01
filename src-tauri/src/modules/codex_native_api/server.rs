@@ -94,6 +94,7 @@ pub(super) struct AppState {
     pub identity: Arc<IdentityStore>,
     pub options: Options,
     pub(super) large_uploads: Arc<super::large_upload::Queue>,
+    pub(super) request_keys: Arc<super::delivery::Registry>,
     pub stop: StopSignal,
     pub anthropic_search: Arc<super::anthropic_search_cache::Cache>,
     pub compaction_tools: Arc<super::compaction_tools_cache::Cache>,
@@ -415,6 +416,7 @@ pub(crate) async fn start_with_acp(
     let delegate = delegate.with_antigravity_fixture(host.antigravity_fixture());
     let state = Arc::new(AppState {
         large_uploads: super::large_upload::for_listener().await,
+        request_keys: Default::default(),
         reasoning_proofs: Default::default(),
         anthropic_search: Default::default(),
         compaction_tools: Default::default(),
@@ -795,6 +797,9 @@ impl IntoResponse for ServiceError {
     fn into_response(self) -> Response {
         let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::BAD_GATEWAY);
         let mut response = (status, Json(super::output_error::json_error(&self))).into_response();
+        if super::delivery::no_automatic_retry(self.code) {
+            response.headers_mut().insert("x-should-retry", HeaderValue::from_static("false"));
+        }
         if let Some(delay) = self.retry_after {
             let seconds = delay
                 .as_secs()

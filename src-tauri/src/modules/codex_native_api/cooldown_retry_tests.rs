@@ -106,9 +106,10 @@ async fn parity22_runtime_compact_cooldown_matches_default_go_conductor() {
         if !case["cooled"].as_bool().unwrap() {
             let go_calls = case["calls"].as_u64().unwrap() as usize;
             let actual_calls = calls.load(Ordering::SeqCst);
-            if matches!(status, 502 | 503) {
-                let max_retries = usize::from(super::super::overload::MAX_RETRIES);
-                assert!((go_calls + 1..=go_calls + max_retries).contains(&actual_calls));
+            if matches!(status, 500 | 502 | 503) {
+                // Deliberate divergence from Go: a generic /compact failure is
+                // ambiguous. Preserve cooldown parity but never re-dispatch it.
+                assert_eq!(actual_calls, 1, "ambiguous compact status {status}");
             } else {
                 assert_eq!(actual_calls, go_calls);
             }
@@ -366,7 +367,12 @@ async fn http_transport_failover_excludes_only_this_request_but_real_status_mark
 
 #[tokio::test]
 async fn http_429_wait_retries_one_round_with_same_opaque_owner_and_respects_maximum() {
-    for wait_allowed in [true, false] {
+    for (cooldown_ms, retry_after, executed, wait_allowed) in [
+        (40, 0, false, true),
+        (5_000, 0, false, false),
+        (40, 38, false, false),
+        (40, 0, true, false),
+    ] {
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let app = Router::new().route(
             "/v1/responses",
@@ -378,13 +384,14 @@ async fn http_429_wait_retries_one_round_with_same_opaque_owner_and_respects_max
                         use axum::response::IntoResponse;
                         let call = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         if call == 1 {
-                            return (
-                                StatusCode::TOO_MANY_REQUESTS,
-                                Json(
-                                    json!({"error":{"code":"rate_limit_exceeded","message":"temporary"}}),
-                                ),
-                            )
-                                .into_response();
+                            let mut error = json!({"error":{"code":"rate_limit_exceeded","message":"temporary"}});
+                            if retry_after > 0 {
+                                error["retry_after"] = json!(retry_after);
+                            }
+                            if executed {
+                                error["output"] = json!([{"type":"function_call","name":"save","call_id":"call-a"}]);
+                            }
+                            return (StatusCode::TOO_MANY_REQUESTS, Json(error)).into_response();
                         }
                         Json(json!({"id":"resp-a","status":"completed","output":[]}))
                             .into_response()
@@ -402,11 +409,7 @@ async fn http_429_wait_retries_one_round_with_same_opaque_owner_and_respects_max
             bases: [base.clone(), base],
             failures: Mutex::new(vec![]),
             selections: Mutex::new(vec![]),
-            round_wait: Some(if wait_allowed {
-                Duration::from_millis(40)
-            } else {
-                Duration::from_secs(5)
-            }),
+            round_wait: Some(Duration::from_millis(cooldown_ms)),
             credential_retries: 0,
             oauth: false,
             fail_refresh: false,
@@ -450,7 +453,8 @@ async fn http_429_wait_retries_one_round_with_same_opaque_owner_and_respects_max
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), if wait_allowed { 200 } else { 429 });
+        assert_eq!(response.status(), if wait_allowed { 200 } else { 429 },
+            "cooldown={cooldown_ms} retry_after={retry_after} executed={executed}");
         let _: Value = response.json().await.unwrap();
         assert_eq!(
             calls.load(std::sync::atomic::Ordering::SeqCst),

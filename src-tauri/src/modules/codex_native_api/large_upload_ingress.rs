@@ -76,7 +76,17 @@ pub(in super::super) async fn read(
     // Charge the actual retained allocation, not the declared Content-Length.
     // The same preparation lease covers the remainder, JSON and routing.
     let left = read_by.saturating_duration_since(Instant::now());
-    let total = Upload::begin(state, tracker, settings, bytes.capacity() as u64).await?;
+    let total = match Upload::begin(state, tracker, settings, bytes.capacity() as u64).await {
+        Ok(total) => total,
+        Err(error) => {
+            drop(bytes);
+            if encodings.is_empty() && matches!(error.code, "large_upload_queue_timeout" | "large_upload_queue_full") {
+                if let Some(d) = &mut tracker.delivery { d.enter(super::super::delivery::Stage::Rejecting); }
+                super::super::delivery::discard_rejected_tail(source, state.stop.clone()).await;
+            }
+            return Err(error);
+        }
+    };
     collect(
         &mut source,
         &mut bytes,

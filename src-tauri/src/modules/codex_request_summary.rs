@@ -16,7 +16,15 @@ use crate::models::codex_local_access::CodexLocalAccessServiceTierAdaptation;
 
 #[path = "codex_request_summary_session.rs"]
 mod session_scope;
-pub(crate) use session_scope::repair_batch as repair_session_scope_batch;
+#[path = "codex_request_summary_recovery.rs"]
+mod recovery;
+
+pub(crate) fn repair_session_scope_batch(conn: &Connection) -> Result<bool, String> {
+    if !session_scope::repair_batch(conn)? {
+        return Ok(false);
+    }
+    recovery::repair_batch(conn)
+}
 
 // Match the native protocol's explicit-thread precedence. Session-only image
 // requests use their own session UUID, never the last active conversation.
@@ -150,6 +158,24 @@ fn authorization_route(value: Option<String>) -> Option<String> {
     value.filter(|value| matches!(value.as_str(), "official" | "local_gateway"))
 }
 
+#[cfg(test)]
+#[test]
+fn summary_distinguishes_rate_recovery_from_preflight_and_final_failure() {
+    let view = |first: u16, second: u16, route: &str, transport: &str, ok: bool| {
+        let raw = json!([
+            {"accountId":"fixture-a","status":first,"transport":transport,"sequence":1},
+            {"accountId":route,"status":second,"transport":"http","sequence":2}
+        ]);
+        quota_route_recovered(ok, &actual_attempts(&raw.to_string()))
+    };
+    assert!(view(429, 200, "fixture-b", "http", true));
+    assert!(!view(429, 200, "fixture-a", "http", true));
+    assert!(!view(429, 200, "fixture-b", "preflight", true));
+    assert!(!view(429, 200, "fixture-b", "http", false));
+    assert!(!view(429, 429, "fixture-b", "http", false));
+    assert!(!view(502, 200, "fixture-b", "http", true));
+}
+
 fn parse_attempts(raw: &str) -> Vec<Attempt> {
     if raw.len() > MAX_ATTEMPTS_BYTES {
         return Vec::new();
@@ -177,6 +203,14 @@ fn actual_attempts(raw: &str) -> Vec<Attempt> {
     });
     attempts.sort_by_key(|attempt| (attempt.sequence, attempt.started_at_ms));
     attempts
+}
+
+// Only count a real earlier rate-limit response followed by a different,
+// successful route. Never infer recovery from a candidate or a local skip.
+fn quota_route_recovered(success: bool, attempts: &[Attempt]) -> bool {
+    let Some((last, earlier)) = attempts.split_last() else { return false; };
+    success && last.status.is_some_and(|s| (200..300).contains(&s))
+        && earlier.iter().any(|a| a.status == Some(429) && a.account_id != last.account_id)
 }
 
 /// Shared with the API Service reader: explicit final-route evidence only.
@@ -290,7 +324,8 @@ pub(crate) fn display_row(row: &rusqlite::Row<'_>) -> Result<Value, String> {
             "firstResponseMs": numeric(row,"first_response_ms",false)?,
             "latencyMs": numeric(row,"latency_ms",false)?,
             "outputGenerationMs": generation_ms,
-            "recovered": success && attempts.iter().any(|attempt| attempt
+            "quotaRouteRecovered": quota_route_recovered(success, &attempts),
+            "recovered": quota_route_recovered(success, &attempts) || success && attempts.iter().any(|attempt| attempt
                 .authorization_fallback.as_ref()
                 .is_some_and(AuthorizationFallback::is_recorded_same_account_fallback))
         });
@@ -378,6 +413,7 @@ fn retain_pruned_evidence(conn: &Connection, summary: &mut Summary) -> Result<()
         "authorizationRoute",
         "transport",
         "recovered",
+        "quotaRouteRecovered",
         "serviceTierAdaptation",
     ] {
         summary.data[name] = previous[name].clone();

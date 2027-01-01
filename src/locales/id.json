@@ -7770,6 +7770,7 @@
       "latencyPair": "Total {{total}} · Pertama {{first}}",
       "phases": {
         "selection": "Pemilihan akun",
+        "preparation": "Penerimaan permintaan lokal",
         "upstream_connect": "Koneksi server",
         "upstream_response": "Respons server",
         "stream_read": "Pembacaan aliran",

@@ -7722,6 +7722,7 @@
       "latencyPair": "Toplam {{total}} · İlk {{first}}",
       "phases": {
         "selection": "Hesap seçimi",
+        "preparation": "Yerel istek kabulü",
         "upstream_connect": "Sunucu bağlantısı",
         "upstream_response": "Sunucu yanıtı",
         "stream_read": "Akış okuma",

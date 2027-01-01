@@ -7722,6 +7722,7 @@
       "latencyPair": "총 {{total}} · 첫 응답 {{first}}",
       "phases": {
         "selection": "계정 선택",
+        "preparation": "로컬 요청 접수",
         "upstream_connect": "상위 연결",
         "upstream_response": "상위 응답",
         "stream_read": "스트림 읽기",

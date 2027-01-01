@@ -7722,6 +7722,7 @@
       "latencyPair": "Tổng {{total}} · Đầu {{first}}",
       "phases": {
         "selection": "Chọn tài khoản",
+        "preparation": "Tiếp nhận yêu cầu cục bộ",
         "upstream_connect": "Kết nối máy chủ",
         "upstream_response": "Phản hồi máy chủ",
         "stream_read": "Đọc luồng",

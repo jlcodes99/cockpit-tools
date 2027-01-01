@@ -75,6 +75,7 @@ pub(super) struct RequestTracker {
     pub overload: super::overload::Budget,
     pub network_recovery: super::network_recovery::Budget,
     pub(super) large_upload: Option<Box<super::large_upload::Upload>>,
+    pub(super) delivery: Option<Box<super::delivery::Delivery>>,
     pub(super) stream_bootstrap_retries: u8,
     pub(super) stream_metadata_retry: bool,
     pub(super) stream_recovery: Option<Box<super::stream_recovery::Candidate>>,
@@ -230,6 +231,7 @@ impl RequestTracker {
             overload: Default::default(),
             network_recovery: Default::default(),
             large_upload: None,
+            delivery: None,
             stream_bootstrap_retries: 0,
             stream_metadata_retry: false,
             stream_recovery: None,
@@ -388,6 +390,8 @@ impl RequestTracker {
             headers: headers
                 .iter()
                 .filter(|(key, _)| key.as_str() != super::acp_local_history::PROFILE_HEADER)
+                .filter(|(key, _)| !matches!(key.as_str(), "idempotency-key" | "authorization"
+                    | "proxy-authorization" | "cookie" | "set-cookie" | "x-api-key" | "x-goog-api-key"))
                 .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.to_string(), v.to_string())))
                 .collect(),
             body: if end < body.len() {
@@ -476,6 +480,7 @@ impl RequestTracker {
         if self.dispatch_open {
             return;
         }
+        if let Some(d) = &mut self.delivery { d.enter(super::delivery::Stage::Opening); }
         self.stream_recovery = None;
         // Keep diagnostics bounded even when the opt-in recovery keeps running.
         if let Some(context) = &mut self.diagnostics {
@@ -880,6 +885,12 @@ impl RequestTracker {
     }
 
     pub(super) fn first_response_event(&mut self, event: &serde_json::Value) {
+        if let Some(delivery) = self.delivery.as_mut().filter(|d| !d.execution_observed) {
+            // A collected stream has no downstream Streaming stage. Remember
+            // earlier output even if the terminal frame only contains a 429.
+            delivery.execution_observed = !super::bootstrap::pre_execution(event)
+                && !super::bootstrap::handshake(event);
+        }
         let is_response = match event["type"].as_str().unwrap_or_default() {
             "" => super::events::response_terminal_kind(event).is_some(),
             "keepalive" | "codex.rate_limits" => false,
@@ -906,6 +917,7 @@ impl RequestTracker {
                 self.overload_response_seen = true;
             }
             if context.first_response_ms.is_none() {
+                if let Some(d) = &mut self.delivery { d.enter(super::delivery::Stage::FirstEvent); }
                 context.first_response_ms =
                     Some(received.saturating_duration_since(self.response_started).as_millis() as u64);
                 if self.dispatch_open {
@@ -1137,6 +1149,16 @@ impl RequestTracker {
         error: Option<&str>,
     ) -> Option<DiagnosticContext> {
         self.switch_activity = None;
+        if self.dispatch_count != 0 {
+            self.attempt_result(status, success, error);
+        }
+        // An adapter may reject or lose a response after the upstream completed.
+        // Keep the claim open until the downstream outcome is known in that case.
+        if !success || self.downstream.is_none() || self.dispatch_count == 0 {
+            if let (Some(delivery), Some(ctx)) = (self.delivery.take(), self.diagnostics.as_ref()) {
+                delivery.finish(ctx, self.dispatch_count, status, success, error);
+            }
+        }
         if self.dispatch_count == 0 {
             let mut context = self.diagnostics.take()?;
             // Rejections retain correlation and typed connection metadata only.
@@ -1151,10 +1173,18 @@ impl RequestTracker {
             context.output_generation_ms = None;
             context.failure_phase = Some(if context.connection_recovery.is_some() {
                 "connection"
-            } else { "routing" }.into());
+            } else {
+                // Existing summary/usage readers classify these as non-dispatched.
+                // delivery_v1 retains the more specific reason without schema changes.
+                match error {
+                    Some("large_upload_queue_timeout" | "large_upload_queue_full"
+                        | "local_queue_budget_spent" | "admission_timeout") => "preparation",
+                    Some("no_available_account" | "account_cooling") => "selection",
+                    _ => "routing",
+                }
+            }.into());
             return Some(context);
         }
-        self.attempt_result(status, success, error);
         let mut context = self.diagnostics.take()?;
         context.output_generation_ms = context
             .first_response_ms
@@ -1475,12 +1505,14 @@ impl RequestTracker {
     }
 
     fn persistence_task(
-        &self,
+        &mut self,
         mut report: Option<RequestReport>,
         mut diagnostics: Option<DiagnosticContext>,
         downstream: Option<oneshot::Receiver<DownstreamOutcome>>,
     ) -> Option<tokio::task::JoinHandle<()>> {
         let rejection = self.dispatch_count == 0;
+        let deferred = self.delivery.take();
+        let attempts = self.dispatch_count;
         if report.is_none() && diagnostics.is_none()
             || rejection && (self.peer_ip.is_none() || report.is_none() || diagnostics.is_none())
         {
@@ -1519,6 +1551,9 @@ impl RequestTracker {
             )
             .await;
             if let (Some(context), Some(report)) = (&diagnostics, &report) {
+                if let Some(delivery) = deferred {
+                    delivery.finish(context, attempts, report.status, report.success, report.error.as_deref());
+                }
                 _guard.0.request_sizes.record(context, report.success, report.status);
             }
             let record = async {
@@ -1546,7 +1581,7 @@ impl RequestTracker {
     }
 
     async fn persist(
-        &self,
+        &mut self,
         report: Option<RequestReport>,
         diagnostics: Option<DiagnosticContext>,
         downstream: Option<oneshot::Receiver<DownstreamOutcome>>,
@@ -1557,6 +1592,7 @@ impl RequestTracker {
     }
 
     pub(super) async fn fail(&mut self, error: &ServiceError) {
+        if let Some(d) = &mut self.delivery { d.client_error(error); }
         let dispatched = self.dispatch_open;
         // Retain the last real attempt for account attribution. A subsequent
         // local decision can still change the error sent to the client.
@@ -1620,6 +1656,9 @@ impl RequestTracker {
 impl Drop for RequestTracker {
     fn drop(&mut self) {
         use super::diagnostics::ConnectionRecoveryStopReason as StopReason;
+        if let Some(d) = &mut self.delivery {
+            d.cancelled(self.stop.stopped());
+        }
         self.finish_connection_recovery(if self.stop.stopped() {
             StopReason::ServiceStopping
         } else { StopReason::ClientCancelled });

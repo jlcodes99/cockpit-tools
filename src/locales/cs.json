@@ -7722,6 +7722,7 @@
       "latencyPair": "Celkem {{total}} · První {{first}}",
       "phases": {
         "selection": "Výběr účtu",
+        "preparation": "Místní příjem požadavku",
         "upstream_connect": "Připojení k serveru",
         "upstream_response": "Odpověď serveru",
         "stream_read": "Čtení proudu",

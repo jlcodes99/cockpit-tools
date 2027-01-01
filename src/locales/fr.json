@@ -7722,6 +7722,7 @@
       "latencyPair": "Durée {{total}} · Première {{first}}",
       "phases": {
         "selection": "Sélection du compte",
+        "preparation": "Admission locale des requêtes",
         "upstream_connect": "Connexion amont",
         "upstream_response": "Réponse amont",
         "stream_read": "Lecture du flux",

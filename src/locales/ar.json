@@ -7770,6 +7770,7 @@
       "latencyPair": "المدة {{total}} · الأولى {{first}}",
       "phases": {
         "selection": "اختيار الحساب",
+        "preparation": "قبول الطلب محليًا",
         "upstream_connect": "اتصال الخادم",
         "upstream_response": "استجابة الخادم",
         "stream_read": "قراءة التدفق",
