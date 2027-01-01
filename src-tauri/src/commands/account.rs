@@ -130,6 +130,35 @@ pub async fn create_pending_oauth_account(
 
 const ANTIGRAVITY_MAIL_PREVIEW_MAX_BYTES: usize = 512 * 1024;
 
+pub(crate) fn validate_mail_preview_url(url: &reqwest::Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("MAIL_URL_UNSUPPORTED_SCHEME".to_string());
+    }
+    Ok(())
+}
+
+pub(crate) async fn read_mail_preview_body_bounded(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<(String, bool), String> {
+    let mut buf = Vec::new();
+    let mut truncated = false;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("MAIL_PREVIEW_READ_FAILED: {}", e.without_url()))?
+    {
+        let remaining = max_bytes.saturating_sub(buf.len());
+        if chunk.len() > remaining {
+            buf.extend_from_slice(&chunk[..remaining]);
+            truncated = true;
+            break;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok((String::from_utf8_lossy(&buf).into_owned(), truncated))
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AntigravityMailPreviewFetchResult {
@@ -148,43 +177,33 @@ pub async fn fetch_account_note_mail_url(
         return Err("MAIL_URL_EMPTY".to_string());
     }
     let parsed = reqwest::Url::parse(mail_url).map_err(|_| "MAIL_URL_INVALID".to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("MAIL_URL_UNSUPPORTED_SCHEME".to_string());
-    }
+    validate_mail_preview_url(&parsed)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
         .redirect(reqwest::redirect::Policy::limited(5))
         .user_agent("CockpitTools-MailPreview/1.0")
         .build()
-        .map_err(|e| format!("MAIL_PREVIEW_CLIENT_FAILED: {}", e))?;
+        .map_err(|e| format!("MAIL_PREVIEW_CLIENT_FAILED: {}", e.without_url()))?;
     let response = client
         .get(parsed)
         .send()
         .await
-        .map_err(|e| format!("MAIL_PREVIEW_REQUEST_FAILED: {}", e))?;
+        .map_err(|e| format!("MAIL_PREVIEW_REQUEST_FAILED: {}", e.without_url()))?;
     let status = response.status();
     let content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("MAIL_PREVIEW_READ_FAILED: {}", e))?;
-    let truncated = bytes.len() > ANTIGRAVITY_MAIL_PREVIEW_MAX_BYTES;
-    let visible = if truncated {
-        &bytes[..ANTIGRAVITY_MAIL_PREVIEW_MAX_BYTES]
-    } else {
-        &bytes[..]
-    };
     if !status.is_success() {
         return Err(format!("MAIL_PREVIEW_HTTP_FAILED:{}", status.as_u16()));
     }
+    let (body, truncated) =
+        read_mail_preview_body_bounded(response, ANTIGRAVITY_MAIL_PREVIEW_MAX_BYTES).await?;
     Ok(AntigravityMailPreviewFetchResult {
         status: status.as_u16(),
         content_type,
-        body: String::from_utf8_lossy(visible).into_owned(),
+        body,
         truncated,
     })
 }
@@ -985,4 +1004,32 @@ pub async fn save_platform_account_groups(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod mail_preview_url_tests {
+    use super::*;
+
+    #[test]
+    fn retains_http_intranet_previews_and_rejects_other_schemes() {
+        for url in ["https://example.invalid/mail", "http://localhost:8080/inbox"] {
+            assert!(validate_mail_preview_url(&reqwest::Url::parse(url).unwrap()).is_ok());
+        }
+        assert!(validate_mail_preview_url(&reqwest::Url::parse("ftp://example.invalid").unwrap()).is_err());
+    }
+
+    #[tokio::test]
+    async fn mail_preview_read_is_bounded_without_changing_exact_fit() {
+        for (body, expected, truncated) in [
+            ("", "", false),
+            ("abcd", "abcd", false),
+            ("abcde", "abcd", true),
+        ] {
+            let response: reqwest::Response = tauri::http::Response::new(body).into();
+            assert_eq!(
+                read_mail_preview_body_bounded(response, 4).await.unwrap(),
+                (expected.to_string(), truncated)
+            );
+        }
+    }
 }

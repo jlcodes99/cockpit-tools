@@ -3667,42 +3667,31 @@ pub async fn fetch_codex_account_note_mail_url(
         return Err("MAIL_URL_EMPTY".to_string());
     }
     let parsed = reqwest::Url::parse(mail_url).map_err(|_| "MAIL_URL_INVALID".to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("MAIL_URL_UNSUPPORTED_SCHEME".to_string());
-    }
+    super::account::validate_mail_preview_url(&parsed)?;
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
         .redirect(reqwest::redirect::Policy::limited(5))
         .user_agent("CockpitTools-MailPreview/1.0")
         .build()
-        .map_err(|e| format!("MAIL_PREVIEW_CLIENT_FAILED: {}", e))?;
+        .map_err(|e| format!("MAIL_PREVIEW_CLIENT_FAILED: {}", e.without_url()))?;
     let response = client
         .get(parsed)
         .send()
         .await
-        .map_err(|e| format!("MAIL_PREVIEW_REQUEST_FAILED: {}", e))?;
+        .map_err(|e| format!("MAIL_PREVIEW_REQUEST_FAILED: {}", e.without_url()))?;
     let status = response.status();
     let content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(|value| value.to_string());
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("MAIL_PREVIEW_READ_FAILED: {}", e))?;
-    let truncated = bytes.len() > CODEX_MAIL_PREVIEW_MAX_BYTES;
-    let visible_bytes = if truncated {
-        &bytes[..CODEX_MAIL_PREVIEW_MAX_BYTES]
-    } else {
-        &bytes[..]
-    };
-    let body = String::from_utf8_lossy(visible_bytes).into_owned();
-
     if !status.is_success() {
         return Err(format!("MAIL_PREVIEW_HTTP_FAILED:{}", status.as_u16()));
     }
+    let (body, truncated) =
+        super::account::read_mail_preview_body_bounded(response, CODEX_MAIL_PREVIEW_MAX_BYTES)
+            .await?;
 
     Ok(CodexMailPreviewFetchResult {
         status: status.as_u16(),
