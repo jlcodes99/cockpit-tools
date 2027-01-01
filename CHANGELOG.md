@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Codex API subscription ranking now places Business Pro Lite above Business, Team and Plus, and below Pro Lite. Expired subscriptions keep their existing downgrade rules. [#4215](https://github.com/jlcodes99/cockpit-tools/pull/4215)
 - Find Codex proxy targets by login email, workspace or note, then check the account, plan and exit before saving. A manual source with one eligible standalone node preselects it for confirmation. [#4247](https://github.com/jlcodes99/cockpit-tools/issues/4247) [#4264](https://github.com/jlcodes99/cockpit-tools/pull/4264)
 - Proxy engine startup and preflight timeout logs now identify the affected step and its time limit. [#4142](https://github.com/jlcodes99/cockpit-tools/issues/4142) [#4263](https://github.com/jlcodes99/cockpit-tools/pull/4263)
+- Manual Codex benchmarks and fingerprint checks share a privacy-aware account picker. Filter by group and tag, review hidden selections and search model presets by name or ID. [#4198](https://github.com/jlcodes99/cockpit-tools/issues/4198) [#4246](https://github.com/jlcodes99/cockpit-tools/pull/4246)
 
 ### Fixed
 

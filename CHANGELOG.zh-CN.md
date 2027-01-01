@@ -34,6 +34,7 @@
 - Codex API 订阅排序现在将 Business Pro Lite 排在普通 Business、Team 和 Plus 之上，低于 Pro Lite。已过期订阅仍按原规则降级。 [#4215](https://github.com/jlcodes99/cockpit-tools/pull/4215)
 - 代理分配时可按登录邮箱、工作空间或备注查找 Codex 账号，在保存前核对账号、套餐和出口。手动来源只有一个可用的独立节点时会预选该节点，仍需确认保存。 [#4247](https://github.com/jlcodes99/cockpit-tools/issues/4247) [#4264](https://github.com/jlcodes99/cockpit-tools/pull/4264)
 - 代理内核启动或预检超时时，日志会注明超时阶段和该阶段的时限。 [#4142](https://github.com/jlcodes99/cockpit-tools/issues/4142) [#4263](https://github.com/jlcodes99/cockpit-tools/pull/4263)
+- Codex 手动测智与指纹检测共用支持隐私遮罩的账号选择器。可按分组和标签筛选、核对隐藏的勾选项，并按名称或 ID 搜索模型预设。 [#4198](https://github.com/jlcodes99/cockpit-tools/issues/4198) [#4246](https://github.com/jlcodes99/cockpit-tools/pull/4246)
 
 ### 修复
 
