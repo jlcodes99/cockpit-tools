@@ -361,7 +361,7 @@ export function WorkbuddyModelProbeModal({
   }, [cells]);
 
   const diagnostic = (message: string) => {
-    if (message === 'WORKBUDDY_PROBE_RATE_LIMITED') return t('workbuddy.modelProbe.status_rate_limited');
+    if (message.startsWith('WORKBUDDY_PROBE_RATE_LIMITED')) return t('workbuddy.modelProbe.status_rate_limited');
     if (message.startsWith('WORKBUDDY_PROBE_')) {
       return t('workbuddy.modelProbe.protocolFailure') + ' (' + message + ')';
     }
@@ -525,7 +525,7 @@ export function WorkbuddyModelProbeModal({
                   {activePair.cell?.result && (
                     <ProbeFreeQuota key={activeCell} platform={platform} accountId={activePair.accountId} model={activePair.model} />
                   )}
-                  {activePair.cell?.result?.message && activePair.cell.result.message !== 'WORKBUDDY_PROBE_RATE_LIMITED'
+                  {activePair.cell?.result?.message && !activePair.cell.result.message.startsWith('WORKBUDDY_PROBE_RATE_LIMITED')
                     && <p>{diagnostic(activePair.cell.result.message)}</p>}
                   {activePair.cell?.error && <p>{diagnostic(activePair.cell.error)}</p>}
                   {activePair.cell?.httpStatus && <p>HTTP {activePair.cell.httpStatus}</p>}

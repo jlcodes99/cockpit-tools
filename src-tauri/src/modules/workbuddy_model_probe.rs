@@ -9,6 +9,7 @@ pub(crate) const WORKBUDDY_WEB_ENDPOINT: &str = "https://www.workbuddy.cn";
 const CODEBUDDY_CN_WEB_ENDPOINT: &str = "https://www.codebuddy.cn";
 
 /// 探测所需的账号字段（WorkBuddy / CodeBuddy CN 结构一致，抽出来复用同一套流程）。
+#[derive(Clone, Copy)]
 pub(crate) struct ProbeAccount<'a> {
     pub id: &'a str,
     pub access_token: &'a str,
@@ -291,7 +292,26 @@ async fn probe_with_client(
     };
     match outcome {
         Ok(reply) => {
-            result.status = "available".into();
+            // A probe reply proves the endpoint works (possibly on paid credits),
+            // while the free-quota progress endpoint tells us whether free quota
+            // is exhausted. Reflect exhausted free quota as rate_limited so the
+            // matrix badge matches the free-quota message shown in the detail view.
+            let free_quota = fetch_model_free_quota(*account, model).await.ok().flatten();
+            if free_quota.as_ref().is_some_and(|quota| quota.remain_percent == 0.0) {
+                result.status = "rate_limited".into();
+                let reset_at = free_quota.and_then(|quota| quota.reset_at).map(|ms| {
+                    let time = chrono::DateTime::<chrono::Local>::from(
+                        std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms as u64),
+                    );
+                    time.format("%Y-%m-%dT%H:%M:%S%:z").to_string()
+                });
+                result.message = match reset_at {
+                    Some(reset_at) => format!("WORKBUDDY_PROBE_RATE_LIMITED {reset_at}"),
+                    None => "WORKBUDDY_PROBE_RATE_LIMITED".to_string(),
+                };
+            } else {
+                result.status = "available".into();
+            }
             result.reply = reply;
         }
         Err(error) => {
