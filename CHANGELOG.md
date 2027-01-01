@@ -52,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Conversations moved to Antigravity or WorkBuddy can continue past superseded encrypted agent messages. Active messages still require readable content. [#4157](https://github.com/jlcodes99/cockpit-tools/pull/4157)
 - A late refresh no longer restores old Codex wake-up settings or provider data after a change. If a save fails, the last successful settings remain visible. [#4180](https://github.com/jlcodes99/cockpit-tools/pull/4180)
 - Codex wakeups now read compressed replies and error details, including task expiration responses needed for recovery. [#4259](https://github.com/jlcodes99/cockpit-tools/issues/4259) [#4261](https://github.com/jlcodes99/cockpit-tools/pull/4261)
+- Continuing a Codex API thread, following a parent session or pinning an account no longer disrupts rotation for new sessions. [#4258](https://github.com/jlcodes99/cockpit-tools/pull/4258)
 
 ## [1.7.2] - 2026-12-29
 

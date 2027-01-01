@@ -1956,13 +1956,26 @@ async fn native_select_route_once<'a>(
     };
     let account_id = route.account_id.clone();
     let publish = collection.session_affinity && affinity_enabled;
-    let rotate = !native_api::execution::has_thread_choice();
+    // Only fresh assignments advance rotation. Pinned continuations never write
+    // the shared cursor, while reused/parent continuations only seed an empty
+    // namespace (e.g. after pool membership changes) without overwriting it.
+    let cursor_write = if native_api::execution::has_thread_choice() {
+        None
+    } else {
+        match source {
+            CodexAffinitySource::Assigned => Some(RoutingCursorWrite::Advance),
+            CodexAffinitySource::Reused | CodexAffinitySource::Parent => {
+                Some(RoutingCursorWrite::SeedIfEmpty)
+            }
+            CodexAffinitySource::Pinned => None,
+        }
+    };
     // Hold the same-session selection guard through publication. Dropping a
     // rejected candidate releases it without changing either scheduling state.
     Ok((route, Box::pin(async move {
         let _guard = _selection_guard;
-        if rotate {
-            native_commit_routing_cursor(host, &routing_namespace, &account_id);
+        if let Some(policy) = cursor_write {
+            native_write_routing_cursor(host, &routing_namespace, &account_id, policy);
         }
         if publish && host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
             let mut bindings = host.bindings.lock().await;
