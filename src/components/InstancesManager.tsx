@@ -108,7 +108,7 @@ import { CodexSpeedSelect } from "./codex/CodexSpeedSelect";
 import { SingleSelectDropdown } from "./SingleSelectDropdown";
 import { SingleSelectFilterDropdown } from "./SingleSelectFilterDropdown";
 import type { CodexAppSpeed } from "../types/codex";
-import { getCodexExperimentalModelErrorMessage } from "../utils/codexExperimentalModel";
+import { getCodexExperimentalModelErrorMessage, getCodexModelSourceDescription } from "../utils/codexExperimentalModel";
 import { isCodexInstanceAccountConflict } from "../utils/codexInstanceLaunchConflict";
 import { presentWindowsOperationError } from "../utils/windowsOperationDialog";
 import { isMainWindowContentVisible, subscribeMainWindowContentVisibility } from "../utils/mainWindowContentVisibility";
@@ -3569,9 +3569,7 @@ export function InstancesManager<TAccount extends AccountLike>({
                             {t("codex.modelManagement.title", "模型管理")}
                           </label>
                           <p className="form-hint">
-                            {formExperimentalModelCatalogEnabled
-                              ? t("codex.modelManagement.enabledDescription")
-                              : t("codex.modelManagement.disabledDescription")}
+                            {getCodexModelSourceDescription(t, formCodexQuickConfig, formExperimentalModelCatalogEnabled)}
                           </p>
                           {formModelRoutingEnabled && (
                             <p className="form-hint">

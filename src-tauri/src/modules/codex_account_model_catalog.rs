@@ -1212,7 +1212,8 @@ pub(crate) fn read_experimental_model_definitions(
         .and_then(|config| {
             let requires_catalog_migration =
                 config.version < EXPERIMENTAL_MODEL_CATALOG_CONFIG_VERSION;
-            let keep_saved_order = config.migrations.iter().any(|id| id == OFFICIAL_MODEL_ORDER_MIGRATION);
+            let keep_saved_order = has_saved_experimental_model_definitions(base_dir)
+                || config.migrations.iter().any(|id| id == OFFICIAL_MODEL_ORDER_MIGRATION);
             let should_add_astra = config.version == EXPERIMENTAL_MODEL_CATALOG_CONFIG_VERSION
                 && !config
                     .migrations
@@ -1292,9 +1293,8 @@ pub(crate) fn read_experimental_model_definitions(
             models = prioritize_gpt_6_model_definitions(models);
         }
     }
-    if !models
-        .iter()
-        .any(|model| model.model_id.eq_ignore_ascii_case("gpt-reserve"))
+    if !has_saved_experimental_model_definitions(base_dir)
+        && !models.iter().any(|model| model.model_id.eq_ignore_ascii_case("gpt-reserve"))
     {
         models.push(CodexExperimentalModelDefinition {
             model_id: "gpt-reserve".to_string(),
@@ -1314,6 +1314,15 @@ fn persist_experimental_model_definitions(
     models: Vec<CodexExperimentalModelDefinition>,
     default_model_id: Option<&str>,
 ) -> Result<Vec<CodexExperimentalModelDefinition>, String> {
+    persist_model_definitions_with_order(base_dir, models, default_model_id, false)
+}
+
+fn persist_model_definitions_with_order(
+    base_dir: &Path,
+    models: Vec<CodexExperimentalModelDefinition>,
+    default_model_id: Option<&str>,
+    user_order: bool,
+) -> Result<Vec<CodexExperimentalModelDefinition>, String> {
     let previous_config = read_experimental_model_catalog_config(base_dir);
     let previous_default_was_astra = previous_config
         .as_ref()
@@ -1321,7 +1330,7 @@ fn persist_experimental_model_definitions(
         .is_some_and(|model_id| model_id.eq_ignore_ascii_case(GPT_6_ASTRA_MODEL_ID));
     let models = without_retired_gpt55_models(base_dir, models);
     let models = normalize_experimental_model_definitions_for_profile(Some(base_dir), models)?;
-    let models = if previous_config.as_ref().is_some_and(|config| {
+    let models = if user_order || has_saved_experimental_model_definitions(base_dir) || previous_config.as_ref().is_some_and(|config| {
         config.migrations.iter().any(|id| id == OFFICIAL_MODEL_ORDER_MIGRATION)
     }) {
         models
@@ -1338,6 +1347,9 @@ fn persist_experimental_model_definitions(
     let mut migrations = previous_config
         .map(|config| config.migrations)
         .unwrap_or_default();
+    if user_order && !migrations.iter().any(|id| id == OFFICIAL_MODEL_ORDER_MIGRATION) {
+        migrations.push(OFFICIAL_MODEL_ORDER_MIGRATION.to_string());
+    }
     let requested_astra = default_model_id
         .as_deref()
         .is_some_and(|model_id| model_id.eq_ignore_ascii_case(GPT_6_ASTRA_MODEL_ID));
@@ -1425,7 +1437,7 @@ pub(crate) fn apply_model_context_config_to_catalog(
 }
 
 pub(crate) fn read_enabled_profile_model_definitions(base_dir: &Path) -> Vec<CodexExperimentalModelDefinition> {
-    if experimental_model_policy_enabled(base_dir) {
+    if experimental_model_policy_enabled(base_dir) && !profile_has_dedicated_model_source(base_dir) {
         read_experimental_model_definitions(base_dir)
     } else {
         Vec::new()
@@ -1509,7 +1521,7 @@ pub(crate) fn decorate_managed_model_catalog_for_profile(
     base_dir: &Path,
     catalog_json: &str,
 ) -> Result<String, String> {
-    if !experimental_model_policy_enabled(base_dir) {
+    if !experimental_model_policy_enabled(base_dir) || profile_has_dedicated_model_source(base_dir) {
         return crate::modules::codex_model_catalog_capabilities::decorate(catalog_json);
     }
     let mut catalog = serde_json::from_str::<serde_json::Value>(catalog_json)
@@ -1539,7 +1551,9 @@ fn build_experimental_model_catalog(base_dir: &Path) -> Result<String, String> {
         .collect::<Vec<_>>();
     let mut catalog =
         crate::modules::codex_protocol::build_codex_client_models_response_with_model_definitions_and_reasoning(&definitions);
-    crate::modules::codex_protocol::ensure_codex_reserve_fallback(&mut catalog);
+    if !has_saved_experimental_model_definitions(base_dir) {
+        crate::modules::codex_protocol::ensure_codex_reserve_fallback(&mut catalog);
+    }
     apply_model_context_config_to_catalog(&mut catalog, &model_definitions);
     apply_model_reasoning_config_to_catalog(&mut catalog, &model_definitions)?;
     crate::modules::codex_model_catalog_capabilities::supplement(&mut catalog)?;
@@ -1760,6 +1774,87 @@ fn merge_model_definitions(
     definitions
 }
 
+pub(crate) fn account_has_dedicated_model_source(account: &CodexAccount) -> bool {
+    account.is_api_key_auth()
+        && (is_deepseek_responses_account(account)
+            || account_uses_cdp_model_injection(account)
+            || account_syncs_model_catalog_to_codex(account))
+}
+
+fn profile_has_dedicated_model_source(base_dir: &Path) -> bool {
+    crate::modules::codex_local_access::profile_has_provider_gateway_models(base_dir)
+        || read_managed_projection_from_dir(base_dir).is_some_and(|projection| {
+            projection.owns_model_catalog.unwrap_or_else(|| {
+                // Older projections only recorded the runtime account ID.
+                load_account(&projection.account_id)
+                    .as_ref()
+                    .is_some_and(account_has_dedicated_model_source)
+            })
+        })
+}
+
+fn instance_catalog_matches(
+    base_dir: &Path,
+    doc: &Document,
+    models: &[CodexExperimentalModelDefinition],
+) -> bool {
+    if !doc.get(CODEX_CONFIG_MODEL_CATALOG_JSON_KEY)
+        .and_then(|item| item.as_str())
+        .is_some_and(|reference| catalog_ref_targets_profile_file(
+            reference, base_dir, CODEX_MANAGED_MODEL_CATALOG_FILE,
+        ))
+    {
+        return false;
+    }
+    let Some(catalog) = fs::read(experimental_model_catalog_path(base_dir)).ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    else {
+        return false;
+    };
+    catalog["models"].as_array().is_some_and(|rows| {
+        rows.iter().filter(|row| row["visibility"] != "hide")
+            .map(|row| row["slug"].as_str())
+            .eq(models.iter().map(|model| Some(model.model_id.as_str())))
+    })
+}
+
+// Run after account projection. A missing file cannot be repaired by version-based rebuilds.
+pub(crate) fn repair_instance_model_catalog_for_launch(
+    base_dir: &Path,
+    account: Option<&CodexAccount>,
+) -> Result<bool, String> {
+    if !experimental_model_policy_enabled(base_dir)
+        || !experimental_model_config_path(base_dir).is_file()
+        || account.is_some_and(account_has_dedicated_model_source)
+        || profile_has_dedicated_model_source(base_dir)
+    {
+        return Ok(false);
+    }
+    let path = get_config_toml_path(base_dir);
+    let doc = if path.is_file() {
+        crate::modules::codex_config_format::read_codex_config_doc_from_str(
+            &fs::read_to_string(path).map_err(|error| error.to_string())?,
+        ).map_err(|error| error.to_string())?
+    } else {
+        Document::new()
+    };
+    if crate::modules::codex_model_catalog_capabilities::uses_dynamic_api_service_catalog(&doc)
+        || doc.get(CODEX_CONFIG_MODEL_CATALOG_JSON_KEY)
+        .and_then(|item| item.as_str())
+        .is_some_and(|reference| !catalog_ref_targets_cockpit_managed_file(reference, base_dir))
+    {
+        return Ok(false);
+    }
+    let saved = read_experimental_model_catalog_config(base_dir);
+    if saved.is_some_and(|config| !config.models.is_empty())
+        && !instance_catalog_matches(base_dir, &doc, &read_experimental_model_definitions(base_dir))
+    {
+        enforce_experimental_model_policy_for_dir(base_dir)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 fn inspect_experimental_model_catalog(
     base_dir: &Path,
     doc: &Document,
@@ -1930,7 +2025,9 @@ fn apply_experimental_model_catalog_to_doc(
     apply_model_context_config_to_catalog(&mut catalog, &experimental_models);
     apply_model_reasoning_config_to_catalog(&mut catalog, &experimental_models)?;
     crate::modules::codex_model_catalog_capabilities::supplement(&mut catalog)?;
-    if experimental_model_catalog_has_migration(base_dir, OFFICIAL_MODEL_ORDER_MIGRATION) {
+    if has_saved_experimental_model_definitions(base_dir)
+        || experimental_model_catalog_has_migration(base_dir, OFFICIAL_MODEL_ORDER_MIGRATION)
+    {
         apply_saved_model_order_to_catalog(&mut catalog, &experimental_models);
     }
     let content = serde_json::to_string_pretty(&catalog)
@@ -1975,7 +2072,7 @@ pub(crate) fn reapply_experimental_model_policy_if_enabled(
     base_dir: &Path,
 ) -> Result<bool, String> {
     migrate_retired_chatgpt_default_for_dir(base_dir)?;
-    if !experimental_model_policy_enabled(base_dir) {
+    if !experimental_model_policy_enabled(base_dir) || profile_has_dedicated_model_source(base_dir) {
         return Ok(false);
     }
     enforce_experimental_model_policy_for_dir(base_dir)?;
@@ -2212,6 +2309,15 @@ pub fn read_quick_config_from_config_toml(base_dir: &Path) -> Result<CodexQuickC
         detected_model_context_window,
         detected_auto_compact_token_limit,
         experimental_model_catalog_enabled: experimental.enabled,
+        experimental_model_catalog_source: if profile_has_dedicated_model_source(base_dir) {
+            "account"
+        } else if !experimental.enabled {
+            "native"
+        } else if instance_catalog_matches(base_dir, &doc, &experimental_models) {
+            "instance"
+        } else {
+            "pending"
+        }.to_string(),
         experimental_model_catalog_available: experimental.available,
         experimental_model_catalog_unavailable_reason: experimental.unavailable_reason,
         experimental_model_catalog_conflict: experimental.conflict,
@@ -2314,7 +2420,8 @@ fn write_quick_config_to_config_toml_with_default_mode(
     // Disabling the Cockpit catalog must not migrate or retain a legacy reference as part of
     // this save. The official client must use its own catalog and account-level visibility rules;
     // any user-owned catalog file is left untouched on disk, but is no longer activated here.
-    let migrated_legacy_catalog = if disabling_experimental_catalog {
+    let account_owned = profile_has_dedicated_model_source(base_dir);
+    let migrated_legacy_catalog = if disabling_experimental_catalog || account_owned {
         false
     } else {
         migrate_legacy_managed_catalog_reference(base_dir, &mut doc)?
@@ -2350,13 +2457,18 @@ fn write_quick_config_to_config_toml_with_default_mode(
     if let Some(models) =
         experimental_model_catalog_models.filter(|_| !disabling_experimental_catalog)
     {
-        persist_experimental_model_definitions(
-            base_dir,
+        let models = if account_owned {
+            models
+        } else {
             crate::modules::codex_local_access::overlay_rendered_pool_models_on_experimental_catalog(
-                base_dir,
-                models,
-            ),
+                base_dir, models,
+            )
+        };
+        persist_model_definitions_with_order(
+            base_dir,
+            models,
             experimental_model_catalog_default_model_id.as_deref(),
+            true,
         )?;
         // 用户通过 UI 保存了清单：从这里开始系统不再自动增删条目。
         write_string_atomic(
@@ -2371,9 +2483,9 @@ fn write_quick_config_to_config_toml_with_default_mode(
     let remove_experimental_catalog_after_write = apply_experimental_model_catalog_to_doc(
         base_dir,
         &mut doc,
-        effective_experimental_enabled,
+        effective_experimental_enabled.filter(|_| !account_owned),
     )?;
-    if disabling_experimental_catalog {
+    if disabling_experimental_catalog && !account_owned {
         // Explicitly disabling this feature is the user's request to return to the official
         // catalog. Remove both Cockpit-managed and user-supplied model_catalog_json references;
         // the referenced user file is intentionally preserved for manual reuse later.
@@ -2390,7 +2502,7 @@ fn write_quick_config_to_config_toml_with_default_mode(
     crate::modules::codex_config_format::write_codex_config_toml_atomic(&config_path, &content)
         .map_err(|e| format!("写入 config.toml 失败: {}", e))?;
 
-    if migrated_legacy_catalog || effective_experimental_enabled == Some(true) {
+    if !account_owned && (migrated_legacy_catalog || effective_experimental_enabled == Some(true)) {
         cleanup_legacy_managed_model_catalogs(base_dir);
     }
     if migrated_legacy_catalog {
@@ -2403,7 +2515,7 @@ fn write_quick_config_to_config_toml_with_default_mode(
 
     let remove_managed_catalog_after_write = remove_experimental_catalog_after_write
         || (disabling_experimental_catalog && had_experimental_model_control_state);
-    if remove_managed_catalog_after_write {
+    if remove_managed_catalog_after_write && !account_owned {
         crate::modules::atomic_write::remove_file_locked(&experimental_model_catalog_path(
             base_dir,
         ))
@@ -2417,7 +2529,9 @@ fn write_quick_config_to_config_toml_with_default_mode(
         let _ = crate::modules::codex_local_access::invalidate_codex_model_cache(base_dir);
     }
     if disabling_experimental_catalog {
-        cleanup_legacy_managed_model_catalogs(base_dir);
+        if !account_owned {
+            cleanup_legacy_managed_model_catalogs(base_dir);
+        }
         clear_previous_experimental_catalog_reference(base_dir)?;
         clear_experimental_model_catalog_config(base_dir)?;
         let _ = fs::remove_file(user_customized_model_catalog_marker_path(base_dir));
@@ -3023,6 +3137,19 @@ fn account_syncs_model_catalog_to_codex(account: &CodexAccount) -> bool {
         && !account.api_model_catalog.is_empty()
 }
 
+/// Launch discovery only populates a temporary account copy. It must never
+/// take ownership from the user's instance list, even when a refresh completes
+/// after the profile was projected. Explicit provider sync uses the writer below.
+pub(crate) fn publish_direct_launch_discovery(
+    base_dir: &Path,
+    discovered: &CodexAccount,
+) -> Result<bool, String> {
+    if experimental_model_policy_enabled(base_dir) {
+        return Ok(false);
+    }
+    sync_discovered_provider_catalog_to_dir(base_dir, discovered)
+}
+
 pub(crate) fn sync_discovered_provider_catalog_to_dir(
     base_dir: &Path,
     account: &CodexAccount,
@@ -3092,7 +3219,7 @@ pub(crate) fn sync_discovered_provider_catalog_to_dir(
         account,
         crate::modules::codex_local_access::read_toml_model_context_window(&doc),
     )?;
-    let content = decorate_managed_model_catalog_for_profile(base_dir, &content)?;
+    let content = crate::modules::codex_model_catalog_capabilities::decorate(&content)?;
     let catalog_path = base_dir.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
     write_string_atomic(&catalog_path, &content).map_err(|e| {
         format!(
@@ -3178,15 +3305,20 @@ fn sync_or_cleanup_managed_model_catalog_for_dir(
     base_dir: &Path,
     account: &CodexAccount,
 ) -> Result<(), String> {
-    // API Key / 第三方供应商账号始终使用自己的模型目录（供应商网关目录、DeepSeek 官方目录等）。
-    // 「模型管理」只服务于订阅账号：既不能覆盖这类账号写入的目录，也不能被它们清掉，
-    // 否则会出现「切到第三方账号后看不到自己的模型」以及用户模型清单被丢弃。
+    let preserve_experimental_policy = experimental_model_policy_enabled(base_dir);
     if account.is_api_key_auth() {
-        return sync_or_cleanup_account_model_catalog_for_dir(base_dir, account);
+        if !preserve_experimental_policy || account_has_dedicated_model_source(account) {
+            return sync_or_cleanup_account_model_catalog_for_dir(base_dir, account);
+        }
+        // Keep the instance restore snapshot intact. Only retire the previous provider's
+        // special files and headers before replacing the shared catalog in place.
+        crate::modules::codex_model_catalog_capabilities::clear_reference(base_dir)?;
+        let _ = remove_leftover_deepseek_models_json(base_dir);
+        cleanup_deepseek_official_model_catalog_for_dir(base_dir)?;
+        refresh_api_key_provider_projection_in_dir(base_dir, account)?;
+    } else {
+        sync_or_cleanup_account_model_catalog_for_dir(base_dir, account)?;
     }
-    let preserve_experimental_policy =
-        read_quick_config_from_config_toml(base_dir)?.experimental_model_catalog_enabled;
-    sync_or_cleanup_account_model_catalog_for_dir(base_dir, account)?;
     if preserve_experimental_policy {
         enforce_experimental_model_policy_for_dir(base_dir)?;
     } else {
@@ -3252,12 +3384,31 @@ pub(crate) fn rebuild_stale_managed_model_catalogs() -> usize {
     dirs.dedup();
     for base_dir in dirs {
         let catalog_path = base_dir.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
-        if !catalog_path.is_file() {
+        let check_instance = experimental_model_policy_enabled(&base_dir)
+            && experimental_model_config_path(&base_dir).is_file();
+        if !catalog_path.is_file() && !check_instance {
             continue;
         }
         let result = (|| {
             let _lease = try_acquire_profile_mutation_lease(&base_dir, "catalog-upgrade")?;
             recover_model_config_import(&base_dir)?;
+            if check_instance {
+                let owner = read_managed_projection_account_id_from_dir(&base_dir)
+                    .or_else(|| bindings.get(&base_dir).cloned());
+                let service = owner.as_deref().is_some_and(|id| {
+                    crate::modules::codex_instance::is_api_service_bind_account_id(id)
+                        || crate::modules::codex_local_access::is_local_access_runtime_account_id(id)
+                });
+                if !service && !crate::modules::codex_local_access::profile_uses_mixed_model_gateway(&base_dir)? {
+                    let account = owner.as_deref().and_then(load_account);
+                    if repair_instance_model_catalog_for_launch(&base_dir, account.as_ref())? {
+                        return Ok(true);
+                    }
+                }
+            }
+            if !catalog_path.is_file() {
+                return Ok(false);
+            }
             if crate::modules::codex_managed_model_catalog_version::needs_provider_route_check(&catalog_path)
                 && repair_provider_route(&base_dir, bindings.get(&base_dir))?
             {
@@ -3341,6 +3492,16 @@ fn rebuild_managed_catalog_from_existing(catalog_path: &Path) -> Result<(), Stri
         .collect::<Vec<_>>();
     if model_ids.is_empty() {
         return Err("现有模型目录没有可重建的模型条目".to_string());
+    }
+    // Gateway slugs can be aliases. Regenerating from their names would apply
+    // unrelated client defaults and discard the provider's per-model capabilities.
+    if catalog_path.parent().is_some_and(profile_has_dedicated_model_source) {
+        let mut provider = parsed;
+        crate::modules::codex_managed_model_catalog_version::refresh_catalog_instructions(
+            &mut provider,
+        );
+        crate::modules::codex_model_catalog_capabilities::supplement(&mut provider)?;
+        return save_rebuilt_managed_model_catalog(catalog_path, &existing, &provider);
     }
     let configured = catalog_path.parent().map(read_experimental_model_definitions).unwrap_or_default();
     let customized = catalog_path.parent().is_some_and(has_saved_experimental_model_definitions);
@@ -3458,7 +3619,7 @@ fn rebuild_managed_catalog_from_existing(catalog_path: &Path) -> Result<(), Stri
                 if experimental_model_policy_enabled(profile) {
                     apply_model_context_config_to_catalog(&mut rebuilt, &configured);
                     apply_model_reasoning_config_to_catalog(&mut rebuilt, &configured)?;
-                    if experimental_model_catalog_has_migration(profile, OFFICIAL_MODEL_ORDER_MIGRATION) {
+                    if customized || experimental_model_catalog_has_migration(profile, OFFICIAL_MODEL_ORDER_MIGRATION) {
                         apply_saved_model_order_to_catalog(&mut rebuilt, &configured);
                     }
                 }

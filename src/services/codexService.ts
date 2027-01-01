@@ -24,7 +24,7 @@ import {
 import { normalizeCodexSwitchError } from '../utils/codexSwitchAuthFailure';
 import type { CodexInstanceModelRouting, InstanceLaunchMode } from '../types/instance';
 import type { CodexOAuthProxyUse } from '../utils/codexOAuthReauthProxy';
-import { getCachedCodexLaunchPreviewConfig, rememberCodexLaunchPreviewConfig } from './codexLaunchPreviewConfigService';
+import { getCachedCodexLaunchPreviewConfig, invalidatePreviewCache, rememberCodexLaunchPreviewConfig } from './codexLaunchPreviewConfigService';
 
 export interface CodexOAuthLoginStartResponse {
   loginId: string;
@@ -126,13 +126,15 @@ export async function saveCodexQuickConfig(
   experimentalModelCatalogModels?: CodexExperimentalModelDefinition[],
   experimentalModelCatalogDefaultModelId?: string | null,
 ): Promise<CodexQuickConfig> {
-  return await invoke('save_codex_quick_config', {
+  const saved = await invoke<CodexQuickConfig>('save_codex_quick_config', {
     modelContextWindow: modelContextWindow ?? null,
     autoCompactTokenLimit: autoCompactTokenLimit ?? null,
     experimentalModelCatalogEnabled: experimentalModelCatalogEnabled ?? null,
     experimentalModelCatalogModels: experimentalModelCatalogModels ?? null,
     experimentalModelCatalogDefaultModelId: experimentalModelCatalogDefaultModelId ?? null,
   });
+  invalidatePreviewCache('__default__');
+  return saved;
 }
 
 /** 保存 Codex 可见模型，不修改当前上下文窗口配置。 */
@@ -141,11 +143,13 @@ export async function saveCodexModelCatalog(
   experimentalModelCatalogModels: CodexExperimentalModelDefinition[],
   experimentalModelCatalogDefaultModelId?: string | null,
 ): Promise<CodexQuickConfig> {
-  return await invoke('save_codex_model_catalog', {
+  const saved = await invoke<CodexQuickConfig>('save_codex_model_catalog', {
     experimentalModelCatalogEnabled,
     experimentalModelCatalogModels,
     experimentalModelCatalogDefaultModelId: experimentalModelCatalogDefaultModelId ?? null,
   });
+  invalidatePreviewCache('__default__');
+  return saved;
 }
 
 export async function getCodexBaseCatalogSource(): Promise<'downloaded' | 'cache' | 'embedded'> {
@@ -180,6 +184,7 @@ export async function importCodexModelConfig(input: {
   });
   // A confirmed transaction can finish after its dialog closes. Update only its target cache.
   const cached = getCachedCodexLaunchPreviewConfig(input.instanceId);
+  if (result.committed > 0) invalidatePreviewCache(input.instanceId);
   if (cached && result.committed > 0) {
     rememberCodexLaunchPreviewConfig(input.instanceId, {
       ...cached,

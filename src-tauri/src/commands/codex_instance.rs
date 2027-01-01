@@ -763,7 +763,7 @@ async fn ensure_provider_gateway_for_bind_account(
     if has_discovered_models {
         let profile_dir = profile_dir.to_path_buf();
         tokio::task::spawn_blocking(move || {
-            modules::codex_account::sync_discovered_provider_catalog_to_dir(&profile_dir, &account)
+            modules::codex_account::publish_direct_launch_discovery(&profile_dir, &account)
         })
         .await
         .map_err(|error| error.to_string())??;
@@ -788,10 +788,11 @@ async fn apply_launch_speed_and_catalog_after_auth(
         bind_account_id.is_some_and(modules::codex_instance::is_api_service_bind_account_id);
     let gateway_id =
         bind_account_id.and_then(modules::codex_instance::parse_provider_gateway_bind_account_id);
+    let mixed_routing = model_routing.is_some_and(|routing| routing.enabled);
     let direct_desktop = desktop
         && !api_service_binding
         && gateway_id.is_none()
-        && !model_routing.is_some_and(|routing| routing.enabled);
+        && !mixed_routing;
     let account_id = gateway_id.or_else(|| bind_account_id.map(str::to_owned));
     tauri::async_runtime::spawn_blocking(move || {
         modules::codex_model_catalog_capabilities::prepare_managed_catalog(&profile_dir)?;
@@ -807,6 +808,11 @@ async fn apply_launch_speed_and_catalog_after_auth(
         let account = account_id
             .as_deref()
             .and_then(modules::codex_account::load_account);
+        if !api_service_binding && !mixed_routing {
+            modules::codex_account::repair_instance_model_catalog_for_launch(
+                &profile_dir, account.as_ref(),
+            )?;
+        }
         if account
             .as_ref()
             .is_some_and(modules::codex_account::is_deepseek_account)
@@ -1421,15 +1427,66 @@ pub async fn codex_save_session_resume_settings(
     }).await.map_err(|error| error.to_string())?
 }
 
+#[derive(Serialize)]
+pub struct CodexInstanceQuickConfig {
+    #[serde(flatten)]
+    config: CodexQuickConfig,
+    // Only the launch dialog projects the target. Keep the actual profile source intact.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_account_catalog_modes: Option<Vec<&'static str>>,
+}
+
+fn resolve_preview_account_catalog_modes(account: &CodexAccount) -> Vec<&'static str> {
+    if !account.is_api_key_auth() {
+        return Vec::new();
+    }
+    let mut projected = account.clone();
+    let mut modes = Vec::new();
+    for mode in ["default", "direct", "gateway", "cdp"] {
+        if mode != "default" {
+            projected.api_instance_access_mode = Some(mode.to_string());
+        }
+        if modules::codex_account::account_has_dedicated_model_source(&projected)
+            || modules::codex_local_access::account_has_provider_gateway_models(&projected)
+        {
+            modes.push(mode);
+        }
+    }
+    modes
+}
+
+#[test]
+fn preview_account_catalog_modes_follow_the_target_without_changing_it() {
+    use crate::models::codex::CodexApiProviderMode;
+    let mut account = CodexAccount::new_api_key(
+        "preview".into(), "preview@example.test".into(), "fixture".into(),
+        CodexApiProviderMode::Custom, Some("https://relay.example.test/v1".into()),
+        None, None, Vec::new(),
+    );
+    account.api_instance_access_mode = Some("direct".into());
+    let modes = resolve_preview_account_catalog_modes(&account);
+    assert!(!modes.contains(&"default"));
+    assert!(!modes.contains(&"direct"));
+    assert!(modes.contains(&"cdp"));
+    account.api_sync_model_catalog_to_codex = true;
+    account.api_model_catalog = vec!["vendor-model".into()];
+    let modes = resolve_preview_account_catalog_modes(&account);
+    assert!(modes.contains(&"direct"));
+    assert!(modes.contains(&"gateway"));
+    assert_eq!(account.api_instance_access_mode.as_deref(), Some("direct"));
+}
+
 #[tauri::command]
 pub async fn codex_get_instance_quick_config(
     instance_id: String,
     api_service_preview: Option<bool>,
-) -> Result<crate::models::codex::CodexQuickConfig, String> {
+    preview_account_id: Option<String>,
+) -> Result<CodexInstanceQuickConfig, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let target = resolve_codex_instance_start_target(&instance_id)?;
         let base_dir = &target.user_data_dir;
-        let binding = target.bind_account_id.as_deref();
+        let binding = preview_account_id.as_deref().or(target.bind_account_id.as_deref());
+        let mut preview_account_catalog_modes = None;
         let api_service_instance = api_service_preview.unwrap_or(false)
             || (!target.is_default
                 && binding.is_some_and(modules::codex_instance::is_api_service_bind_account_id));
@@ -1449,17 +1506,21 @@ pub async fn codex_get_instance_quick_config(
                     config.experimental_model_catalog_models = models;
                 }
             }
-        } else if !target.model_routing.as_ref().is_some_and(|routing| routing.enabled) {
-            if let Some(account) = binding
-                .and_then(|id| {
-                    let provider_id = modules::codex_instance::parse_provider_gateway_bind_account_id(id);
-                    modules::codex_account::load_account(provider_id.as_deref().unwrap_or(id))
-                })
-                .filter(|account| {
-                    account.is_api_key_auth()
-                        && modules::codex_local_access::account_requires_provider_gateway(account)
-                })
-            {
+        } else if preview_account_id.is_some()
+            || !target.model_routing.as_ref().is_some_and(|routing| routing.enabled)
+        {
+            let account = binding.and_then(|id| {
+                let provider_id = modules::codex_instance::parse_provider_gateway_bind_account_id(id);
+                modules::codex_account::load_account(provider_id.as_deref().unwrap_or(id))
+            });
+            if preview_account_id.is_some() {
+                let selected = account.as_ref().ok_or("启动预览目标账号不存在")?;
+                preview_account_catalog_modes = Some(resolve_preview_account_catalog_modes(selected));
+            }
+            if let Some(account) = account.filter(|account| {
+                account.is_api_key_auth()
+                    && modules::codex_local_access::account_requires_provider_gateway(account)
+            }) {
                 modules::codex_local_access::apply_provider_gateway_catalog_reset_defaults(
                     base_dir, &account, &mut config,
                 )?;
@@ -1468,7 +1529,7 @@ pub async fn codex_get_instance_quick_config(
         if let Some(draft) = read_pending_model_catalog(base_dir)? {
             draft.apply_to_view(&mut config);
         }
-        Ok(config)
+        Ok(CodexInstanceQuickConfig { config, preview_account_catalog_modes })
     })
     .await
     .map_err(|error| format!("读取 Codex 实例快捷配置后台任务失败: {}", error))?
@@ -1506,11 +1567,35 @@ pub async fn codex_save_instance_quick_config(
     >,
     experimental_model_catalog_default_model_id: Option<String>,
 ) -> Result<crate::models::codex::CodexQuickConfig, String> {
+    let profile = resolve_instance_base_dir(&instance_id)?;
+    let _lease = modules::codex_account::try_acquire_profile_mutation_lease(
+        &profile, "save-instance-model-settings",
+    )?;
+    save_instance_quick_config_under_lease(
+        instance_id,
+        model_context_window,
+        auto_compact_token_limit,
+        experimental_model_catalog_enabled,
+        experimental_model_catalog_models,
+        experimental_model_catalog_default_model_id,
+    ).await
+}
+
+async fn save_instance_quick_config_under_lease(
+    instance_id: String,
+    model_context_window: Option<i64>,
+    auto_compact_token_limit: Option<i64>,
+    experimental_model_catalog_enabled: Option<bool>,
+    experimental_model_catalog_models: Option<
+        Vec<crate::models::codex::CodexExperimentalModelDefinition>,
+    >,
+    experimental_model_catalog_default_model_id: Option<String>,
+) -> Result<crate::models::codex::CodexQuickConfig, String> {
     let target = resolve_codex_instance_start_target(&instance_id)?;
     let affects_api_service = instance_catalog_used_by_api_service(&target);
     let base_dir = target.user_data_dir;
     let saved = tauri::async_runtime::spawn_blocking(move || {
-        let saved = modules::codex_account::save_quick_config_for_base_dir_with_default(
+        let saved = super::codex_instance_model_catalog::save_instance_quick_config_with_pending(
             &base_dir,
             model_context_window,
             auto_compact_token_limit,
@@ -1533,6 +1618,24 @@ pub async fn codex_save_instance_quick_config(
 
 #[tauri::command]
 pub async fn codex_save_instance_model_catalog(
+    instance_id: String,
+    experimental_model_catalog_enabled: bool,
+    experimental_model_catalog_models: Vec<crate::models::codex::CodexExperimentalModelDefinition>,
+    experimental_model_catalog_default_model_id: Option<String>,
+) -> Result<crate::models::codex::CodexQuickConfig, String> {
+    let profile = resolve_instance_base_dir(&instance_id)?;
+    let _lease = modules::codex_account::try_acquire_profile_mutation_lease(
+        &profile, "save-instance-model-settings",
+    )?;
+    save_instance_model_catalog_under_lease(
+        instance_id,
+        experimental_model_catalog_enabled,
+        experimental_model_catalog_models,
+        experimental_model_catalog_default_model_id,
+    ).await
+}
+
+async fn save_instance_model_catalog_under_lease(
     instance_id: String,
     experimental_model_catalog_enabled: bool,
     experimental_model_catalog_models: Vec<crate::models::codex::CodexExperimentalModelDefinition>,
@@ -1593,10 +1696,13 @@ pub async fn codex_save_instance_configuration(
     experimental_model_catalog_default_model_id: Option<String>,
 ) -> Result<CodexInstanceConfigurationSaveResult, String> {
     let profile = resolve_instance_base_dir(&instance_id)?;
+    let _lease = modules::codex_account::try_acquire_profile_mutation_lease(
+        &profile, "save-instance-configuration",
+    )?;
     if defer_bind_account_application == Some(true) && model_routing.is_some() {
         let previous_pending_catalog = read_pending_model_catalog(&profile)?;
         let previous_quick_config =
-            codex_get_instance_quick_config(instance_id.clone(), None).await?;
+            codex_get_instance_quick_config(instance_id.clone(), None, None).await?.config;
         let mut quick_config = save_pending_model_catalog(
             &profile, experimental_model_catalog_enabled,
             experimental_model_catalog_models, experimental_model_catalog_default_model_id,
@@ -1643,7 +1749,7 @@ pub async fn codex_save_instance_configuration(
             Ok(instance) => Ok(CodexInstanceConfigurationSaveResult { instance, quick_config }),
             Err(error) => {
                 let context_rollback = if update_context_override == Some(true) {
-                    codex_save_instance_quick_config(
+                    save_instance_quick_config_under_lease(
                         instance_id,
                         previous_quick_config.detected_model_context_window,
                         previous_quick_config.detected_auto_compact_token_limit,
@@ -1670,9 +1776,9 @@ pub async fn codex_save_instance_configuration(
             }
         };
     }
-    let previous_quick_config = codex_get_instance_quick_config(instance_id.clone(), None).await?;
+    let previous_quick_config = codex_get_instance_quick_config(instance_id.clone(), None, None).await?.config;
     let saved_quick_config = if update_context_override == Some(true) {
-        codex_save_instance_quick_config(
+        save_instance_quick_config_under_lease(
             instance_id.clone(),
             model_context_window,
             auto_compact_token_limit,
@@ -1682,7 +1788,7 @@ pub async fn codex_save_instance_configuration(
         )
         .await?
     } else {
-        codex_save_instance_model_catalog(
+        save_instance_model_catalog_under_lease(
             instance_id.clone(),
             experimental_model_catalog_enabled,
             experimental_model_catalog_models,
@@ -1712,7 +1818,7 @@ pub async fn codex_save_instance_configuration(
             quick_config: saved_quick_config,
         }),
         Err(update_error) => {
-            let rollback_result = codex_save_instance_quick_config(
+            let rollback_result = save_instance_quick_config_under_lease(
                 instance_id,
                 previous_quick_config.detected_model_context_window,
                 previous_quick_config.detected_auto_compact_token_limit,

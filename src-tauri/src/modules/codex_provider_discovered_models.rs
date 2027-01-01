@@ -444,3 +444,23 @@ pub(crate) async fn apply_cached(account: &mut CodexAccount) {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) fn fixture_launch_models(account: &CodexAccount, refreshed: bool) -> LaunchModels {
+    let (sender, receiver) = watch::channel(None);
+    let launch = LaunchModels {
+        source: Source::for_account(account).unwrap().fingerprint(),
+        cached: vec!["cached-vendor-model".into()],
+        refresh: Some(receiver),
+    };
+    if refreshed {
+        sender.send_replace(Some(Ok(Arc::new(CodexModelProviderModelsResult {
+            models: vec![CodexModelProviderModel {
+                id: "refreshed-vendor-model".into(),
+                display_name: None,
+            }],
+            latency_ms: 1,
+        }))));
+    }
+    launch
+}

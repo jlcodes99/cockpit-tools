@@ -48,6 +48,7 @@ function preview(target: 'oauth' | 'apikey' | 'apiService', edited = false, inst
   const current = { experimental_model_catalog_enabled: false, experimental_model_catalog_models: [] };
   const ctx: Record<string, unknown> = {
     ...binding, ...routing, isStandardCodexOAuthAccount, accounts, selectedInstance, instanceId,
+    accountId: target === "apiService" ? null : target === "oauth" ? "B" : "provider",
     mode: target === 'apiService' ? target : 'account', currentAccount: accounts[0],
     remoteLabel: undefined, launchBlockedReason: undefined,
     account: target === 'apiService' ? null : accounts[target === 'oauth' ? 1 : 2],

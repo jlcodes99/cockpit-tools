@@ -67,6 +67,9 @@ export interface CodexQuickConfig {
   detected_model_context_window?: number;
   detected_auto_compact_token_limit?: number;
   experimental_model_catalog_enabled: boolean;
+  /** Access modes in which the launch target owns its picker, independent of the live profile. */
+  preview_account_catalog_modes?: ('default' | 'direct' | 'gateway' | 'cdp')[];
+  experimental_model_catalog_source?: 'instance' | 'account' | 'native' | 'pending';
   experimental_model_catalog_available: boolean;
   experimental_model_catalog_unavailable_reason?: "catalog_conflict";
   experimental_model_catalog_conflict?: string;

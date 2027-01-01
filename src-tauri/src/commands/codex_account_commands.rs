@@ -1020,7 +1020,12 @@ pub fn open_codex_config_toml(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn get_codex_quick_config() -> Result<CodexQuickConfig, String> {
-    tauri::async_runtime::spawn_blocking(codex_account::load_current_quick_config)
+    tauri::async_runtime::spawn_blocking(|| {
+        let profile = codex_account::get_codex_home();
+        super::codex_instance_model_catalog::quick_config_with_pending(
+            &profile, codex_account::read_quick_config_from_config_toml(&profile)?,
+        )
+    })
         .await
         .map_err(|error| format!("读取 Codex 快捷配置后台任务失败: {}", error))?
 }
@@ -1090,12 +1095,18 @@ pub async fn save_codex_quick_config(
     experimental_model_catalog_default_model_id: Option<String>,
 ) -> Result<CodexQuickConfig, String> {
     let saved = tauri::async_runtime::spawn_blocking(move || {
-        let saved = codex_account::save_current_quick_config(
-            model_context_window,
-            auto_compact_token_limit,
-            experimental_model_catalog_enabled,
-            experimental_model_catalog_models,
-            experimental_model_catalog_default_model_id,
+        let profile = codex_account::get_codex_home();
+        let saved = super::codex_instance_model_catalog::save_live_quick_config(
+            &profile,
+            experimental_model_catalog_enabled.is_some() || experimental_model_catalog_models.is_some(),
+            || codex_account::save_quick_config_for_base_dir_with_default(
+                &profile,
+                model_context_window,
+                auto_compact_token_limit,
+                experimental_model_catalog_enabled,
+                experimental_model_catalog_models,
+                experimental_model_catalog_default_model_id,
+            ),
         )?;
         crate::modules::codex_local_access::refresh_api_service_experimental_model_ids();
         Ok::<CodexQuickConfig, String>(saved)
@@ -1113,10 +1124,16 @@ pub async fn save_codex_model_catalog(
     experimental_model_catalog_default_model_id: Option<String>,
 ) -> Result<CodexQuickConfig, String> {
     let saved = tauri::async_runtime::spawn_blocking(move || {
-        let saved = codex_account::save_current_model_catalog_preserving_context(
-            experimental_model_catalog_enabled,
-            experimental_model_catalog_models,
-            experimental_model_catalog_default_model_id,
+        let profile = codex_account::get_codex_home();
+        let saved = super::codex_instance_model_catalog::save_live_quick_config(
+            &profile,
+            true,
+            || codex_account::save_model_catalog_for_base_dir_preserving_context(
+                &profile,
+                experimental_model_catalog_enabled,
+                experimental_model_catalog_models,
+                experimental_model_catalog_default_model_id,
+            ),
         )?;
         crate::modules::codex_local_access::refresh_api_service_experimental_model_ids();
         Ok::<CodexQuickConfig, String>(saved)
