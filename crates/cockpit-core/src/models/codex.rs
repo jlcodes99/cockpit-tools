@@ -120,6 +120,9 @@ pub struct CodexAccount {
     /// Pin only for display ordering; never affects routing or priority.
     #[serde(default, skip_serializing_if = "is_false")]
     pub pinned: bool,
+    /// Freeze account to pause automatic actions while preserving config and pool membership.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub frozen: bool,
     pub created_at: i64,
     pub last_used: i64,
 }
@@ -343,6 +346,7 @@ impl CodexAccount {
             usage_updated_at: None,
             tags: None,
             pinned: false,
+            frozen: false,
             created_at: now,
             last_used: now,
         }
@@ -417,5 +421,31 @@ mod pinned_tests {
         unpinned.as_object_mut().unwrap().remove("pinned");
         let decoded: CodexAccount = serde_json::from_value(unpinned).unwrap();
         assert!(!decoded.pinned);
+    }
+
+    #[test]
+    fn frozen_defaults_false_and_round_trips_true() {
+        let mut account = CodexAccount::new(
+            "account-1".into(),
+            "one@example.com".into(),
+            CodexTokens {
+                id_token: String::new(),
+                access_token: String::new(),
+                refresh_token: None,
+            },
+        );
+        let default_value = serde_json::to_value(&account).unwrap();
+        assert!(default_value.get("frozen").is_none());
+
+        account.frozen = true;
+        let frozen_value = serde_json::to_value(&account).unwrap();
+        assert_eq!(frozen_value["frozen"], true);
+        let decoded: CodexAccount = serde_json::from_value(frozen_value).unwrap();
+        assert!(decoded.frozen);
+
+        let mut legacy = serde_json::to_value(&account).unwrap();
+        legacy.as_object_mut().unwrap().remove("frozen");
+        let decoded: CodexAccount = serde_json::from_value(legacy).unwrap();
+        assert!(!decoded.frozen);
     }
 }

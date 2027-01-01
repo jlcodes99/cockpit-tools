@@ -29,7 +29,7 @@ import { useCodexCardReorder } from "../hooks/useCodexCardReorder";
 import { codexWakeupResultLabel, useCodexAccountWakeupResults } from "../hooks/useCodexAccountWakeupResults";
 import { mergeCodexCardOrder } from "../utils/codexCardOrder";
 import { writeCodexCustomSortActive, writeCodexCustomSortOrder } from "../utils/codexAccountOverview";
-import { RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Pin, PinOff, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints, ArrowLeftRight } from "lucide-react";
+import { RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Pin, PinOff, Snowflake, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints, ArrowLeftRight } from "lucide-react";
 import { AccountLastUsed } from '../components/AccountLastUsed';
 import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexChatCompletionsApiKeyAccount, isCodexNewApiAccount } from "../types/codex";
 import { isVerboseCodexQuotaErrorMessage, summarizeCodexQuotaErrorMessage } from "../utils/codexQuotaError";
@@ -490,6 +490,33 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     );
   };
 
+  const [freezePending, setFreezePending] = useState<ReadonlySet<string>>(new Set());
+  const freezeAction = (account: (typeof accounts)[number], className: string) => {
+    const label = t(account.frozen ? "codex.freeze.unfreeze" : "codex.freeze.action");
+    const title = account.frozen ? `${label} · ${t("codex.freeze.tooltip")}` : t("codex.freeze.tooltip");
+    return (
+      <button type="button" data-quick="freeze-account" data-quick-menu className={className}
+        title={title} aria-label={label} aria-pressed={!!account.frozen}
+        data-active={account.frozen || undefined} disabled={freezePending.has(account.id)}
+        onClick={async () => {
+          setFreezePending((prev) => new Set(prev).add(account.id));
+          try {
+            await useCodexAccountStore.getState().updateAccountFrozen(account.id, !account.frozen);
+          } catch (error) {
+            setMessage({ text: error instanceof Error ? error.message : String(error), tone: "error" });
+          } finally {
+            setFreezePending((prev) => {
+              const next = new Set(prev);
+              next.delete(account.id);
+              return next;
+            });
+          }
+        }}>
+        <Snowflake size={14} />
+      </button>
+    );
+  };
+
   const isQuotaRefreshPending = (
     account: (typeof accounts)[number],
     provider: Parameters<typeof refreshApiKeyUsage>[1],
@@ -658,6 +685,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               <QuickActions variant="compact" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.compact`}
                 priority={["reauthorize", "provider", "api-pool", "note", "cli"]}>
                 {pinAction(account, "codex-compact-note-btn")}
+                {freezeAction(account, "codex-compact-note-btn")}
                 {providerShortcut(account, "codex-compact-note-btn")}
                 {renderAddLocalAccessAccountButton(
                   account,
@@ -1259,12 +1287,14 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     {refreshAction}
                     <QuickActions variant="card" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.classic`}>
                       {pinAction(account, "card-action-btn")}
+                      {freezeAction(account, "card-action-btn")}
                       {fileActions}
                     </QuickActions>
                   </> : <>
                     {switchAction}
                     <QuickActions variant="card" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.card`} priority={["provider", "cli", "refresh", "edit", "panel"]}>
                       {pinAction(account, "card-action-btn")}
+                      {freezeAction(account, "card-action-btn")}
                       {cliAction}
                       {refreshAction}
                       {providerShortcut(account, "card-action-btn")}
@@ -2109,6 +2139,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 </button>
                 <QuickActions variant="row" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.row`} priority={["provider", "cli", "refresh", "edit", "panel"]}>
                   {pinAction(account, "action-btn")}
+                  {freezeAction(account, "action-btn")}
                   <button data-quick="cli" data-quick-label={t("common.cliQuickLaunch")}
                     className="action-btn"
                     onClick={() => void handleLaunchCodexCli(account)}

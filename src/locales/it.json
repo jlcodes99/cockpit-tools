@@ -4130,6 +4130,14 @@
     "switch": "Cambia",
     "switched": "Passato a {{email}}",
     "switchFailed": "Cambio non riuscito: {{error}}",
+    "freeze": {
+      "action": "Congela",
+      "unfreeze": "Scongela",
+      "badge": "Congelato",
+      "tooltip": "Congelato: sospende l'aggiornamento automatico della quota, il risveglio programmato, il benchmark programmato, il cambio automatico e l'instradamento del pool mantenendo gruppi, appartenenza, associazioni e soglie",
+      "backgroundSkipped": "Account congelato; azione automatica saltata",
+      "noAvailableAccount": "Nessun account disponibile: l'account è congelato e riprenderà con la configurazione originale allo scongelamento"
+    },
     "authError": {
       "refreshFailed": "Aggiornamento del Token non riuscito: {{error}}",
       "badge": "Problema autorizzazione",

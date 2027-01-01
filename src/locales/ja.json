@@ -4130,6 +4130,14 @@
     "switch": "切替",
     "switched": "{{email}} に切り替えました",
     "switchFailed": "切り替え失敗: {{error}}",
+    "freeze": {
+      "action": "凍結",
+      "unfreeze": "凍結解除",
+      "badge": "凍結中",
+      "tooltip": "凍結中：自動クォータ更新・定時起動・定時計測・自動切替・プール配信を一時停止し、グループ・プール所属・紐付け・下限設定は保持します",
+      "backgroundSkipped": "アカウントが凍結中のため、自動処理をスキップしました",
+      "noAvailableAccount": "利用可能なアカウントがありません：アカウントは凍結中です。解除すると元の設定で再開します"
+    },
     "authError": {
       "refreshFailed": "Tokenの更新に失敗しました：{{error}}",
       "badge": "認証エラー",

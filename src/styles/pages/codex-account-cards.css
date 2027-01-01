@@ -2072,7 +2072,14 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   color: var(--primary);
 }
 
-.codex-accounts-page :is(.account-email, .account-email-text, .codex-compact-email):not(.codex-overview-identity) > .codex-pinned-indicator {
+.codex-frozen-indicator {
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+  color: var(--text-caution, #0284c7);
+}
+
+.codex-accounts-page :is(.account-email, .account-email-text, .codex-compact-email):not(.codex-overview-identity) > :is(.codex-pinned-indicator, .codex-frozen-indicator) {
   margin-inline-end: 5px;
 }
 

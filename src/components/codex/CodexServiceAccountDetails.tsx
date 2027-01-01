@@ -26,8 +26,14 @@ export function getServiceAccountDetails(account: CodexAccount, mask: (value: st
   };
 }
 
-export function poolStatus(t: TFunction, paused: boolean, health?: CodexLocalAccessAccountHealth) {
+export function poolStatus(
+  t: TFunction,
+  paused: boolean,
+  health?: CodexLocalAccessAccountHealth,
+  frozen = false,
+) {
   if (paused) return { tone: 'paused', text: t('codex.localAccess.accountPoolHealth.paused') };
+  if (frozen) return { tone: 'paused', text: t('codex.freeze.badge') };
   if (!health) return { tone: 'unknown', text: t('common.unknown') };
   if (health.cooldowns.length) {
     return { tone: 'cooldown', text: t('codex.localAccess.healthCooldown', { count: health.cooldowns.length }) };

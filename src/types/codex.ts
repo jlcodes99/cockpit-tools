@@ -185,6 +185,8 @@ export interface CodexAccount {
   tags?: string[];
   /** 置顶账号：仅影响展示顺序，不影响路由或调用优先级。 */
   pinned?: boolean;
+  /** 静置账号：仅暂停自动操作，保留分组、池成员、绑定与保底配置。 */
+  frozen?: boolean;
   created_at: number;
   last_used: number;
   last_switched_at?: number | null;

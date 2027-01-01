@@ -569,18 +569,27 @@ pub(in crate::modules) fn tick(task_id: &str) -> Result<Tick, String> {
         return Ok(Tick::Idle);
     };
     let anchor = codex_account::load_account_checked(&task.account_ids[0])?;
-    let quota = anchor.as_ref().and_then(|a| a.quota.as_ref());
+    let anchor_frozen = anchor.as_ref().is_some_and(|a| a.frozen);
+    let quota = anchor
+        .as_ref()
+        .filter(|a| !a.frozen)
+        .and_then(|a| a.quota.as_ref());
     let now = super::now_ts();
     let mut db = super::run_store()?.open()?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
     recover(&tx, task_id).map_err(error)?;
-    if let Some(q) = quota {
-        advance_anchor(&tx, task, q, now).map_err(error)?;
+    if !anchor_frozen {
+        if let Some(q) = quota {
+            advance_anchor(&tx, task, q, now).map_err(error)?;
+        }
     }
     let claim = claim_one(&tx, task, now, |pos, id| {
         if pos == 0 {
+            if anchor_frozen {
+                return Ok(ItemGate::Skip("skipped_account_frozen"));
+            }
             return Ok(if quota.is_none_or(|q| blocked_until(q, now).is_some()) {
                 ItemGate::Defer
             } else {
@@ -590,6 +599,9 @@ pub(in crate::modules) fn tick(task_id: &str) -> Result<Tick, String> {
         let Some(account) = codex_account::load_account_checked(id)? else {
             return Ok(ItemGate::Skip("skipped_account_deleted"));
         };
+        if account.frozen {
+            return Ok(ItemGate::Skip("skipped_account_frozen"));
+        }
         Ok(account.quota.as_ref().map_or(ItemGate::Ready, |q| {
             follower_gate(q, account.usage_updated_at.unwrap_or(0), now)
         }))

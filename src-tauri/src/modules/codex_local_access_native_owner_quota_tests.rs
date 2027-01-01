@@ -2493,5 +2493,97 @@ async fn astra_audio_rejected_candidate_keeps_cursor_and_session_until_accepted(
     assert_eq!(host.routing_cursors.lock().unwrap().len(), 1);
 }
 
+#[tokio::test]
+async fn frozen_pool_member_is_skipped_and_only_frozen_member_returns_no_available_account() {
+    let (_root, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    request.preferred_account_id = None;
+    request.session_id = None;
+    request.thread_id = None;
+
+    // 1) Two members, one frozen: skips frozen member, keeps pool membership intact.
+    host.account_overrides.get_mut("pool-a").unwrap().frozen = true;
+    let routed = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(routed.account_id, "pool-b");
+    assert_eq!(
+        host.collection_override.as_ref().unwrap().account_ids,
+        vec!["pool-a".to_string(), "pool-b".to_string()]
+    );
+
+    // 2) Only remaining pool member is frozen: returns explicit 503 no_available_account.
+    host.collection_override.as_mut().unwrap().account_ids = vec!["pool-a".to_string()];
+    let Err(error) = native_contract::Host::route(&host, &caller(), request.clone()).await else {
+        panic!("expected frozen-only pool member to return an error");
+    };
+    assert_eq!(error.status, 503);
+    assert_eq!(error.code, "no_available_account");
+    let expected_zh =
+        crate::modules::i18n::translate("zh-CN", "codex.freeze.noAvailableAccount", &[]);
+    assert!(expected_zh.contains("暂无可用账号"), "unexpected zh-CN text: {expected_zh}");
+    let lang = crate::modules::config::get_user_config().language;
+    assert_eq!(
+        error.message,
+        crate::modules::i18n::translate(&lang, "codex.freeze.noAvailableAccount", &[])
+    );
+
+    // 3) Frozen-only pool member excluded for the requested model must NOT report the freeze error.
+    let frozen_msg =
+        crate::modules::i18n::translate(&lang, "codex.freeze.noAvailableAccount", &[]);
+    host.collection_override
+        .as_mut()
+        .unwrap()
+        .account_model_rules = vec![CodexLocalAccessAccountModelRule {
+        account_id: "pool-a".into(),
+        excluded_models: vec![request.model.clone()],
+    }];
+    let Err(incompatible_only) =
+        native_contract::Host::route(&host, &caller(), request.clone()).await
+    else {
+        panic!("expected excluded frozen-only pool member to return an error");
+    };
+    assert_eq!(incompatible_only.status, 503);
+    assert_eq!(incompatible_only.code, "no_available_account");
+    assert_ne!(incompatible_only.message, frozen_msg);
+    assert_eq!(
+        incompatible_only.message,
+        "No compatible account is available for this model"
+    );
+
+    // 4) Mixed pool (frozen OAuth excluded for model + unfrozen API key lacking model) must NOT report the freeze error.
+    host.collection_override.as_mut().unwrap().account_ids =
+        vec!["pool-a".to_string(), "pool-b".to_string()];
+    host.account_overrides
+        .get_mut("pool-b")
+        .unwrap()
+        .api_model_catalog = vec!["other-fixture-model".into()];
+    let Err(incompatible_mixed) =
+        native_contract::Host::route(&host, &caller(), request.clone()).await
+    else {
+        panic!("expected mixed incompatible pool to return an error");
+    };
+    assert_eq!(incompatible_mixed.status, 503);
+    assert_eq!(incompatible_mixed.code, "no_available_account");
+    assert_ne!(incompatible_mixed.message, frozen_msg);
+    assert_eq!(
+        incompatible_mixed.message,
+        "No compatible account is available for this model"
+    );
+
+    // 5) Unfreezing restores dispatch with original pool membership.
+    host.collection_override.as_mut().unwrap().account_ids = vec!["pool-a".to_string()];
+    host.collection_override
+        .as_mut()
+        .unwrap()
+        .account_model_rules
+        .clear();
+    host.account_overrides.get_mut("pool-a").unwrap().frozen = false;
+    let restored = native_contract::Host::route(&host, &caller(), request)
+        .await
+        .unwrap();
+    assert_eq!(restored.account_id, "pool-a");
+}
+
 #[path = "codex_pool_quota_floor_tests.rs"]
 mod floor_tests;

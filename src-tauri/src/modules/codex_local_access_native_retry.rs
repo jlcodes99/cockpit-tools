@@ -87,7 +87,8 @@ async fn native_retry_cooldown_wait(
     .await;
     let mut candidates = Vec::new();
     for account in accounts {
-        if (caller.id != NATIVE_INTERNAL_CALLER && service_account_paused(&collection, &account.id))
+        if (caller.id != NATIVE_INTERNAL_CALLER
+            && (service_account_paused(&collection, &account.id) || account.frozen))
             || !native_eligible(&account)
             || !native_auxiliary_eligible(&account, request.auxiliary.as_deref())
             || request.excluded_account_ids.contains(&account.id)
@@ -213,7 +214,8 @@ async fn native_image_retry_cooldown_wait(
         .map_err(|_| native_error(503, "service_unavailable", "Account state is unavailable"))?;
     let mut closest = None;
     for account in accounts {
-        if (caller.id != NATIVE_INTERNAL_CALLER && service_account_paused(collection, &account.id))
+        if (caller.id != NATIVE_INTERNAL_CALLER
+            && (service_account_paused(collection, &account.id) || account.frozen))
             || request.excluded_account_ids.contains(&account.id)
             || account.is_web_session_auth()
             || account.is_agent_identity_auth()

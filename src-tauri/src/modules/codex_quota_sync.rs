@@ -217,7 +217,8 @@ pub(super) fn eligible(
     settings: &config::UserConfig,
     policy: &(bool, HashSet<String>, HashSet<String>),
 ) -> bool {
-    !account.is_api_key_auth()
+    !account.frozen
+        && !account.is_api_key_auth()
         && !account.is_agent_identity_auth()
         && !account.is_web_session_auth()
         && !codex_account::is_pending_oauth_account(account)
@@ -506,6 +507,33 @@ mod activity_probe_tests {
         let later = now + SQLITE_METADATA_RECHECK + Duration::from_secs(4);
         assert_eq!(probe.indexed_rollouts(home.path(), later), vec![second, first]);
         assert_eq!(probe.rollout_index.as_ref().unwrap().1, later);
+    }
+
+    #[test]
+    fn frozen_account_is_ineligible_for_background_quota_sync() {
+        let mut settings = config::UserConfig::default();
+        settings.codex_auto_refresh_plan_types = vec!["plus".into()];
+        let mut account = CodexAccount::new(
+            "freeze-sync".into(),
+            "freeze-sync@example.invalid".into(),
+            crate::models::codex::CodexTokens {
+                id_token: String::new(),
+                access_token: "fixture".into(),
+                refresh_token: None,
+            },
+        );
+        account.plan_type = Some("plus".into());
+        let mut allowed = HashSet::new();
+        allowed.insert(account.id.clone());
+        let policy = (true, allowed, HashSet::new());
+        if let Ok(mut overrides) = DISABLED_EMAILS.lock() {
+            *overrides = Some(HashSet::new());
+        }
+        assert!(eligible(&account, &settings, &policy));
+        account.frozen = true;
+        assert!(!eligible(&account, &settings, &policy));
+        account.frozen = false;
+        assert!(eligible(&account, &settings, &policy));
     }
 }
 

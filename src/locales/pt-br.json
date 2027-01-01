@@ -4130,6 +4130,14 @@
     "switch": "Alternar",
     "switched": "Alternado para {{email}}",
     "switchFailed": "Falha ao alternar: {{error}}",
+    "freeze": {
+      "action": "Congelar",
+      "unfreeze": "Descongelar",
+      "badge": "Congelado",
+      "tooltip": "Congelado: pausa a atualização automática de cota, ativação agendada, benchmark agendado, troca automática e distribuição no pool, mantendo grupos, membros, vínculos e limites mínimos",
+      "backgroundSkipped": "A conta está congelada; ação automática ignorada",
+      "noAvailableAccount": "Nenhuma conta disponível: a conta está congelada e voltará à configuração original ao ser descongelada"
+    },
     "authError": {
       "refreshFailed": "Falha ao atualizar o Token: {{error}}",
       "badge": "Problema de autorização",

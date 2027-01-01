@@ -4130,6 +4130,14 @@
     "switch": "Wechseln",
     "switched": "Gewechselt zu {{email}}",
     "switchFailed": "Wechsel fehlgeschlagen: {{error}}",
+    "freeze": {
+      "action": "Einfrieren",
+      "unfreeze": "Freigeben",
+      "badge": "Eingefroren",
+      "tooltip": "Eingefroren: pausiert automatische Kontingentaktualisierung, geplantes Aufwecken, geplante Benchmarks, automatischen Wechsel und Pool-Zuteilung; Gruppen, Pool-Mitgliedschaft, Bindungen und Untergrenzen bleiben erhalten",
+      "backgroundSkipped": "Konto ist eingefroren; automatische Aktion übersprungen",
+      "noAvailableAccount": "Kein Konto verfügbar: Das Konto ist eingefroren und läuft nach der Freigabe mit der ursprünglichen Konfiguration weiter"
+    },
     "authError": {
       "refreshFailed": "Token-Aktualisierung fehlgeschlagen: {{error}}",
       "badge": "Autorisierungsproblem",

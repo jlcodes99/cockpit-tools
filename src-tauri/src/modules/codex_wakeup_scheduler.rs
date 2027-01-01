@@ -113,12 +113,13 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
     let include_secondary =
         quota_reset_window == "either" || quota_reset_window == "secondary_window";
 
-    let accounts = if task.use_api_service_pool {
+    let mut accounts = if task.use_api_service_pool {
         account_ids.iter().filter_map(|id| codex_account::load_account(id))
             .filter(codex_wakeup::is_pool_wakeup_account).collect::<Vec<_>>()
     } else {
         codex_account::load_indexed_accounts_by_ids(account_ids)
     };
+    accounts.retain(|account| !account.frozen);
     let after = task.last_run_at.unwrap_or(task.created_at);
     // Compare each scheduled event with the last exhausted window, even on a late tick.
     for account in &accounts {
@@ -518,6 +519,21 @@ async fn run_task(
             }
         }
         batch_task.account_ids.retain(|id| !blocked.contains_key(id));
+        if require_enabled {
+            let before_freeze = batch_task.account_ids.len();
+            let candidate_ids = batch_task.account_ids.clone();
+            batch_task.account_ids = codex_wakeup::run_state_task(move || {
+                Ok(codex_account::filter_unfrozen_account_ids(&candidate_ids))
+            })
+            .await?;
+            if before_freeze > 0 && batch_task.account_ids.is_empty() {
+                logger::log_info(&format!(
+                    "[CodexWakeup] 目标账号均已静置，跳过本次定时唤醒: task_id={}",
+                    task.id
+                ));
+                return Err("CODEX_WAKEUP_ALL_FROZEN".to_string());
+            }
+        }
         Box::pin(crate::modules::codex_wakeup_confirmation::dispatch(
             app, &batch_task, require_enabled, cancel_flag, async {
                 let mut ids = batch_task.account_ids.clone();
@@ -527,6 +543,21 @@ async fn run_task(
                     ids.retain(|id| active.contains(id));
                     if ids.is_empty() {
                         return Err("CODEX_WAKEUP_POOL_EMPTY".to_string());
+                    }
+                }
+                if require_enabled {
+                    let before_freeze = ids.len();
+                    let candidate_ids = ids;
+                    ids = codex_wakeup::run_state_task(move || {
+                        Ok(codex_account::filter_unfrozen_account_ids(&candidate_ids))
+                    })
+                    .await?;
+                    if before_freeze > 0 && ids.is_empty() {
+                        logger::log_info(&format!(
+                            "[CodexWakeup] 确认前目标账号均已静置，跳过本次定时唤醒: task_id={}",
+                            task.id
+                        ));
+                        return Err("CODEX_WAKEUP_ALL_FROZEN".to_string());
                     }
                 }
                 let expected = task.clone();
@@ -546,15 +577,20 @@ async fn run_task(
     }.await;
 
     let completed = task.clone();
+    let skipped_all_frozen = matches!(&result, Err(error) if error == "CODEX_WAKEUP_ALL_FROZEN");
     let stagger_id = stagger_claim.as_ref().map(|claim| claim.account_id.clone());
     let (result, update_result) = codex_wakeup::run_state_task(move || {
         if let Some(claim) = stagger_claim {
             let success = result.as_ref().is_ok_and(|batch| batch.success_count == 1);
             stagger::finish_claim(&claim, success)?;
         }
-        let update = match &result {
-            Ok(batch) => codex_wakeup::update_task_after_run(&completed, &batch.records),
-            Err(error) => codex_wakeup::mark_task_run_failed(&completed, error),
+        let update = if skipped_all_frozen {
+            codex_wakeup::mark_task_run_skipped_frozen(&completed)
+        } else {
+            match &result {
+                Ok(batch) => codex_wakeup::update_task_after_run(&completed, &batch.records),
+                Err(error) => codex_wakeup::mark_task_run_failed(&completed, error),
+            }
         };
         Ok((result, update))
     }).await?;
@@ -563,6 +599,9 @@ async fn run_task(
         logger::log_warn(&format!("[CodexWakeup] 更新任务执行结果失败: {}", error));
     } else if let Some(app) = app {
         let _ = app.emit("codex://wakeup-task-finished", ());
+    }
+    if skipped_all_frozen {
+        return Ok(None);
     }
     // Manual runs already report failure in their execution results dialog.
     if let Some(app) = app.filter(|_| require_enabled) {

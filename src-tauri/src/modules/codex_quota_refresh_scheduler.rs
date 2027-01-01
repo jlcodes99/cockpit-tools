@@ -104,6 +104,28 @@ pub(crate) async fn refresh_account_background(
     .await
 }
 
+async fn ensure_not_frozen_for_background(account_id: &str) -> Result<(), String> {
+    let lookup = account_id.to_string();
+    let frozen = tokio::task::spawn_blocking(move || {
+        crate::modules::codex_account::is_account_frozen(&lookup)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    if frozen {
+        crate::modules::logger::log_info(&format!(
+            "[Codex Freeze] 账号已静置，跳过后台额度刷新: account_id={}",
+            account_id
+        ));
+        let lang = crate::modules::config::get_user_config().language;
+        return Err(crate::modules::i18n::translate(
+            &lang,
+            "codex.freeze.backgroundSkipped",
+            &[],
+        ));
+    }
+    Ok(())
+}
+
 /// Activity synchronization shares the same per-account flight and background
 /// permit, but never waits for optional subscription enrichment.
 pub(crate) async fn refresh_active_account(
@@ -111,6 +133,7 @@ pub(crate) async fn refresh_active_account(
     runtime: Option<std::sync::Arc<CodexQuotaRuntimeSnapshot>>,
 ) -> RefreshResult {
     refresh_with_operation(account_id, RefreshPriority::Background, Some(background_epoch()), |id| async move {
+        ensure_not_frozen_for_background(&id).await?;
         crate::modules::codex_device_restrictions::ensure_allowed(
             &id, crate::modules::codex_device_restrictions::QUOTA).await?;
         Box::pin(crate::modules::codex_quota::refresh_active_account_quota(&id, runtime)).await
@@ -127,6 +150,7 @@ pub(crate) async fn refresh_account_with_priority(
         // Check on the shared worker: enqueueing and joining a flight must not wait
         // for storage, and cancelled/duplicate callers must not repeat the read.
         if priority == RefreshPriority::Background {
+            ensure_not_frozen_for_background(&account_id).await?;
             crate::modules::codex_device_restrictions::ensure_allowed(
                 &account_id, crate::modules::codex_device_restrictions::QUOTA).await?;
         }

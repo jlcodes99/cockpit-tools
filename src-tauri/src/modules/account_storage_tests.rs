@@ -143,6 +143,126 @@ fn codex_pin_survives_delayed_background_saves_and_never_revives_a_deleted_accou
 }
 
 #[test]
+fn codex_freeze_survives_delayed_background_saves_and_filters_ids() {
+    let Some(_) = isolated_data(concat!(
+        module_path!(), "::codex_freeze_survives_delayed_background_saves_and_filters_ids"
+    )) else { return };
+    let id = "freeze-sample";
+    let before = CodexAccount::new(
+        id.into(), "freeze@example.invalid".into(),
+        CodexTokens { id_token: String::new(), access_token: "fixture".into(), refresh_token: None },
+    );
+    let other = CodexAccount::new(
+        "active-sample".into(), "active@example.invalid".into(),
+        CodexTokens { id_token: String::new(), access_token: "fixture-2".into(), refresh_token: None },
+    );
+    codex_account::save_account(&before).unwrap();
+    codex_account::save_account(&other).unwrap();
+    assert!(!codex_account::is_account_frozen(id));
+    assert!(!codex_account::is_account_frozen("chatgpt_plan:grant-1"));
+
+    let frozen = codex_account::update_account_frozen(id, true).unwrap();
+    assert!(frozen.frozen);
+    assert_eq!(frozen.last_used, before.last_used);
+    assert!(codex_account::is_account_frozen(id));
+    assert!(codex_account::save_account_preserving_egress_proxy(&before).unwrap().frozen);
+    assert_eq!(
+        codex_account::filter_unfrozen_account_ids(&[id.to_string(), other.id.clone()]),
+        vec![other.id.clone()]
+    );
+
+    let unfrozen = codex_account::update_account_frozen(id, false).unwrap();
+    assert!(!unfrozen.frozen);
+    assert!(!codex_account::save_account_preserving_egress_proxy(&frozen).unwrap().frozen);
+    assert_eq!(
+        codex_account::filter_unfrozen_account_ids(&[id.to_string(), other.id.clone()]),
+        vec![id.to_string(), other.id.clone()]
+    );
+
+    codex_account::remove_account(id).unwrap();
+    assert!(codex_account::update_account_frozen(id, true).is_err());
+    assert!(codex_account::load_account_checked(id).unwrap().is_none());
+}
+
+#[test]
+fn codex_freeze_blocks_auto_switch_source_and_target_and_restores_on_unfreeze() {
+    let Some(_) = isolated_data(concat!(
+        module_path!(), "::codex_freeze_blocks_auto_switch_source_and_target_and_restores_on_unfreeze"
+    )) else { return };
+    use crate::models::codex::{CodexAccountIndex, CodexAccountSummary, CodexQuota};
+
+    let mut cfg = crate::modules::config::get_user_config();
+    cfg.codex_auto_switch_enabled = true;
+    cfg.codex_auto_switch_primary_threshold = 20;
+    cfg.codex_auto_switch_secondary_threshold = 20;
+    cfg.codex_auto_switch_account_scope_mode = "all_accounts".into();
+    crate::modules::config::save_user_config(&cfg).unwrap();
+
+    let make = |id: &str, hourly: i32| {
+        let mut account = CodexAccount::new(
+            id.into(), format!("{id}@example.invalid"),
+            CodexTokens { id_token: String::new(), access_token: "fixture".into(), refresh_token: None },
+        );
+        account.quota = Some(
+            serde_json::from_value::<CodexQuota>(serde_json::json!({
+                "hourly_percentage": hourly,
+                "hourly_reset_time": chrono::Utc::now().timestamp() + 3600,
+                "hourly_window_minutes": 300,
+                "hourly_window_present": true,
+                "weekly_percentage": 80,
+                "weekly_reset_time": chrono::Utc::now().timestamp() + 86400,
+                "weekly_window_minutes": 10080,
+                "weekly_window_present": true
+            }))
+            .unwrap(),
+        );
+        codex_account::save_account(&account).unwrap();
+        CodexAccountSummary {
+            id: account.id.clone(),
+            email: account.email.clone(),
+            plan_type: None,
+            subscription_active_until: None,
+            created_at: account.created_at,
+            last_used: account.last_used,
+        }
+    };
+    let mut index = CodexAccountIndex::default();
+    index.accounts = vec![make("source", 10), make("target", 90)];
+    index.current_account_id = Some("source".into());
+    codex_account::save_account_index(&index).unwrap();
+
+    // Baseline: unfrozen source below threshold picks unfrozen target.
+    assert_eq!(
+        codex_account::pick_auto_switch_target_if_needed().unwrap().map(|s| s.target_id),
+        Some("target".into())
+    );
+
+    // Frozen source must not trigger auto-switch.
+    codex_account::update_account_frozen("source", true).unwrap();
+    assert_eq!(codex_account::pick_auto_switch_target_if_needed().unwrap(), None);
+    assert!(codex_account::quota_switch_resets("source", chrono::Utc::now().timestamp()).is_empty());
+
+    // Frozen target must not be selected as auto-switch target.
+    codex_account::update_account_frozen("source", false).unwrap();
+    codex_account::update_account_frozen("target", true).unwrap();
+    assert_eq!(codex_account::pick_auto_switch_target_if_needed().unwrap(), None);
+    let mut index = codex_account::load_account_index();
+    index.current_account_id = Some("target".into());
+    codex_account::save_account_index(&index).unwrap();
+    assert!(!codex_account::quota_switch_target_allowed("source", "target"));
+
+    // Unfreezing restores original auto-switch behavior.
+    let mut index = codex_account::load_account_index();
+    index.current_account_id = Some("source".into());
+    codex_account::save_account_index(&index).unwrap();
+    codex_account::update_account_frozen("target", false).unwrap();
+    assert_eq!(
+        codex_account::pick_auto_switch_target_if_needed().unwrap().map(|s| s.target_id),
+        Some("target".into())
+    );
+}
+
+#[test]
 fn delayed_relay_results_only_change_the_same_credentials_quota() {
     let Some(_) = isolated_data(concat!(
         module_path!(),

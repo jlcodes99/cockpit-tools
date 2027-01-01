@@ -4130,6 +4130,14 @@
     "switch": "Přepnout",
     "switched": "Přepnuto na {{email}}",
     "switchFailed": "Přepnutí se nezdařilo: {{error}}",
+    "freeze": {
+      "action": "Zmrazit",
+      "unfreeze": "Odmrazit",
+      "badge": "Zmrazeno",
+      "tooltip": "Zmrazeno: pozastaví automatické obnovení kvóty, plánované probuzení, plánovaný test, automatické přepínání a směrování poolu; skupiny, členství, vazby a limity zůstanou zachovány",
+      "backgroundSkipped": "Účet je zmrazen; automatická akce přeskočena",
+      "noAvailableAccount": "Žádný dostupný účet: účet je zmrazen a po odmrazení bude obnoven s původním nastavením"
+    },
     "authError": {
       "refreshFailed": "Obnovení Tokenu selhalo: {{error}}",
       "badge": "Problém s autorizací",

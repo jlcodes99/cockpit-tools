@@ -90,6 +90,7 @@ export function createCodexAutomaticQuotaRefreshPredicate(
   const selected = new Set(sanitizeCodexAutoRefreshPlanKeys(selectedPlanTypes));
 
   return (account) => {
+    if (account.frozen) return false;
     // Cockpit/New API 账号沿用原有刷新链路；普通 API Key 用量由专用任务处理。
     if (!supportsCodexQuotaRefresh(account)) return false;
     if (isCodexApiKeyAccount(account)) return true;

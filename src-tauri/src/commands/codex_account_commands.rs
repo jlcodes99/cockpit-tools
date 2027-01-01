@@ -2983,6 +2983,13 @@ pub async fn refresh_current_codex_quota(
     if account.is_api_key_auth() {
         return Ok(());
     }
+    if background.unwrap_or(false) && account.frozen {
+        logger::log_info(&format!(
+            "[Codex Freeze] 当前账号已静置，跳过自动额度刷新: account_id={}",
+            account.id
+        ));
+        return Ok(());
+    }
     // 分组策略「不刷新」：自动当前号刷新静默跳过
     let account_id = account.id.clone();
     let allowed = tauri::async_runtime::spawn_blocking(move || {
@@ -3556,6 +3563,18 @@ pub async fn update_codex_account_pinned(
 ) -> Result<CodexAccount, String> {
     tauri::async_runtime::spawn_blocking(move || {
         codex_account::update_account_pinned(&account_id, pinned)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn update_codex_account_frozen(
+    account_id: String,
+    frozen: bool,
+) -> Result<CodexAccount, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        codex_account::update_account_frozen(&account_id, frozen)
     })
     .await
     .map_err(|error| error.to_string())?

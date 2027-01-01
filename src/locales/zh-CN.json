@@ -4384,6 +4384,14 @@
     "switch": "切换",
     "switched": "已切换至 {{email}}",
     "switchFailed": "切换失败: {{error}}",
+    "freeze": {
+      "action": "静置",
+      "unfreeze": "解除静置",
+      "badge": "已静置",
+      "tooltip": "已静置：暂停自动查额、定时唤醒、定时测智、自动切号与派发；保留分组、池成员、绑定和保底配置",
+      "backgroundSkipped": "账号已静置，已跳过自动操作",
+      "noAvailableAccount": "暂无可用账号：账号已静置，解除静置后将按原配置恢复"
+    },
     "authError": {
       "refreshFailed": "Token 刷新失败：{{error}}",
       "badge": "授权异常",

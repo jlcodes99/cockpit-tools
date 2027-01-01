@@ -4130,6 +4130,14 @@
     "switch": "Basculer",
     "switched": "Basculé vers {{email}}",
     "switchFailed": "Échec du basculement : {{error}}",
+    "freeze": {
+      "action": "Geler",
+      "unfreeze": "Dégeler",
+      "badge": "Gelé",
+      "tooltip": "Gelé : suspend l'actualisation automatique des quotas, le réveil planifié, le benchmark planifié, le basculement automatique et la répartition du pool tout en conservant groupes, appartenance, liaisons et seuils",
+      "backgroundSkipped": "Le compte est gelé ; action automatique ignorée",
+      "noAvailableAccount": "Aucun compte disponible : le compte est gelé et reprendra sa configuration d'origine une fois dégelé"
+    },
     "authError": {
       "refreshFailed": "Échec du renouvellement du Token : {{error}}",
       "badge": "Problème d’autorisation",

@@ -998,6 +998,8 @@ pub(crate) fn save_account_preserving_egress_proxy(
     }
     // A background refresh may have started before the user pinned or unpinned this account.
     merged.pinned = current.pinned;
+    // A background refresh or token sync may have started before the user froze or unfroze this account.
+    merged.frozen = current.frozen;
     merged.egress_proxy_url = current.egress_proxy_url;
     merged.egress_proxy_disabled = current.egress_proxy_disabled;
     merged.egress_proxy_client_defaults = current.egress_proxy_client_defaults;
@@ -1202,6 +1204,39 @@ pub fn filter_account_ids_by_quota_refresh_policy(account_ids: &[String]) -> Vec
         .filter_map(|id| {
             let trimmed = id.trim();
             if trimmed.is_empty() || disabled.contains(trimmed) {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        })
+        .collect()
+}
+
+pub fn is_account_frozen(account_id: &str) -> bool {
+    let trimmed = account_id.trim();
+    if trimmed.is_empty() || trimmed.contains(['/', '\\', ':']) {
+        return false;
+    }
+    match load_account_with_summary(trimmed, None) {
+        Ok(Some(account)) => account.frozen,
+        Ok(None) => false,
+        Err(error) => {
+            logger::log_warn(&format!(
+                "[Codex Freeze] 读取账号静置状态失败: account_id={}, error={}",
+                trimmed, error
+            ));
+            false
+        }
+    }
+}
+
+/// 过滤已静置（frozen）账号 ID，保持顺序。
+pub fn filter_unfrozen_account_ids(account_ids: &[String]) -> Vec<String> {
+    account_ids
+        .iter()
+        .filter_map(|id| {
+            let trimmed = id.trim();
+            if trimmed.is_empty() || is_account_frozen(trimmed) {
                 None
             } else {
                 Some(trimmed.to_string())

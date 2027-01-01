@@ -4130,6 +4130,14 @@
     "switch": "Chuyển",
     "switched": "Đã chuyển sang {{email}}",
     "switchFailed": "Chuyển thất bại: {{error}}",
+    "freeze": {
+      "action": "Đóng băng",
+      "unfreeze": "Bỏ đóng băng",
+      "badge": "Đã đóng băng",
+      "tooltip": "Đã đóng băng: tạm dừng tự động làm mới hạn mức, đánh thức theo lịch, đo kiểm theo lịch, tự động chuyển tài khoản và điều phối nhóm nhưng vẫn giữ nguyên nhóm, thành viên pool, liên kết và mức tối thiểu",
+      "backgroundSkipped": "Tài khoản đang đóng băng; đã bỏ qua thao tác tự động",
+      "noAvailableAccount": "Không có tài khoản khả dụng: tài khoản đang đóng băng và sẽ khôi phục theo cấu hình gốc khi bỏ đóng băng"
+    },
     "authError": {
       "refreshFailed": "Không thể làm mới Token: {{error}}",
       "badge": "Lỗi ủy quyền",

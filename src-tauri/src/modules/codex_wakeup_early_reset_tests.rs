@@ -288,3 +288,49 @@ fn early_reset_preserves_weekly_exhaustion_and_ignores_stale_refreshes() {
         stagger::Tick::Dispatch(_, _)
     ));
 }
+
+#[test]
+fn frozen_accounts_are_skipped_by_quota_reset_and_stagger_wakeup_without_losing_task_ids() {
+    let Some(_) = isolated_data(concat!(
+        module_path!(),
+        "::frozen_accounts_are_skipped_by_quota_reset_and_stagger_wakeup_without_losing_task_ids"
+    )) else {
+        return;
+    };
+    let now = Local::now().timestamp();
+    let list = accounts(&["a", "b"], now + 7200);
+    let mut regular = task(&["a"], now);
+    regular.id = "regular".into();
+    let mut staggered = task(&["a", "b"], now);
+    staggered.schedule.account_stagger_minutes = Some(10);
+    codex_wakeup::save_state(&CodexWakeupState {
+        enabled: true,
+        tasks: vec![regular.clone(), staggered.clone()],
+        ..Default::default()
+    })
+    .unwrap();
+    let observed = refresh(&list[0], quota(0.0, now + 18000))
+        .usage_updated_at
+        .unwrap();
+    assert_eq!(quota_reset_timing(&regular, observed).due, Some(observed));
+
+    codex_account::update_account_frozen("a", true).unwrap();
+    assert_eq!(quota_reset_timing(&regular, observed).due, None);
+    assert!(matches!(stagger::tick("job").unwrap(), stagger::Tick::Idle));
+    // Task account list remains completely preserved.
+    assert_eq!(
+        codex_wakeup::get_task("regular").unwrap().unwrap().account_ids,
+        vec!["a".to_string()]
+    );
+    assert_eq!(
+        codex_wakeup::get_task("job").unwrap().unwrap().account_ids,
+        vec!["a".to_string(), "b".to_string()]
+    );
+
+    codex_account::update_account_frozen("a", false).unwrap();
+    assert_eq!(quota_reset_timing(&regular, observed).due, Some(observed));
+    assert!(matches!(
+        stagger::tick("job").unwrap(),
+        stagger::Tick::Dispatch(_, _)
+    ));
+}

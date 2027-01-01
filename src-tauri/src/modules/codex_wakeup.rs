@@ -3528,6 +3528,28 @@ pub fn update_task_after_run(
     run_store()?.save_run(task)
 }
 
+pub fn mark_task_run_skipped_frozen(claimed: &CodexWakeupTask) -> Result<(), String> {
+    let _lock = TASKS_LOCK.lock().map_err(|_| "获取 Codex 唤醒任务锁失败")?;
+    let _file_lock = task_state::lock_task_state()?;
+    let mut state = read_state_file()?;
+    let Some(task) = task_state::claimed_task_mut(&mut state, claimed) else {
+        return Ok(());
+    };
+    let lang = crate::modules::config::get_user_config().language;
+    task.last_run_at = Some(now_ts());
+    task.last_status = Some("skipped_frozen".into());
+    task.last_message = Some(crate::modules::i18n::translate(
+        &lang,
+        "codex.freeze.backgroundSkipped",
+        &[],
+    ));
+    task.last_success_count = None;
+    task.last_failure_count = None;
+    task.last_duration_ms = None;
+    task.updated_at = now_ts();
+    run_store()?.save_run(task)
+}
+
 pub fn get_task(task_id: &str) -> Result<Option<CodexWakeupTask>, String> {
     Ok(load_state()?
         .tasks

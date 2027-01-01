@@ -147,7 +147,8 @@ async fn native_image_route_once(
     };
     accounts.retain(|account| {
         ids.contains(&account.id)
-            && (caller.id == NATIVE_INTERNAL_CALLER || !service_account_paused(&collection, &account.id))
+            && (caller.id == NATIVE_INTERNAL_CALLER
+                || (!service_account_paused(&collection, &account.id) && !account.frozen))
             && !account.is_web_session_auth()
             && !request.excluded_account_ids.contains(&account.id)
             && !account.is_agent_identity_auth()
@@ -535,6 +536,7 @@ fn native_prepare_image_body(
         let dedicated_image_available = !collection.image_generation_account_ids.is_empty()
             && collection.image_generation_account_ids.iter().any(|id| {
                 !service_account_paused(collection, id)
+                    && !codex_account::is_account_frozen(id)
                     && collection.image_generation_account_policies.get(id)
                         != Some(&CodexLocalAccessImageGenerationPolicy::Disabled)
             });

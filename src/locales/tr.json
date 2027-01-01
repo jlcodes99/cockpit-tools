@@ -4130,6 +4130,14 @@
     "switch": "Değiştir",
     "switched": "{{email}} hesabına geçildi",
     "switchFailed": "Değiştirme başarısız: {{error}}",
+    "freeze": {
+      "action": "Dondur",
+      "unfreeze": "Dondurmayı kaldır",
+      "badge": "Donduruldu",
+      "tooltip": "Donduruldu: grupları, havuz üyeliğini, bağlantıları ve alt sınırları koruyarak otomatik kota yenileme, zamanlanmış uyandırma, zamanlanmış test, otomatik geçiş ve havuz dağıtımını duraklatır",
+      "backgroundSkipped": "Hesap donduruldu; otomatik işlem atlandı",
+      "noAvailableAccount": "Kullanılabilir hesap yok: hesap donduruldu, dondurma kaldırıldığında özgün yapılandırmasıyla devam edecek"
+    },
     "authError": {
       "refreshFailed": "Token yenilenemedi: {{error}}",
       "badge": "Yetki sorunu",

@@ -4384,6 +4384,14 @@
     "switch": "Switch",
     "switched": "Switched to {{email}}",
     "switchFailed": "Switch failed: {{error}}",
+    "freeze": {
+      "action": "Freeze",
+      "unfreeze": "Unfreeze",
+      "badge": "Frozen",
+      "tooltip": "Frozen: pauses automatic quota refresh, scheduled wakeup, scheduled benchmark, auto-switch, and pool dispatch while keeping groups, pool membership, bindings, and floors",
+      "backgroundSkipped": "Account is frozen; automatic action skipped",
+      "noAvailableAccount": "No available account: account is frozen and will resume with its original configuration once unfrozen"
+    },
     "authError": {
       "refreshFailed": "Token refresh failed: {{error}}",
       "badge": "Auth Issue",
