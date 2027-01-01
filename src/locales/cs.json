@@ -77,6 +77,7 @@
     "tourRemote": "Navigace ukazuje dostupné vzdálené platformy. Stiskem {{shortcut}} otevřete nástroje, 2FA nebo protokoly.",
     "left5h": "Zbývá za 5 h",
     "leftWeek": "Zbývá za týden",
+    "leftMonth": "Zbývá za měsíc",
     "used5h": "Využito za 5 h",
     "usedWeek": "Využito za týden",
     "firstAccount": "Přidejte první účet",

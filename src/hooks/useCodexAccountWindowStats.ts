@@ -8,12 +8,13 @@ import { queryCodexLocalAccessAccountWindowStats } from '../services/codexLocalA
 import { buildCodexAccountWindowStatsScope, createCodexAccountWindowStatsReader, EMPTY_CODEX_ACCOUNT_WINDOW_STATS, retainCodexAccountWindowStats } from '../utils/codexAccountWindowStats';
 
 /** Window statistics follow semantic quota windows; background request activity refreshes them in bounded batches. */
-export function useCodexAccountWindowStats(active: boolean, accounts: readonly CodexAccount[], memberIds: readonly string[]) {
-  const inputs = useRef({ active, accounts, memberIds });
-  inputs.current = { active, accounts, memberIds };
+export function useCodexAccountWindowStats(active: boolean, accounts: readonly CodexAccount[], memberIds: readonly string[],
+  usage?: Parameters<typeof buildCodexAccountWindowStatsScope>[3]) {
+  const inputs = useRef({ active, accounts, memberIds, usage });
+  inputs.current = { active, accounts, memberIds, usage };
   const [snapshot, setSnapshot] = useState(EMPTY_CODEX_ACCOUNT_WINDOW_STATS);
   const readerRef = useRef<ReturnType<typeof createCodexAccountWindowStatsReader> | null>(null);
-  const scope = active ? buildCodexAccountWindowStatsScope(accounts, memberIds, Math.floor(Date.now() / 1000)) : null;
+  const scope = active ? buildCodexAccountWindowStatsScope(accounts, memberIds, Math.floor(Date.now() / 1000), usage) : null;
 
   useEffect(() => {
     const reader = createCodexAccountWindowStatsReader({
@@ -34,7 +35,7 @@ export function useCodexAccountWindowStats(active: boolean, accounts: readonly C
     const refresh = () => {
       if (disposed || !isMainWindowContentVisible()) return;
       const latest = inputs.current;
-      reader.setScope(buildCodexAccountWindowStatsScope(latest.accounts, latest.memberIds, Math.floor(Date.now() / 1000)));
+      reader.setScope(buildCodexAccountWindowStatsScope(latest.accounts, latest.memberIds, Math.floor(Date.now() / 1000), latest.usage));
       reader.refresh();
     };
     const stopTimer = () => {

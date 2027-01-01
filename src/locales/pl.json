@@ -77,6 +77,7 @@
     "tourRemote": "Nawigacja pokazuje obsługiwane platformy zdalne. Naciśnij {{shortcut}}, aby otworzyć narzędzia, 2FA lub dzienniki.",
     "left5h": "Zostało 5 godz.",
     "leftWeek": "Zostało w tyg.",
+    "leftMonth": "Zostało w mies.",
     "used5h": "Zużycie 5 godz.",
     "usedWeek": "Zużycie tyg.",
     "firstAccount": "Dodaj pierwsze konto",

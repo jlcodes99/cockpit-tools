@@ -77,6 +77,7 @@
     "tourRemote": "導覽列顯示遠端環境支援的平台。按 {{shortcut}} 開啟平台功能、兩步驟驗證或記錄。",
     "left5h": "5 小時剩餘",
     "leftWeek": "每週剩餘",
+    "leftMonth": "每月剩餘",
     "used5h": "5 小時已用",
     "usedWeek": "每週已用",
     "firstAccount": "從第一個帳號開始",

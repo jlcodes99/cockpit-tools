@@ -77,6 +77,7 @@
     "tourRemote": "La navegación muestra las plataformas remotas disponibles. Pulsa {{shortcut}} para abrir herramientas, 2FA o registros.",
     "left5h": "Queda en 5 h",
     "leftWeek": "Resta semanal",
+    "leftMonth": "Resta mensual",
     "used5h": "Uso en 5 h",
     "usedWeek": "Uso semanal",
     "firstAccount": "Añade tu primera cuenta",

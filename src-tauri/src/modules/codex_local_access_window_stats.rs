@@ -10,7 +10,9 @@ const ACCOUNT_WINDOW_AGGREGATE_SQL: &str = r#"
            COALESCE(SUM(MAX(COALESCE(cached_tokens, 0), 0)), 0),
            COALESCE(SUM(CASE WHEN estimated_cost_usd > 0
                             AND estimated_cost_usd <= 1.7976931348623157e308
-                            THEN estimated_cost_usd ELSE 0 END), 0)
+                            THEN estimated_cost_usd ELSE 0 END), 0),
+           SUM(CASE WHEN timestamp <= ?4 AND estimated_cost_usd > 0
+                    AND estimated_cost_usd <= 1.7976931348623157e308 THEN estimated_cost_usd END)
     FROM request_logs
     WHERE account_id = ?1 AND timestamp >= ?2 AND timestamp <= ?3
 "#;
@@ -185,12 +187,15 @@ fn query_local_access_account_window_stats_from_conn(
             if started.elapsed() >= ACCOUNT_WINDOW_QUERY_BUDGET {
                 return Err("API 服务账号窗口统计超时，请稍后重试".into());
             }
+            let start = normalize_request_log_time_bound(query.start_at);
+            let end = normalize_request_log_time_bound(query.end_at);
+            let cutoff = query.sample_at.map(normalize_request_log_time_bound)
+                .filter(|at| (start..=end).contains(at));
             let mut stats = statement
                 .query_row(
                     params![
                         query.account_id.trim(),
-                        normalize_request_log_time_bound(query.start_at),
-                        normalize_request_log_time_bound(query.end_at),
+                        start, end, cutoff,
                     ],
                     |row| {
                         // Integer SUM is exact. Overflow is an explicit error rather
@@ -204,6 +209,7 @@ fn query_local_access_account_window_stats_from_conn(
                             total_tokens: row.get::<_, i64>(3)?.max(0) as u64,
                             cached_tokens: row.get::<_, i64>(4)?.max(0) as u64,
                             estimated_cost_usd: row.get(5)?,
+                            sample_cost_usd: row.get::<_, Option<f64>>(6)?.filter(|cost| cost.is_finite()),
                         })
                     },
                 )
@@ -221,4 +227,32 @@ fn query_local_access_account_window_stats_from_conn(
         transaction.commit().map_err(|error| error.to_string())?;
         Ok(totals)
     })
+}
+
+#[cfg(test)]
+#[test]
+fn account_window_sample_uses_one_indexed_query_for_both_costs() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE request_logs(account_id TEXT, timestamp INTEGER, input_tokens INTEGER,
+      cached_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER, estimated_cost_usd REAL);
+      CREATE INDEX account_times ON request_logs(account_id,timestamp);
+      INSERT INTO request_logs VALUES ('a',1700000001000,1,0,2,3,10),
+        ('a',1700000002000,4,1,5,9,5), ('b',1700000001000,3,0,5,8,100);").unwrap();
+    let sql = format!("EXPLAIN QUERY PLAN {ACCOUNT_WINDOW_AGGREGATE_SQL}");
+    let plan: String = db.query_row(&sql, params!["a",1700000000000_i64,1700000003000_i64,1700000001000_i64],
+        |row| row.get(3)).unwrap();
+    assert!(plan.contains("account_times") && plan.contains("SEARCH"), "{plan}");
+    let query = |key: &str, sample_at| CodexLocalAccessAccountWindowQuery {
+        account_id: "a".into(), window_key: key.into(),
+        start_at: 1700000000000, end_at: 1700000003000, sample_at,
+    };
+    let totals = query_local_access_account_window_stats_from_conn(&db, vec![
+        query("primary", Some(1700000001000)), query("secondary", Some(1700000002000)),
+        query("previous", Some(1699999999000)), query("missing", None),
+    ]).unwrap();
+    assert_eq!(totals[0].estimated_cost_usd, 15.0);
+    assert_eq!(totals[0].sample_cost_usd, Some(10.0));
+    assert_eq!(totals[1].sample_cost_usd, Some(15.0));
+    assert_eq!(totals[2].sample_cost_usd, None);
+    assert_eq!(totals[3].sample_cost_usd, None);
 }

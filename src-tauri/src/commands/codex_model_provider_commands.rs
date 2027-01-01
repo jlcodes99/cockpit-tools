@@ -1806,6 +1806,10 @@ async fn query_model_provider_usage(
         return query_moonshot_balance(&client, &url, key, unit).await;
     }
 
+    if let Some(url) = quota_windows::kimi_code_endpoint(&base_url) {
+        return quota_windows::query_kimi_code(url, key).await;
+    }
+
     if quota_windows::is_opencode_go_endpoint(&base_url) {
         return quota_windows::query_opencode_go(key).await;
     }

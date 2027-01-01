@@ -1326,6 +1326,8 @@ pub struct CodexLocalAccessUsageTrendPoint {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexLocalAccessAccountWindowQuery {
+    #[serde(default)]
+    pub sample_at: Option<i64>,
     pub account_id: String,
     pub window_key: String,
     pub start_at: i64,
@@ -1335,6 +1337,7 @@ pub struct CodexLocalAccessAccountWindowQuery {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexLocalAccessAccountWindowStats {
+    pub sample_cost_usd: Option<f64>,
     pub account_id: String,
     pub window_key: String,
     pub request_count: u64,

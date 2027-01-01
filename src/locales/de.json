@@ -77,6 +77,7 @@
     "tourRemote": "Die Navigation zeigt unterstützte Remote-Plattformen. {{shortcut}} öffnet Werkzeuge, 2FA oder Protokolle.",
     "left5h": "5 Std. übrig",
     "leftWeek": "Woche übrig",
+    "leftMonth": "Monat übrig",
     "used5h": "5 Std. genutzt",
     "usedWeek": "Woche genutzt",
     "firstAccount": "Erstes Konto hinzufügen",

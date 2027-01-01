@@ -324,6 +324,7 @@ export interface CodexLocalAccessUsageTrendPoint {
 }
 
 export interface CodexLocalAccessAccountWindowQuery {
+  sampleAt?: number | null;
   accountId: string;
   windowKey: string;
   startAt: number;
@@ -331,6 +332,7 @@ export interface CodexLocalAccessAccountWindowQuery {
 }
 
 export interface CodexLocalAccessAccountWindowStats {
+  sampleCostUsd?: number | null;
   accountId: string;
   windowKey: string;
   requestCount: number;

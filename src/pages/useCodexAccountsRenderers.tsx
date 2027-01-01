@@ -1141,7 +1141,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             {shouldRenderQuotaSection && (
               <div className="codex-quota-section">
                 {showApiKeyUsagePanel ? (
-                  renderApiKeyUsagePanel(account, apiKeyUsageProvider)
+                  renderApiKeyUsagePanel(account, apiKeyUsageProvider, "card", applyWindowStatsToQuotaItems)
                 ) : (
                   <>
                     {!isPendingOAuthAccount &&

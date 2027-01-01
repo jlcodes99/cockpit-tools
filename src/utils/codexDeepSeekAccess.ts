@@ -81,11 +81,22 @@ export type DeepSeekStartChoice = {
   modelId: string;
 };
 
+export function isKimiCodeUrl(baseUrl?: string | null): boolean {
+  try {
+    const url = new URL(baseUrl?.trim() ?? "");
+    return url.protocol === "https:" && !url.port && !url.username && !url.password &&
+      ["api.kimi.ai", "api.kimi.com"].includes(url.hostname) &&
+      ["/coding", "/coding/v1"].includes(url.pathname.replace(/\/+$/, ""));
+  } catch {
+    return false;
+  }
+}
+
 export function isCodexTokenPlanAccount(
   account: Pick<CodexAccount, "api_provider_id" | "api_base_url">,
 ): boolean {
   const providerId = (account.api_provider_id || "").trim().toLowerCase();
-  if (findCodexApiProviderPresetByBaseUrl(account.api_base_url ?? "")?.id === OPENCODE_GO_API_PROVIDER_ID) {
+  if (isKimiCodeUrl(account.api_base_url) || findCodexApiProviderPresetByBaseUrl(account.api_base_url ?? "")?.id === OPENCODE_GO_API_PROVIDER_ID) {
     return true;
   }
   if (

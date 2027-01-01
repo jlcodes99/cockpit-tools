@@ -5,7 +5,7 @@ import {
   isCodexApiKeyUsageQueryEligible,
   isApiKeyFunUsageAccount,
   isDeepSeekAccount,
-  isMoonshotBalanceUrl,
+  isKimiCodeUrl, isMoonshotBalanceUrl,
 } from '../utils/codexDeepSeekAccess';
 import {
   findCodexModelProviderForAccount,
@@ -165,7 +165,7 @@ async function refreshBalanceBatch(
     const cached = initialCache[account.id];
     if (cached?.unavailable && cached.sourceBinding === sourceBinding && !options?.force &&
         !isDeepSeekAccount(account) && !isOpenAIOfficialUsageAccount(account) && !isApiKeyFunUsageAccount(account) &&
-        !isMoonshotBalanceUrl(baseUrl)) return;
+        !isKimiCodeUrl(baseUrl) && !isMoonshotBalanceUrl(baseUrl)) return;
 
     latestBalanceQuery.set(account.id, batch);
     try {

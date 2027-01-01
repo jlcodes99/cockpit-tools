@@ -77,6 +77,7 @@
     "tourRemote": "탐색 영역에 지원되는 원격 플랫폼이 표시됩니다. {{shortcut}} 키로 도구, 2단계 인증 또는 로그를 여세요.",
     "left5h": "5시간 잔여",
     "leftWeek": "주간 잔여",
+    "leftMonth": "월간 잔여",
     "used5h": "5시간 사용",
     "usedWeek": "주간 사용",
     "firstAccount": "첫 계정 추가",

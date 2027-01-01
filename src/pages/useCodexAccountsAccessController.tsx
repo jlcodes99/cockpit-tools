@@ -40,7 +40,7 @@ import {
   persistCodexLaunchPreviewLastInstanceId,
   readCodexLaunchPreviewLastInstanceId,
 } from "../utils/codexLaunchPreviewInstancePreference";
- import { canShowCodexProviderBalance, isApiKeyFunUsageAccount, isDeepSeekAccount, isMoonshotBalanceUrl, isCodexApiKeyUsageQueryEligible, resolveCodexProviderBindAccountId } from "../utils/codexDeepSeekAccess";
+ import { canShowCodexProviderBalance, isApiKeyFunUsageAccount, isDeepSeekAccount, isKimiCodeUrl, isMoonshotBalanceUrl, isCodexApiKeyUsageQueryEligible, resolveCodexProviderBindAccountId } from "../utils/codexDeepSeekAccess";
 import { contextWindowDraftsFromRecord, parseContextWindowDrafts } from "../utils/codexModelContextWindows";
 import type { CodexAccount } from "../types/codex";
 import type { CodexAccountRefreshOutcome } from "../utils/codexQuotaRefreshFeedback";
@@ -62,7 +62,7 @@ import { upsertSavedMfaRecords } from "../services/mfaRecoveryService";
 import md5 from "blueimp-md5";
 import { CODEX_BATCH_IMPORT_SESSION_STORAGE_KEY, DEFAULT_CODEX_API_BASE_URL, inferCodexAccountProviderMode, isRelayApiProviderTemplateId, isSameHttpBaseUrl, joinFilePath, maskCodexApiKey, normalizeHttpBaseUrl, normalizePathForCompare, OPENAI_OFFICIAL_PRESET_ID, parseApiModelCatalogText, parseOAuthQuotaReservePercent, persistLastCodexCliWorkingDir, readLastCodexCliWorkingDir, sanitizeCodexCliInstanceName, type CodexCliInstanceDraft, type CodexCliLaunchModalState, type OAuthBindingQuotaReserveFieldErrors } from "./codexAccountsControllerModel";
 import { useCodexApiKeyUsageFormatting } from "./codexApiKeyUsageFormatting";
-import { renderCodexApiKeyUsagePanel } from "./codexApiKeyUsagePanel";
+import { renderCodexApiKeyUsagePanel, type CodexApiKeyUsagePanelOptions } from "./codexApiKeyUsagePanel";
 import type { CodexAccountsAccessControllerContext } from "./codexAccountsAccessControllerContract";
 import { DEFAULT_OAUTH_HOURLY_QUOTA_RESERVE_PERCENT, DEFAULT_OAUTH_WEEKLY_QUOTA_RESERVE_PERCENT, resolveOAuthBindingQuotaReserve } from "./codexAccountsControllerModel";
 import { useCodexAccountSync } from "../hooks/useCodexAccountSync";
@@ -3101,7 +3101,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         if (state?.unavailable) {
           return (
             (isDeepSeekAccount(account) || isOpenAIOfficialUsageAccount(account) || isApiKeyFunUsageAccount(account) ||
-              isMoonshotBalanceUrl(account.api_base_url)) &&
+              isKimiCodeUrl(account.api_base_url) || isMoonshotBalanceUrl(account.api_base_url)) &&
             !state.summary &&
             !deepSeekUsageRetryIdsRef.current.has(account.id)
           );
@@ -3172,7 +3172,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         const provider = resolveUsageProviderForApiKeyAccount(account);
         if (!shouldAutoRefreshApiKeyUsage(account, provider)) continue;
         if (isDeepSeekAccount(account) || isOpenAIOfficialUsageAccount(account) || isApiKeyFunUsageAccount(account) ||
-          isMoonshotBalanceUrl(account.api_base_url)) {
+          isKimiCodeUrl(account.api_base_url) || isMoonshotBalanceUrl(account.api_base_url)) {
           deepSeekUsageRetryIdsRef.current.add(account.id);
         }
         void refreshApiKeyUsage(account, provider);
@@ -3234,8 +3234,10 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         account: CodexAccount,
         provider: CodexModelProvider | null,
         variant: "card" | "table" = "card",
+        applyWindowStats?: CodexApiKeyUsagePanelOptions["applyWindowStats"],
       ): ReactElement =>
         renderCodexApiKeyUsagePanel({
+          applyWindowStats,
           account,
           provider,
           variant,
