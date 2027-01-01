@@ -1,7 +1,7 @@
 //! Bounded retries before response bytes are exposed to a caller.
 use super::{
     contract::{
-        recoverable_cooldown_wait_limit, ExecutionPolicy, OfficialFallbackFailure, Route,
+        recoverable_cooldown_wait_limit, ExecutionPolicy, OfficialFallbackFailure, ResponsesSearch, Route,
         ServiceError, WireApi,
     },
     events::retry_after_headers,
@@ -144,8 +144,10 @@ fn respect_throttle(status: u16, wait: Option<Duration>, quota: bool, model_capa
 }
 
 fn responses_upstream_supports_search(route: &Route) -> bool {
-    if let Some(declared) = route.client_tool_search {
-        return declared;
+    match route.client_tool_search {
+        Some(ResponsesSearch::Native) => return true,
+        Some(ResponsesSearch::Disabled) => return false,
+        Some(ResponsesSearch::FunctionFallback) | None => {}
     }
     let Some(value) = route
         .headers
@@ -173,6 +175,45 @@ fn route_rejects_client_tool_search(route: &Route) -> bool {
         && !route.chatgpt_plan
         && !super::grok_errors::applies(route)
         && !responses_upstream_supports_search(route)
+}
+
+pub(super) fn prepare_responses_search(
+    route: &Route,
+    body: &mut Value,
+    deepseek: bool,
+) -> Result<Option<super::chatgpt_plan_tools::Context>, ServiceError> {
+    if !route_rejects_client_tool_search(route) {
+        return Ok(None);
+    }
+    prepare_fallback_search(
+        body,
+        route.client_tool_search == Some(ResponsesSearch::FunctionFallback) && !deepseek,
+    )
+}
+
+// Called only for Responses routes without negotiated native search.
+fn prepare_fallback_search(
+    body: &mut Value,
+    allow_function: bool,
+) -> Result<Option<super::chatgpt_plan_tools::Context>, ServiceError> {
+    use super::chatgpt_plan_tools as search;
+
+    if allow_function {
+        let replay = body.get("input").and_then(Value::as_array).is_some_and(|items| {
+            items.iter().any(|item| {
+                matches!(item["type"].as_str(), Some("tool_search_call" | "tool_search_output"))
+                    && item["execution"] == "client"
+            })
+        });
+        let hosted = body.get("tools").and_then(Value::as_array).is_some_and(|tools| {
+            tools.iter().any(|tool| tool["type"] == "tool_search" && !search::client_declaration(tool))
+        });
+        if !hosted && (search::has_client_declaration(body) || replay) {
+            return search::prepare_public(body).map(Some);
+        }
+    }
+    crate::modules::codex_protocol::strip_client_tool_search(body);
+    Ok(None)
 }
 
 async fn send_inner(
@@ -428,9 +469,9 @@ async fn send_inner(
         let deepseek_summary = deepseek_responses
             && deepseek_compaction::is_summary_request(&prepared.source_headers, &prepared.source_body)?;
         if path == "responses" && prepared.route.wire_api == WireApi::Responses {
-            if route_rejects_client_tool_search(&prepared.route) {
-                // A stale catalog can advertise search to an incompatible route.
-                crate::modules::codex_protocol::strip_client_tool_search(&mut body);
+            if !prepared.route.chatgpt_plan {
+                prepared.plan_tools_context =
+                    prepare_responses_search(&prepared.route, &mut body, deepseek_responses)?;
             }
             if deepseek_responses
                 || crate::modules::codex_protocol::is_deepseek_model(&prepared.route.model)
@@ -2248,4 +2289,51 @@ fn provider_search_chat_adapter_roundtrips_client_tool_calls() {
     assert_eq!(call["type"], "tool_search_call");
     assert_eq!(call["execution"], "client");
     assert_eq!(call["arguments"]["query"], "weather");
+}
+
+#[cfg(test)]
+#[test]
+fn flash_responses_search_roundtrips_and_promotes_discovered_tools() {
+    use serde_json::json;
+    let mut body = json!({"tools":[
+        {"type":"tool_search","execution":"client","description":"Find fruit"},
+        {"type":"image_generation"}
+    ],"tool_choice":{"type":"tool_search"}});
+    let mut context = prepare_fallback_search(&mut body, true)
+        .unwrap()
+        .unwrap();
+    let tool = &body["tools"][0];
+    assert_eq!(tool["type"], "function");
+    assert_eq!(tool["description"], "Find fruit");
+    assert_eq!(body["tool_choice"]["name"], tool["name"]);
+    assert_eq!(body["tools"][1]["type"], "image_generation");
+
+    let reply = json!({"output":[{"type":"function_call","name":tool["name"],
+        "id":"fc_test","call_id":"call_test","arguments":r#"{"query":"fruit"}"#}]});
+    let restored = super::chatgpt_plan_tools::restore_event(&mut context, reply).unwrap();
+    let call = &restored[0]["output"][0];
+    assert_eq!(call["type"], "tool_search_call");
+    assert_eq!(call["execution"], "client");
+    assert_eq!(call["arguments"]["query"], "fruit");
+
+    let mut next = json!({"input":[call,{"type":"tool_search_output","call_id":"call_test",
+        "tools":[{"type":"function","name":"pick_fruit","defer_loading":true}]}]});
+    prepare_fallback_search(&mut next, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(next["input"][0]["type"], "function_call");
+    assert_eq!(next["input"][1]["type"], "function_call_output");
+    assert_eq!(next["input"][1]["call_id"], call["call_id"]);
+    assert_eq!(next["tools"][0]["name"], "pick_fruit");
+    assert!(next["tools"][0].get("defer_loading").is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn responses_search_fallback_respects_route_and_execution() {
+    for (allow, execution) in [(false, "client"), (true, "server")] {
+        let mut body = serde_json::json!({"tools":[{"type":"tool_search","execution":execution}]});
+        assert!(prepare_fallback_search(&mut body, allow).unwrap().is_none());
+        assert_eq!(body["tools"], serde_json::json!([]));
+    }
 }

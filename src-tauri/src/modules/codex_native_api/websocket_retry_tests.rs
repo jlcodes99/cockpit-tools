@@ -44,6 +44,7 @@ enum Behavior {
     SuccessThenOverload,
     SuccessThenAlwaysOverload,
     FirstError(Value),
+    FunctionSearch,
     MetadataThenError(Value, Value),
     MetadataThenSuccess(Value),
     Close1009,
@@ -145,6 +146,15 @@ async fn endpoint(state: Arc<Upstream>, headers: HeaderMap, ws: WebSocketUpgrade
                     socket.send(Message::Text(json!({"type":"response.output_text.delta","delta":"hello"}).to_string().into())).await.unwrap();
                 }
                 json!({"type":"error","error":{"code":"server_is_overloaded","type":"service_unavailable_error","message":"overloaded"}})
+            }
+            Behavior::FunctionSearch => {
+                let name = body["tools"][0]["name"].as_str().unwrap_or("unconverted");
+                let item = json!({"type":"function_call","name":name,"id":"fc_test",
+                    "call_id":"call_test","arguments":r#"{"query":"fruit"}"#});
+                let done = json!({"type":"response.output_item.done","output_index":0,"item":item});
+                socket.send(Message::Text(done.to_string().into())).await.unwrap();
+                json!({"type":"response.completed","response":{
+                    "id":state.response_id,"status":"completed","output":[item]}})
             }
             Behavior::FirstError(error) => error.clone(),
             Behavior::MetadataThenError(metadata, error) => {
@@ -398,7 +408,12 @@ impl Host for RetryHost {
                 installation_profile: None,
                 official_authorization_revision: None,
                 official_registration_id: None,
-                client_tool_search: None,
+                client_tool_search: match request.model.as_str() {
+                    "k3.2-flash" => Some(ResponsesSearch::FunctionFallback),
+                    "search-disabled" => Some(ResponsesSearch::Disabled),
+                    "search-native" => Some(ResponsesSearch::Native),
+                    _ => None,
+                },
                 official_fallback_registration_id: None,
                 official_fallback_authorization_revision: None,
                 authorization_scope_fingerprint: None,
@@ -651,6 +666,44 @@ fn policy() -> ExecutionPolicy {
 }
 fn request() -> Value {
     json!({"type":"response.create","model":"model","input":[],"client_metadata":{"session_id":"root","thread_id":"root"}})
+}
+
+#[tokio::test]
+async fn native_websocket_search_converts_on_wire_and_restores_stream_and_terminal() {
+    let fixture = Fixture::start(Behavior::FunctionSearch, policy(), false).await;
+    fixture.host.refreshable.store(false, Ordering::Release);
+    let mut input = request();
+    input["model"] = json!("k3.2-flash");
+    input["tools"] = json!([{"type":"tool_search","execution":"client"}]);
+    let events = fixture.request(input, 2).await;
+    let wire = fixture.first.requests.lock().unwrap()[0].1.clone();
+    fixture.finish().await;
+    assert_eq!(wire["tools"][0]["type"], "function");
+    for item in [&events[0]["item"], &events[1]["response"]["output"][0]] {
+        assert_eq!(item["type"], "tool_search_call");
+        assert_eq!(item["execution"], "client");
+        assert_eq!(item["arguments"]["query"], "fruit");
+        assert_eq!(item["call_id"], "call_test");
+    }
+}
+
+#[tokio::test]
+async fn native_websocket_search_preserves_native_and_respects_explicit_opt_out() {
+    for model in ["search-native", "search-disabled", "model"] {
+        let fixture = Fixture::start(Behavior::Success, policy(), false).await;
+        fixture.host.refreshable.store(false, Ordering::Release);
+        let mut input = request();
+        input["model"] = json!(model);
+        input["tools"] = json!([{"type":"tool_search","execution":"client"}]);
+        fixture.request(input, 1).await;
+        let wire = fixture.first.requests.lock().unwrap()[0].1.clone();
+        fixture.finish().await;
+        if model == "search-disabled" {
+            assert_eq!(wire["tools"], json!([]));
+        } else {
+            assert_eq!(wire["tools"][0]["type"], "tool_search");
+        }
+    }
 }
 
 #[tokio::test]

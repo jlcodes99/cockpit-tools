@@ -4,7 +4,8 @@ fn responses_tool_declaration(
     collection: &CodexLocalAccessCollection,
     account: &CodexAccount,
     upstream: &str,
-) -> (Option<bool>, bool) {
+) -> (Option<native_contract::ResponsesSearch>, bool) {
+    use native_contract::ResponsesSearch::{Disabled, FunctionFallback, Native};
     if !account.is_api_key_auth()
         || native_is_chatgpt_plan_account(account)
         || provider_gateway_wire_api_for_account(account) != "responses"
@@ -21,7 +22,26 @@ fn responses_tool_declaration(
     // They must not opt a converted Responses route into native wire support.
     let search = declared("responses_tool_search")
         .or_else(|| (code || matches!(mode, Some("search" | "code_mode_only"))).then_some(true));
-    (search, code && search == Some(true))
+    if let Some(enabled) = search {
+        return (Some(if enabled { Native } else { Disabled }), code && enabled);
+    }
+    // A Chat setting alone must not change a converted Responses route.
+    // Outside the verified Flash default, require both client discovery and
+    // ordinary functions to be explicitly supported on this account/model.
+    let client = declared("tool_search_client");
+    let function = declared("function");
+    let bridge = (client == Some(true) && function == Some(true))
+        || (upstream.eq_ignore_ascii_case("k3.2-flash")
+            && client != Some(false) && function != Some(false));
+    if !bridge || collection.gateway_mode != CodexLocalAccessGatewayMode::Native
+        || codex_account::is_official_deepseek_base_url(
+            account.api_base_url.as_deref().unwrap_or_default(),
+        )
+        || official_catalog_model(&crate::modules::codex_model_catalog::snapshot(), upstream).is_some()
+    {
+        return (None, false);
+    }
+    (Some(FunctionFallback), false)
 }
 
 // Share routing-derived capabilities between /models and managed on-disk catalogs.
@@ -62,7 +82,8 @@ fn native_apply_catalog_route_contract(
         if official {
             supports_lite &= codex_protocol::codex_model_uses_responses_lite(&upstream);
         }
-        let (declared, code) = responses_tool_declaration(collection, account, &upstream);
+        let (policy, code) = responses_tool_declaration(collection, account, &upstream);
+        let declared = policy.map(|mode| mode != native_contract::ResponsesSearch::Disabled);
         if official_primary && account.is_api_key_auth()
             && provider_gateway_wire_api_for_account(account) == "responses"
             && account.api_model_catalog.is_empty() && account.api_model_mappings.is_empty()
@@ -1095,6 +1116,26 @@ fn chat_discovery_uses_client_declarations_for_live_and_attached_catalogs() {
     check(&pool, &chat, true);
     chat.api_wire_api = Some("responses".into());
     check(&pool, &chat, false);
+    let mut responses = pool.clone();
+    responses.capability_fallback.overrides[0].capabilities.insert(
+        "function".into(), CodexLocalAccessCapabilitySupport::Supported);
+    check(&responses, &chat, true);
+    use native_contract::ResponsesSearch::{Disabled, FunctionFallback, Native};
+    let policy = |pool: &CodexLocalAccessCollection, model: &str| {
+        responses_tool_declaration(pool, &chat, model).0
+    };
+    assert_eq!(policy(&responses, "glm-5.4"), Some(FunctionFallback));
+    assert_eq!(policy(&responses, "glm-5.3"), None);
+    assert_eq!(policy(&responses, "gpt-6.3-astra"), None);
+    assert_eq!(policy(&pool, "k3.2-flash"), Some(FunctionFallback));
+    for (support, expected) in [
+        (CodexLocalAccessCapabilitySupport::Unsupported, Disabled),
+        (CodexLocalAccessCapabilitySupport::Supported, Native),
+    ] {
+        responses.capability_fallback.overrides[0].capabilities.insert(
+            "responses_tool_search".into(), support);
+        assert_eq!(policy(&responses, "glm-5.4"), Some(expected));
+    }
     chat.api_wire_api = Some("chat_completions".into());
     pool.capability_fallback.overrides.remove(0);
     check(&pool, &chat, false);

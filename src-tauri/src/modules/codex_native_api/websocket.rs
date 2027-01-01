@@ -278,12 +278,11 @@ async fn run(
                     // Make the active ID available for response.interrupt without
                     // treating elapsed time as evidence of model/tool execution.
                     let mut events = Vec::new();
-                    for (mut event, _text) in std::mem::take(&mut reused_handshake) {
-                        if !upstream_http { prepared.multi_agent_context.restore(&mut event); }
-                        let text = event.to_string();
-                        if let Some(context) = prepared.grok_context.as_mut().filter(|_| !upstream_http) {
-                            events.extend(super::grok_wire::restore_event(context, event)?.into_iter().map(|event| { let text = event.to_string(); (event, text) }));
-                        } else { events.push((event, text)); }
+                    for (event, _text) in std::mem::take(&mut reused_handshake) {
+                        for restored in restore_ws_events(&mut prepared, upstream_http, event)? {
+                            let text = restored.to_string();
+                            events.push((restored, text));
+                        }
                     }
                     for (mut event, _text) in events {
                         tracker.first_response_event(&event);
@@ -1374,12 +1373,11 @@ async fn run(
                                 tracker.record_response_model(&prepared.route, &event);
                             }
                             let mut events = Vec::new();
-                            for (mut event, _text) in std::mem::take(&mut reused_handshake).into_iter().chain(std::iter::once((event, text.to_string()))) {
-                                if !upstream_http { prepared.multi_agent_context.restore(&mut event); }
-                        let text = event.to_string();
-                        if let Some(context) = prepared.grok_context.as_mut().filter(|_| !upstream_http) {
-                                    events.extend(super::grok_wire::restore_event(context, event)?.into_iter().map(|event| { let text = event.to_string(); (event, text) }));
-                                } else { events.push((event, text)); }
+                            for (event, _text) in std::mem::take(&mut reused_handshake).into_iter().chain(std::iter::once((event, text.to_string()))) {
+                                for restored in restore_ws_events(&mut prepared, upstream_http, event)? {
+                                    let text = restored.to_string();
+                                    events.push((restored, text));
+                                }
                             }
                             for (mut event, mut text) in events {
                                 let mut downstream = None;
@@ -2531,6 +2529,24 @@ fn first_event_rejection(
     })
 }
 
+fn restore_ws_events(
+    prepared: &mut Prepared,
+    upstream_http: bool,
+    mut event: Value,
+) -> Result<Vec<Value>, ServiceError> {
+    // The HTTP bridge already restores these events before forwarding them.
+    if !upstream_http {
+        prepared.multi_agent_context.restore(&mut event);
+        if let Some(context) = prepared.grok_context.as_mut() {
+            return super::grok_wire::restore_event(context, event);
+        }
+        if let Some(context) = prepared.plan_tools_context.as_mut() {
+            return super::chatgpt_plan_tools::restore_event(context, event);
+        }
+    }
+    Ok(vec![event])
+}
+
 async fn prepare_ws_body(
     state: &AppState,
     prepared: &mut Prepared,
@@ -2573,6 +2589,17 @@ async fn prepare_ws_body(
     if codex_backend { super::codex_cpa_wire::sanitize_input_ids(&mut body); }
     super::codex_wire::finalize_routing_hint(headers, &body, codex_backend, &prepared.route.headers)?;
     prepared.multi_agent_context.capture_final(&body);
+    // Undeclared WebSocket routes keep their negotiated pass-through behavior.
+    prepared.plan_tools_context = if prepared.route.client_tool_search.is_some() {
+        let base_url = prepared.route.websocket_endpoint.as_ref()
+            .map_or(prepared.route.base_url.as_str(), |endpoint| endpoint.base_url.as_str());
+        super::retry::prepare_responses_search(
+            &prepared.route, &mut body,
+            crate::modules::codex_account::is_official_deepseek_base_url(base_url),
+        )?
+    } else {
+        None
+    };
     prepared.binding.retain_transmitted_input_blobs(&body);
     Ok(body)
 }
