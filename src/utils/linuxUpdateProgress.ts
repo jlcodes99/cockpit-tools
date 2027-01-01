@@ -7,7 +7,10 @@ import type {
 export function isInAppUpdateSupported(
   info: UpdateRuntimeInfo | null | undefined,
 ): boolean {
-  if (info?.platform === 'windows') return !info.windows_portable;
+  if (info?.platform === 'windows') {
+    return !info.windows_portable && info.windows_update_path_safe === true
+      && Boolean(info.updater_target?.trim());
+  }
   if (!info || info.platform !== 'linux') {
     return true;
   }

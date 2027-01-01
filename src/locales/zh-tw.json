@@ -3591,6 +3591,7 @@
     "downloading": "下載中...",
     "restarting": "重新啟動中...",
     "installSuccess": "更新已安裝！正在重新啟動...",
+    "installPathUnavailable": "無法確認目前的安裝目錄。請手動下載更新，並在安裝時選擇原目錄。",
     "autoUpdateFailed": "自動更新失敗，您可以手動下載安裝。",
     "versionJumpTitle": "🎉 更新成功！",
     "versionJumpMessage": "已從 v{{previous}} 更新到 v{{current}}",

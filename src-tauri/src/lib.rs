@@ -605,8 +605,10 @@ pub fn run() {
             // 初始化 Updater 插件
             #[cfg(desktop)]
             {
-                app.handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                let updater = tauri_plugin_updater::Builder::new();
+                #[cfg(target_os = "windows")]
+                let updater = modules::linux_updater::windows::configure(updater);
+                app.handle().plugin(updater.build())?;
                 app.handle().plugin(tauri_plugin_process::init())?;
                 app.handle().plugin(tauri_plugin_autostart::init(
                     tauri_plugin_autostart::MacosLauncher::LaunchAgent,

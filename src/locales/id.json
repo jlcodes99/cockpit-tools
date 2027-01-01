@@ -3639,6 +3639,7 @@
     "downloading": "Mengunduh...",
     "restarting": "Memulai ulang...",
     "installSuccess": "Pembaruan terpasang! Memulai ulang...",
+    "installPathUnavailable": "Folder instalasi saat ini tidak dapat diverifikasi. Unduh pembaruan dan pilih folder semula saat menginstal.",
     "autoUpdateFailed": "Pembaruan otomatis gagal. Anda dapat mengunduh secara manual.",
     "versionJumpTitle": "🎉 Berhasil Diperbarui!",
     "versionJumpMessage": "Diperbarui dari v{{previous}} ke v{{current}}",

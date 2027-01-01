@@ -117,6 +117,17 @@ test('isInAppUpdateSupported gates out Linux unknown installs while keeping supp
       linux_install_kind: 'unknown',
       linux_managed_install_supported: false,
       updater_target: 'windows-x86_64-nsis',
+      windows_update_path_safe: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isInAppUpdateSupported({
+      platform: 'windows',
+      linux_install_kind: 'unknown',
+      linux_managed_install_supported: false,
+      updater_target: 'windows-x86_64-nsis',
+      windows_update_path_safe: true,
       macos_translocated: false,
     }),
     true,
@@ -206,8 +217,10 @@ test('isInAppUpdateSupported gates out Linux unknown installs while keeping supp
 test('Windows portable updates always point to the matching ZIP, even when metadata contains an installer', () => {
   const windows = {
     platform: 'windows', linux_install_kind: 'unknown', linux_managed_install_supported: false,
-    updater_target: 'windows-x86_64-nsis',
+    updater_target: 'windows-x86_64-nsis', windows_update_path_safe: true,
   };
+  assert.equal(canInstallUpdateInAppForRuntime({ ...windows, windows_update_path_safe: undefined }, true), false);
+  assert.equal(canInstallUpdateInAppForRuntime({ ...windows, updater_target: ' ' }, true), false);
   const raw = { url: 'https://example.invalid/installer.exe' };
   const portable = { ...windows, windows_portable: true };
   assert.equal(canInstallUpdateInAppForRuntime(portable, true), false);

@@ -3639,6 +3639,7 @@
     "downloading": "جارٍ التنزيل...",
     "restarting": "جارٍ إعادة التشغيل...",
     "installSuccess": "تم تثبيت التحديث! جارٍ إعادة التشغيل...",
+    "installPathUnavailable": "تعذّر التحقق من مجلد التثبيت الحالي. نزّل التحديث يدويًا واختر المجلد الأصلي عند التثبيت.",
     "autoUpdateFailed": "فشل التحديث التلقائي. يمكنك التنزيل يدويًا.",
     "versionJumpTitle": "🎉 تم التحديث بنجاح!",
     "versionJumpMessage": "تم التحديث من v{{previous}} إلى v{{current}}",

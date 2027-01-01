@@ -3591,6 +3591,7 @@
     "downloading": "Baixando...",
     "restarting": "Reiniciando...",
     "installSuccess": "Atualização instalada! Reiniciando...",
+    "installPathUnavailable": "Não foi possível verificar a pasta de instalação atual. Baixe a atualização e selecione a pasta original durante a instalação.",
     "autoUpdateFailed": "A atualização automática falhou. Você pode baixar manualmente.",
     "versionJumpTitle": "🎉 Atualização concluída!",
     "versionJumpMessage": "Atualizado de v{{previous}} para v{{current}}",

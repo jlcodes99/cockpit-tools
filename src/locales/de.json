@@ -3591,6 +3591,7 @@
     "downloading": "Wird heruntergeladen...",
     "restarting": "Wird neu gestartet...",
     "installSuccess": "Aktualisierung installiert! Neustart...",
+    "installPathUnavailable": "Der Installationsordner konnte nicht bestätigt werden. Lade das Update manuell herunter und wähle bei der Installation den ursprünglichen Ordner aus.",
     "autoUpdateFailed": "Automatisches Update fehlgeschlagen. Sie können manuell herunterladen.",
     "versionJumpTitle": "🎉 Erfolgreich aktualisiert!",
     "versionJumpMessage": "Von v{{previous}} auf v{{current}} aktualisiert",

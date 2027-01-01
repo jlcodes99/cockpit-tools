@@ -3845,6 +3845,7 @@
     "downloading": "下载中...",
     "restarting": "重启中...",
     "installSuccess": "更新已安装！正在重启...",
+    "installPathUnavailable": "无法确认当前安装目录。请手动下载更新，并在安装时选择原目录。",
     "autoUpdateFailed": "自动更新失败，您可以手动下载安装。",
     "versionJumpTitle": "🎉 更新成功！",
     "versionJumpMessage": "已从 v{{previous}} 更新到 v{{current}}",

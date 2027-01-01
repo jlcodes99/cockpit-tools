@@ -63,6 +63,8 @@ pub struct UpdateRuntimeInfo {
     pub updater_target: Option<String>,
     pub macos_translocated: bool,
     pub windows_portable: bool,
+    /// Whether the current executable is still at the installer's recorded path.
+    pub windows_update_path_safe: bool,
 }
 
 /// Gatekeeper App Translocation runs quarantined apps from a read-only mount whose path
@@ -119,6 +121,9 @@ fn is_current_exe_dir_writable() -> bool {
     }
     false
 }
+
+#[cfg(target_os = "windows")]
+pub(crate) mod windows;
 
 /// Map Windows arch and install state to an updater target key.
 ///
@@ -234,6 +239,7 @@ mod imp {
             updater_target: current_platform_key(install_kind).ok(),
             macos_translocated: false,
             windows_portable: false,
+            windows_update_path_safe: true,
         }
     }
 
@@ -662,15 +668,8 @@ mod imp {
 
     #[cfg(target_os = "windows")]
     fn desktop_updater_target() -> Option<String> {
-        use tauri::utils::config::BundleType;
-        use tauri::utils::platform::bundle_type;
-
         let arch = std::env::consts::ARCH;
-        let bundle = match bundle_type() {
-            Some(BundleType::Nsis) => Some("nsis"),
-            Some(BundleType::Msi) => Some("msi"),
-            _ => None,
-        };
+        let bundle = super::windows::bundle();
         let current_exe_dir_writable = bundle
             .is_none()
             .then(super::is_current_exe_dir_writable)
@@ -731,19 +730,21 @@ mod imp {
             "unknown"
         };
 
+        let updater_target = desktop_updater_target();
+        #[cfg(target_os = "windows")]
+        let (windows_portable, windows_update_path_safe) =
+            super::windows::install_status(updater_target.as_deref());
+        #[cfg(not(target_os = "windows"))]
+        let (windows_portable, windows_update_path_safe) = (false, true);
+
         UpdateRuntimeInfo {
             platform: platform.to_string(),
             linux_install_kind: "unknown".to_string(),
             linux_managed_install_supported: false,
-            updater_target: desktop_updater_target(),
+            updater_target,
             macos_translocated: macos_translocated(),
-            #[cfg(target_os = "windows")]
-            windows_portable: std::env::current_exe()
-                .ok()
-                .and_then(|path| path.parent().map(super::is_portable_directory))
-                .unwrap_or(false),
-            #[cfg(not(target_os = "windows"))]
-            windows_portable: false,
+            windows_portable,
+            windows_update_path_safe,
         }
     }
 
