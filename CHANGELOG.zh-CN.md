@@ -30,6 +30,7 @@
 - Codex 重置次数以服务端返回的总数为准，避免重复扣减。修正部分重置时间显示及 WorkBuddy、CodeBuddy 多套餐用量汇总。 [#4232](https://github.com/jlcodes99/cockpit-tools/pull/4232)
 - CLI 无法定位 Codex 目录时会返回错误，保留原账号状态。MCP 工具返回空值或其他非对象结果时可正常读取文本。 [#4234](https://github.com/jlcodes99/cockpit-tools/pull/4234)
 - Windows 能正确识别含非英文字符的部分客户端路径，终端启动命令也会保留路径中的引号和特殊字符。 [#4235](https://github.com/jlcodes99/cockpit-tools/pull/4235)
+- 修正 macOS 终端启动命令中的回车转义，以及 Linux 不同终端执行复合命令时的参数传递。 [#4237](https://github.com/jlcodes99/cockpit-tools/pull/4237)
 - Codex 多账号池会将网关收到的最新额度同步到账号卡片和 CLI 缓存，触及保底线时优先更新。旧响应不会抬高手动刷新确认的同窗余额。 [#4206](https://github.com/jlcodes99/cockpit-tools/pull/4206) [#4192](https://github.com/jlcodes99/cockpit-tools/issues/4192) [#4205](https://github.com/jlcodes99/cockpit-tools/issues/4205)
 - Codex 账号加入多个分组时，「不刷新」优先，多个自定义间隔取最长值。通过 CLI 或 MCP 调整成员也会更新定时任务，API Key 余额遵守分组设置。 [#4209](https://github.com/jlcodes99/cockpit-tools/pull/4209) [#4199](https://github.com/jlcodes99/cockpit-tools/issues/4199)
 - Codex 的「0% 额度」筛选仅使用实际返回的窗口。周额度耗尽后，5 小时整窗估值仍按该窗口自身的消耗比例计算。 [#4216](https://github.com/jlcodes99/cockpit-tools/pull/4216)
