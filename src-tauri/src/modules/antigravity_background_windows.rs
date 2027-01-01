@@ -1,9 +1,9 @@
+use crate::modules::windows_command::{command_line, wide};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io,
     os::windows::{
-        ffi::OsStrExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
         process::CommandExt,
     },
@@ -86,10 +86,6 @@ pub(super) fn ensure_shared_desktop() -> io::Result<()> {
     Ok(())
 }
 
-fn wide(name: &OsStr) -> Vec<u16> {
-    name.encode_wide().chain(Some(0)).collect()
-}
-
 struct Desktop(HDESK);
 
 impl Desktop {
@@ -139,45 +135,6 @@ fn join_worker_job() -> io::Result<OwnedHandle> {
 fn exit_with_error(error: io::Error) -> ! {
     eprintln!("Antigravity background worker: {error}");
     process::exit(1)
-}
-
-fn append_quoted_arg(command_line: &mut Vec<u16>, arg: &OsStr) {
-    const QUOTE: u16 = b'"' as u16;
-    const BACKSLASH: u16 = b'\\' as u16;
-    command_line.push(QUOTE);
-    let mut backslashes = 0;
-    for unit in arg.encode_wide() {
-        if unit == BACKSLASH {
-            backslashes += 1;
-            continue;
-        }
-        // Double the backslashes before a quote, then escape that quote.
-        if unit == QUOTE {
-            command_line.extend(std::iter::repeat_n(BACKSLASH, backslashes + 1));
-        }
-        command_line.extend(std::iter::repeat_n(BACKSLASH, backslashes));
-        command_line.push(unit);
-        backslashes = 0;
-    }
-    command_line.extend(std::iter::repeat_n(BACKSLASH, backslashes * 2));
-    command_line.push(QUOTE);
-}
-
-fn command_line(
-    binary: &OsStr,
-    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
-) -> io::Result<Vec<u16>> {
-    let mut command_line = Vec::new();
-    append_quoted_arg(&mut command_line, binary);
-    for arg in args {
-        command_line.push(b' ' as u16);
-        append_quoted_arg(&mut command_line, arg.as_ref());
-    }
-    if command_line.contains(&0) {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    command_line.push(0);
-    Ok(command_line)
 }
 
 fn spawn_cli(

@@ -319,6 +319,8 @@ pub mod webkit_cache_maintenance;
 pub(crate) mod webkit_legacy_vault;
 pub mod websocket;
 pub mod webview_creation;
+#[cfg(target_os = "windows")]
+mod windows_command;
 pub mod windows_operation;
 pub mod windsurf_account;
 pub mod windsurf_devin_oauth;
