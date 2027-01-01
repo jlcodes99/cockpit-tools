@@ -230,6 +230,12 @@ impl Activity {
         self.show_since(phase, self.started);
     }
 
+    // A native request can spend minutes retrying the original account before
+    // its first switch. Keep the first switch timestamp across further attempts.
+    pub(super) fn show_switch(&self, phase: Phase) {
+        self.show_since(phase, chrono::Utc::now().timestamp_millis());
+    }
+
     pub fn waiting_since(&self, last_output: i64) {
         self.show_since(Phase::Waiting, last_output);
     }
@@ -329,6 +335,27 @@ impl Drop for Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_switch_excludes_time_spent_on_the_original_account() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4().to_string();
+        let profile = LocalProfile::fixture(temp.path().into(), temp.path().into(), &id);
+        let mut ui = Subscription::new(temp.path());
+        for phase in [Phase::Switching, Phase::Auth, Phase::Quota] {
+            let mut activity = Activity::new(&profile, &id, "Codex", "").unwrap();
+            activity.started = 1;
+            assert_eq!(ui.snapshot(), json!({}));
+            activity.show_switch(phase);
+            let first = ui.snapshot();
+            assert!(first[&id]["started"].as_i64().unwrap() > activity.started);
+            assert_eq!(first[&id]["phase"], phase.key());
+            // Later attempts must not restart the visible timer.
+            activity.show_since(phase, i64::MAX);
+            assert_eq!(ui.snapshot(), first);
+        }
+        assert_eq!(ui.snapshot(), json!({}));
+    }
+
     #[tokio::test]
     async fn acp_activity_tracks_one_turn_and_clears_on_cancel() {
         let temp = tempfile::tempdir().unwrap();
