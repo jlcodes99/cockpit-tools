@@ -22,6 +22,7 @@
 
 ### 修复
 
+- 恢复 Orca 会话时，独立的子任务通知不会再因缺少对应工具调用而丢失。 [#4227](https://github.com/jlcodes99/cockpit-tools/pull/4227) [#4226](https://github.com/jlcodes99/cockpit-tools/issues/4226)
 - 全局代理只填写 IP 和端口时，Codex API 服务按 HTTP 使用该地址。单独设置的服务代理仍然优先。 [#4225](https://github.com/jlcodes99/cockpit-tools/pull/4225)
 - Codex 多账号池会将网关收到的最新额度同步到账号卡片和 CLI 缓存，触及保底线时优先更新。旧响应不会抬高手动刷新确认的同窗余额。 [#4206](https://github.com/jlcodes99/cockpit-tools/pull/4206) [#4192](https://github.com/jlcodes99/cockpit-tools/issues/4192) [#4205](https://github.com/jlcodes99/cockpit-tools/issues/4205)
 - Codex 账号加入多个分组时，「不刷新」优先，多个自定义间隔取最长值。通过 CLI 或 MCP 调整成员也会更新定时任务，API Key 余额遵守分组设置。 [#4209](https://github.com/jlcodes99/cockpit-tools/pull/4209) [#4199](https://github.com/jlcodes99/cockpit-tools/issues/4199)

@@ -12,6 +12,7 @@ pub(super) fn is_host_result(item: &Value) -> bool {
             (Some("agent"), Some("automation_run")) => item["output"]
                 .as_str()
                 .is_some_and(is_automation_run_output),
+            (Some("agent"), Some("orca_mail")) => item["output"].is_string(),
             (Some("agent"), Some(name)) => {
                 // Goal objective snapshots are client host results without a model call.
                 matches!(
@@ -92,6 +93,37 @@ mod tests {
             "name": "automation_run",
             "output": "<heartbeat><instructions>probe</instructions></heartbeat>"
         })
+    }
+
+    #[test]
+    fn orca_mail_is_standalone_only_for_the_exact_envelope() {
+        let mail = json!({
+            "type": "function_call_output",
+            "namespace": "agent",
+            "name": "orca_mail",
+            "output": "Synthetic worker status"
+        });
+        assert!(is_host_result(&mail));
+        assert!(is_standalone(&mail));
+        let mut empty = mail.clone();
+        empty["call_id"] = json!("");
+        assert!(is_standalone(&empty));
+        for id in [Value::Null, json!(0), json!(" "), json!("call_1")] {
+            let mut invalid = mail.clone();
+            invalid["call_id"] = id;
+            assert!(!is_standalone(&invalid));
+        }
+        for (field, value) in [
+            ("namespace", json!("other")),
+            ("name", json!("other_tool")),
+            ("type", json!("function_call")),
+            ("output", json!(null)),
+            ("output", json!([])),
+        ] {
+            let mut invalid = mail.clone();
+            invalid[field] = value;
+            assert!(!is_host_result(&invalid));
+        }
     }
 
     #[test]
