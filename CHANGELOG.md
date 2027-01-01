@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Trae sign-in checks that the callback belongs to the expected site and pending login. On macOS, closing a client checks the target process to avoid closing a different instance. [#4242](https://github.com/jlcodes99/cockpit-tools/pull/4242)
 - Automatic Codex switches can restart the desktop client only if it was already running. Retrying after a path fix rechecks the current account, target and running state. Manual switches keep their existing setting. [#4214](https://github.com/jlcodes99/cockpit-tools/pull/4214)
 - Codex API subscription ranking now places Business Pro Lite above Business, Team and Plus, and below Pro Lite. Expired subscriptions keep their existing downgrade rules. [#4215](https://github.com/jlcodes99/cockpit-tools/pull/4215)
+- Find Codex proxy targets by login email, workspace or note, then check the account, plan and exit before saving. A manual source with one eligible standalone node preselects it for confirmation. [#4247](https://github.com/jlcodes99/cockpit-tools/issues/4247) [#4264](https://github.com/jlcodes99/cockpit-tools/pull/4264)
 
 ### Fixed
 

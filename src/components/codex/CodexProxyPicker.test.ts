@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { loadHookModule } from '../../../tests/helpers/reactHookHarness';
+import type { CodexAccount } from '../../types/codex';
+import { CodexProxyAccountLabel } from './CodexProxyAccountLabel';
 import { CodexProxyPicker } from './CodexProxyPicker';
 import { CodexProxySelect } from './CodexProxySelect';
 import { CodexProxySelectionIssues } from './CodexProxySelectionIssues';
@@ -331,4 +333,50 @@ test('unmatched or stopped runtimes show the policy draft without inventing a cu
     assert.match(html, /The current node appears when this group is running/);
     assert.doesNotMatch(html, />Current node<\/span>|Fastest measured node|Actual engine node|700 ms|>1 ms<|>17 ms</);
   }
+});
+
+test('account picker collapses only the selected simple manual exit and retains details', async () => {
+  const manual: ProxyCatalogSource = { ...source, kind: 'manual', groups: [] };
+  const compact = await markup(manual, 'us', '', {}, { compactManual: true });
+  assert.match(compact, /<details[^>]*><summary>Example · /);
+  assert.match(compact, /US node/);
+  for (const regular of [await markup(manual, 'us', ''), await markup(manual, 'missing', '', {}, { compactManual: true }),
+    await markup(source, 'us', '', {}, { compactManual: true })]) {
+    assert.doesNotMatch(regular, /<summary>Example · /);
+  }
+});
+
+test('single manual prefill respects explicit defaults, stale bindings and unsafe or complex sources', () => {
+  const manual: ProxyCatalogSource = { ...source, kind: 'manual', groups: [] };
+  const { accountSourceDraft, restoreProxySelection } = selectionUtils;
+  assert.deepEqual(accountSourceDraft(manual), { itemId: 'us', groupId: '', selections: {} });
+  assert.equal(restoreProxySelection({ sources: [manual] }, {
+    protocol: 'http', sourceId: manual.id, itemId: 'removed',
+  }).itemId, '');
+  const variants: Partial<ProxyCatalogSource>[] = [
+    { kind: 'subscription' }, { kind: 'strategy' }, { groups: source.groups }, { nativeProfile: true },
+    { needsRefresh: true }, { defaultInvalidated: true }, { error: 'failure' }, { nodes: [] },
+    { nodes: [...manual.nodes, { ...manual.nodes[0], id: 'another' }] },
+    { default: { itemId: 'removed', groupId: null, selections: {} } },
+  ];
+  for (const change of variants) assert.equal(accountSourceDraft({ ...manual, ...change }), null);
+  for (const change of [{ supported: false }, { error: 'failed' }, { insecure: true },
+    { name: 'DIRECT' }, { name: 'REJECT' }, { dialerProxy: 'upstream' }]) {
+    assert.equal(accountSourceDraft({ ...manual, nodes: [{ ...manual.nodes[0], ...change }] }), null);
+  }
+  const explicit = { ...source, default: { itemId: 'us', groupId: 'region', selections: {} } };
+  assert.equal(accountSourceDraft(explicit)?.groupId, 'region');
+});
+
+test('proxy dialog targets keep the plan and use only the masked name in text and tooltip', () => {
+  const account = { id: 'team-user', email: 'private@example.com', plan_type: 'plus' } as CodexAccount;
+  const render = (target: CodexAccount) => renderToStaticMarkup(
+    createElement(CodexProxyAccountLabel, { account: target, name: 'Team · pr***e@e***e.com' }),
+  );
+  const html = render(account);
+  assert.match(html, /title="Team · pr\*\*\*e@e\*\*\*e.com"/);
+  assert.match(html, /codex-account-plan-badge/);
+  assert.match(html, /PLUS/i);
+  assert.doesNotMatch(html, /private@example/);
+  assert.doesNotMatch(render({ ...account, id: '__api_service__' }), /codex-account-plan-badge/);
 });

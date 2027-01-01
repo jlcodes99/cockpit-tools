@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { catalogErrorKey, catalogGroupKindKey, catalogGroupNodes, catalogLatencyCandidates, catalogSelectors, catalogUnsupportedKey, isCatalogBlockingMember,
   type ProxyCatalog, type ProxyCatalogGroup, type ProxyCatalogSelections, type ProxyCatalogSource } from '../../services/codexProxyCatalogService';
 import type { CodexProxyRuntimeStatus } from '../../services/codexAccountProxyService';
-import { defaultProxySelections, proxySelectionGroup } from '../../utils/codexProxySelection';
+import { defaultProxySelections, proxySelectionGroup, singleManualNode } from '../../utils/codexProxySelection';
 import { proxyPickerPrimarySelector, proxyPickerTarget } from '../../utils/codexProxyPickerModel';
 import { proxyRuntimeLabelKey, proxyRuntimeRows } from '../../utils/codexProxyPreview';
 import type { useProxyLatency } from './useProxyLatency';
@@ -13,7 +13,8 @@ import { CodexProxyLatencyBadge } from './CodexProxyLatencyBadge';
 import { CodexProxySelectionIssues } from './CodexProxySelectionIssues';
 import { ModalErrorMessage } from '../ModalErrorMessage';
 
-export function CodexProxyPicker({ source, itemId, selectedGroupId, selections: requestedSelections, busy, latency, choose, chooseMember, onCatalogChange, onPendingChange, runtimeStatus }: {
+export function CodexProxyPicker({ compactManual, source, itemId, selectedGroupId, selections: requestedSelections, busy, latency, choose, chooseMember, onCatalogChange, onPendingChange, runtimeStatus }: {
+  compactManual?: boolean;
   source: ProxyCatalogSource; itemId: string; selectedGroupId?: string; selections: ProxyCatalogSelections; busy: boolean; latency: ReturnType<typeof useProxyLatency>;
   choose: (id: string, groupId: string) => void; chooseMember: (groupId: string, memberName: string) => void;
   onCatalogChange?: (catalog: ProxyCatalog) => void;
@@ -105,7 +106,7 @@ export function CodexProxyPicker({ source, itemId, selectedGroupId, selections: 
           measureSelection(member?.id ?? '', selector.id); chooseMember(selector.id, name);
         }} />
     </div>;
-  return <div className="codex-picker codex-picker-native">
+  const picker = <div className="codex-picker codex-picker-native">
     <div className="codex-picker-current">
       <Server size={20} className="codex-picker-current-icon" />
       <div className="codex-picker-current-content">
@@ -157,4 +158,12 @@ export function CodexProxyPicker({ source, itemId, selectedGroupId, selections: 
       <p>{t(catalogErrorKey(targetResult.error))}</p></details>}
     <div className="codex-picker-footer"><details className="codex-picker-help"><summary>{t('codex.proxy.catalog.latencyAbout')}</summary><p>{t('codex.proxy.catalog.latencyNotice')}</p></details>{cancelCheck}</div>
   </div>;
+  // Keep diagnostics and latency controls accessible without making the user choose twice.
+  if (compactManual && singleManualNode(source)?.id === itemId) {
+    return <details className="codex-picker-advanced" key={source.id}>
+      <summary>{source.name} · {t('codex.proxy.managerAccounts.details')}</summary>
+      {picker}
+    </details>;
+  }
+  return picker;
 }

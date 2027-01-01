@@ -46,6 +46,20 @@ export function codexProxyAccountName(account: CodexProxyAccountIdentity, apiKey
   return resolveCodexAccountDisplayName(account, apiKeyLabel);
 }
 
+/** Mask each part independently, including tooltips and accessible names. */
+export function proxyAccountLabels(
+  account: CodexProxyAccountIdentity,
+  resolve: (account: CodexProxyAccountIdentity) => string,
+) {
+  const primary = resolve(account);
+  const email = account.email?.trim();
+  const secondary = email?.includes('@') && account.id !== '__api_service__'
+    && account.auth_mode?.toLowerCase() !== 'apikey'
+    && email.toLowerCase() !== codexProxyAccountName(account).toLowerCase()
+    ? resolve({ id: account.id, email }) : '';
+  return { primary, secondary, full: secondary ? `${primary} · ${secondary}` : primary };
+}
+
 /** Restore a saved binding into an editable draft. Missing resources never pick a replacement. */
 export function restoreExitChoice(catalog: ProxyCatalog, binding: ProxyBindingValue): CodexProxyExitChoice {
   const restored = restoreProxySelection(catalog, binding);
@@ -125,7 +139,8 @@ export function filterProxyAccounts(accounts: CodexAccount[], options: {
   const query = (options.search ?? '').trim().toLowerCase();
   const filter = options.filter ?? 'all';
   return accounts.filter((account) => {
-    if (query && !codexProxyAccountName(account).toLowerCase().includes(query)) return false;
+    if (query && ![codexProxyAccountName(account), account.email, account.account_name, account.account_note]
+      .some((value) => value?.toLowerCase().includes(query))) return false;
     if (filter === 'all') return true;
     if (filter === 'disabled') return Boolean(account.egress_proxy_disabled);
     return !account.egress_proxy_disabled && Boolean(options.saved(account)) === (filter === 'bound');
