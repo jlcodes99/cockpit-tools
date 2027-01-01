@@ -413,10 +413,9 @@ fn copy_live_state_to_slim_db(
     legacy_conn: &Connection,
     slim_path: &Path,
 ) -> rusqlite::Result<()> {
-    if slim_path.exists() {
-        let _ = std::fs::remove_file(slim_path);
-    }
     let mut slim = Connection::open(slim_path)?;
+    let page_size: i64 = legacy_conn.query_row("PRAGMA page_size", [], |row| row.get(0))?;
+    slim.pragma_update(None, "page_size", page_size)?;
     slim.busy_timeout(Duration::from_secs(2))?;
     initialize_clean_schema(&slim)?;
 
@@ -431,7 +430,7 @@ fn copy_live_state_to_slim_db(
     let now_secs = timestamp();
     let cutoff = now_secs.saturating_sub(ARCHIVE_RETENTION_SECS);
     let copy_result = (|| -> rusqlite::Result<()> {
-        let tx = slim.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let tx = slim.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
         for (table, sql) in [
             (
                 "native_identity_v1",
@@ -536,10 +535,76 @@ fn copy_live_state_to_slim_db(
         let _ = super::partial_history::evict_partial_cache(&tx);
         tx.commit()
     })();
-    let _ = slim.execute("DETACH DATABASE legacy", []);
     copy_result?;
-    let _ = slim.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;");
+    slim.execute("DETACH DATABASE legacy", [])?;
     Ok(())
+}
+
+fn data_version(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.query_row("PRAGMA data_version", [], |row| row.get(0))
+}
+
+// SQLite owns the write transaction, rollback and WAL sidecars. A rename of
+// an open database can leave an existing connection writing to the old file.
+fn install_slim_db(
+    path: &Path,
+    observer: &Connection,
+    slim_path: &Path,
+    before_copy: i64,
+) -> rusqlite::Result<bool> {
+    use rusqlite::backup::{Backup, StepResult};
+    use rusqlite::OpenFlags;
+
+    let source = Connection::open_with_flags(slim_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut writer = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    writer.busy_timeout(Duration::ZERO)?;
+    {
+        let backup = Backup::new(&source, &mut writer)?;
+        // Acquire the destination write lock without copying pages. Never query
+        // the destination handle during a backup. Compare on the SAME observer
+        // used before copying, after any competing commit but before any writes.
+        if !matches!(backup.step(0)?, StepResult::More) || data_version(observer)? != before_copy {
+            return Ok(false);
+        }
+        let started = Instant::now();
+        let budget = MaintenancePolicy::default().max_batch_duration;
+        loop {
+            match backup.step(128)? {
+                StepResult::Done => break,
+                StepResult::More if started.elapsed() < budget => continue,
+                // Dropping an unfinished backup rolls back the entire write.
+                _ => return Ok(false),
+            }
+        }
+    }
+    // A reader may still need a previous WAL snapshot. Let SQLite checkpoint
+    // when possible. The backup itself has committed even if a reader is busy.
+    if let Err(err) = writer.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)") {
+        crate::modules::logger::log_warn(&format!("[Identity] Checkpoint deferred: {err}"));
+    }
+    Ok(true)
+}
+
+fn try_swap_with_slim_db(
+    path: &Path,
+    connection: &Connection,
+) -> Result<bool, String> {
+    let dir = tempfile::Builder::new()
+        .prefix(".identity-slim-")
+        .tempdir_in(path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new(".")))
+        .map_err(|err| err.to_string())?;
+    let slim_path = dir.path().join("snapshot.sqlite");
+    let result = (|| {
+        let before_copy = data_version(connection)?;
+        copy_live_state_to_slim_db(path, connection, &slim_path)?;
+        install_slim_db(path, connection, &slim_path, before_copy)
+    })();
+    match result {
+        Err(rusqlite::Error::SqliteFailure(code, _)) if matches!(
+            code.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+        ) => Ok(false),
+        other => other.map_err(|err| err.to_string()),
+    }
 }
 
 pub(super) fn migrate_and_slim_on_open(
@@ -556,44 +621,32 @@ pub(super) fn migrate_and_slim_on_open(
             || metrics.total_bytes > SLIM_REBUILD_THRESHOLD_BYTES))
         || (metrics.freelist_bytes >= VACUUM_FREELIST_THRESHOLD_BYTES && metrics.auto_vacuum != 2);
 
-    if needs_side_file_rebuild && path.is_file() {
-        let slim_path = path.with_extension("sqlite.slim.tmp");
-        let slim_wal = PathBuf::from(format!("{}-wal", slim_path.display()));
-        let slim_shm = PathBuf::from(format!("{}-shm", slim_path.display()));
-        match copy_live_state_to_slim_db(path, &connection, &slim_path) {
-            Ok(()) => {
-                drop(connection);
-                let wal_path = PathBuf::from(format!("{}-wal", path.display()));
-                let shm_path = PathBuf::from(format!("{}-shm", path.display()));
-                let _ = std::fs::remove_file(&wal_path);
-                let _ = std::fs::remove_file(&shm_path);
-                let _ = std::fs::remove_file(&slim_wal);
-                let _ = std::fs::remove_file(&slim_shm);
-                if std::fs::rename(&slim_path, path).is_ok() {
-                    let reopened = Connection::open(path).map_err(|e| e.to_string())?;
-                    reopened
-                        .busy_timeout(Duration::from_secs(2))
-                        .map_err(|e| e.to_string())?;
-                    initialize_clean_schema(&reopened).map_err(|e| e.to_string())?;
-                    return Ok(reopened);
-                }
-                let _ = std::fs::remove_file(&slim_path);
-                connection = Connection::open(path).map_err(|e| e.to_string())?;
-                connection
-                    .busy_timeout(Duration::from_secs(2))
-                    .map_err(|e| e.to_string())?;
-            }
-            Err(_) => {
-                let _ = std::fs::remove_file(&slim_path);
-                let _ = std::fs::remove_file(&slim_wal);
-                let _ = std::fs::remove_file(&slim_shm);
-            }
+    let legacy_partial = table_exists(&connection, "native_partial_history_v1")
+        .map_err(|e| e.to_string())?
+        && !super::partial_history::has_column(&connection, "native_partial_history_v1", "transcript")
+            .map_err(|e| e.to_string())?;
+    if (needs_side_file_rebuild || legacy_partial) && path.is_file() {
+        let installed = try_swap_with_slim_db(path, &connection);
+        match installed {
+            Ok(true) => return Ok(connection),
+            Ok(false) => crate::modules::logger::log_info("[Identity] Slimming deferred"),
+            Err(ref err) => crate::modules::logger::log_warn(&format!("[Identity] Slimming deferred: {err}")),
         }
+        // Keep the existing working database. In particular, don't drop the
+        // manifest format via partial_history::initialize after a failed copy.
+        if legacy_partial {
+            return Err(installed.err().unwrap_or_else(|| "Identity history migration busy".into()));
+        }
+        super::partial_history::initialize(&connection).map_err(|e| e.to_string())?;
+        return Ok(connection);
     }
 
     if has_legacy {
-        let _ = salvage_legacy_rows(&connection, &connection);
-        drop_legacy_archive_objects(&connection).map_err(|e| e.to_string())?;
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        salvage_legacy_rows(&tx, &tx).map_err(|e| e.to_string())?;
+        drop_legacy_archive_objects(&tx).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
     }
     let after = read_db_size_metrics(&connection)?;
     if after.freelist_bytes > 0 && (has_legacy || after.freelist_bytes >= VACUUM_FREELIST_THRESHOLD_BYTES) {
@@ -783,51 +836,6 @@ fn prune_checkpoints_batch(
     Ok(deleted)
 }
 
-fn prune_legacy_tables_if_present(
-    transaction: &Transaction<'_>,
-    limit: usize,
-    report: &mut MaintenanceReport,
-) -> Result<bool, String> {
-    let mut has_more = false;
-    if table_exists(transaction, "native_rebuild_history_v1").map_err(|e| e.to_string())? {
-        let deleted = transaction
-            .execute(
-                "DELETE FROM native_rebuild_history_v1
-                 WHERE rowid IN (SELECT rowid FROM native_rebuild_history_v1 LIMIT ?1)",
-                params![limit.max(1) as i64],
-            )
-            .map_err(|e| e.to_string())?;
-        report.deleted_history_rows += deleted;
-        if deleted >= limit.max(1) {
-            has_more = true;
-        } else {
-            transaction
-                .execute_batch("DROP TABLE IF EXISTS native_rebuild_history_v1;")
-                .map_err(|e| e.to_string())?;
-        }
-    }
-    if !has_more
-        && table_exists(transaction, "native_rebuild_items_v1").map_err(|e| e.to_string())?
-    {
-        let deleted = transaction
-            .execute(
-                "DELETE FROM native_rebuild_items_v1
-                 WHERE rowid IN (SELECT rowid FROM native_rebuild_items_v1 LIMIT ?1)",
-                params![limit.max(1) as i64],
-            )
-            .map_err(|e| e.to_string())?;
-        report.deleted_item_rows += deleted;
-        if deleted >= limit.max(1) {
-            has_more = true;
-        } else {
-            transaction
-                .execute_batch("DROP TABLE IF EXISTS native_rebuild_items_v1;")
-                .map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(has_more)
-}
-
 impl IdentityStore {
     /// Run one best-effort batch, yielding to foreground connection users.
     /// Long SQL statements are interrupted at the policy's time budget.
@@ -860,8 +868,8 @@ impl IdentityStore {
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(|error| error.to_string())?;
 
-            let legacy_has_more =
-                prune_legacy_tables_if_present(&transaction, policy.batch_size, &mut report)?;
+            // An interrupted open may still need legacy chunks to reconstruct
+            // checkpoints. Only a successful migration is allowed to retire them.
 
             report.deleted_partial_rows += prune_partial_batch(
                 &transaction,
@@ -885,7 +893,7 @@ impl IdentityStore {
 
             let pruned_count = report.deleted_partial_rows + report.deleted_checkpoint_rows;
             report.has_more =
-                (policy.batch_size > 0 && pruned_count >= policy.batch_size) || legacy_has_more;
+                policy.batch_size > 0 && pruned_count >= policy.batch_size;
 
             let before_reclaim = read_db_size_metrics(connection)?;
             if report.any_deleted() || before_reclaim.freelist_bytes > 0 {
@@ -931,7 +939,7 @@ impl IdentityStore {
         let mut report = MaintenanceReport::default();
 
         if has_legacy_archive_objects(&connection).map_err(|e| e.to_string())? {
-            let _ = salvage_legacy_rows(&connection, &connection);
+            salvage_legacy_rows(&connection, &connection).map_err(|e| e.to_string())?;
             if table_exists(&connection, "native_rebuild_history_v1").map_err(|e| e.to_string())? {
                 let count: usize = connection
                     .query_row("SELECT COUNT(*) FROM native_rebuild_history_v1", [], |r| {
@@ -1019,5 +1027,138 @@ impl Drop for MaintenanceGuard {
         self.store
             .maintenance_running
             .store(false, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod wal_rebuild_tests {
+    use super::*;
+
+    #[test]
+    fn try_swap_with_slim_db_preserves_committed_records_when_another_writer_is_active() {
+        let temp = tempfile::tempdir().unwrap();
+        let db_path = temp.path().join("identity.sqlite");
+
+        let primary = Connection::open(&db_path).unwrap();
+        primary.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
+        initialize_clean_schema(&primary).unwrap();
+        primary
+            .execute(
+                "INSERT INTO native_identity_v1(caller, owner, original, mapped) VALUES ('c', 'o', 'orig-1', 'map-1')",
+                [],
+            )
+            .unwrap();
+
+        // Simulate a concurrent writer that holds an active write transaction and commits a new row.
+        let writer = Connection::open(&db_path).unwrap();
+        writer.busy_timeout(Duration::from_secs(2)).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        writer
+            .execute(
+                "INSERT INTO native_identity_v1(caller, owner, original, mapped) VALUES ('c', 'o', 'orig-2', 'map-2')",
+                [],
+            )
+            .unwrap();
+
+        // While the other writer is active, swap must abort without touching WAL/SHM.
+        let swapped = try_swap_with_slim_db(&db_path, &primary).unwrap();
+        assert!(!swapped, "swap must abort when another writer holds a write lock");
+        assert!(!temp.path().read_dir().unwrap().any(|entry| {
+            entry.unwrap().file_name().to_string_lossy().starts_with(".identity-slim-")
+        }));
+
+        writer.execute_batch("COMMIT;").unwrap();
+        drop(writer);
+        drop(primary);
+
+        let verify = Connection::open(&db_path).unwrap();
+        let count: i64 = verify
+            .query_row("SELECT COUNT(*) FROM native_identity_v1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 2, "all committed rows from both writers must be preserved");
+    }
+
+    #[test]
+    fn live_handle_and_reopen_keep_the_same_database_after_rebuild() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("identity.sqlite");
+        let current = Connection::open(&db).unwrap();
+        initialize_clean_schema(&current).unwrap();
+        current.execute_batch("CREATE TABLE native_archive_job_v1(a TEXT)").unwrap();
+        assert!(try_swap_with_slim_db(&db, &current).unwrap());
+        assert!(!table_exists(&current, "native_archive_job_v1").unwrap());
+        current.execute_batch(
+            "INSERT INTO native_identity_v1 VALUES ('c', 'o', 'new', 'mapped')"
+        ).unwrap();
+        drop(current);
+        let reopened = Connection::open(&db).unwrap();
+        assert_eq!(
+            reopened.query_row("SELECT COUNT(*) FROM native_identity_v1", [], |r| r.get::<_, i64>(0)).unwrap(), 1
+        );
+    }
+
+    #[test]
+    fn stale_copy_cannot_overwrite_a_commit_between_copy_and_install() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("identity.sqlite");
+        let slim = temp.path().join("copy.sqlite");
+        let observer = Connection::open(&path).unwrap();
+        initialize_clean_schema(&observer).unwrap();
+        let version = data_version(&observer).unwrap();
+        copy_live_state_to_slim_db(&path, &observer, &slim).unwrap();
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch(
+            "INSERT INTO native_identity_v1 VALUES ('c','o','late','mapped');"
+        ).unwrap();
+        assert!(!install_slim_db(&path, &observer, &slim, version).unwrap());
+        writer.execute_batch(
+            "INSERT INTO native_identity_v1 VALUES ('c','o','next','mapped2');"
+        ).unwrap();
+        assert_eq!(observer.query_row("SELECT COUNT(*) FROM native_identity_v1",
+            [], |row| row.get::<_, i64>(0)).unwrap(), 2);
+    }
+
+    #[test]
+    fn failure_to_copy_legacy_data_does_not_drop_the_original_history() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("identity.sqlite");
+        let observer = Connection::open(&path).unwrap();
+        initialize_clean_schema(&observer).unwrap();
+        observer.execute_batch(
+            "CREATE TABLE native_rebuild_items_v1(id TEXT);
+             CREATE TABLE native_rebuild_history_v1(created INTEGER);
+             INSERT INTO native_rebuild_history_v1 VALUES(1);
+             CREATE TABLE big(id BLOB);
+             INSERT INTO big VALUES(zeroblob(16777216));"
+        ).unwrap();
+        let reopened = migrate_and_slim_on_open(&path, observer).unwrap();
+        assert_eq!(reopened.query_row("SELECT COUNT(*) FROM native_rebuild_history_v1",
+            [], |row| row.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    #[test]
+    fn try_swap_with_slim_db_succeeds_and_preserves_records_when_idle() {
+        let temp = tempfile::tempdir().unwrap();
+        let db_path = temp.path().join("identity.sqlite");
+
+        let primary = Connection::open(&db_path).unwrap();
+        primary.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
+        initialize_clean_schema(&primary).unwrap();
+        primary
+            .execute(
+                "INSERT INTO native_identity_v1(caller, owner, original, mapped) VALUES ('c', 'o', 'orig-1', 'map-1')",
+                [],
+            )
+            .unwrap();
+
+        let swapped = try_swap_with_slim_db(&db_path, &primary).unwrap();
+        assert!(swapped, "swap should succeed when no other writer is active");
+        drop(primary);
+
+        let verify = Connection::open(&db_path).unwrap();
+        let count: i64 = verify
+            .query_row("SELECT COUNT(*) FROM native_identity_v1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
     }
 }
